@@ -1,0 +1,58 @@
+# Save the last verified Trail hit as a checksummed ordinary Ztext document.
+# Use the existing exclusive ZeroFS snapshot transaction and its readback.
+? (@operation==45)*(:load32[@arguments]==0x706d6173)*(:load16[@arguments+4]==0x656c)*((:load8[@arguments+6]==0)+(:load8[@arguments+6]==32)) [
+ 0 -> @operation. 9 -> @state. "Use settings sample [A:|]NAME.\r\n" -> @message.
+ @arguments+6 -> @pointer. ?? :load8[@pointer]==32 [ @pointer+1 -> @pointer. ]
+ ? (:load16[@pointer]==0x3a41)*(:load8[@pointer+2]==124) [ @pointer+3 -> @pointer. ]
+ 0 -> @i. 1 -> @valid. ?? (:load8[@pointer+@i]!=0)*(@i<32) [
+  :load8[@pointer+@i] -> @j.
+  ? ((@j>=65)*(@j<=90)+(@j>=97)*(@j<=122)+(@j>=48)*(@j<=57)+(@j==46)+(@j==45)+(@j==95))==0 [ 0 -> @valid. ]
+  @i+1 -> @i.
+ ]
+ ? (@i==0)+(@i>31)+((@i==1)*(:load8[@pointer]==46))+((@i==2)*(:load16[@pointer]==0x2e2e)) [ 0 -> @valid. ]
+ ? @valid [
+  "No sampled hit. Open settings pointerlab, press 5 and click a target after the arrow settles.\r\n" -> @message.
+  :load64[@console+2888] -> @c4. :load64[@console+2400] -> @c5.
+  ? (@c4!=0)*(@c5!=0) [
+   ? :load64[@c4+11048] [
+    @c5+216000 -> @c5. !store64[@c5|2]. !store64[@c5+336|3].
+    !store16[@c5+16|0x3a41]. !store8[@c5+18|124].
+    0 -> @j. ?? @j<=@i [ !store8[@c5+19+@j|:load8[@pointer+@j]]. @j+1 -> @j. ]
+    "ZERO POINTER SAMPLE 1\nWeight # / Scale #x\nTarget # / Size # logical px\nClick #,# physical px\nCenter #,# physical px\nTip RGB # / Under RGB #\n" -> @text.
+    @c5+96 -> @pointer. 0 -> @i. 0 -> @j. 0 -> @k.
+    ?? :load8[@text+@i] [
+     :load8[@text+@i] -> @character. @i+1 -> @i.
+     ? @character!=35 [ !store8[@pointer+@k|@character]. @k+1 -> @k. ] ~ [
+      :load64[@c4+11056+@j*8] -> @temporary.
+      ? @j==0 [
+       "Fine" -> @name. ? @temporary==2 [ "Standard" -> @name. ] ? @temporary==3 [ "Bold" -> @name. ]
+       0 -> @ready. ?? :load8[@name+@ready] [ !store8[@pointer+@k|:load8[@name+@ready]]. @k+1 -> @k. @ready+1 -> @ready. ]
+      ] ~ [ ? @j>=8 [
+       0 -> @ready. ?? @ready<6 [
+        !store8[@pointer+@k|:load8["0123456789ABCDEF"+:bitand[:shr[@temporary|(5-@ready)*4]|15]]].
+        @k+1 -> @k. @ready+1 -> @ready.
+       ]
+      ] ~ [
+       1000 -> @ready. 0 -> @done.
+       ?? @ready [
+        0 -> @character. ?? @temporary>=@ready [ @temporary-@ready -> @temporary. @character+1 -> @character. ]
+        ? @character+@done+(@ready==1) [ !store8[@pointer+@k|48+@character]. @k+1 -> @k. 1 -> @done. ]
+        ? @ready==1000 [ 100 -> @ready. ] ~ [ ? @ready==100 [ 10 -> @ready. ] ~ [ ? @ready==10 [ 1 -> @ready. ] ~ [ 0 -> @ready. ] ] ]
+       ]
+      ] ]
+      @j+1 -> @j.
+     ]
+    ]
+    2166136261 -> @checksum. 0 -> @i. ?? @i<@k [
+     :bitand[:bitxor[@checksum|:load8[@pointer+@i]]*16777619|4294967295] -> @checksum. @i+1 -> @i.
+    ]
+    !store64[@c5+64|0x313030545845545a]. !store64[@c5+88|0x0a30303030303030]. 0 -> @i.
+    ?? @i<8 [
+     !store8[@c5+79-@i|:load8["0123456789abcdef"+:bitand[:shr[@k|@i*4]|15]]].
+     !store8[@c5+87-@i|:load8["0123456789abcdef"+:bitand[:shr[@checksum|@i*4]|15]]]. @i+1 -> @i.
+    ]
+    !store64[@c5+8|@k+32]. 0 -> @message. 870 -> @state.
+   ]
+  ]
+ ]
+]

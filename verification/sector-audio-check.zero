@@ -1,0 +1,59 @@
+# Make two short mono signed little-endian 16-bit bench signals. Check the
+# entire River source, intermediate image and final image independently.
+0 => @mode. 0 => @pass. 0 => @handle. 0 => @buffer. 0 => @pos.
+0 => @chunk. 0 => @i. 0 => @j. 0 => @name. 0 => @text. 0 => @wanted.
+0 => @byte. 0 => @kind. 0 => @frame. 0 => @sample. 0 => @offset. 0 => @rc.
+? :argcount[] == 1 [
+ :argument[1] -> @name. "low" -> @text. 0 -> @j.
+ ?? :load8[@text+@j]*(:load8[@name+@j] == :load8[@text+@j]) [ @j+1 -> @j. ]
+ ? :load8[@text+@j] == :load8[@name+@j] [ 1 -> @mode. ]
+ "high" -> @text. 0 -> @j.
+ ?? :load8[@text+@j]*(:load8[@name+@j] == :load8[@text+@j]) [ @j+1 -> @j. ]
+ ? :load8[@text+@j] == :load8[@name+@j] [ 2 -> @mode. ]
+]
+? :argcount[] == 4 [
+ "check" -> @text. :argument[1] -> @name. 0 -> @j.
+ ?? :load8[@text+@j]*(:load8[@name+@j] == :load8[@text+@j]) [ @j+1 -> @j. ]
+ ? :load8[@text+@j] == :load8[@name+@j] [ 3 -> @mode. ]
+]
+? @mode == 0 [
+ "Usage: sector-audio-check low | high | check RIVER FIRST-COPY FINAL-COPY\n" -> @text.
+ 0 -> @i. ?? :load8[@text+@i] [ !put[:load8[@text+@i]]. @i+1 -> @i. ] !exit[64].
+]
+:reserve[19018] -> @buffer. 1 -> @pass.
+?? (@pass <= 3)*(@rc == 0) [
+ 1536 -> @wanted. ? @mode == 3 [
+  19017 -> @wanted. :fileopen[:argument[@pass+1]|0] -> @handle.
+  ? @handle == -1 [ 66 -> @rc. ] ~ [
+   ? :filesize[@handle] != @wanted [ 65 -> @rc. ]
+   0 -> @pos. ?? (@pos < @wanted)*(@rc == 0) [
+    :fileread[@handle|@buffer+@pos|@wanted-@pos] -> @chunk.
+    ? (@chunk == 0)+(@chunk > @wanted-@pos) [ 74 -> @rc. ] ~ [ @pos+@chunk -> @pos. ]
+   ]
+   ? :fileclose[@handle] != 0 [ 74 -> @rc. ]
+  ]
+ ]
+ 0 -> @i. ?? (@i < @wanted)*(@rc == 0) [
+  @mode -> @kind. @i -> @offset.
+  ? @mode == 3 [
+   0 -> @kind.
+   ? (@pass >= 2)*(@i >= 1536)*(@i < 3072) [ 1 -> @kind. @i-1536 -> @offset. ]
+   ? (@pass == 3)*(@i >= 3072)*(@i < 4608) [ 2 -> @kind. @i-3072 -> @offset. ]
+  ]
+  ? @kind [
+   :shr[@offset|1] -> @frame. 0x1600 -> @sample.
+   ? @kind == 1 [ ? :bitand[@frame|16] [ 0xea00 -> @sample. ] ] ~ [
+    0x2b00 -> @sample. ? :bitand[@frame|8] [ 0xd500 -> @sample. ]
+   ]
+   :bitand[@sample|255] -> @byte. ? :bitand[@offset|1] [ :shr[@sample|8] -> @byte. ]
+  ] ~ [
+   :bitand[@i*37+11|255] -> @byte. ? @i < 8 [ "ZRIVER01" -> @text. :load8[@text+@i] -> @byte. ]
+  ]
+  ? @mode == 3 [ ? :load8[@buffer+@i] != @byte [ 65 -> @rc. ] ] ~ [ !put[@byte]. ]
+  @i+1 -> @i.
+ ]
+ ? @mode != 3 [ !exit[@rc]. ] @pass+1 -> @pass.
+]
+"All 57051 bytes match: original River, first take and two sequential takes.\n" -> @text.
+? @rc [ "Teaching images differ from the expected recording or could not be read.\n" -> @text. ]
+0 -> @i. ?? :load8[@text+@i] [ !put[:load8[@text+@i]]. @i+1 -> @i. ] !exit[@rc].

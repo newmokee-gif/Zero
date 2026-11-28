@@ -26,6 +26,7 @@
 0 => @pixels.
 0 => @raster.
 1 => @cell_scale.
+0 => @background. 0 => @alpha.
 3 => @channels. 0 => @rgba_mode.
 0 => @point_x.
 0 => @point_y.
@@ -51,14 +52,14 @@
 0 => @error.
 0 => @message.
 -1 => @handle.
-"Usage: zero-picture make INPUT.ppm NEW.zpix | cellmap INPUT NEW.zpix [SCALE_1_TO_8] | verify FILE.zpix | corners FILE.zpix\n       zero-picture point FILE.zpix X Y (coordinates start at 1)\n       zero-picture read FILE.zpix NEW.ppm | raw FILE.zpix NEW.rgb | rgba FILE.zpix NEW.rgba\nRGB images: width 1..3840, height 1..2160; P6 input must use maxval 255.\n" -> @message.
+"Usage: zero-picture make INPUT.ppm NEW.zpix | cellmap INPUT NEW.zpix [SCALE_1_TO_8] | verify FILE.zpix | corners FILE.zpix\n       zero-picture point FILE.zpix X Y (coordinates start at 1)\n       zero-picture flatten FILE.zpix NEW.zpix RRGGBB\n       zero-picture read FILE.zpix NEW.ppm | raw FILE.zpix NEW.rgb | rgba FILE.zpix NEW.rgba\nRGB images: width 1..3840, height 1..2160; P6 input must use maxval 255.\n" -> @message.
 ? (:argcount[] < 2)+(:argcount[] > 4) [ 64 -> @error. ]
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @option. 1 -> @phase.
- ?? @phase <= 8 [
+ ?? @phase <= 9 [
   "make" -> @literal. ? @phase == 2 [ "read" -> @literal. ] ? @phase == 3 [ "verify" -> @literal. ] ? @phase == 4 [ "raw" -> @literal. ] ? @phase == 5 [ "corners" -> @literal. ] ? @phase == 6 [ "cellmap" -> @literal. ]
-  ? @phase == 7 [ "point" -> @literal. ] ? @phase == 8 [ "rgba" -> @literal. ]
+  ? @phase == 7 [ "point" -> @literal. ] ? @phase == 8 [ "rgba" -> @literal. ] ? @phase == 9 [ "flatten" -> @literal. ]
   0 -> @i. 1 -> @same.
   ?? :load8[@literal+@i]*@same [
    ? :load8[@option+@i] != :load8[@literal+@i] [ 0 -> @same. ] ~ [ @i+1 -> @i. ]
@@ -71,9 +72,22 @@
   4 -> @n. :argument[4] -> @scratch. :load8[@scratch] -> @c.
   ? (@c < 49)+(@c > 56)+(:load8[@scratch+1] != 0) [ 64 -> @error. ] ~ [ @c-48 -> @cell_scale. ]
  ]
- ? @mode == 7 [ 4 -> @n. ]
+ ? (@mode == 7)+(@mode == 9) [ 4 -> @n. ]
  ? (@mode == 0)+(:argcount[] != @n) [ 64 -> @error. ]
  :argument[2] -> @source. ? (@n >= 3)*(@mode != 7) [ :argument[3] -> @destination. ]
+]
+? (@mode == 9)*(@error == 0) [
+ # The matte is precisely six hexadecimal digits in display order R, G, B.
+ :argument[4] -> @literal. 0 -> @i.
+ ?? (@i < 6)*(@error == 0) [
+  :load8[@literal+@i] -> @c. 16 -> @value.
+  ? (@c >= 48)*(@c <= 57) [ @c-48 -> @value. ]
+  ? (@c >= 65)*(@c <= 70) [ @c-55 -> @value. ]
+  ? (@c >= 97)*(@c <= 102) [ @c-87 -> @value. ]
+  ? @value == 16 [ 64 -> @error. ] ~ [ @background*16+@value -> @background. ]
+  @i+1 -> @i.
+ ]
+ ? @error == 0 [ ? :load8[@literal+6] != 0 [ 64 -> @error. ] ]
 ]
 ? (@mode == 7)*(@error == 0) [
  3 -> @phase.
@@ -223,26 +237,7 @@
  ]
 ]
 
-? (@error == 0)*((@mode == 1)+(@mode == 6)) [
-  1 -> @mode.
-  2166136261 -> @hash. 0 -> @i.
-  ?? @i < @pixels*3 [ :bitand[:bitxor[@hash|:load8[@raster+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i. ]
-  0 -> @i. 64 -> @bytes.
-  ?? @i < @pixels [
-   :load8[@raster+@i*3] -> @red. :load8[@raster+@i*3+1] -> @green. :load8[@raster+@i*3+2] -> @blue.
-   1 -> @run. 1 -> @same.
-   ?? (@run < 255)*(@i+@run < @pixels)*@same [
-    @raster+(@i+@run)*3 -> @position.
-    ? (:load8[@position] == @red)*(:load8[@position+1] == @green)*(:load8[@position+2] == @blue) [ @run+1 -> @run. ] ~ [ 0 -> @same. ]
-   ]
-   !store8[@output+@bytes|@run]. !store8[@output+@bytes+1|@red]. !store8[@output+@bytes+2|@green]. !store8[@output+@bytes+3|@blue].
-   @bytes+4 -> @bytes. @i+@run -> @i.
-  ]
-  "ZPIX0001" -> @literal. 0 -> @i. ?? @i < 8 [ !store8[@output+@i|:load8[@literal+@i]]. @i+1 -> @i. ]
-  !store32[@output+8|@width]. !store32[@output+12|@height]. !store32[@output+16|3]. !store32[@output+20|1].
-  !store64[@output+24|@pixels]. !store64[@output+32|@bytes-64]. !store32[@output+40|@hash]. !store32[@output+44|0].
-  !store64[@output+48|@bytes]. !store64[@output+56|0].
-]
+? @mode == 6 [ 1 -> @mode. ]
 
 # Dispatch RGBA to its own versioned decoder. Preserve the stable RGB decoder
 # shared with the picture regression program and disk recording tools.
@@ -322,6 +317,49 @@
  ]
  ? (@error == 0)*((@count != @pixels)+(@hash != :load32[@input+40])) [ 65 -> @error. ]
 ]
+# Flatten the validated raster before the shared RGB encoder. The input buffer
+# is free after validation and holds the new runs, disjoint from source pixels.
+? (@mode == 9)*(@error == 0) [
+ @output+64 -> @raster.
+ ? @channels == 4 [
+  0 -> @i.
+  ?? @i < @pixels [
+   :load8[@raster+@i*4+3] -> @alpha. 0 -> @j.
+   ?? @j < 3 [
+    :load8[@raster+@i*4+@j] -> @c.
+    :bitand[:shr[@background|(2-@j)*8]|255] -> @value.
+    # Nearest integer to (source*alpha + matte*(255-alpha))/255. Adding
+    # 128 then folding the high byte yields the exact rounded quotient.
+    @c*@alpha+@value*(255-@alpha)+128 -> @value.
+    !store8[@raster+@i*3+@j|:shr[@value+:shr[@value|8]|8]].
+    @j+1 -> @j.
+   ]
+   @i+1 -> @i.
+  ]
+ ]
+ @input -> @output. 3 -> @channels. 1 -> @mode.
+]
+
+? (@error == 0)*(@mode == 1) [
+  2166136261 -> @hash. 0 -> @i.
+  ?? @i < @pixels*3 [ :bitand[:bitxor[@hash|:load8[@raster+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i. ]
+  0 -> @i. 64 -> @bytes.
+  ?? @i < @pixels [
+   :load8[@raster+@i*3] -> @red. :load8[@raster+@i*3+1] -> @green. :load8[@raster+@i*3+2] -> @blue.
+   1 -> @run. 1 -> @same.
+   ?? (@run < 255)*(@i+@run < @pixels)*@same [
+    @raster+(@i+@run)*3 -> @position.
+    ? (:load8[@position] == @red)*(:load8[@position+1] == @green)*(:load8[@position+2] == @blue) [ @run+1 -> @run. ] ~ [ 0 -> @same. ]
+   ]
+   !store8[@output+@bytes|@run]. !store8[@output+@bytes+1|@red]. !store8[@output+@bytes+2|@green]. !store8[@output+@bytes+3|@blue].
+   @bytes+4 -> @bytes. @i+@run -> @i.
+  ]
+  "ZPIX0001" -> @literal. 0 -> @i. ?? @i < 8 [ !store8[@output+@i|:load8[@literal+@i]]. @i+1 -> @i. ]
+  !store32[@output+8|@width]. !store32[@output+12|@height]. !store32[@output+16|3]. !store32[@output+20|1].
+  !store64[@output+24|@pixels]. !store64[@output+32|@bytes-64]. !store32[@output+40|@hash]. !store32[@output+44|0].
+  !store64[@output+48|@bytes]. !store64[@output+56|0].
+]
+
 ? (@mode != 1)*(@error == 0) [
  ? @error == 0 [
   @output+64 -> @output. @pixels*3 -> @bytes.

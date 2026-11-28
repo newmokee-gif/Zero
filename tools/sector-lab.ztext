@@ -1,7 +1,7 @@
-ZTEXT00100000e12fd6dff2e0000000
+ZTEXT001000018e8e90f05c30000000
 Zero Sector Lab
 
-Plan a teaching disk in sectors, print its numbered regions, or check a learner's reconstructed boundaries. Supply an ordinary image file and a ZBLOCKS1 plan. Every command opens its inputs read-only. The image supplies its actual byte length. The region descriptions come from the plan.
+Plan a teaching disk in sectors, print its numbered regions, or check a learner's reconstructed boundaries. Supply an ordinary image file and a ZBLOCKS1 or ZBLOCKS2 plan. All input files open read-only. capture can publish a separate, new image after full readback. The image supplies its actual byte length. The region descriptions come from the plan.
 
 Try the supplied River lesson from the source root, using zero-sector-lab on Linux or zero-sector-lab.exe in a Windows command prompt.
 
@@ -25,3 +25,24 @@ For example, the first three lines of the River plan are
   control front 2
 
 The included image is a deterministic original test fixture. Compile tools/lessons/river-image.zero with the Zero host compiler to reproduce its bytes on standard output. Its SHA256 is dd745ef7b13e3827b642101ddaca7936e91395d6fddae8cf431172870c22094b. The utility measures the image and computes proposed teaching regions. It leaves existing partition tables and image contents intact.
+
+Reserving aligned takes on the recording bench
+
+Use ZBLOCKS2 and write audio BANK SECTORS_PER_TAKE TAKE_COUNT. Both numbers are positive and their product must fit the observed, complete sectors. Every take has the same size and follows the previous take without any gap. The byte offset of the bank must be a multiple of SECTORS_PER_TAKE times 512. If a preceding region ends between alignment boundaries, add a named gap before the bank. For example, after a two-sector directory, a one-sector gap aligns a three-sector take. The first displayed sector of that bank is 4, at byte offset 1536.
+
+The supplied reeds.zblocks uses the original River image. Four three-sector takes belong to reeds, followed by four five-sector takes in drum. The cue occupies the last two sectors. In the source tree run
+
+  zero-sector-lab print tools/lessons/river.zfixture tools/lessons/reeds.zblocks
+  zero-sector-lab take tools/lessons/river.zfixture tools/lessons/reeds.zblocks reeds 2
+
+The second reeds take uses inclusive sectors 7 through 9. take resolves any numbered slot directly, including when the final sector is 4294967295. view, print, lesson and check also understand these bank rows. The old ZBLOCKS1 layout retains its three ordinary region kinds. The file reeds.zsheet contains the numbered print output for the original image. At the Zero OS terminal, read B:|reeds.zsheet or print B:|reeds.zsheet when this file is on B.
+
+To run the two-take exercise, build verification/sector-audio-check.zero with the original Zero compiler for the host in use. It provides two signed little-endian 16-bit mono sample streams. At 16000 frames per second the 768-frame square waves last 48 ms each, with fundamental frequencies of 500 Hz and 1000 Hz. Use the host shell to put the original sample bytes in new files. On Windows use cmd.exe.
+
+  sector-audio-check low > take-low
+  sector-audio-check high > take-high
+  zero-sector-lab capture tools/lessons/river.zfixture tools/lessons/reeds.zblocks reeds 1 take-low first.zfixture
+  zero-sector-lab capture first.zfixture tools/lessons/reeds.zblocks reeds 2 take-high second.zfixture
+  sector-audio-check check tools/lessons/river.zfixture first.zfixture second.zfixture
+
+Each raw payload must fill one entire reserved take. Capture copies teaching images up to 64 MiB, preserving control areas, other takes and trailing bytes. It verifies the staged copy byte by byte and publishes to a fresh destination. An occupied destination returns exit status 73, and invalid input returns 65. Supply a fresh name for each output, including when retrying after success. Geometry and single-slot lookup retain the original larger limit; capture operates on bench-supplied samples.

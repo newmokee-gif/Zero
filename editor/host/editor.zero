@@ -69,6 +69,7 @@
 :hostalloc[4194304] -> @pixels.
 :hostalloc[262144] -> @wire.
 ? (@e == 0) + (@pixels == 0) + (@wire == 0) [ !exit[1]. ]
+!store64[@e+900000|0].
 @e + 620000 -> @inspection. !store64[@inspection | 0]. !store64[@inspection + 8 | 0].
 # Column view state between the inspection cell mask and delimiter stack.
 # +8128 follows the caret, +8136 stores its visual column, +8144..8149
@@ -728,6 +729,19 @@
  ] !store64[@board + 160 | 0]. 1 -> @dirty.
 ]
 # Portable editor commands. Key values 1..12 are navigation; printable bytes insert.
+? :load64[@e+900000]*(@mode == 0) [
+ ? (@event == 2)*(@mousex >= 840)*(@mousex < 1020)*(@mousey >= 72)*(@mousey < 108) [ 1003 -> @key. 0 -> @event. ]
+ ? (@event == 2)*(@mousex >= 1020)*(@mousex < 1260)*(@mousey >= 72)*(@mousey < 108) [ 1020 -> @key. 0 -> @event. ]
+ ? @key == 1020 [
+  :load64[@e+900104] -> @j. 0 -> @i.
+  ?? @j < :load64[@e+900008] [ !store8[@text+@i|:load8[@e+901000+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+  !store8[@text+@i|0]. @i -> @length. 0 -> @caret. 0 -> @top. 0 -> @changed.
+  !store64[@e+900016|0]. !store64[@e+900024|0]. 1 -> @dirty. 0 -> @key. "Original example restored." -> @status.
+ ]
+ ? @key == 1002 [ 0 -> @key. 1 -> @dirty. "The lesson is read-only. Reset restores its example." -> @status. ]
+ ? @key == 1010 [ 0 -> @key. ]
+ ? (@event == 2)*(@mousex >= 660) [ 0 -> @event. ]
+]
 ? @key != 0 [
  1 -> @dirty.
  ? @key == 1004 [
@@ -876,7 +890,7 @@
      :load8[@text + @i] -> @c.
      ? @c == 10 [ ? 102 + @row * 18 + 18 > @mousey [ 0 -> @a. ] ~ [ @row + 1 -> @row. 0 -> @col. @i + 1 -> @i. ] ] ~ [
       @col + 1 -> @col. ? @c == 9 [ @col + 3 -> @col. ]
-      ? @col >= 98 [ @row + 1 -> @row. 0 -> @col. ] @i + 1 -> @i.
+      ? @col >= 98-50*:load64[@e+900000] [ @row + 1 -> @row. 0 -> @col. ] @i + 1 -> @i.
      ]
     ]
    ]
@@ -928,6 +942,57 @@
   ]
  ]
  ? @a == 0 [
+# Input is an already read, stable-size, closed file at e+196608, n bytes.
+# A lesson owns an immutable page and an editable working copy. Validate
+# the complete Ztext header, LF-only help body and grammar before opening.
+!store64[@e+900056|0].
+? @n >= 52 [
+ "Ezero Studio lesson\n" -> @d. 0 -> @i.
+ ?? (@i < 20)*(:load8[@e+196640+@i] == :load8[@d+@i]) [ @i+1 -> @i. ]
+ ? @i == 20 [
+  1 -> @a. "Invalid Ezero lesson page. Check its header, checksum and example." -> @status.
+  @e+196608 -> @d. 1 -> @k. 0 -> @i. 0 -> @j.
+  ? (:load64[@d] != 0x313030545845545a)*(:load64[@d] != 0x323030545845545a) [ 0 -> @k. ]
+  ? (@n > 2048)+(:load8[@d+31] != 10) [ 0 -> @k. ]
+  ?? (@i < 23)*@k [
+   :load8[@d+8+@i] -> @c.
+   ? (@c >= 48)*(@c <= 57) [ @c-48 -> @c. ] ~ [
+    ? (@c >= 97)*(@c <= 102) [ @c-87 -> @c. ] ~ [ 0 -> @k. ]
+   ]
+   @j*16+@c -> @j. @i+1 -> @i.
+   ? @i == 8 [ ? @j != @n-32 [ 0 -> @k. ] 0 -> @j. ]
+   ? @i == 16 [ !store64[@e+900064|@j]. 0 -> @j. ]
+  ]
+  @j -> @row. 2166136261 -> @j. 0 -> @col. 32 -> @i.
+  ?? (@i < @n)*@k [
+   :load8[@d+@i] -> @c.
+   ? ((@c < 32)*(@c != 10))+(@c > 126) [ 0 -> @k. ]
+   ? @c == 10 [ @col+1 -> @col. ]
+   :bitand[:bitxor[@j|@c]*16777619|4294967295] -> @j. @i+1 -> @i.
+  ]
+  ? :load8[@d+@n-1] != 10 [ @col+1 -> @col. ]
+  ? (:load64[@d] == 0x313030545845545a)*(@row != 0) [ 0 -> @k. ]
+  ? (:load64[@d] == 0x323030545845545a)*(@row != @col) [ 0 -> @k. ]
+  ? @j != :load64[@e+900064] [ 0 -> @k. ]
+  # Locate two short display lines and a literal Example boundary.
+  52 -> @j. 0 -> @row.
+  ?? (@row < 2)*@k [
+   @j -> @col. ?? (@j < @n)*(:load8[@d+@j] != 10) [ @j+1 -> @j. ]
+   ? (@j == @col)+(@j >= @n)+(@j-@col > 96) [ 0 -> @k. ]
+   !store64[@e+900200+@row*16|@col]. !store64[@e+900208+@row*16|@j-@col].
+   @j+1 -> @j. @row+1 -> @row.
+  ]
+  ? @k [
+   ? @j+8 >= @n [ 0 -> @k. ] ~ [
+    ? :load64[@d+@j] != 0x0a656c706d617845 [ 0 -> @k. ]
+    @j+8 -> @j. ? @n-@j > 400 [ 0 -> @k. ]
+   ]
+  ]
+  ? @k [ 0 -> @a. 1 -> @k. !store64[@e+900056|1]. !store64[@e+900232|@j]. ]
+ ]
+]
+ ]
+ ? @a == 0 [
   0 -> @i. 0 -> @j. 0 -> @d.
   ?? @i < @n [
    :load8[@e + 196608 + @i] -> @c. @i + 1 -> @i.
@@ -940,12 +1005,25 @@
   0 -> @i. ?? @i <= @plen [ !store8[@path + @i | :load8[@prompt + @i]]. @i + 1 -> @i. ]
   "Opened. F5 builds the buffer with the original Zero compiler." -> @status.
   ? @d [ "Opened. CRLF/CR converted to LF in the buffer; disk is unchanged." -> @status. ]
+!store64[@e+900000|:load64[@e+900056]].
+? :load64[@e+900000] [
+ 72 -> @i. ?? @i <= 104 [ !store64[@e+900000+@i|:load64[@e+900128+@i]]. @i+8 -> @i. ]
+ 0 -> @i. ?? @i < @n [ !store8[@e+901000+@i|:load8[@e+196608+@i]]. @i+1 -> @i. ]
+ !store8[@e+901000+@n|0]. !store64[@e+900008|@n].
+ :load64[@e+900104] -> @j. 0 -> @i.
+ ?? @j < @n [ !store8[@text+@i|:load8[@e+901000+@j]]. @j+1 -> @j. @i+1 -> @i. ]
+ !store8[@text+@i|0]. @i -> @length. 0 -> @caret. 0 -> @top.
+ 0 -> @columnView. !store64[@e+900016|0]. !store64[@e+900024|0].
+ "Edit the example. Click Run or press F5." -> @status.
+]
+
  ]
  0 -> @phase. 1 -> @dirty.
 ]
 ? @phase == 2 [
  0 -> @a. 0 -> @n. -1 -> @fd. @e + 1536 -> @b.
  !store64[@e + 416 | 0]. !store64[@e + 424 | 0].
+ ? :load64[@e+900000] [ 1 -> @a. "The help page is read-only." -> @status. ]
  ? (@plen == 0) + (@plen > 500) + (@length > 65535) [ "Save path or source exceeds its limit; nothing was saved." -> @status. 1 -> @a. ]
  ? @a == 0 [
   0 -> @i. ?? @i < @plen [ !store8[@b + @i | :load8[@prompt + @i]]. @i + 1 -> @i. ]
@@ -1071,7 +1149,7 @@
  # This older build publisher still uses MoveFileExA. Refuse a UTF-8 path
  # before creating output rather than allowing ANSI decoding to select a
  # different existing file. Native compiler CLI supports Unicode paths.
- ? (@platform == 2) * (@a == 0) [
+ ? (@platform == 2) * (@a == 0) * (:load64[@e+900000] == 0) [
   0 -> @i.
   ?? (:load8[@path + @i] != 0) * (@a == 0) [
    ? :load8[@path + @i] > 127 [ 1 -> @a. "Windows F5 needs an ASCII path. Use the compiler CLI for Unicode paths." -> @status. ]
@@ -1094,6 +1172,7 @@
    ?? @j < 6 [ ? :load8[@path + @i - 6 + @j] != :load8[@b + @j] [ 0 -> @c. ] @j + 1 -> @j. ]
    ? @c [ !store64[@e + 352 | 1]. !store64[@e + 368 | 1]. ]
   ]
+  ? :load64[@e+900000] [ !store64[@e+352|1]. !store64[@e+368|1]. !store64[@e+900024|0]. !store64[@e+900016|0]. ]
   0 -> @i. ?? @i < @length [ !store8[@work + 4096 + @i | :load8[@text + @i]]. @i + 1 -> @i. ]
  ]
  ?? (@a == 0) * (:load64[@e + 368] <= 5) [
@@ -1136,7 +1215,7 @@
      ]
      ? @k == 5 [
       !store64[@work + 40 | @work + 1048576]. !store64[@work + 48 | 524288]. !store64[@work + 64 | 2].
-      "--host" -> @target. ? @platform == 2 [ "--windows" -> @target. ] !store64[@work + 80 | @target].
+      "--host" -> @target. ? @platform == 2 [ "--windows" -> @target. ] ? :load64[@e+900000] [ "--app64" -> @target. ] !store64[@work + 80 | @target].
       ? :load64[@e + 352] [ !store64[@work + 16 | @work + 589824]. !store64[@work + 24 | :load64[@e + 392]]. ]
      ]
      !store64[@work + 168 | @work + 2097152]. !store64[@work + 176 | 6291456].
@@ -1151,6 +1230,22 @@
        ]
       ]
       ? @a == 0 [
+       ? (@k == 1)*:load64[@e+900000] [
+# Read the original frontend's checked bytecode. The tutorial admits up to
+# 128 straight-line scalar instructions. The normal file compiler is broader.
+@work+270336 -> @b. 0 -> @j.
+? (@n < 96)+(:load64[@b] != 0x31564d4f52455a45)+(:load64[@b+8] != @n)+(:load64[@b+24] != 1) [ 1 -> @j. ]
+? @j == 0 [
+ :load64[@b+16] -> @k. ? (@k == 0)+(@k > 128)+(96+@k*32 > @n) [ 1 -> @j. ]
+ 0 -> @i. ?? (@i < @k)*(@j == 0) [
+  :load64[@b+96+@i*32] -> @d.
+  ? ((@d <= 4)+((@d >= 7)*(@d <= 15))+(@d == 18)+(@d == 19)+(@d == 20)+((@d >= 46)*(@d <= 49))) == 0 [ 1 -> @j. ]
+  @i+1 -> @i.
+ ]
+]
+? @j [ 1 -> @a. "Use scalar expressions, bindings and show in this example." -> @status. ]
+1 -> @k.
+ ]
        ? @k == 1 [ !store64[@e + 376 | @n]. ]
        ? @k == 2 [ !store64[@e + 384 | @n]. ]
        ? @k == 5 [ @n -> @compilebytes. ? @n == 0 [ 1 -> @a. "Compiler produced no executable." -> @status. ] ]
@@ -1161,7 +1256,36 @@
   ]
   ? @a == 0 [ !store64[@history + 40 | @k]. ] !store64[@e + 368 | @k + 1].
  ]
- ? @a == 0 [
+ ? :load64[@e+900000] [
+  ? @a == 0 [
+# Execute the original compiler's own APP in the same protected workspace.
+@work+1048576 -> @b.
+? (@compilebytes <= 64)+(@compilebytes > 524288)+(:load64[@b] != 0x315050414f52455a)+(:load64[@b+8] != 64)+(:load64[@b+16] != @compilebytes)+(:load64[@b+24] != 64)+(:load64[@b+32] != 4198400)+(:load64[@b+40] != 1)+(:load64[@b+48] != 0)+(:load64[@b+56] != 0) [ 1 -> @a. "Invalid compiled example." -> @status. ]
+? @a == 0 [
+ ? :hostprotect[@code|1048576|0] != 0 [ 1 -> @a. ] ~ [
+  0 -> @i. ?? @i < @compilebytes [ !store8[@code+@i|:load8[@b+@i]]. @i+1 -> @i. ]
+  ? :hostprotect[@code|1048576|1] != 0 [ 1 -> @a. ]
+ ]
+]
+? @a == 0 [
+ 0 -> @i. ?? @i < 192 [ !store64[@work+@i|0]. @i+8 -> @i. ]
+ !store64[@work|1]. !store64[@work+8|@work+8388608]. !store64[@work+16|@work+4096].
+ !store64[@work+40|@work+1572864]. !store64[@work+48|4096].
+ !store64[@work+168|@work+2097152]. !store64[@work+176|6291456].
+ :call[@code+64|@work|0|0|0|0] -> @c. :load64[@work+56] -> @n.
+ ? (@n > 4096)+(@c != :load64[@work+88]) [ 1 -> @a. "Invalid example output." -> @status. ] ~ [
+  0 -> @i. ?? @i < @n [ !store8[@e+905000+@i|:load8[@work+1572864+@i]]. @i+1 -> @i. ]
+  !store8[@e+905000+@n|0]. !store64[@e+900016|@n]. !store64[@e+900024|1].
+  "Example finished." -> @status.
+  ? @c [ 1 -> @a. "Example reported an error. See Result." -> @status. ]
+ ]
+]
+  ]
+  ? @a*(:load64[@e+900024] == 0) [
+   0 -> @i. ?? (:load8[@status+@i] != 0)*(@i < 255) [ !store8[@e+905000+@i|:load8[@status+@i]]. @i+1 -> @i. ] !store8[@e+905000+@i|0]. !store64[@e+900016|@i]. !store64[@e+900024|1].
+  ]
+ ]
+ ? (@a == 0)*(:load64[@e+900000] == 0) [
   !store64[@history + 32 | 6]. @e + 300000 -> @b. 0 -> @i. ?? :load8[@path + @i] [ !store8[@b + @i | :load8[@path + @i]]. @i + 1 -> @i. ]
   ".zrun" -> @d. ? @platform == 2 [ ".zrun.exe" -> @d. ] 0 -> @j. ?? :load8[@d + @j] [ !store8[@b + @i | :load8[@d + @j]]. @i + 1 -> @i. @j + 1 -> @j. ] !store8[@b + @i | 0].
   # Create an executable temporary sibling, then atomically publish a successful
@@ -1318,7 +1442,7 @@
 @top -> @i. 0 -> @row. 0 -> @col.
 ?? @i < @caret [
  :load8[@text + @i] -> @c.
- ? @c == 10 [ @row + 1 -> @row. 0 -> @col. ] ~ [ @col + 1 -> @col. ? @c == 9 [ @col + 3 -> @col. ] ? @col >= 98 [ @row + 1 -> @row. 0 -> @col. ] ]
+ ? @c == 10 [ @row + 1 -> @row. 0 -> @col. ] ~ [ @col + 1 -> @col. ? @c == 9 [ @col + 3 -> @col. ] ? @col >= 98-50*:load64[@e+900000] [ @row + 1 -> @row. 0 -> @col. ] ]
  @i + 1 -> @i.
 ]
 ? @row >= 34 [
@@ -1349,7 +1473,7 @@
      @col + 1 -> @col.
     ]
    ]
-   ? @col >= 104 [ @row + 1 -> @row. 6 -> @col. ]
+   ? @col >= 104-50*:load64[@e+900000] [ @row + 1 -> @row. 6 -> @col. ]
   ]
  ]
  @i + 1 -> @i.
@@ -1434,6 +1558,7 @@
   ? @columnView [ "F8 WRAP   Ctrl+Left/Right PAN   F9 COLUMN SWAP   F10 COLUMN CARETS   Ctrl+Z UNDO   Ctrl+S SAVE" -> @a. ]
   ? :load64[@board] == 1 [ "F9 NEW FRAME   Drag to choose columns   Drag a frame to exchange    Esc EXIT   Ctrl+Z UNDO" -> @a. ]
   ? :load64[@board] == 2 [ "F10 CLEAR CARETS   Drag vertically to add carets   Enter VALUES   Esc EXIT   Ctrl+Z UNDO" -> @a. ]
+  ? :load64[@e+900000] [ "F5 RUN    Click Reset for the original example    Ctrl+O OPEN    Ctrl+Q QUIT" -> @a. ]
   ? @mode != 0 [ @prompt -> @a. ]
  ]
  ? @k == 4 [
@@ -1485,6 +1610,43 @@
   0 -> @n. ?? @a >= @d [ @a - @d -> @a. @n + 1 -> @n. ] !store8[@render + @j + @i | @n + 48].
   ? @i == 0 [ 1000 -> @d. ] ? @i == 1 [ 100 -> @d. ] ? @i == 2 [ 10 -> @d. ] ? @i == 3 [ 1 -> @d. ] @i + 1 -> @i.
  ] @k + 1 -> @k.
+]
+
+? :load64[@e+900000]*(@mode == 0)*(:load64[@history+16] == 0) [
+ 4 -> @row. ?? @row < 40 [
+  55 -> @col. ?? @col < 106 [ !store8[@render+@row*106+@col|32]. !store8[@inspection+256+@row*106+@col|0]. @col+1 -> @col. ]
+  !store8[@render+@row*106+55|124]. @row+1 -> @row.
+ ]
+ 4 -> @row. ?? @row <= 5 [
+  1 -> @col. ?? @col < 55 [ !store8[@render+@row*106+@col|32]. @col+1 -> @col. ] @row+1 -> @row.
+ ]
+ 0 -> @k. ?? @k < 7 [
+  "WORKING EXAMPLE" -> @d. 4 -> @row. 6 -> @col. 999 -> @n.
+  ? @k == 1 [ "[ Run / F5 ]" -> @d. 70 -> @col. ]
+  ? @k == 2 [ "[ Reset ]" -> @d. 87 -> @col. ]
+  ? @k == 3 [ "HELP PAGE" -> @d. 6 -> @row. 58 -> @col. ]
+  ? @k == 4 [ @e+901000+:load64[@e+900072] -> @d. :load64[@e+900080] -> @n. 8 -> @row. 58 -> @col. ]
+  ? @k == 5 [ @e+901000+:load64[@e+900088] -> @d. :load64[@e+900096] -> @n. 10 -> @row. 58 -> @col. ]
+  ? @k == 6 [ "ORIGINAL EXAMPLE" -> @d. 15 -> @row. 58 -> @col. ]
+  0 -> @i. ?? (:load8[@d+@i] != 0)*(@i < @n)*(@row < 15+(@k == 6)) [
+   !store8[@render+@row*106+@col|:load8[@d+@i]].
+   ? (@k == 0)+(@k == 3)+(@k == 6) [ !store8[@inspection+256+@row*106+@col|1]. ]
+   @i+1 -> @i. @col+1 -> @col. ? @col > 102 [ 58 -> @col. @row+1 -> @row. ]
+  ]
+  @k+1 -> @k.
+ ]
+ 0 -> @k. ?? @k < 3 [
+  @e+901000+:load64[@e+900104] -> @d. 17 -> @row. 22 -> @a. 56 -> @x.
+  ? @k == 1 [ "RESULT" -> @d. 23 -> @row. 24 -> @a. ]
+  ? @k == 2 [ "Click Run or press F5." -> @d. 25 -> @row. 39 -> @a. ? :load64[@e+900024] [ @e+905000 -> @d. ] ]
+  58 -> @col. 0 -> @i. ?? (:load8[@d+@i] != 0)*(@row < @a) [
+   :load8[@d+@i] -> @c.
+   ? @c == 10 [ 58 -> @col. @row+1 -> @row. ] ~ [
+    ? @c != 13 [ ? (@c < 32)+(@c > 126) [ 63 -> @c. ] !store8[@render+@row*106+@col|@c]. ? @k == 1 [ !store8[@inspection+256+@row*106+@col|1]. ] @col+1 -> @col. ? @col > 102 [ 58 -> @col. @row+1 -> @row. ] ]
+   ] @i+1 -> @i.
+  ]
+  @k+1 -> @k.
+ ]
 ]
 # Write the panel into Studio's ordinary glyph grid. Metadata and paths are
 # copied at F5 completion, so selecting an older event never consults the

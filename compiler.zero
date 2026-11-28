@@ -92,7 +92,8 @@
 "put exit store8 store16 store32 store64 out8 out16 halt disable load8 load16 load32 load64 in8 in16 reserve arg0 arg1 call enter read write call7 enable bios biosreset bioscheck biosmode biosput cpuid lgdt cr0 cr3 cr4 rdmsr wrmsr longjump protectedjump var if else while fork switch vbe far16 pread pwrite bitxor bitand shr memmap fsync in32 out32 biosmove host argcount argument fileopen fileread filewrite filesize fileclose filedelete makedir dirempty filemove hostalloc hostprotect hostfree program filesync hostwait create del readfile save writefile watch search go disks hostsyscall hostlibrary hostsymbol hostcall12 " -> @names.
 ? (@mode == 4) + (@mode == 5) + (@mode == 9) [ 1 -> @arch. ]
 ? @mode == 6 [ 2 -> @arch. ]
-# Raw and hosted outputs share the bounded 640 KiB emission area.
+# Every target retains its original emission window. Raw kernels can also
+# use the unoccupied end of the token arena after lexing finishes.
 655360 -> @limit.
 ? @arch == 2 [ 16384 -> @limit. ]
 0 -> @i.
@@ -1430,6 +1431,16 @@
  ]
 ]
 !store32[@tokens + @count * 12 | 0]. !store64[@tokens + @count * 12 + 4 | 0].
+# Kernel outputs end sixteen bytes before the parser stack. Reserve every
+# live 12-byte token, including EOF, before using the unused token capacity.
+# Dense input retains the full original 640 KiB window; sparse input can
+# produce a raw kernel up to 896 KiB without changing the 4 MiB guest arena.
+? (@mode == 2)+(@mode == 4) [
+ @tokens+(@count+1)*12 -> @x.
+ :shr[@x+15|4]*16 -> @output.
+ ? @output < @stack-917520 [ @stack-917520 -> @output. ]
+ @stack-16-@output -> @limit.
+]
 # Action frames contain operation, first operand and second operand (24 bytes).
 @tokens -> @ti. 0 -> @out. 0 -> @vars. 0 -> @ed. 0 -> @bd.
 ? @mode == 7 [

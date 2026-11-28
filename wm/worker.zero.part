@@ -2,11 +2,14 @@
 # Only this worker owns framebuffer/VGA output while the window pool exists.
 # The renderer owns its own 64 KiB arena. Publish its cursor backing once.
 !store64[@console+2656|:reserve[6144]].
-!store64[@console+2888|:reserve[12288]].
+!store64[@console+2888|:reserve[12288]]. !store64[:load64[@console+2888]+11048|0].
+# bank_b is private to the window worker. Up to 10x4 physical pixels of
+# the terminal underline are retained independently of the mouse save area.
+:reserve[224] -> @bank_b. !store64[@console+2936|@bank_b]. !store64[@bank_b+24|0].
 -1 -> @status. -1 -> @timeout. -1 -> @line. !store64[@console + 2384 | 2].
 ?? 1 [
  # INCLUDE MOUSE restore.zero.part
- 0 -> @valid. 0 -> @done.
+ 0 -> @valid. 0 -> @done. 0 -> @bank_a.
  :load64[@console + 2048] -> @validate_ptr.
  :load64[@console + 2056] -> @validate_good.
  :load64[@console + 2088] -> @current.
@@ -36,6 +39,7 @@
  # Returning from a fullscreen editor dialog also changes the tile geometry.
  0 -> @state. ? @line!=@io_ok [ 1 -> @state. ]
  ? (@current != @status) + (@fs_ready != @timeout) + (:load64[@console + 328] == 0) [ 1 -> @state. ]
+ ? @state [ !store64[@bank_b+24|0]. !store64[@bank_b+48|0]. ]
  ? (@validate_ptr != 0) * (@validate_good > 0) [
   :load64[@console + 8] -> @file. :load64[@console + 16] -> @wanted.
   :load64[@console + 24] -> @name. :load64[@console + 32] -> @slot.
@@ -64,6 +68,17 @@
    # Existing terminals can precede a workset by any number of slots.
    # Anchor the master tile to its first live slot and exclude other sets.
    @active_bank-(@disk_select+1-@listing) -> @good_a. 3 -> @good_b.
+  ]
+  # Two comparison terminals share a real two-column tile at any live
+  # ordinal. Closing either one immediately restores ordinary tiling.
+  ? (@listing == 0)*(@validate_ptr != 0)*(@disk_select < @validate_good) [
+   @validate_ptr+@disk_select*8192 -> @c0. :load64[@c0+864] -> @i.
+   ? (@i > 0)*(@i < @validate_good)*(@disk_select+1 >= @i)*(@disk_select <= @i) [
+    @validate_ptr+(@i-1)*8192 -> @c1.
+    ? (:load64[@c1] == 1)*(:load64[@c1+8192] == 1)*(:load64[@c1+864] == @i)*(:load64[@c1+9056] == @i) [
+     @active_bank-(@disk_select+1-@i) -> @good_a. 2 -> @good_b.
+    ]
+   ]
   ]
   ? :load64[@console] == 2 [
    ? @state [
@@ -189,7 +204,7 @@
     ? :load64[@console] == 1 [ ? @sector_index == @disk_select [ 1 -> @equal. ] ]
     ? :load64[@console] == 2 [
      ? :load64[@console + 2080] == 0 [
-      ? (@word_index >= @good_a) * (@word_index < @good_a + 3) [ 1 -> @equal. ]
+      ? (@word_index >= @good_a) * (@word_index < @good_a + @good_b) [ 1 -> @equal. ]
      ] ~ [
       ? (@word_index + 1 >= @active_bank) * (@word_index <= @active_bank + 1) [ 1 -> @equal. ]
      ]
@@ -199,7 +214,7 @@
      0 -> @equal. ? @sector_index == :load64[@console + 2424] [ 1 -> @equal. ]
     ]
     :load64[@pointer + 64] -> @validate_return.
-    ? @equal * ((@state != 0) + (@validate_return != :load64[@pointer + 72]) + ((@pointer!=@disk_ready)*(@sector_index == @disk_select) * :load64[@console + 2376] * (@io_ok == 0))) [
+    ? @equal * ((@state != 0) + (@validate_return != :load64[@pointer + 72]) + ((:load64[@console]==1)*(@pointer!=@disk_ready)*(@sector_index == @disk_select) * :load64[@console + 2376] * (@io_ok == 0))) [
      # Compute the readable grid with the same layout at the largest supported
      # scale, then compute its actual rendering geometry. A waiting page
      # therefore fits even if F11 changes the scale before the next key.
@@ -326,7 +341,20 @@
       ]
       ? :load64[@work+40]*(@i<@line_length) [ !store8[@console+3072+@i|42]. ]
      ]
-     ? (@pointer!=@disk_ready)*(@sector_index == @disk_select) * (@ignore_lf < @line_length) * :load64[@console + 2368] * (@io_ok == 0) [
+     ? (@sector_index==@disk_select)*(:load64[@console]==2) [
+      !store64[@bank_b+24|0]. !store64[@bank_b+48|0].
+      ? (@pointer!=@disk_ready)*(@io_ok==0)*(@ignore_lf<@line_length) [
+       # A focused framebuffer terminal is never the cropped neighbouring tile.
+       16+@ignore_lf*8 -> @i. @io_buffer+62+@arguments*16 -> @j.
+       ? (@i>=@io_return)*(@i+5<=@io_count-8)*(@io_lba+@i-@io_return+5<=@wanted)*(@j+2<=@name) [
+        !store64[@bank_b+8|(@io_lba+@i-@io_return)*@command_status]. !store64[@bank_b+16|@j*@command_status].
+        !store64[@bank_b+24|5*@command_status]. !store64[@bank_b+32|2*@command_status].
+        0xdce3ef -> @c0. ? @free_file==0 [ 0xefe3dc -> @c0. ] !store32[@bank_b+56|@c0].
+        1 -> @bank_a.
+       ]
+      ]
+     ]
+     ? (:load64[@console]==1)*(@pointer!=@disk_ready)*(@sector_index == @disk_select) * (@ignore_lf < @line_length) * :load64[@console + 2368] * (@io_ok == 0) [
       @overflow + @arguments -> @i. ? @i >= @text_length [ @i - @text_length -> @i. ]
       !store8[@console + 3072 + @i * @line_length + @ignore_lf | 95].
      ]
@@ -408,8 +436,9 @@
            ? (@i >= 40)*(@i < 56)*(@j >= 9)*(@j < 33) [
             :load8[:load64[@console+2792+:load64[@console+2776]*8]+(@j-9)*16+@i-40]-48 -> @c4.
             ? @c4 [
-             @temporary -> @c2.
+             :load32[@temporary] -> @c5.
              # INCLUDE MOUSE outline.zero.part
+             !store32[@temporary|@c5].
             ]
            ]
            ? @command_status == 2 [
@@ -573,6 +602,7 @@
  ]
  ? (@valid == 0) * (:load64[@console + 2088] == @current) [
   @io_ok -> @line. @current -> @status. @fs_ready -> @timeout. !store64[@console + 328 | 1].
+  # INCLUDE WM caret.zero.part
   !store64[@console + 2384 | :load64[@console + 2368]].
   ? @done [ !store64[@console + 280 | :load64[@console + 280] + 1]. ]
  ]

@@ -1,4 +1,4 @@
-# Read-only disk planning and boundary exercises. Image contents remain opaque.
+# Plan a teaching image and capture aligned audio takes into a new verified copy.
 # Rows store one-based inclusive sector numbers, a label and the row kind.
 :reserve[32800] => @docs. :reserve[1024] => @rows. :reserve[40] => @fields.
 :reserve[40] => @powers. :reserve[82176] => @ctx. :reserve[64] => @bus.
@@ -10,6 +10,11 @@
 0 => @start. 0 => @token. 0 => @row. 0 => @index. 0 => @count.
 0 => @used. 0 => @track. 0 => @trackno. 0 => @within. 0 => @weight.
 0 => @divisor. 0 => @kind. 0 => @name. 0 => @amount. 0 => @first. 0 => @last.
+# Audio banks retain their fixed record stride and take count per region.
+:reserve[256] => @audio.
+0 => @v2. 0 => @unit. 0 => @takes. 0 => @take. 0 => @bank.
+0 => @snapshot. 0 => @slotbytes.
+0 => @owned.
 0 => @stride. 0 => @overfull. 0 => @upper. 0 => @ch. 0 => @answer. 0 => @badrow.
 # Ten powers of ten keep decimal output independent of host division.
 !store32[@powers+0|1000000000]. !store32[@powers+4|100000000]. !store32[@powers+8|10000000].
@@ -52,16 +57,18 @@
  ]
  !store64[@bus+24|@ok]. !store64[@bus+32|@value]. !switch[@ctx+128|@ctx].
 ] ]
-# Four commands share one reader and the same independently checked layout.
-"Usage: zero-sector-lab view|print|lesson IMAGE PLAN.zblocks\n       zero-sector-lab check IMAGE PLAN.zblocks ANSWERS.zbounds\n" -> @message.
-? (:argcount[] != 3)*(:argcount[] != 4) [ 64 -> @error. ]
+# Commands share one reader and the same independently checked layout.
+"Usage: zero-sector-lab view|print|lesson IMAGE PLAN.zblocks\n       zero-sector-lab check IMAGE PLAN.zblocks ANSWERS.zbounds\n       zero-sector-lab take IMAGE PLAN BANK NUMBER\n       zero-sector-lab capture IMAGE PLAN BANK NUMBER CLIP NEW-IMAGE\n" -> @message.
+? (:argcount[] != 3)*(:argcount[] != 4)*(:argcount[] != 5)*(:argcount[] != 7) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @token.
  !store64[@bus|1]. !store64[@bus+8|@token]. !store64[@bus+16|"view"]. !switch[@ctx|@ctx+128]. ? :load64[@bus+24] [ 1 -> @mode. ]
  !store64[@bus|1]. !store64[@bus+8|@token]. !store64[@bus+16|"print"]. !switch[@ctx|@ctx+128]. ? :load64[@bus+24] [ 2 -> @mode. ]
  !store64[@bus|1]. !store64[@bus+8|@token]. !store64[@bus+16|"lesson"]. !switch[@ctx|@ctx+128]. ? :load64[@bus+24] [ 3 -> @mode. ]
  !store64[@bus|1]. !store64[@bus+8|@token]. !store64[@bus+16|"check"]. !switch[@ctx|@ctx+128]. ? :load64[@bus+24] [ 4 -> @mode. ]
- ? (@mode == 0)+((@mode == 4)*(:argcount[] != 4))+((@mode != 4)*(:argcount[] != 3)) [ 64 -> @error. ]
+ !store64[@bus|1]. !store64[@bus+8|@token]. !store64[@bus+16|"take"]. !switch[@ctx|@ctx+128]. ? :load64[@bus+24] [ 5 -> @mode. ]
+ !store64[@bus|1]. !store64[@bus+8|@token]. !store64[@bus+16|"capture"]. !switch[@ctx|@ctx+128]. ? :load64[@bus+24] [ 6 -> @mode. ]
+ ? (@mode == 0)+((@mode < 4)*(:argcount[] != 3))+((@mode == 4)*(:argcount[] != 4))+((@mode == 5)*(:argcount[] != 5))+((@mode == 6)*(:argcount[] != 7)) [ 64 -> @error. ]
 ]
 -1 -> @image.
 ? @error == 0 [
@@ -110,7 +117,11 @@
     ? @line == 1 [
      "ZBLOCKS1" -> @name. ? @side [ "ZBOUNDS1" -> @name. ]
      !store64[@bus|1]. !store64[@bus+8|@token]. !store64[@bus+16|@name]. !switch[@ctx|@ctx+128].
-     ? (@words != 1)+(:load64[@bus+24] == 0) [ 65 -> @error. "Invalid layout or answer header.\n" -> @message. ]
+     :load64[@bus+24] -> @ok.
+     ? (@side == 0)*(@ok == 0) [
+      !store64[@bus|1]. !store64[@bus+8|@token]. !store64[@bus+16|"ZBLOCKS2"]. !switch[@ctx|@ctx+128]. :load64[@bus+24] -> @v2. @v2 -> @ok.
+     ]
+     ? (@words != 1)+(@ok == 0) [ 65 -> @error. "Invalid layout or answer header.\n" -> @message. ]
     ] ~ [
      ? @side == 0 [
       ? @line == 2 [
@@ -120,10 +131,14 @@
         ? (:load64[@bus+24] == 0)+(@track < 1)+(@track > 65535) [ 65 -> @error. "Track size must be 1 to 65535 sectors.\n" -> @message. ]
        ]
       ] ~ [
-       ? (@words != 3)+(@count == 32) [ 65 -> @error. "Expected up to 32 rows: part|control|gap LABEL SECTORS.\n" -> @message. ] ~ [
+       0 -> @unit. 0 -> @takes.
+       ? ((@words != 3)*((@v2 == 0)+(@words != 4)))+(@count == 32) [ 65 -> @error. "Expected up to 32 rows: part|control|gap LABEL SECTORS.\n" -> @message. ] ~ [
         0 -> @kind. !store64[@bus|1]. !store64[@bus+8|@token]. !store64[@bus+16|"part"]. !switch[@ctx|@ctx+128]. ? :load64[@bus+24] [ 80 -> @kind. ]
         !store64[@bus|1]. !store64[@bus+8|@token]. !store64[@bus+16|"control"]. !switch[@ctx|@ctx+128]. ? :load64[@bus+24] [ 67 -> @kind. ]
         !store64[@bus|1]. !store64[@bus+8|@token]. !store64[@bus+16|"gap"]. !switch[@ctx|@ctx+128]. ? :load64[@bus+24] [ 46 -> @kind. ]
+        ? @v2 [
+         !store64[@bus|1]. !store64[@bus+8|@token]. !store64[@bus+16|"audio"]. !switch[@ctx|@ctx+128]. ? :load64[@bus+24] [ 65 -> @kind. ]
+        ]
         :load64[@fields+8] -> @name. !store64[@bus|2]. !store64[@bus+8|@name]. !switch[@ctx|@ctx+128].
         ? (@kind == 0)+(:load64[@bus+24] == 0) [ 65 -> @error. "Unknown row kind or invalid label.\n" -> @message. ]
         0 -> @index. ?? (@index < @count)*(@error == 0) [
@@ -132,8 +147,25 @@
         ]
         !store64[@bus|3]. !store64[@bus+8|:load64[@fields+16]]. !switch[@ctx|@ctx+128]. :load64[@bus+32] -> @amount.
         ? (:load64[@bus+24] == 0)+(@amount == 0) [ 65 -> @error. "Region length must be a positive 32-bit sector count.\n" -> @message. ]
+        ? (@error == 0)*(@kind != 65)*(@words != 3) [ 65 -> @error. "This row needs a label and one length.\n" -> @message. ]
+        ? (@error == 0)*(@kind == 65) [
+         ? @words != 4 [ 65 -> @error. "Expected audio LABEL SECTORS_PER_TAKE TAKE_COUNT.\n" -> @message. ] ~ [
+          @amount -> @unit. !store64[@bus|3]. !store64[@bus+8|:load64[@fields+24]]. !switch[@ctx|@ctx+128]. :load64[@bus+32] -> @takes.
+          ? (:load64[@bus+24] == 0)+(@takes == 0) [ 65 -> @error. "Take count must be a positive 32-bit number.\n" -> @message. ] ~ [
+           # Find the remainder of the occupied prefix modulo any stride, including non-powers of two.
+           @used -> @within. @unit -> @divisor. 1 -> @weight.
+           ?? @divisor <= :shr[@within|1] [ @divisor*2 -> @divisor. @weight*2 -> @weight. ]
+           ?? @weight [ ? @within >= @divisor [ @within-@divisor -> @within. ] :shr[@divisor|1] -> @divisor. :shr[@weight|1] -> @weight. ]
+           ? @within [ @count+1 -> @badrow. 65 -> @error. "Audio start is unaligned. Add a gap before this bank.\n" -> @message. ] ~ [
+            @unit*@takes -> @amount.
+            ? @amount > 4294967295 [ @count+1 -> @badrow. 65 -> @error. "Audio bank exceeds the supported sector range.\n" -> @message. ]
+           ]
+          ]
+         ]
+        ]
         ? (@error == 0)*(@amount > @blocks-@used) [ @count+1 -> @badrow. 1 -> @overfull. 65 -> @error. "Layout exceeds the observed image capacity.\n" -> @message. ]
         ? @error == 0 [
+         !store32[@audio+@count*8|@unit]. !store32[@audio+@count*8+4|@takes].
          @rows+@count*32 -> @row. !store64[@row|@name]. !store64[@row+8|@used+1].
          @used+@amount -> @used. !store64[@row+16|@used]. !store64[@row+24|@kind]. @count+1 -> @count.
         ]
@@ -159,9 +191,92 @@
  ]
  @side+1 -> @side.
 ]
+# Resolve one requested slot without iterating through the other takes.
+? (@mode >= 5)*(@error == 0) [
+ :argument[4] -> @bank. !store64[@bus|3]. !store64[@bus+8|:argument[5]]. !switch[@ctx|@ctx+128]. :load64[@bus+32] -> @take.
+ ? (:load64[@bus+24] == 0)+(@take == 0) [ 65 -> @error. "Take numbers begin at 1.\n" -> @message. ] ~ [
+  0 -> @index. 0 -> @ok. ?? (@index < @count)*(@ok == 0) [
+   !store64[@bus|1]. !store64[@bus+8|@bank]. !store64[@bus+16|:load64[@rows+@index*32]]. !switch[@ctx|@ctx+128]. :load64[@bus+24] -> @ok.
+   ? @ok == 0 [ @index+1 -> @index. ]
+  ]
+  ? @ok == 0 [ 65 -> @error. "Unknown audio bank.\n" -> @message. ] ~ [
+   :load32[@audio+@index*8] -> @unit. :load32[@audio+@index*8+4] -> @takes.
+   ? @unit == 0 [ 65 -> @error. "Selected region is not an audio bank.\n" -> @message. ] ~ [
+    ? @take > @takes [ 65 -> @error. "Take exceeds the reserved count.\n" -> @message. ] ~ [
+     :load64[@rows+@index*32+8]+(@take-1)*@unit -> @first. @first+@unit-1 -> @last.
+    ]
+   ]
+  ]
+ ]
+]
+? (@mode == 6)*(@error == 0) [
+ # Capture snapshots are bounded; planning and slot lookup retain the full sector limit.
+ ? @size > 67108864 [ 65 -> @error. "Capture accepts teaching images up to 64 MiB.\n" -> @message. ] ~ [
+  :hostalloc[@size] -> @snapshot.
+  ? @snapshot == 0 [ 71 -> @error. "Cannot allocate the image snapshot.\n" -> @message. ] ~ [
+   0 -> @received. ?? (@received < @size)*(@error == 0) [
+    :fileread[@image|@snapshot+@received|@size-@received] -> @n.
+    ? (@n == 0)+(@n > @size-@received) [ 74 -> @error. "Cannot read the complete source image.\n" -> @message. ] ~ [ @received+@n -> @received. ]
+   ]
+  ]
+ ]
+]
 ? @image != -1 [
  ? (:filesize[@image] != @size)+(:fileclose[@image] != 0) [ 74 -> @error. "Image size changed or could not close.\n" -> @message. ]
 ]
+? (@mode == 6)*(@error == 0) [
+ 0 -> @owned.
+ # The second document buffer stages names and the first buffer verifies copied bytes.
+ # The bench supplies one full take as a byte stream. Preserve every other image byte.
+ @unit*512 -> @slotbytes. @snapshot+(@first-1)*512 -> @buf.
+ :fileopen[:argument[6]|0] -> @handle.
+ ? @handle == -1 [ 66 -> @error. "Cannot open the capture payload.\n" -> @message. ] ~ [
+  ? :filesize[@handle] != @slotbytes [ 65 -> @error. "Payload must fill exactly one reserved take.\n" -> @message. ]
+  0 -> @received. ?? (@received < @slotbytes)*(@error == 0) [
+   :fileread[@handle|@buf+@received|@slotbytes-@received] -> @n.
+   ? (@n == 0)+(@n > @slotbytes-@received) [ 74 -> @error. "Cannot read the complete payload.\n" -> @message. ] ~ [ @received+@n -> @received. ]
+  ]
+  ? (@error == 0)*(:filesize[@handle] != @slotbytes) [ 74 -> @error. "Payload size changed while reading.\n" -> @message. ]
+  ? :fileclose[@handle] != 0 [ 74 -> @error. "Cannot close the capture payload.\n" -> @message. ]
+ ]
+ ? @error == 0 [
+  :argument[7] -> @token. 0 -> @pos.
+  ?? :load8[@token+@pos]*(@pos < 4085) [ !store8[@docs+16400+@pos|:load8[@token+@pos]]. @pos+1 -> @pos. ]
+  ? (@pos == 0)+(@pos == 4085) [ 65 -> @error. "Invalid destination path length.\n" -> @message. ] ~ [
+   ".zta-" -> @name. 0 -> @i. ?? @i < 5 [ !store8[@docs+16400+@pos+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+   -1 -> @handle. 0 -> @j. ?? (@handle == -1)*(@j < 64) [
+    !store8[@docs+16400+@pos+5|65+:shr[@j|3]]. !store8[@docs+16400+@pos+6|65+:bitand[@j|7]]. !store8[@docs+16400+@pos+7|0].
+    :fileopen[@docs+16400|1] -> @handle. @j+1 -> @j.
+   ]
+   ? @handle == -1 [ 73 -> @error. "Cannot stage a new image beside the destination.\n" -> @message. ] ~ [
+    1 -> @owned. 0 -> @received. ?? (@received < @size)*(@error == 0) [
+     :filewrite[@handle|@snapshot+@received|@size-@received] -> @n.
+     ? (@n == 0)+(@n > @size-@received) [ 74 -> @error. ] ~ [ @received+@n -> @received. ]
+    ]
+    ? :filesync[@handle] != 0 [ 74 -> @error. ] ? :fileclose[@handle] != 0 [ 74 -> @error. ]
+    "Cannot write or verify the new image.\n" -> @message.
+   ]
+  ]
+ ]
+ ? @error == 0 [
+  :fileopen[@docs+16400|0] -> @handle.
+  ? @handle == -1 [ 74 -> @error. ] ~ [
+   ? :filesize[@handle] != @size [ 74 -> @error. ]
+   0 -> @received. ?? (@received < @size)*(@error == 0) [
+    @size-@received -> @length. ? @length > 8192 [ 8192 -> @length. ]
+    :fileread[@handle|@docs|@length] -> @n.
+    ? (@n == 0)+(@n > @length) [ 74 -> @error. ] ~ [
+     0 -> @i. ?? (@i < @n)*(@error == 0) [ ? :load8[@docs+@i] != :load8[@snapshot+@received+@i] [ 74 -> @error. ] @i+1 -> @i. ]
+     @received+@n -> @received.
+    ]
+   ]
+   ? :fileclose[@handle] != 0 [ 74 -> @error. ]
+  ]
+ ]
+ ? @error == 0 [ ? :filemove[@docs+16400|@token] != 0 [ 73 -> @error. "Destination exists or cannot receive the new image.\n" -> @message. ] ~ [ 0 -> @owned. ] ]
+ ? @owned [ :filedelete[@docs+16400] -> @received. ]
+]
+? @snapshot [ :hostfree[@snapshot|@size] -> @received. ]
 ? @error [
  !store64[@bus|4]. !store64[@bus+8|@message]. !switch[@ctx|@ctx+128]. ? @badrow [ !store64[@bus|4]. !store64[@bus+8|"Row "]. !switch[@ctx|@ctx+128].
  !store64[@bus|5]. !store64[@bus+8|@badrow]. !switch[@ctx|@ctx+128]. !put[10]. ]
@@ -170,6 +285,20 @@
  !store64[@bus|4]. !store64[@bus+8|" | Available: "]. !switch[@ctx|@ctx+128].
  !store64[@bus|5]. !store64[@bus+8|@blocks-@used]. !switch[@ctx|@ctx+128]. !put[10]. ]
  !exit[@error].
+]
+? @mode >= 5 [
+ !store64[@bus|4]. !store64[@bus+8|"Bank "]. !switch[@ctx|@ctx+128].
+ !store64[@bus|4]. !store64[@bus+8|@bank]. !switch[@ctx|@ctx+128].
+ !store64[@bus|4]. !store64[@bus+8|" | Take "]. !switch[@ctx|@ctx+128].
+ !store64[@bus|5]. !store64[@bus+8|@take]. !switch[@ctx|@ctx+128].
+ !store64[@bus|4]. !store64[@bus+8|" of "]. !switch[@ctx|@ctx+128].
+ !store64[@bus|5]. !store64[@bus+8|@takes]. !switch[@ctx|@ctx+128].
+ !store64[@bus|4]. !store64[@bus+8|" | Sectors "]. !switch[@ctx|@ctx+128].
+ !store64[@bus|5]. !store64[@bus+8|@first]. !switch[@ctx|@ctx+128].
+ !store64[@bus|4]. !store64[@bus+8|".."]. !switch[@ctx|@ctx+128].
+ !store64[@bus|5]. !store64[@bus+8|@last]. !switch[@ctx|@ctx+128].
+ !store64[@bus|4]. !store64[@bus+8|" (inclusive)\n"]. !switch[@ctx|@ctx+128].
+ ? @mode == 6 [ !store64[@bus|4]. !store64[@bus+8|"Verified and saved a new teaching image.\n"]. !switch[@ctx|@ctx+128]. ] !exit[0].
 ]
 ? @mode == 4 [
  !store64[@bus|4]. !store64[@bus+8|"Correct boundaries for all "]. !switch[@ctx|@ctx+128].
@@ -225,16 +354,24 @@
    !put[@ch]. @first+@stride -> @first.
   ] !store64[@bus|4]. !store64[@bus+8|"|\nC control | P partition | . free | + mixed cell | ^ start | * several starts\n"]. !switch[@ctx|@ctx+128].
  ]
+ ? @v2*(@mode == 1) [ !store64[@bus|4]. !store64[@bus+8|"A marks an audio bank with equally spaced takes.\n"]. !switch[@ctx|@ctx+128]. ]
  !store64[@bus|4]. !store64[@bus+8|"Row  Kind   Label   First..Last (inclusive)\n"]. !switch[@ctx|@ctx+128].
 ]
 0 -> @index. ?? @index < @count [
  @rows+@index*32 -> @row. :load64[@row+8] -> @first. :load64[@row+16] -> @last.
- !store64[@bus|5]. !store64[@bus+8|@index+1]. !switch[@ctx|@ctx+128]. !put[32]. :load64[@row+24] -> @kind. ? @kind == 67 [ !store64[@bus|4]. !store64[@bus+8|"control "]. !switch[@ctx|@ctx+128]. ] ? @kind == 80 [ !store64[@bus|4]. !store64[@bus+8|"part    "]. !switch[@ctx|@ctx+128]. ] ? @kind == 46 [ !store64[@bus|4]. !store64[@bus+8|"gap     "]. !switch[@ctx|@ctx+128]. ]
+ !store64[@bus|5]. !store64[@bus+8|@index+1]. !switch[@ctx|@ctx+128]. !put[32]. :load64[@row+24] -> @kind. ? @kind == 67 [ !store64[@bus|4]. !store64[@bus+8|"control "]. !switch[@ctx|@ctx+128]. ] ? @kind == 80 [ !store64[@bus|4]. !store64[@bus+8|"part    "]. !switch[@ctx|@ctx+128]. ] ? @kind == 46 [ !store64[@bus|4]. !store64[@bus+8|"gap     "]. !switch[@ctx|@ctx+128]. ] ? @kind == 65 [ !store64[@bus|4]. !store64[@bus+8|"audio   "]. !switch[@ctx|@ctx+128]. ]
  !store64[@bus|4]. !store64[@bus+8|:load64[@row]]. !switch[@ctx|@ctx+128]. !put[32].
  ? @mode == 3 [ !store64[@bus|5]. !store64[@bus+8|@last-@first+1]. !switch[@ctx|@ctx+128].
  !store64[@bus|4]. !store64[@bus+8|"    ____..____\n"]. !switch[@ctx|@ctx+128]. ] ~ [ !store64[@bus|5]. !store64[@bus+8|@first]. !switch[@ctx|@ctx+128].
  !store64[@bus|4]. !store64[@bus+8|".."]. !switch[@ctx|@ctx+128].
- !store64[@bus|5]. !store64[@bus+8|@last]. !switch[@ctx|@ctx+128]. !put[10]. ]
+ !store64[@bus|5]. !store64[@bus+8|@last]. !switch[@ctx|@ctx+128].
+  ? @kind == 65 [
+   !store64[@bus|4]. !store64[@bus+8|"  ("]. !switch[@ctx|@ctx+128].
+   !store64[@bus|5]. !store64[@bus+8|:load32[@audio+@index*8+4]]. !switch[@ctx|@ctx+128].
+   !store64[@bus|4]. !store64[@bus+8|" takes of "]. !switch[@ctx|@ctx+128].
+   !store64[@bus|5]. !store64[@bus+8|:load32[@audio+@index*8]]. !switch[@ctx|@ctx+128].
+   !store64[@bus|4]. !store64[@bus+8|" sectors)"]. !switch[@ctx|@ctx+128].
+  ] !put[10]. ]
  @index+1 -> @index.
 ]
 ? @mode != 3 [

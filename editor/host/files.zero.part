@@ -39,6 +39,57 @@
   ]
  ]
  ? @a == 0 [
+# Input is an already read, stable-size, closed file at e+196608, n bytes.
+# A lesson owns an immutable page and an editable working copy. Validate
+# the complete Ztext header, LF-only help body and grammar before opening.
+!store64[@e+900056|0].
+? @n >= 52 [
+ "Ezero Studio lesson\n" -> @d. 0 -> @i.
+ ?? (@i < 20)*(:load8[@e+196640+@i] == :load8[@d+@i]) [ @i+1 -> @i. ]
+ ? @i == 20 [
+  1 -> @a. "Invalid Ezero lesson page. Check its header, checksum and example." -> @status.
+  @e+196608 -> @d. 1 -> @k. 0 -> @i. 0 -> @j.
+  ? (:load64[@d] != 0x313030545845545a)*(:load64[@d] != 0x323030545845545a) [ 0 -> @k. ]
+  ? (@n > 2048)+(:load8[@d+31] != 10) [ 0 -> @k. ]
+  ?? (@i < 23)*@k [
+   :load8[@d+8+@i] -> @c.
+   ? (@c >= 48)*(@c <= 57) [ @c-48 -> @c. ] ~ [
+    ? (@c >= 97)*(@c <= 102) [ @c-87 -> @c. ] ~ [ 0 -> @k. ]
+   ]
+   @j*16+@c -> @j. @i+1 -> @i.
+   ? @i == 8 [ ? @j != @n-32 [ 0 -> @k. ] 0 -> @j. ]
+   ? @i == 16 [ !store64[@e+900064|@j]. 0 -> @j. ]
+  ]
+  @j -> @row. 2166136261 -> @j. 0 -> @col. 32 -> @i.
+  ?? (@i < @n)*@k [
+   :load8[@d+@i] -> @c.
+   ? ((@c < 32)*(@c != 10))+(@c > 126) [ 0 -> @k. ]
+   ? @c == 10 [ @col+1 -> @col. ]
+   :bitand[:bitxor[@j|@c]*16777619|4294967295] -> @j. @i+1 -> @i.
+  ]
+  ? :load8[@d+@n-1] != 10 [ @col+1 -> @col. ]
+  ? (:load64[@d] == 0x313030545845545a)*(@row != 0) [ 0 -> @k. ]
+  ? (:load64[@d] == 0x323030545845545a)*(@row != @col) [ 0 -> @k. ]
+  ? @j != :load64[@e+900064] [ 0 -> @k. ]
+  # Locate two short display lines and a literal Example boundary.
+  52 -> @j. 0 -> @row.
+  ?? (@row < 2)*@k [
+   @j -> @col. ?? (@j < @n)*(:load8[@d+@j] != 10) [ @j+1 -> @j. ]
+   ? (@j == @col)+(@j >= @n)+(@j-@col > 96) [ 0 -> @k. ]
+   !store64[@e+900200+@row*16|@col]. !store64[@e+900208+@row*16|@j-@col].
+   @j+1 -> @j. @row+1 -> @row.
+  ]
+  ? @k [
+   ? @j+8 >= @n [ 0 -> @k. ] ~ [
+    ? :load64[@d+@j] != 0x0a656c706d617845 [ 0 -> @k. ]
+    @j+8 -> @j. ? @n-@j > 400 [ 0 -> @k. ]
+   ]
+  ]
+  ? @k [ 0 -> @a. 1 -> @k. !store64[@e+900056|1]. !store64[@e+900232|@j]. ]
+ ]
+]
+ ]
+ ? @a == 0 [
   0 -> @i. 0 -> @j. 0 -> @d.
   ?? @i < @n [
    :load8[@e + 196608 + @i] -> @c. @i + 1 -> @i.
@@ -51,12 +102,25 @@
   0 -> @i. ?? @i <= @plen [ !store8[@path + @i | :load8[@prompt + @i]]. @i + 1 -> @i. ]
   "Opened. F5 builds the buffer with the original Zero compiler." -> @status.
   ? @d [ "Opened. CRLF/CR converted to LF in the buffer; disk is unchanged." -> @status. ]
+!store64[@e+900000|:load64[@e+900056]].
+? :load64[@e+900000] [
+ 72 -> @i. ?? @i <= 104 [ !store64[@e+900000+@i|:load64[@e+900128+@i]]. @i+8 -> @i. ]
+ 0 -> @i. ?? @i < @n [ !store8[@e+901000+@i|:load8[@e+196608+@i]]. @i+1 -> @i. ]
+ !store8[@e+901000+@n|0]. !store64[@e+900008|@n].
+ :load64[@e+900104] -> @j. 0 -> @i.
+ ?? @j < @n [ !store8[@text+@i|:load8[@e+901000+@j]]. @j+1 -> @j. @i+1 -> @i. ]
+ !store8[@text+@i|0]. @i -> @length. 0 -> @caret. 0 -> @top.
+ 0 -> @columnView. !store64[@e+900016|0]. !store64[@e+900024|0].
+ "Edit the example. Click Run or press F5." -> @status.
+]
+
  ]
  0 -> @phase. 1 -> @dirty.
 ]
 ? @phase == 2 [
  0 -> @a. 0 -> @n. -1 -> @fd. @e + 1536 -> @b.
  !store64[@e + 416 | 0]. !store64[@e + 424 | 0].
+ ? :load64[@e+900000] [ 1 -> @a. "The help page is read-only." -> @status. ]
  ? (@plen == 0) + (@plen > 500) + (@length > 65535) [ "Save path or source exceeds its limit; nothing was saved." -> @status. 1 -> @a. ]
  ? @a == 0 [
   0 -> @i. ?? @i < @plen [ !store8[@b + @i | :load8[@prompt + @i]]. @i + 1 -> @i. ]

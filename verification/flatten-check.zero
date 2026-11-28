@@ -1,0 +1,95 @@
+# Original 256x256 witness for the straight-alpha rounding rule.
+# At pixel (x+1,y+1), the straight RGB channels equal x and the alpha equals y.
+0 => @work. 0 => @option. 0 => @name. 0 => @mode.
+0 => @i. 0 => @j. 0 => @k. 0 => @x. 0 => @y. 0 => @component.
+0 => @bg. 0 => @digit. 0 => @c. 0 => @src. 0 => @value. 0 => @hash.
+0 => @position. 0 => @message. 0 => @size. 0 => @total.
+0 => @status. 0 => @created. 0 => @path. -1 => @handle.
+? (:argcount[] == 2)+(:argcount[] == 3) [
+ :argument[1] -> @option. 1 -> @k. ?? @k <= 2 [
+  "sample" -> @name. ? @k == 2 [ "check" -> @name. ]
+  0 -> @i. ?? :load8[@name+@i]*(:load8[@option+@i] == :load8[@name+@i]) [ @i+1 -> @i. ]
+  ? (:load8[@name+@i] == 0)*(:load8[@option+@i] == 0)*(:argcount[] == @k+1) [ @k -> @mode. ]
+  @k+1 -> @k.
+ ]
+]
+? @mode == 0 [ 64 -> @status. ]
+? @mode == 2 [
+ :argument[3] -> @name. 0 -> @i.
+ ?? (@i < 6)*(@status == 0) [
+  :load8[@name+@i] -> @c. 16 -> @digit.
+  ? (@c >= 48)*(@c <= 57) [ @c-48 -> @digit. ]
+  ? (@c >= 65)*(@c <= 70) [ @c-55 -> @digit. ]
+  ? (@c >= 97)*(@c <= 102) [ @c-87 -> @digit. ]
+  ? @digit == 16 [ 64 -> @status. ] ~ [ @bg*16+@digit -> @bg. ]
+  @i+1 -> @i.
+ ]
+ ? @status == 0 [ ? :load8[@name+6] [ 64 -> @status. ] ]
+]
+? @status == 0 [
+ :argument[2] -> @path. :hostalloc[327744] -> @work. ? @work == 0 [ 71 -> @status. ]
+]
+? (@mode == 1)*(@status == 0) [
+ # The fixed 64-byte header is followed by 65536 five-byte single-pixel records.
+ "ZPIX0002" -> @name. 0 -> @i. ?? @i < 8 [ !store8[@work+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+ !store32[@work+8|256]. !store32[@work+12|256]. !store32[@work+16|4]. !store32[@work+20|2].
+ !store64[@work+24|65536]. !store64[@work+32|327680]. !store32[@work+44|0].
+ 327744 -> @size. !store64[@work+48|@size]. !store64[@work+56|0]. 2166136261 -> @hash.
+ 64 -> @position. 0 -> @y. ?? @y < 256 [
+  0 -> @x. ?? @x < 256 [
+   !store8[@work+@position|1]. 1 -> @j.
+   ?? @j <= 4 [
+    @x -> @value. ? @j == 4 [ @y -> @value. ]
+    !store8[@work+@position+@j|@value]. :bitand[:bitxor[@hash|@value]*16777619|4294967295] -> @hash.
+    @j+1 -> @j.
+   ]
+   @position+5 -> @position. @x+1 -> @x.
+  ]
+  @y+1 -> @y.
+ ]
+ !store32[@work+40|@hash]. :fileopen[@path|1] -> @handle.
+ ? @handle == -1 [ 73 -> @status. ] ~ [ 1 -> @created. ]
+]
+? (@mode == 2)*(@status == 0) [
+ 196608 -> @size. :fileopen[@path|0] -> @handle.
+ ? @handle == -1 [ 66 -> @status. ] ~ [ ? :filesize[@handle] != @size [ 65 -> @status. ] ]
+]
+?? (@total < @size)*(@status == 0) [
+ ? @mode == 1 [ :filewrite[@handle|@work+@total|@size-@total] -> @value. ]
+ ~ [ :fileread[@handle|@work+@total|@size-@total] -> @value. ]
+ ? (@value == 0)+(@value > @size-@total) [ 74 -> @status. ] ~ [ @total+@value -> @total. ]
+]
+? @handle != -1 [
+ ? @mode == 1 [ ? :filesync[@handle] != 0 [ 74 -> @status. ] ] ~ [
+  ? @status == 0 [ ? (:fileread[@handle|@work+@size|1] != 0)+(:filesize[@handle] != @size) [ 65 -> @status. ] ]
+ ]
+ ? :fileclose[@handle] != 0 [ 74 -> @status. ]
+]
+? @created*(@status != 0) [ :filedelete[@path] -> @value. ]
+? (@mode == 2)*(@status == 0) [
+ # Compare actual RGB with the exact rational ideal. It is nearest iff its
+ # integer error in 1/255 units is at most 127. The denominator has no half tie.
+ 0 -> @position. 0 -> @y. ?? (@y < 256)*(@status == 0) [
+  0 -> @x. ?? (@x < 256)*(@status == 0) [
+   0 -> @j. ?? (@j < 3)*(@status == 0) [
+    :bitand[:shr[@bg|(2-@j)*8]|255] -> @component.
+    @x*@y+@component*(255-@y) -> @src. :load8[@work+@position]*255 -> @value.
+    ? (@value > @src+127)+(@src > @value+127) [ 65 -> @status. ]
+    @position+1 -> @position. @j+1 -> @j.
+   ]
+   @x+1 -> @x.
+  ]
+  @y+1 -> @y.
+ ]
+]
+? @work [ :hostfree[@work|327744] -> @value. ]
+"All 196608 output channels meet the exact nearest-integer rule.\n" -> @message.
+? @mode == 1 [ "Created 256x256 straight-alpha witness.\n" -> @message. ]
+? @status == 64 [ "Usage: flatten-check sample NEW.zpix | check FILE.rgb RRGGBB\n" -> @message. ]
+? @status == 65 [ "Invalid size or incorrect rounded channel.\n" -> @message. ]
+? @status == 66 [ "Cannot open witness.\n" -> @message. ]
+? @status == 71 [ "Cannot allocate witness memory.\n" -> @message. ]
+? @status == 73 [ "Cannot create witness; destination exists or is inaccessible.\n" -> @message. ]
+? @status == 74 [ "Witness file operation failed.\n" -> @message. ]
+0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+!exit[@status].

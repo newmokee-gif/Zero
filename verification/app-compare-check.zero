@@ -1,0 +1,63 @@
+# Verify the two real Tide-reader terminal surfaces in a 1080p RGB Zpix.
+# Labels, paths, values and each blank cell are compared with the original
+# reference lettering. The foreground cursor lies outside these rectangles.
+? :argcount[] != 1 [ !exit[64]. ]
+0 => @encoded. 0 => @pixels. 0 => @file. 0 => @size. 0 => @used.
+0 => @n. 0 => @p. 0 => @at. 0 => @count. 0 => @color. 0 => @sum.
+0 => @i. 0 => @j. 0 => @x. 0 => @y. 0 => @row. 0 => @side.
+0 => @line. 0 => @char. 0 => @glyph. 0 => @bg. 0 => @fg.
+0 => @start. 0 => @active. 0 => @expected. 0 => @message.
+"00000004444404:::0000:O::O:04?D>5N4IJ248;C<BD8EB=44800002488842842224804E>E40044O4400000448000O0000000004122488@>ACEIA>4<4444>>A1248ON11611N26:BO22O@@N11N68@NAA>O124888>AA>AA>>AA?12<04004000400448124842100O0O00@84248@>A12404>AGEG@>>AAOAAANAANAAN?@@@@@?NAAAAANO@@N@@OO@@N@@@?@@GAA?AAAOAAA>44444>72222B<ABDHDBA@@@@@@OAKEEAAAAIIECCA>AAAAA>NAAN@@@>AAAEB=NAANDBA?@@>11NO444444AAAAAA>AAAAA:4AAAEEKAAA:4:AAAA:4444O1248@O>88888>@884221>22222>4:A0000000000O842000000>1?A?@@NAAAN00?@@@?11?AAA?00>AO@?698N8880?AA?1>@@NAAAA40<444>20622B<@@BDHDB<44444>00JEEEE00NAAAA00>AAA>0NAAN@@0?AA?1100FI@@@00?@>1N88N889600AAAA?00AAA:400AAEE:00A:4:A0AAA?1>00O248O34484434444444H44244H009F000" => @font.
+:fileopen[:argument[1]|0] -> @file. ? @file == -1 [ !exit[66]. ]
+:filesize[@file] -> @size.
+? (@size < 68)+(@size > 8294464)+(:bitand[@size-64|3] != 0) [ !exit[65]. ]
+:hostalloc[@size] -> @encoded. :hostalloc[8294400] -> @pixels.
+? (@encoded == 0)+(@pixels == 0) [ !exit[74]. ]
+?? @used < @size [
+ :fileread[@file|@encoded+@used|@size-@used] -> @n.
+ ? (@n == 0)+(@n > @size-@used) [ !exit[74]. ] @used+@n -> @used.
+]
+? :filesize[@file] != @size [ !exit[74]. ] ? :fileclose[@file] != 0 [ !exit[74]. ]
+? (:load64[@encoded] != 0x313030305849505a)+(:load32[@encoded+8] != 1920)+(:load32[@encoded+12] != 1080) [ !exit[65]. ]
+? (:load32[@encoded+16] != 3)+(:load32[@encoded+20] != 1)+(:load64[@encoded+24] != 2073600)+(:load64[@encoded+32] != @size-64) [ !exit[65]. ]
+? (:load32[@encoded+44] != 0)+(:load64[@encoded+48] != @size)+(:load64[@encoded+56] != 0) [ !exit[65]. ]
+2166136261 -> @sum. 64 -> @at.
+?? @at < @size [
+ :load8[@encoded+@at] -> @count.
+ ? (@count == 0)+(@count > 2073600-@p) [ !exit[65]. ]
+ :load8[@encoded+@at+1]+:load8[@encoded+@at+2]*256+:load8[@encoded+@at+3]*65536 -> @color.
+ 0 -> @i. ?? @i < @count [
+  1 -> @j. ?? @j <= 3 [ :bitand[:bitxor[@sum|:load8[@encoded+@at+@j]]*16777619|0xffffffff] -> @sum. @j+1 -> @j. ]
+  !store32[@pixels+@p*4|@color]. @p+1 -> @p. @i+1 -> @i.
+ ] @at+4 -> @at.
+]
+? (@p != 2073600)+(:load32[@encoded+40] != @sum) [ !exit[65]. ]
+0xefe3dc -> @fg.
+0 -> @side. ?? @side < 2 [
+ 64 -> @x. ? @side [ 1008 -> @x. ] 0 -> @row.
+ ?? @row < 6 [
+  "First edition   A:|app1.zapp" -> @line.
+  ? @side [ "Second edition  B:|app1v2.ezero" -> @line. ]
+  ? @row == 1 [ "Sample          B:|tide.ztext" -> @line. ]
+  ? @row == 2 [ "" -> @line. ]
+  ? @row == 3 [ "Tide reader / edition 1" -> @line. ? @side [ "Tide reader / edition 2" -> @line. ] ]
+  ? @row == 4 [ "Record: Harbor seven" -> @line. ? @side [ "Observation: Harbor seven" -> @line. ] ]
+  ? @row == 5 [ "Note: Water 2.75 meters" -> @line. ? @side [ "Reading: Water 2.75 meters" -> @line. ] ]
+  260+@row*32 -> @y. :load32[@pixels+(@y*1920+@x-1)*4] -> @bg.
+  ? (@bg != 0x271910)*(@bg != 0x272410) [ !exit[65]. ]
+  0 -> @n. ?? :load8[@line+@n] [ @n+1 -> @n. ]
+  0 -> @char. ?? @char < 36 [
+   32 -> @glyph. ? @char < @n [ :load8[@line+@char] -> @glyph. ]
+   0 -> @j. ?? @j < 32 [
+    0 -> @active. ? @j < 28 [ :load8[@font+(@glyph-32)*7+:shr[@j|2]]-48 -> @active. ]
+    @pixels+((@y+@j)*1920+@x+@char*16)*4 -> @start.
+    0 -> @i. ?? @i < 16 [
+     @bg -> @expected. ? @i < 10 [ ? :bitand[@active|:shr[16|:shr[@i|1]]] [ @fg -> @expected. ] ]
+     ? :load32[@start+@i*4] != @expected [ !exit[65]. ] @i+1 -> @i.
+    ] @j+1 -> @j.
+   ] @char+1 -> @char.
+  ] @row+1 -> @row.
+ ] @side+1 -> @side.
+]
+"Verified both Tide readers, their source paths, shared sample and 221184 terminal pixels.\n" -> @message.
+0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[0].

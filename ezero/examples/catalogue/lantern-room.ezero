@@ -1,0 +1,78 @@
+# Lantern Room. A snapshot holds the completed steps as well as inventory.
+describe :: step [
+    "Lantern Room" => show
+    step == 1 => when [
+        "A brass key hangs from a nail. The blue door is locked." => show
+        "Inventory: empty." => show
+    ] ~ [
+        "Inventory: brass key." => show
+        step == 2 => when [ "The blue door is locked." => show ] ~ [
+            "The blue door is open. Light reaches the landing." => show
+        ]
+    ]
+]
+
+snapshot :: name [
+    fileexists(name) == 0 => when [ "Save not found." => show
+        0 => return ]
+    read(name) => book
+    book == "ZROOM1\nkey 0\ndoor 0\n" => when [ 1 => return ]
+    book == "ZROOM1\nkey 1\ndoor 0\n" => when [ 2 => return ]
+    book == "ZROOM1\nkey 1\ndoor 1\n" => when [ 3 => return ]
+    "Invalid Lantern Room save." => show
+    0 => return
+]
+
+record :: dest | step [
+    fileexists(dest) => when [ "Choose a new save name. The existing file was kept." => show
+        0 => return ]
+    "ZROOM1\nkey 0\ndoor 0\n" => page
+    step == 2 => when [ "ZROOM1\nkey 1\ndoor 0\n" => page ]
+    step == 3 => when [ "ZROOM1\nkey 1\ndoor 1\n" => page ]
+    writefile(dest | page) => saved
+    describe(step) => done
+    "Saved." => show
+    1 => return
+]
+
+play :: entries [
+    size(entries) => count
+    count == 2 => when [
+        entries[1] == new => when [ record(entries[2] | 1) => return ]
+        entries[1] == look => when [ snapshot(entries[2]) => step
+            step => when [ describe(step) => ignored ]
+            step => return ]
+    ]
+    count == 3 => when [
+        entries[1] => verb
+        ((verb == take) + (verb == open)) => when [
+            snapshot(entries[2]) => step
+            step == 0 => when [ 0 => return ]
+            verb == take => when [
+                step != 1 => when [ "The key is already in your inventory." => show
+                    0 => return ]
+                record(entries[3] | 2) => return
+            ]
+            step == 1 => when [ "The door is locked. Take the brass key first." => show
+                0 => return ]
+            step == 3 => when [ "The door is already open." => show
+                0 => return ]
+            record(entries[3] | 3) => return
+        ]
+    ]
+    "lantern-room new SAVE | look SAVE | take SAVE NEW | open SAVE NEW" => show
+]
+
+diskMoves :: name [
+    fileexists(name) == 0 => when [ [] => return ]
+    lines(read(name)) => rows
+    [] => args
+    1 => n
+    size(rows) => repeat [
+        rows[n] != empty => when [ args + [rows[n]] => args ]
+        n + 1 => n
+    ]
+    args => return
+]
+
+host() => when [ play(arguments()) => done ] ~ [ play(diskMoves(room.in)) => done ]
