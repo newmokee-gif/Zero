@@ -1,0 +1,132 @@
+ZTEXT00100001e3c35516fcf0000000
+ZERO PICTURE DIFFERENCE - IDEA 1985
+
+Original Zero program for Linux x86-64 and Windows x64.
+  zero-picture-diff FIRST.zpix SECOND.zpix THRESHOLD NEW.zpix
+  zero-picture-diff.exe FIRST.zpix SECOND.zpix THRESHOLD NEW.zpix
+
+THRESHOLD is one through three decimal digits representing 0 through 255.
+Leading zeroes are accepted within that length. Signs, spaces, fractions,
+hexadecimal, empty values, excess arguments and overflow-sized values fail
+with exit 64 before any input file is opened or workspace allocated.
+Both inputs must be fully valid ZPIX0001 pictures with identical dimensions.
+Extensions are not used to determine the format. Input is never executed.
+
+For each pixel the program computes the absolute difference in each RGB
+channel. The pixel is counted as changed exactly when the largest of those
+three channel differences is GREATER than the threshold. Equality is not
+counted. At threshold 0 any channel difference counts; threshold 255 counts
+no pixel. Maximum channel difference in the report includes all pixels,
+including differences suppressed by the chosen threshold.
+
+The output has the same dimensions. A pixel not counted as changed becomes
+black. A changed pixel contains its actual absolute RGB channel differences.
+This preserves the magnitude and channels of the difference rather than
+artificially increasing contrast. Small differences can therefore look dark.
+The result is the own ZPIX0001 RGB run format with a correct RGB checksum.
+No PNG, JPG, foreign codec or process launcher is included.
+
+The English report gives width, height, total pixels, threshold, changed
+pixels and maximum channel difference. If changes exist, it also gives the
+first changed row-major pixel number, its column/row and the inclusive
+bounding rectangle of all changed pixels. Visible indexes start at 1.
+If no pixel exceeds the threshold, no fictitious first pixel or rectangle
+is shown; the report explicitly identifies the all-black output.
+
+Validation and output preservation
+Each complete input is read from an existing regular file into owned memory,
+with exact-size/EOF checks. The shared original decoder checks signature,
+dimensions, channels, encoding, reserved fields, both declared lengths,
+every RLE record, exact decoded pixel count and decoded-RGB FNV1a32.
+A damaged second input is rejected even if the chosen threshold is255.
+Different dimensions are rejected even when total pixel counts match.
+Both inputs have been fully checked before the output is opened.
+
+The output uses exclusive creation, so existing files (including either
+input supplied as the destination) are preserved. Writes are completed and
+flushed before closing. A failed write/flush/close attempts to remove only
+the newly created partial output. A stdout failure after successful output
+publication returns 74 but leaves the completed output available.
+This is not an atomic transaction across two concurrently changing input
+files. Keep them unchanged while comparing. Same-size races during reads
+are not an atomic snapshot guarantee; format integrity is still checked.
+Host file APIs reject final links/reparse points recognized by the host;
+ancestor path components and Wine's Unix-link emulation are outside that
+particular guarantee.
+
+Limits and memory
+Width 1..3840, height 1..2160; each encoded input at most 33554432 bytes.
+The fixed host workspace is 83320960 bytes: one 33554432-byte encoded area
+and two 24883264-byte decoded areas. Each decoded RGB raster starts 64 bytes
+into its own area. The encoded input area is reused for the completed
+difference output after both decodes. The second RGB area is reused for
+the difference raster. No caller input file or first RGB raster is modified.
+The shared control/continuation allocation is 110000 bytes. These bounded
+workspaces are independent of input filenames and compression ratios.
+
+Exit codes
+  0  Both inputs verified and the output successfully published.
+     The changed-pixel count may be zero or nonzero; differences are not errors.
+  64 Invalid arguments, threshold or unsupported host platform.
+  65 Invalid picture/header/checksum/run, unsupported dimensions, or mismatch.
+  66 An input could not be opened as an accessible regular file.
+  71 Workspace allocation failed.
+  73 The output already exists or cannot be exclusively created.
+  74 Input/output, flush/close, changed input size or stdout failure.
+Messages are written to stdout; automation must inspect the exit code too.
+
+Original source composition
+The same memory worker is used by the native command and regression checks.
+Compose tools/picture-diff.zero with zero-inspect-compose and these inputs,
+in this exact order, directing its stdout to the new source file:
+  tools/picture-diff-head.zero.part
+  tools/picture-diff-worker-head.zero.part
+  media/zpix-decoder.zero.part
+  tools/picture-diff-worker-tail.zero.part
+  tools/picture-diff-cli.zero.part
+For tools/picture-diff-check.zero replace only the last part with
+  tools/picture-diff-check-main.zero.part
+The shared decoder is the same own implementation used by zero-picture.
+Compile with the original Zero compiler --host or --windows as appropriate.
+No foreign implementation language, compiler backend or library is required.
+
+The internal worker accepts decode-A, decode-B, and compare/encode requests.
+A new A invalidates both decoded states. Compare consumes decoded B by
+replacing it with differences, so B must be decoded again before another
+comparison. Invalid operation returns 70; missing decoded state returns 65.
+Only successful requests publish usable metadata/results. This worker ABI
+requires caller-owned, correctly sized buffers; it is not an input sandbox
+for arbitrary unsafe Zero code.
+
+License: GPL-3.0-only, as specified by the repository's official LICENSE.
+
+Validation completed 2026-11-28
+The exact shared worker passed 7985 original Zero checks on native Linux and
+on Windows x64 binaries under Wine. Every threshold 0..255 was checked using
+independently specified RGB/FNV vectors. Cases cover identical images,
+reversed subtraction, one pixel, last-pixel-only changes, all header/record
+byte corruptions, every truncation of the small fixture, checksum failures,
+trailing bytes, over-capacity lengths, RLE 255/256/257, equal pixel counts with
+different shapes, output resets and decode-state lifetime. Generated outputs
+were decoded again and compared against exact expected RGB. Local canaries
+and the first input's raster were checked for unintended modifications.
+
+The checker runs without arguments. An optional NEW_DIRECTORY creates 15
+fixtures after the assertions pass. Twelve valid fixtures also passed the
+existing independent zero-picture verify command; three malformed fixtures
+were rejected. Existing directories are preserved and rejected with 73;
+extra checker arguments are rejected with 64.
+
+The native CLI passed 41 scenarios per host: 24 argument/host-file/exclusive
+output cases and 17 fixture cases covering threshold boundaries, invalid
+inputs on either side, equal-area shape mismatch and last-pixel coordinates.
+All 9 fixture output rasters and their reports matched byte for byte between
+Linux and Windows/Wine. Both input images remain read-only throughout.
+Actual 800x600 browser rasters were also compared: identical pictures produced
+zero differences; different pictures gave 129315 changed pixels at threshold 0,
+while threshold 255 produced the same black output as the identical pair.
+The resulting Zpix files passed the existing complete picture verifier.
+
+Windows evidence is Wine testing, not physical Windows or hardware testing.
+External shell orchestration and Wine are private validation tools and are
+not part of the shipped implementation or its own regression source.

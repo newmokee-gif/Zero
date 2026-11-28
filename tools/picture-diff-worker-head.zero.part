@@ -1,0 +1,23 @@
+# This worker only reads/writes caller-owned memory; no host or file API.
+# Both decodes complete before comparison or output publication is permitted.
+:fork[@pd+352|@pd+4096|81920] -> @status.
+? @status == 1 [
+ ?? 1 [
+  :load64[@pd] -> @operation. :load64[@pd+8] -> @work.
+  :load64[@pd+16] -> @size. :load64[@pd+24] -> @threshold.
+  0 -> @error. "Invalid picture difference worker operation.\n" -> @message.
+  ? (@operation < 1)+(@operation > 3) [ 70 -> @error. ]
+  # A new first image always invalidates the previous pair.
+  ? @operation == 1 [
+   !store64[@pd+176|0]. !store64[@pd+184|0].
+   48 -> @i. ?? @i <= 88 [ !store64[@pd+@i|0]. @i+8 -> @i. ]
+  ]
+  ? @operation == 2 [
+   !store64[@pd+184|0]. 72 -> @i.
+   ?? @i <= 88 [ !store64[@pd+@i|0]. @i+8 -> @i. ]
+  ]
+  # No stale successful result survives any new request.
+  96 -> @i. ?? @i <= 168 [ !store64[@pd+@i|0]. @i+8 -> @i. ]
+  ? (@operation >= 1)*(@operation <= 2)*(@error == 0) [
+   0 -> @mode. @work -> @input. @work+33554432 -> @output.
+   ? @operation == 2 [ @work+58437696 -> @output. ]

@@ -1,0 +1,128 @@
+ZTEXT00100001d1445aca7ed0000000
+ZERO STUDIO: EXTERNAL FILE CHANGES
+Idea 3208. Original Zero implementation. 28 November 2026.
+
+Behavior
+Native Zero Studio now refuses to replace the current file if its bytes have
+changed since the successful Open or Save that established the active baseline.
+This includes changes of the same length, a removed file, a directory in its
+place, unreadable input and failures while checking the original. The status
+explains the refusal and the editor retains the user's buffer, active path,
+caret, scroll position and dirty state. Save under a new path to preserve the
+edited buffer separately. The new destination must not already exist.
+
+The baseline records exact raw file bytes before CRLF or CR is normalized to LF
+in the editor buffer. Consequently an external line-ending-only edit is also
+detected. A successful Save records the exact bytes just written as the new
+baseline. Empty files have an explicit valid flag independent of their length.
+Replacing a file by a different file with identical bytes is accepted: this is
+content comparison, not an inode or file-identity lock.
+
+Open is staged before changing the active document. It reads the declared size,
+requires EOF immediately afterwards, checks size again and checks close success.
+Only complete ASCII source within 65535 bytes is then normalized and committed.
+Invalid, oversized, missing, incomplete or unstable-size input leaves the active
+buffer and its previous baseline unchanged. Same-size changes during a read
+cannot be ruled out by these checks; concurrent writers should be stopped.
+
+Publication
+When the save prompt is byte-for-byte equal to the active baseline path, Save
+compares the complete current file with that baseline before creating a sibling
+temporary. It writes and flushes the temporary, then repeats the full comparison
+before replacement. Failure removes only a temporary created by that operation.
+Existing .zero-save files or directories are never reused or deleted.
+
+A different path is Save As. It publishes through the original filemove
+NOREPLACE operation; it does not infer that fileopen failure means absence.
+Existing destinations, including a differently spelled alias of the active
+path, are preserved. Select a new path or reopen under the desired spelling.
+On success the active path and baseline change together.
+
+Linux uses renameat2 for same-path atomic replacement. Windows uses MoveFileExW
+with a bounded original UTF-8 to UTF-16 conversion, matching the own read API.
+It does not send UTF-8 paths to the ANSI replacement API. Non-BMP characters
+become validated surrogate pairs. Invalid UTF-8, overlong sequences, encoded
+surrogates, values beyond U+10FFFF and conversion bounds are rejected before
+publication. GUI keyboard entry remains ASCII; valid Unicode startup paths are
+handled by the file layer. The separate compiler/build command has its own
+path restrictions, documented separately from this Open/Save behavior.
+
+Limitations
+The last comparison and the rename are separate host operations. Another process
+can still modify or replace the destination between them. This is not atomic
+compare-and-swap, a cross-process edit lock, conflict merging or a transactional
+filesystem. Rename atomicity does not establish directory-metadata durability
+through power loss. Ancestor directory links and hostile concurrent path swaps
+are outside the underlying own file API's guarantees. No background watcher or
+automatic reload was added; the guard runs when Save is requested.
+
+Memory and source
+The existing one-MiB editor workspace is retained:
+  e+400 raw baseline byte length; e+408 baseline-valid flag.
+  e+416 same-path operation; e+424 this operation owns its temporary.
+  e+196608 bounded 65536-byte input scratch, including the EOF probe.
+  e+524288 bounded 65536-byte raw baseline; maximum data length is 65535.
+  e+600000 and e+602048 bounded UTF-16 path buffers on Windows.
+MoveFileExW uses the new API slot 128. The existing ANSI slot 112 used by the
+separate build publisher is not changed to a different function signature.
+
+Implementation files:
+  editor/host/files.zero.part
+  editor/host/declarations.zero.part
+  editor/host/input.zero.part
+  editor/host/windows-init.zero.part
+The existing own Studio composer regenerates editor/host/editor.zero.
+
+Original regression checks
+  zero-studio-check NEW_TEST_DIRECTORY
+  zero-studio-check.exe NEW_TEST_DIRECTORY
+
+The directory must not exist. The program creates it exclusively and runs only
+inside that private directory. It preserves the fixtures for inspection.
+No GUI, compiler subprocess, external runtime or third-party library is used.
+
+Shared source composition, shown as one command wrapped for readability:
+  zero-inspect-compose editor/host/files-check-head.zero.part
+    editor/host/files.zero.part editor/host/files-check-tail.zero.part
+    > editor/host/files-check.zero
+The checks contain the exact production Open/Save part, not a separate model.
+Use the own compiler's --host and --windows targets for native check binaries.
+
+Validation completed
+Both Linux and Windows x64 under Wine passed 59 checked operation steps across
+31 scenarios. They cover same-length replacement, growth, truncation, deletion,
+directory replacement, unchanged replacement content, raw CRLF/LF differences,
+empty baselines, repeated Save and baseline refresh, successful Save As,
+existing file/directory destinations, preexisting temporary preservation,
+path aliases, failed Open preservation, successful Save after a failed Open,
+binary and oversized input, empty/501-byte path refusal, 65535-byte input,
+500-byte nested paths, BMP and non-BMP Unicode, and U+10FFFF paths. A UTF-8
+cafe-with-accent path and a separately created ANSI-mojibake lookalike coexist;
+saving the intended Unicode file leaves the other file's bytes unchanged.
+Guard bytes surround the text, snapshot, input and Windows conversion buffers.
+
+Fourteen distinct Linux syscall fault scenarios passed with the same original
+Zero harness: opening read EIO, early EOF, EOF-probe EIO, close EIO, initial and
+final filesize failures; first save-comparison read/close/size failures;
+second comparison read/close failures after the temporary exists; temporary
+write/flush failures; and publish failure. The retained buffer/baseline/path,
+original file and temporary cleanup are checked after refusal.
+
+The optional --open-failure and --save-failure arguments select expectations
+for external fault injection. They are not ordinary successful-run options.
+Without the intended injected failure, these modes correctly report failure.
+Normal missing arguments/unknown options return 64; an existing destination
+for the test directory returns 73. Ordinary checks return 0 on success, 1 on a
+failed assertion and nonzero on fixture setup errors.
+
+Wine and Linux syscall fault injection are external validation tools and are
+not bundled implementation. These results do not claim native Windows hardware
+coverage. Actual GUI validation is performed separately against the final
+composed Studio executable; this document records the shared file-core tests.
+
+Source idea
+Zero-OS-1000-ideas-3155-4154.md, item 3208, original line 75:
+https://drive.google.com/file/d/1xcS7K172Gv938qsWBG61aX-tUamNlETQ
+The full batch was read and contains exactly 1000 unique sequential entries,
+3155 through 4154. The remaining suggestions are not declared implemented.
+License: GPL-3.0-only, as specified in the repository LICENSE.

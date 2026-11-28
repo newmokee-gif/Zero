@@ -1,0 +1,71 @@
+   # End of the shared original Zpix decoder; publish only complete metadata.
+   ? @error == 0 [
+    48 -> @i. ? @operation == 2 [ 72 -> @i. ]
+    !store64[@pd+@i|@width]. !store64[@pd+@i+8|@height]. !store64[@pd+@i+16|@pixels].
+    !store64[@pd+168+@operation*8|1].
+   ]
+  ]
+  ? (@operation == 3)*(@error == 0) [
+   "Both pictures must be fully decoded before comparison.\n" -> @message.
+   ? (:load64[@pd+176] != 1)+(:load64[@pd+184] != 1) [ 65 -> @error. ]
+   ? @error == 0 [
+    "Pictures must have identical width and height; threshold must be 0..255.\n" -> @message.
+    :load64[@pd+48] -> @width. :load64[@pd+56] -> @height. :load64[@pd+64] -> @pixels.
+    ? (@width != :load64[@pd+72])+(@height != :load64[@pd+80])+(@threshold > 255) [ 65 -> @error. ]
+   ]
+   ? @error == 0 [
+    @work+33554496 -> @input. @work+58437760 -> @output.
+    0 -> @i. 1 -> @x. 1 -> @y.
+    ?? @i < @pixels [
+     0 -> @difference. 0 -> @j.
+     ?? @j < 3 [
+      :load8[@input+@i*3+@j] -> @red. :load8[@output+@i*3+@j] -> @green.
+      @red-@green -> @blue. ? @green > @red [ @green-@red -> @blue. ]
+      ? @blue > @difference [ @blue -> @difference. ]
+      !store8[@output+@i*3+@j|@blue]. @j+1 -> @j.
+     ]
+     ? @difference > :load64[@pd+112] [ !store64[@pd+112|@difference]. ]
+     ? @difference > @threshold [
+      ? :load64[@pd+104] == 0 [
+       !store64[@pd+120|@i+1]. !store64[@pd+128|@x]. !store64[@pd+136|@y].
+       !store64[@pd+144|@x]. !store64[@pd+152|@y]. !store64[@pd+160|@x]. !store64[@pd+168|@y].
+      ] ~ [
+       ? @x < :load64[@pd+144] [ !store64[@pd+144|@x]. ]
+       ? @y < :load64[@pd+152] [ !store64[@pd+152|@y]. ]
+       ? @x > :load64[@pd+160] [ !store64[@pd+160|@x]. ]
+       ? @y > :load64[@pd+168] [ !store64[@pd+168|@y]. ]
+      ]
+      !store64[@pd+104|:load64[@pd+104]+1].
+     ] ~ [
+      !store8[@output+@i*3|0]. !store8[@output+@i*3+1|0]. !store8[@output+@i*3+2|0].
+     ]
+     @i+1 -> @i. @x+1 -> @x. ? @x > @width [ 1 -> @x. @y+1 -> @y. ]
+    ]
+    # The second decoded raster now contains the thresholded absolute RGB map.
+    # It cannot be compared again without decoding the second input again.
+    !store64[@pd+184|0].
+    @output -> @raster. @work -> @output. 2166136261 -> @hash. 0 -> @i.
+    ?? @i < @pixels*3 [
+     :bitand[:bitxor[@hash|:load8[@raster+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i.
+    ]
+    0 -> @i. 64 -> @bytes.
+    ?? @i < @pixels [
+     :load8[@raster+@i*3] -> @red. :load8[@raster+@i*3+1] -> @green. :load8[@raster+@i*3+2] -> @blue.
+     1 -> @run. 1 -> @same.
+     ?? (@run < 255)*(@i+@run < @pixels)*@same [
+      @raster+(@i+@run)*3 -> @position.
+      ? (:load8[@position] == @red)*(:load8[@position+1] == @green)*(:load8[@position+2] == @blue) [ @run+1 -> @run. ] ~ [ 0 -> @same. ]
+     ]
+     !store8[@output+@bytes|@run]. !store8[@output+@bytes+1|@red]. !store8[@output+@bytes+2|@green]. !store8[@output+@bytes+3|@blue].
+     @bytes+4 -> @bytes. @i+@run -> @i.
+    ]
+    !store64[@output|0x313030305849505a]. !store32[@output+8|@width]. !store32[@output+12|@height].
+    !store32[@output+16|3]. !store32[@output+20|1]. !store64[@output+24|@pixels]. !store64[@output+32|@bytes-64].
+    !store32[@output+40|@hash]. !store32[@output+44|0]. !store64[@output+48|@bytes]. !store64[@output+56|0].
+    !store64[@pd+96|@bytes]. "Picture difference completed.\n" -> @message.
+   ]
+  ]
+  !store64[@pd+32|@error]. !store64[@pd+40|@message].
+  !switch[@pd+352|@pd+256].
+ ]
+]

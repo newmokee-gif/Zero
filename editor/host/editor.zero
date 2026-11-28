@@ -66,6 +66,7 @@
 ? (@e == 0) + (@pixels == 0) + (@wire == 0) [ !exit[1]. ]
 @e + 4096 -> @text. @e + 512 -> @path. @e + 1024 -> @prompt.
 @e + 2048 -> @api. @e + 76800 -> @message. @e + 131072 -> @keys.
+!store64[@e + 400 | 0]. !store64[@e + 408 | 0].
 "Ready. Ctrl+O open   Ctrl+S save   F5 build   Ctrl+Q quit" -> @status.
 "00000004444404:::0000:O::O:04?D>5N4IJ248;C<BD8EB=44800002488842842224804E>E40044O4400000448000O0000000004122488@>ACEIA>4<4444>>A1248ON11611N26:BO22O@@N11N68@NAA>O124888>AA>AA>>AA?12<04004000400448124842100O0O00@84248@>A12404>AGEG@>>AAOAAANAANAAN?@@@@@?NAAAAANO@@N@@OO@@N@@@?@@GAA?AAAOAAA>44444>72222B<ABDHDBA@@@@@@OAKEEAAAAIIECCA>AAAAA>NAAN@@@>AAAEB=NAANDBA?@@>11NO444444AAAAAA>AAAAA:4AAAEEKAAA:4:AAAA:4444O1248@O>88888>@884221>22222>4:A0000000000O842000000>1?A?@@NAAAN00?@@@?11?AAA?00>AO@?698N8880?AA?1>@@NAAAA40<444>20622B<@@BDHDB<44444>00JEEEE00NAAAA00>AAA>0NAAN@@0?AA?1100FI@@@00?@>1N88N889600AAAA?00AAA:400AAEE:00A:4:A0AAA?1>00O248O34484434444444H44244H009F000" -> @font.
 :argcount[] -> @argc.
@@ -265,7 +266,8 @@
  !store64[@api + 104 | :hostsymbol[@a | "SetFocus"]].
  !store64[@api + 112 | :hostsymbol[@d | "MoveFileExA"]].
  !store64[@api + 120 | :hostsymbol[@a | "AdjustWindowRectEx"]].
- 0 -> @i. ?? @i < 128 [ ? :load64[@api + @i] == 0 [ !exit[21]. ] @i + 8 -> @i. ]
+ !store64[@api + 128 | :hostsymbol[@d | "MoveFileExW"]].
+ 0 -> @i. ?? @i < 136 [ ? :load64[@api + @i] == 0 [ !exit[21]. ] @i + 8 -> @i. ]
  # Fixed client canvas fits a 1080p desktop. Caption + system menu + minimize.
  !store32[@e + 3144 | 1280]. !store32[@e + 3148 | 800].
  :hostcall12[:load64[@api + 120] | @e + 3136 | 0x10ca0000 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @c.
@@ -360,7 +362,7 @@
  ? @key == 1002 [
   2 -> @mode. 0 -> @plen.
   ?? :load8[@path + @plen] [ !store8[@prompt + @plen | :load8[@path + @plen]]. @plen + 1 -> @plen. ]
-  !store8[@prompt + @plen | 0]. "Save path: Enter writes atomically. Escape cancels." -> @status.
+  !store8[@prompt + @plen | 0]. "Save path: Enter checks for external edits; new paths must not exist." -> @status.
  ]
  ? @key == 1003 [ ? @mode == 0 [ 3 -> @phase. ] ]
  ? @mode != 0 [
@@ -423,19 +425,39 @@
   @i -> @caret. 1 -> @dirty.
  ]
 ]
-# Open validates before replacing the active document. Save uses a new sibling
-# temporary file, sync, then an atomic native replace. Existing temporary files stay.
+# Open commits only a complete, stable-size, closed and validated source.
+# Raw baseline: e+524288, at most65535 bytes; size400, valid408.
+# Save scratch: same-path416, owned-temporary424; header offsets are private.
+# Same-path save compares raw bytes before writing and again before publication.
+# This narrows, but does not eliminate, the final compare/rename race.
+# A different destination uses own NOREPLACE filemove; existing targets stay.
+# Windows same-path publication uses own strict UTF-8 decoding into bounded
+# UTF-16 buffers600000/602048 and MoveFileExW, matching own fileopen semantics.
 ? @phase == 1 [
- :fileopen[@prompt | 0] -> @fd. 0 -> @n. 0 -> @a.
- ? @fd == -1 [ "Cannot open this file; the current document is unchanged." -> @status. 1 -> @a. ]
+ 0 -> @n. 0 -> @a. -1 -> @fd.
+ ? (@plen == 0) + (@plen > 500) [ "Open path must contain 1 to 500 bytes; document unchanged." -> @status. 1 -> @a. ]
  ? @a == 0 [
-  :filesize[@fd] -> @b. ? @b > 65535 [ "File exceeds the 65535-byte editor limit." -> @status. 1 -> @a. ]
+  :fileopen[@prompt | 0] -> @fd.
+  ? @fd == -1 [ "Cannot open this file; the current document is unchanged." -> @status. 1 -> @a. ]
+ ]
+ ? @a == 0 [
+  :filesize[@fd] -> @b.
+  ? @b == -1 [ "Cannot obtain input size; document unchanged." -> @status. 1 -> @a. ] ~ [
+   ? @b > 65535 [ "File exceeds the 65535-byte editor limit." -> @status. 1 -> @a. ]
+  ]
  ]
  ?? (@n < @b) * (@a == 0) [
   :fileread[@fd | @e + 196608 + @n | @b - @n] -> @c.
   ? (@c == 0) + (@c > @b - @n) [ "Cannot finish reading; document unchanged." -> @status. 1 -> @a. ] ~ [ @n + @c -> @n. ]
  ]
- ? @fd != -1 [ :fileclose[@fd] -> @c. -1 -> @fd. ]
+ ? @a == 0 [
+  ? (:fileread[@fd | @e + 262143 | 1] != 0) + (:filesize[@fd] != @b) [
+   "Input changed while opening; document unchanged." -> @status. 1 -> @a.
+  ]
+ ]
+ ? @fd != -1 [
+  ? :fileclose[@fd] != 0 [ "Cannot close input; document unchanged." -> @status. 1 -> @a. ] -1 -> @fd.
+ ]
  ? @a == 0 [
   0 -> @i. ?? @i < @n [
    :load8[@e + 196608 + @i] -> @c.
@@ -450,6 +472,8 @@
    ? @c == 13 [ 10 -> @c. 1 -> @d. ? (@i < @n) * (:load8[@e + 196608 + @i] == 10) [ @i + 1 -> @i. ] ]
    !store8[@text + @j | @c]. @j + 1 -> @j.
   ]
+  0 -> @i. ?? @i < @n [ !store8[@e + 524288 + @i | :load8[@e + 196608 + @i]]. @i + 1 -> @i. ]
+  !store64[@e + 400 | @n]. !store64[@e + 408 | 1].
   !store8[@text + @j | 0]. @j -> @length. 0 -> @caret. 0 -> @top. 0 -> @changed. 0 -> @mode.
   0 -> @i. ?? @i <= @plen [ !store8[@path + @i | :load8[@prompt + @i]]. @i + 1 -> @i. ]
   "Opened. F5 builds the buffer with the original Zero compiler." -> @status.
@@ -458,27 +482,119 @@
  0 -> @phase. 1 -> @dirty.
 ]
 ? @phase == 2 [
- 0 -> @a. 0 -> @n. @e + 1536 -> @b.
- 0 -> @i. ?? @i < @plen [ !store8[@b + @i | :load8[@prompt + @i]]. @i + 1 -> @i. ]
- ".zero-save" -> @d. 0 -> @j. ?? :load8[@d + @j] [ !store8[@b + @i | :load8[@d + @j]]. @i + 1 -> @i. @j + 1 -> @j. ] !store8[@b + @i | 0].
- :fileopen[@b | 1] -> @fd.
- ? @fd == -1 [ "Cannot create save temporary; destination stays unchanged." -> @status. 1 -> @a. ]
- ?? (@n < @length) * (@a == 0) [
-  :filewrite[@fd | @text + @n | @length - @n] -> @c.
-  ? (@c == 0) + (@c > @length - @n) [ 1 -> @a. ] ~ [ @n + @c -> @n. ]
+ 0 -> @a. 0 -> @n. -1 -> @fd. @e + 1536 -> @b.
+ !store64[@e + 416 | 0]. !store64[@e + 424 | 0].
+ ? (@plen == 0) + (@plen > 500) + (@length > 65535) [ "Save path or source exceeds its limit; nothing was saved." -> @status. 1 -> @a. ]
+ ? @a == 0 [
+  0 -> @i. ?? @i < @plen [ !store8[@b + @i | :load8[@prompt + @i]]. @i + 1 -> @i. ]
+  ".zero-save" -> @d. 0 -> @j. ?? :load8[@d + @j] [ !store8[@b + @i | :load8[@d + @j]]. @i + 1 -> @i. @j + 1 -> @j. ] !store8[@b + @i | 0].
+  ? :load64[@e + 408] [
+   1 -> @c. 0 -> @i.
+   ?? (@i <= @plen) * @c [ ? :load8[@path + @i] != :load8[@prompt + @i] [ 0 -> @c. ] @i + 1 -> @i. ]
+   !store64[@e + 416 | @c].
+  ]
  ]
- ? @fd != -1 [
-  ? :filesync[@fd] != 0 [ 1 -> @a. ]
-  ? :fileclose[@fd] != 0 [ 1 -> @a. ] -1 -> @fd.
-  ? @a == 0 [
+ ? (@a == 0) * (@platform == 2) * (:load64[@e + 416] != 0) [
+  0 -> @k.
+  ?? (@k < 2) * (@a == 0) [
+   @prompt -> @x. ? @k == 1 [ @b -> @x. ] @e + 600000 + @k * 2048 -> @y.
+   0 -> @i. 0 -> @j.
+   ?? (:load8[@x + @i] != 0) * (@a == 0) [
+    :load8[@x + @i] -> @c. 0 -> @n. 0 -> @d.
+    ? @c < 128 [ @c -> @d. ] ~ [
+     ? (@c >= 194) * (@c <= 223) [ @c-192 -> @d. 1 -> @n. ] ~ [
+      ? (@c >= 224) * (@c <= 239) [ @c-224 -> @d. 2 -> @n. ] ~ [
+       ? (@c >= 240) * (@c <= 244) [ @c-240 -> @d. 3 -> @n. ] ~ [ 1 -> @a. ]
+      ]
+     ]
+    ]
+    ? @i + @n >= 511 [ 1 -> @a. ]
+    ? (@a == 0) * (@n != 0) [
+     :load8[@x + @i + 1] -> @c.
+     ? (@n == 2) * (@d == 0) * (@c < 160) [ 1 -> @a. ]
+     ? (@n == 2) * (@d == 13) * (@c > 159) [ 1 -> @a. ]
+     ? (@n == 3) * (@d == 0) * (@c < 144) [ 1 -> @a. ]
+     ? (@n == 3) * (@d == 4) * (@c > 143) [ 1 -> @a. ]
+    ]
+    @i + 1 -> @i.
+    ?? @n * (@a == 0) [
+     :load8[@x + @i] -> @c.
+     ? (@c < 128) + (@c > 191) [ 1 -> @a. ] ~ [ @d * 64 + @c - 128 -> @d. @i + 1 -> @i. @n - 1 -> @n. ]
+    ]
+    ? @a == 0 [
+     ? @j >= 510 [ 1 -> @a. ] ~ [
+      ? @d <= 65535 [ !store16[@y + @j * 2 | @d]. @j + 1 -> @j. ] ~ [
+       ? @j >= 509 [ 1 -> @a. ] ~ [
+        @d - 65536 -> @d.
+        !store16[@y + @j * 2 | 55296 + :shr[@d | 10]].
+        !store16[@y + @j * 2 + 2 | 56320 + :bitand[@d | 1023]]. @j + 2 -> @j.
+       ]
+      ]
+     ]
+    ]
+   ]
+   ? @a == 0 [ !store16[@y + @j * 2 | 0]. ]
+   @k + 1 -> @k.
+  ]
+  ? @a [ "Invalid UTF-8 save path or conversion bound; nothing was saved." -> @status. ]
+ ]
+ 1 -> @k.
+ ?? (@k <= 2) * (@a == 0) [
+  ? :load64[@e + 416] [
+   :fileopen[@prompt | 0] -> @fd. 0 -> @n.
+   ? @fd == -1 [ "Original file is missing or unreadable. Save to a new path; buffer kept." -> @status. 1 -> @a. ]
+   ? @a == 0 [
+    :filesize[@fd] -> @d.
+    ? @d == -1 [ "Cannot obtain original file size. Save refused; buffer kept." -> @status. 1 -> @a. ] ~ [
+     ? @d != :load64[@e + 400] [ "File changed outside Zero Studio. Save to a new path; buffer kept." -> @status. 1 -> @a. ]
+    ]
+   ]
+   ?? (@n < @d) * (@a == 0) [
+    :fileread[@fd | @e + 196608 + @n | @d - @n] -> @c.
+    ? (@c == 0) + (@c > @d - @n) [ "Cannot verify original file. Save refused; buffer kept." -> @status. 1 -> @a. ] ~ [ @n + @c -> @n. ]
+   ]
+   ? @a == 0 [
+    ? (:fileread[@fd | @e + 262143 | 1] != 0) + (:filesize[@fd] != @d) [ "Original file changed while checking. Save refused; buffer kept." -> @status. 1 -> @a. ]
+   ]
+   ? @fd != -1 [
+    ? :fileclose[@fd] != 0 [ "Cannot close verified input. Save refused; buffer kept." -> @status. 1 -> @a. ] -1 -> @fd.
+   ]
+   0 -> @i. ?? (@i < @n) * (@a == 0) [
+    ? :load8[@e + 196608 + @i] != :load8[@e + 524288 + @i] [ "File changed outside Zero Studio. Save to a new path; buffer kept." -> @status. 1 -> @a. ] @i + 1 -> @i.
+   ]
+  ]
+  ? (@k == 1) * (@a == 0) [
+   :fileopen[@b | 1] -> @fd. 0 -> @n.
+   ? @fd == -1 [ "Cannot create save temporary; destination stays unchanged." -> @status. 1 -> @a. ] ~ [ !store64[@e + 424 | 1]. ]
+   ?? (@n < @length) * (@a == 0) [
+    :filewrite[@fd | @text + @n | @length - @n] -> @c.
+    ? (@c == 0) + (@c > @length - @n) [ "Cannot write save temporary; destination stays unchanged." -> @status. 1 -> @a. ] ~ [ @n + @c -> @n. ]
+   ]
+   ? @fd != -1 [
+    ? :filesync[@fd] != 0 [ "Cannot flush save temporary; destination stays unchanged." -> @status. 1 -> @a. ]
+    ? :fileclose[@fd] != 0 [ "Cannot close save temporary; destination stays unchanged." -> @status. 1 -> @a. ] -1 -> @fd.
+   ]
+  ]
+  @k + 1 -> @k.
+ ]
+ ? @a == 0 [
+  ? :load64[@e + 416] [
    ? @platform == 1 [ :hostsyscall[316 | -100 | @b | -100 | @prompt | 0 | 0] -> @c. ]
-   ? @platform == 2 [ :hostcall12[:load64[@api + 112] | @b | @prompt | 9 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @c. ? @c != 0 [ 0 -> @c. ] ~ [ 1 -> @c. ] ]
-   ? @c != 0 [ 1 -> @a. ]
+   ? @platform == 2 [ :hostcall12[:load64[@api + 128] | @e + 602048 | @e + 600000 | 9 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @c. ? @c != 0 [ 0 -> @c. ] ~ [ 1 -> @c. ] ]
+   ? @c != 0 [ "Cannot publish save; destination stays unchanged." -> @status. 1 -> @a. ]
+  ] ~ [
+   ? :filemove[@b | @prompt] != 0 [ "New path exists or cannot be created. Choose another path; buffer kept." -> @status. 1 -> @a. ]
   ]
-  ? @a != 0 [ :filedelete[@b] -> @c. "Save failed; original destination is preserved." -> @status. ] ~ [
-   0 -> @changed. 0 -> @mode. 0 -> @quit. "Saved atomically." -> @status.
-   0 -> @i. ?? @i <= @plen [ !store8[@path + @i | :load8[@prompt + @i]]. @i + 1 -> @i. ]
+ ]
+ ? @a != 0 [
+  ? :load64[@e + 424] [
+   ? :filedelete[@b] != 0 [ "Save refused; buffer kept. Its temporary could not be removed." -> @status. ]
   ]
+ ] ~ [
+  0 -> @i. ?? @i < @length [ !store8[@e + 524288 + @i | :load8[@text + @i]]. @i + 1 -> @i. ]
+  !store64[@e + 400 | @length]. !store64[@e + 408 | 1].
+  0 -> @changed. 0 -> @mode. 0 -> @quit. "Saved atomically; new baseline recorded." -> @status.
+  0 -> @i. ?? @i <= @plen [ !store8[@path + @i | :load8[@prompt + @i]]. @i + 1 -> @i. ]
  ]
  0 -> @phase. 1 -> @dirty.
 ]
@@ -490,6 +606,16 @@
  ? @work == 0 [ :hostalloc[8388608] -> @work. ]
  ? (@code == 0) + (@work == 0) [ 1 -> @a. "Cannot allocate compiler workspace." -> @status. ]
  ? :load8[@path] == 0 [ 1 -> @a. "Save this source file before building." -> @status. ]
+ # This older build publisher still uses MoveFileExA. Refuse a UTF-8 path
+ # before creating output rather than allowing ANSI decoding to select a
+ # different existing file. Native compiler CLI supports Unicode paths.
+ ? (@platform == 2) * (@a == 0) [
+  0 -> @i.
+  ?? (:load8[@path + @i] != 0) * (@a == 0) [
+   ? :load8[@path + @i] > 127 [ 1 -> @a. "Windows F5 needs an ASCII path. Use the compiler CLI for Unicode paths." -> @status. ]
+   @i + 1 -> @i.
+  ]
+ ]
  :load64[@e + 320] -> @b.
  ? @b == 0 [ 1 -> @a. "Cannot locate the editor executable and compiler companions." -> @status. ]
  ? @a == 0 [
@@ -633,10 +759,12 @@
  "ZERO STUDIO    /    ZERO + EZERO" -> @a. 108 -> @b.
  ? @k == 1 [ @path -> @a. ? :load8[@path] == 0 [ "Untitled.zero" -> @a. ] 320 -> @b. ]
  ? @k == 2 [ @status -> @a. 4348 -> @b. ]
- ? @k == 3 [ "Ctrl+O  OPEN    Ctrl+S  SAVE    F5  BUILD    Ctrl+Q  QUIT" -> @a. 4454 -> @b. ]
+ ? @k == 3 [
+  "Ctrl+O  OPEN    Ctrl+S  SAVE    F5  BUILD    Ctrl+Q  QUIT" -> @a. 4454 -> @b.
+  ? @mode != 0 [ @prompt -> @a. ]
+ ]
  ? @k == 4 [
   "SOURCE   |   1-based cursor   |   ASCII / 65535 bytes" -> @a. 426 -> @b.
-  ? @mode != 0 [ @prompt -> @a. 4454 -> @b. ]
  ]
  0 -> @i. ?? (:load8[@a + @i] != 0) * (@i < 100) [ !store8[@render + @b + @i | :load8[@a + @i]]. @i + 1 -> @i. ]
  @k + 1 -> @k.

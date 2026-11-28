@@ -1,0 +1,281 @@
+# Original Zero RGB difference worker shared by the CLI and its checks.
+# Control: op0(1 decode A,2 decode B,3 compare+encode), workspace8,
+# encoded input bytes16, threshold24; status32 and message40.
+# A width/height/pixels48/56/64; B72/80/88; encoded result bytes96;
+# changed104, maximum channel difference112, first pixel120, first x/y128/136,
+# changed bounding box144/152/160/168; valid A/B176/184.
+# Caller256, worker352, continuation stack4096..86015. All indexes shown are1-based.
+# Workspace83320960: encoded0/33554432, A33554432/24883264, B58437696/24883264.
+# Decoded RGB begins64bytes into each decoded area. No ranges overlap.
+:reserve[110000] => @pd.
+0 => @work. 0 => @operation. 0 => @mode. 0 => @error.
+0 => @input. 0 => @size. 0 => @output. 0 => @width. 0 => @height.
+0 => @pixels. 0 => @payload. 0 => @wanted. 0 => @literal. 0 => @i.
+0 => @position. 0 => @count. 0 => @hash. 0 => @run. 0 => @red.
+0 => @green. 0 => @blue. 0 => @raster. 0 => @message. 0 => @j.
+0 => @same. 0 => @bytes. 0 => @threshold. 0 => @difference.
+0 => @x. 0 => @y. 0 => @status.
+# This worker only reads/writes caller-owned memory; no host or file API.
+# Both decodes complete before comparison or output publication is permitted.
+:fork[@pd+352|@pd+4096|81920] -> @status.
+? @status == 1 [
+ ?? 1 [
+  :load64[@pd] -> @operation. :load64[@pd+8] -> @work.
+  :load64[@pd+16] -> @size. :load64[@pd+24] -> @threshold.
+  0 -> @error. "Invalid picture difference worker operation.\n" -> @message.
+  ? (@operation < 1)+(@operation > 3) [ 70 -> @error. ]
+  # A new first image always invalidates the previous pair.
+  ? @operation == 1 [
+   !store64[@pd+176|0]. !store64[@pd+184|0].
+   48 -> @i. ?? @i <= 88 [ !store64[@pd+@i|0]. @i+8 -> @i. ]
+  ]
+  ? @operation == 2 [
+   !store64[@pd+184|0]. 72 -> @i.
+   ?? @i <= 88 [ !store64[@pd+@i|0]. @i+8 -> @i. ]
+  ]
+  # No stale successful result survives any new request.
+  96 -> @i. ?? @i <= 168 [ !store64[@pd+@i|0]. @i+8 -> @i. ]
+  ? (@operation >= 1)*(@operation <= 2)*(@error == 0) [
+   0 -> @mode. @work -> @input. @work+33554432 -> @output.
+   ? @operation == 2 [ @work+58437696 -> @output. ]
+# Memory-only ZPIX0001 decoder, shared by the native picture command.
+# Caller supplies @mode != 1, @error = 0, @input and @size <= 33554432,
+# and @output with at least 24883264 writable bytes. No host/file API is used.
+# Input and output memory ranges must be disjoint; the caller owns both ranges.
+# Success: @error = 0; @width/@height/@pixels are valid, RGB at @output+64.
+# Failure: @error = 65; no decoded bytes may be consumed.
+# Verify every field and every record before any destination is opened.
+? (@mode != 1)*(@error == 0) [
+ "Invalid ZPIX0001 header, dimensions, reserved fields or exact length.\n" -> @message.
+ ? (@size < 68)+(@size > 33554432) [ 65 -> @error. ]
+ ? @error == 0 [
+  "ZPIX0001" -> @literal. 0 -> @i. ?? @i < 8 [ ? :load8[@input+@i] != :load8[@literal+@i] [ 65 -> @error. ] @i+1 -> @i. ]
+  :load32[@input+8] -> @width. :load32[@input+12] -> @height.
+  ? (@width == 0)+(@height == 0)+(@width > 3840)+(@height > 2160) [ 65 -> @error. ]
+  ? (:load32[@input+16] != 3)+(:load32[@input+20] != 1)+(:load32[@input+44] != 0)+(:load64[@input+56] != 0) [ 65 -> @error. ]
+  # Explicit upper words keep bounded header semantics on 32-bit Zero targets.
+  ? (:load32[@input+28] != 0)+(:load32[@input+36] != 0)+(:load32[@input+52] != 0)+(:load32[@input+60] != 0) [ 65 -> @error. ]
+  @width*@height -> @pixels. :load64[@input+32] -> @payload. :load32[@input+40] -> @wanted.
+  ? (:load64[@input+24] != @pixels)+(:load64[@input+48] != @size)+(@payload != @size-64)+(:bitand[@payload|3] != 0) [ 65 -> @error. ]
+ ]
+ ? @error == 0 [
+  "Invalid ZPIX0001 run length, decoded length or RGB checksum.\n" -> @message.
+  64 -> @position. 0 -> @count. 2166136261 -> @hash.
+  ?? (@position < @size)*(@error == 0) [
+   :load8[@input+@position] -> @run.
+   ? (@run == 0)+(@run > @pixels-@count) [ 65 -> @error. ]
+   ? @error == 0 [
+    :load8[@input+@position+1] -> @red. :load8[@input+@position+2] -> @green. :load8[@input+@position+3] -> @blue.
+    0 -> @i.
+    ?? @i < @run [
+     @output+64+(@count+@i)*3 -> @raster.
+     !store8[@raster|@red]. !store8[@raster+1|@green]. !store8[@raster+2|@blue].
+     :bitand[:bitxor[@hash|@red]*16777619|4294967295] -> @hash.
+     :bitand[:bitxor[@hash|@green]*16777619|4294967295] -> @hash.
+     :bitand[:bitxor[@hash|@blue]*16777619|4294967295] -> @hash.
+     @i+1 -> @i.
+    ]
+    @count+@run -> @count. @position+4 -> @position.
+   ]
+  ]
+  ? (@count != @pixels)+(@hash != @wanted) [ 65 -> @error. ]
+ ]
+]
+   # End of the shared original Zpix decoder; publish only complete metadata.
+   ? @error == 0 [
+    48 -> @i. ? @operation == 2 [ 72 -> @i. ]
+    !store64[@pd+@i|@width]. !store64[@pd+@i+8|@height]. !store64[@pd+@i+16|@pixels].
+    !store64[@pd+168+@operation*8|1].
+   ]
+  ]
+  ? (@operation == 3)*(@error == 0) [
+   "Both pictures must be fully decoded before comparison.\n" -> @message.
+   ? (:load64[@pd+176] != 1)+(:load64[@pd+184] != 1) [ 65 -> @error. ]
+   ? @error == 0 [
+    "Pictures must have identical width and height; threshold must be 0..255.\n" -> @message.
+    :load64[@pd+48] -> @width. :load64[@pd+56] -> @height. :load64[@pd+64] -> @pixels.
+    ? (@width != :load64[@pd+72])+(@height != :load64[@pd+80])+(@threshold > 255) [ 65 -> @error. ]
+   ]
+   ? @error == 0 [
+    @work+33554496 -> @input. @work+58437760 -> @output.
+    0 -> @i. 1 -> @x. 1 -> @y.
+    ?? @i < @pixels [
+     0 -> @difference. 0 -> @j.
+     ?? @j < 3 [
+      :load8[@input+@i*3+@j] -> @red. :load8[@output+@i*3+@j] -> @green.
+      @red-@green -> @blue. ? @green > @red [ @green-@red -> @blue. ]
+      ? @blue > @difference [ @blue -> @difference. ]
+      !store8[@output+@i*3+@j|@blue]. @j+1 -> @j.
+     ]
+     ? @difference > :load64[@pd+112] [ !store64[@pd+112|@difference]. ]
+     ? @difference > @threshold [
+      ? :load64[@pd+104] == 0 [
+       !store64[@pd+120|@i+1]. !store64[@pd+128|@x]. !store64[@pd+136|@y].
+       !store64[@pd+144|@x]. !store64[@pd+152|@y]. !store64[@pd+160|@x]. !store64[@pd+168|@y].
+      ] ~ [
+       ? @x < :load64[@pd+144] [ !store64[@pd+144|@x]. ]
+       ? @y < :load64[@pd+152] [ !store64[@pd+152|@y]. ]
+       ? @x > :load64[@pd+160] [ !store64[@pd+160|@x]. ]
+       ? @y > :load64[@pd+168] [ !store64[@pd+168|@y]. ]
+      ]
+      !store64[@pd+104|:load64[@pd+104]+1].
+     ] ~ [
+      !store8[@output+@i*3|0]. !store8[@output+@i*3+1|0]. !store8[@output+@i*3+2|0].
+     ]
+     @i+1 -> @i. @x+1 -> @x. ? @x > @width [ 1 -> @x. @y+1 -> @y. ]
+    ]
+    # The second decoded raster now contains the thresholded absolute RGB map.
+    # It cannot be compared again without decoding the second input again.
+    !store64[@pd+184|0].
+    @output -> @raster. @work -> @output. 2166136261 -> @hash. 0 -> @i.
+    ?? @i < @pixels*3 [
+     :bitand[:bitxor[@hash|:load8[@raster+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i.
+    ]
+    0 -> @i. 64 -> @bytes.
+    ?? @i < @pixels [
+     :load8[@raster+@i*3] -> @red. :load8[@raster+@i*3+1] -> @green. :load8[@raster+@i*3+2] -> @blue.
+     1 -> @run. 1 -> @same.
+     ?? (@run < 255)*(@i+@run < @pixels)*@same [
+      @raster+(@i+@run)*3 -> @position.
+      ? (:load8[@position] == @red)*(:load8[@position+1] == @green)*(:load8[@position+2] == @blue) [ @run+1 -> @run. ] ~ [ 0 -> @same. ]
+     ]
+     !store8[@output+@bytes|@run]. !store8[@output+@bytes+1|@red]. !store8[@output+@bytes+2|@green]. !store8[@output+@bytes+3|@blue].
+     @bytes+4 -> @bytes. @i+@run -> @i.
+    ]
+    !store64[@output|0x313030305849505a]. !store32[@output+8|@width]. !store32[@output+12|@height].
+    !store32[@output+16|3]. !store32[@output+20|1]. !store64[@output+24|@pixels]. !store64[@output+32|@bytes-64].
+    !store32[@output+40|@hash]. !store32[@output+44|0]. !store64[@output+48|@bytes]. !store64[@output+56|0].
+    !store64[@pd+96|@bytes]. "Picture difference completed.\n" -> @message.
+   ]
+  ]
+  !store64[@pd+32|@error]. !store64[@pd+40|@message].
+  !switch[@pd+352|@pd+256].
+ ]
+]
+# Native interface. Both complete inputs are verified before exclusive output.
+0 => @source. 0 => @destination. 0 => @option. -1 => @handle.
+0 => @step. 0 => @used. 0 => @n. 0 => @created. 0 => @label.
+0 => @value. 0 => @divisor. 0 => @digit. 0 => @started.
+0 => @rows. 0 => @row. 0 => @table. 0 => @out. 0 => @outlen.
+0 => @power. 0 => @phase.
+"Usage: zero-picture-diff FIRST.zpix SECOND.zpix THRESHOLD NEW.zpix\nThreshold: 1..3 decimal digits, value 0..255. Changed means maximum absolute RGB channel difference > threshold.\nBoth complete Zpix inputs are checked. Output must not exist.\n" -> @message.
+? (:argcount[] != 4)+((:host[] != 1)*(:host[] != 2)) [ 64 -> @error. ]
+? @error == 0 [
+ :argument[3] -> @option. :argument[4] -> @destination. 0 -> @i.
+ ?? :load8[@option+@i]*(@error == 0) [
+  :load8[@option+@i] -> @value.
+  ? (@i >= 3)+(@value < 48)+(@value > 57) [ 64 -> @error. ] ~ [
+   @threshold*10+@value-48 -> @threshold. ? @threshold > 255 [ 64 -> @error. ]
+  ]
+  @i+1 -> @i.
+ ]
+ ? @i == 0 [ 64 -> @error. ]
+]
+? @error == 0 [
+ :hostalloc[83320960] -> @work.
+ ? @work == 0 [ "Cannot allocate picture difference workspace.\n" -> @message. 71 -> @error. ]
+ !store64[@pd+8|@work]. !store64[@pd+24|@threshold].
+]
+1 -> @step.
+?? (@step <= 2)*(@error == 0) [
+ :argument[@step] -> @source. :fileopen[@source|0] -> @handle.
+ ? @handle == -1 [ "Cannot open regular picture input.\n" -> @message. 66 -> @error. ]
+ ? @error == 0 [
+  :filesize[@handle] -> @size.
+  ? @size == -1 [ "Cannot obtain picture input size.\n" -> @message. 74 -> @error. ]
+  ? (@error == 0)*((@size < 68)+(@size > 33554432)) [ "Picture input is truncated or exceeds 32 MiB.\n" -> @message. 65 -> @error. ]
+ ]
+ 0 -> @used.
+ ?? (@used < @size)*(@error == 0) [
+  :fileread[@handle|@work+@used|@size-@used] -> @n.
+  ? (@n == 0)+(@n > @size-@used) [ "Cannot read complete picture input.\n" -> @message. 74 -> @error. ] ~ [ @used+@n -> @used. ]
+ ]
+ ? @error == 0 [
+  ? (:fileread[@handle|@pd+88000|1] != 0)+(:filesize[@handle] != @size) [ "Picture input changed while reading.\n" -> @message. 74 -> @error. ]
+ ]
+ ? @handle != -1 [
+  :fileclose[@handle] -> @status. -1 -> @handle.
+  ? (@status != 0)*(@error == 0) [ "Cannot close picture input.\n" -> @message. 74 -> @error. ]
+ ]
+ ? @error == 0 [
+  !store64[@pd|@step]. !store64[@pd+16|@size]. !switch[@pd+256|@pd+352].
+  :load64[@pd+32] -> @error. :load64[@pd+40] -> @message.
+ ]
+ @step+1 -> @step.
+]
+? @error == 0 [
+ !store64[@pd|3]. !switch[@pd+256|@pd+352].
+ :load64[@pd+32] -> @error. :load64[@pd+40] -> @message. :load64[@pd+96] -> @bytes.
+]
+? @error == 0 [
+ :fileopen[@destination|1] -> @handle.
+ ? @handle == -1 [ "Cannot create output; existing files are preserved.\n" -> @message. 73 -> @error. ] ~ [ 1 -> @created. ]
+ 0 -> @used.
+ ?? (@used < @bytes)*(@error == 0) [
+  :filewrite[@handle|@work+@used|@bytes-@used] -> @n.
+  ? (@n == 0)+(@n > @bytes-@used) [ "Cannot write complete picture difference.\n" -> @message. 74 -> @error. ] ~ [ @used+@n -> @used. ]
+ ]
+ ? (@handle != -1)*(@error == 0) [
+  ? :filesync[@handle] != 0 [ "Cannot flush picture difference.\n" -> @message. 74 -> @error. ]
+ ]
+ ? @handle != -1 [
+  :fileclose[@handle] -> @status. -1 -> @handle.
+  ? (@status != 0)*(@error == 0) [ "Cannot close picture difference.\n" -> @message. 74 -> @error. ]
+ ]
+]
+? @created*@error [
+ :filedelete[@destination] -> @status.
+ ? @status != 0 [ "Partial picture difference could not be removed.\n" -> @message. ]
+]
+@pd+95000 -> @out. 0 -> @outlen.
+? @error == 0 [
+ @pd+87000 -> @table.
+ !store64[@table|"Width: "]. !store64[@table+8|:load64[@pd+48]].
+ !store64[@table+16|"Height: "]. !store64[@table+24|:load64[@pd+56]].
+ !store64[@table+32|"Total pixels: "]. !store64[@table+40|:load64[@pd+64]].
+ !store64[@table+48|"Threshold: "]. !store64[@table+56|@threshold].
+ !store64[@table+64|"Changed pixels: "]. !store64[@table+72|:load64[@pd+104]].
+ !store64[@table+80|"Maximum channel difference: "]. !store64[@table+88|:load64[@pd+112]].
+ 6 -> @rows.
+ ? :load64[@pd+104] [
+  !store64[@table+96|"First changed pixel: "]. !store64[@table+104|:load64[@pd+120]].
+  !store64[@table+112|"First changed column: "]. !store64[@table+120|:load64[@pd+128]].
+  !store64[@table+128|"First changed row: "]. !store64[@table+136|:load64[@pd+136]].
+  !store64[@table+144|"Changed bounds left: "]. !store64[@table+152|:load64[@pd+144]].
+  !store64[@table+160|"Changed bounds top: "]. !store64[@table+168|:load64[@pd+152]].
+  !store64[@table+176|"Changed bounds right: "]. !store64[@table+184|:load64[@pd+160]].
+  !store64[@table+192|"Changed bounds bottom: "]. !store64[@table+200|:load64[@pd+168]]. 13 -> @rows.
+ ]
+ 1 -> @power. 0 -> @i.
+ ?? @i < 20 [ !store64[@pd+89000+@i*8|@power]. @power*10 -> @power. @i+1 -> @i. ]
+ 0 -> @row.
+ ?? @row < @rows [
+  0 -> @phase.
+  ?? @phase < 2 [
+   @row+1 -> @value. ? @phase == 1 [ :load64[@table+@row*16+8] -> @value. ]
+   20 -> @i. 0 -> @started.
+   ?? @i [
+    @i-1 -> @i. :load64[@pd+89000+@i*8] -> @divisor. 0 -> @digit.
+    ?? @value >= @divisor [ @value-@divisor -> @value. @digit+1 -> @digit. ]
+    ? @digit+@started+(@i == 0) [ !store8[@out+@outlen|48+@digit]. @outlen+1 -> @outlen. 1 -> @started. ]
+   ]
+   ? @phase == 0 [
+    !store8[@out+@outlen|46]. !store8[@out+@outlen+1|32]. @outlen+2 -> @outlen.
+    :load64[@table+@row*16] -> @label. 0 -> @i.
+    ?? :load8[@label+@i] [ !store8[@out+@outlen|:load8[@label+@i]]. @outlen+1 -> @outlen. @i+1 -> @i. ]
+   ]
+   @phase+1 -> @phase.
+  ]
+  !store8[@out+@outlen|10]. @outlen+1 -> @outlen. @row+1 -> @row.
+ ]
+ "Output: thresholded absolute RGB differences; unchanged pixels are black.\n" -> @message.
+ ? :load64[@pd+104] == 0 [ "No pixels exceed the threshold. The output is black.\n" -> @message. ]
+]
+0 -> @i. ?? :load8[@message+@i] [ !store8[@out+@outlen|:load8[@message+@i]]. @outlen+1 -> @outlen. @i+1 -> @i. ]
+? @work [ :hostfree[@work|83320960] -> @status. ]
+0 -> @used.
+?? @used < @outlen [
+ :write[@out+@used|@outlen-@used] -> @n.
+ ? (@n == 0)+(@n > @outlen-@used) [ !exit[74]. ] @used+@n -> @used.
+]
+!exit[@error].

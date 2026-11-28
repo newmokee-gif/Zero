@@ -1,0 +1,417 @@
+# Original Zero RGB difference worker shared by the CLI and its checks.
+# Control: op0(1 decode A,2 decode B,3 compare+encode), workspace8,
+# encoded input bytes16, threshold24; status32 and message40.
+# A width/height/pixels48/56/64; B72/80/88; encoded result bytes96;
+# changed104, maximum channel difference112, first pixel120, first x/y128/136,
+# changed bounding box144/152/160/168; valid A/B176/184.
+# Caller256, worker352, continuation stack4096..86015. All indexes shown are1-based.
+# Workspace83320960: encoded0/33554432, A33554432/24883264, B58437696/24883264.
+# Decoded RGB begins64bytes into each decoded area. No ranges overlap.
+:reserve[110000] => @pd.
+0 => @work. 0 => @operation. 0 => @mode. 0 => @error.
+0 => @input. 0 => @size. 0 => @output. 0 => @width. 0 => @height.
+0 => @pixels. 0 => @payload. 0 => @wanted. 0 => @literal. 0 => @i.
+0 => @position. 0 => @count. 0 => @hash. 0 => @run. 0 => @red.
+0 => @green. 0 => @blue. 0 => @raster. 0 => @message. 0 => @j.
+0 => @same. 0 => @bytes. 0 => @threshold. 0 => @difference.
+0 => @x. 0 => @y. 0 => @status.
+# This worker only reads/writes caller-owned memory; no host or file API.
+# Both decodes complete before comparison or output publication is permitted.
+:fork[@pd+352|@pd+4096|81920] -> @status.
+? @status == 1 [
+ ?? 1 [
+  :load64[@pd] -> @operation. :load64[@pd+8] -> @work.
+  :load64[@pd+16] -> @size. :load64[@pd+24] -> @threshold.
+  0 -> @error. "Invalid picture difference worker operation.\n" -> @message.
+  ? (@operation < 1)+(@operation > 3) [ 70 -> @error. ]
+  # A new first image always invalidates the previous pair.
+  ? @operation == 1 [
+   !store64[@pd+176|0]. !store64[@pd+184|0].
+   48 -> @i. ?? @i <= 88 [ !store64[@pd+@i|0]. @i+8 -> @i. ]
+  ]
+  ? @operation == 2 [
+   !store64[@pd+184|0]. 72 -> @i.
+   ?? @i <= 88 [ !store64[@pd+@i|0]. @i+8 -> @i. ]
+  ]
+  # No stale successful result survives any new request.
+  96 -> @i. ?? @i <= 168 [ !store64[@pd+@i|0]. @i+8 -> @i. ]
+  ? (@operation >= 1)*(@operation <= 2)*(@error == 0) [
+   0 -> @mode. @work -> @input. @work+33554432 -> @output.
+   ? @operation == 2 [ @work+58437696 -> @output. ]
+# Memory-only ZPIX0001 decoder, shared by the native picture command.
+# Caller supplies @mode != 1, @error = 0, @input and @size <= 33554432,
+# and @output with at least 24883264 writable bytes. No host/file API is used.
+# Input and output memory ranges must be disjoint; the caller owns both ranges.
+# Success: @error = 0; @width/@height/@pixels are valid, RGB at @output+64.
+# Failure: @error = 65; no decoded bytes may be consumed.
+# Verify every field and every record before any destination is opened.
+? (@mode != 1)*(@error == 0) [
+ "Invalid ZPIX0001 header, dimensions, reserved fields or exact length.\n" -> @message.
+ ? (@size < 68)+(@size > 33554432) [ 65 -> @error. ]
+ ? @error == 0 [
+  "ZPIX0001" -> @literal. 0 -> @i. ?? @i < 8 [ ? :load8[@input+@i] != :load8[@literal+@i] [ 65 -> @error. ] @i+1 -> @i. ]
+  :load32[@input+8] -> @width. :load32[@input+12] -> @height.
+  ? (@width == 0)+(@height == 0)+(@width > 3840)+(@height > 2160) [ 65 -> @error. ]
+  ? (:load32[@input+16] != 3)+(:load32[@input+20] != 1)+(:load32[@input+44] != 0)+(:load64[@input+56] != 0) [ 65 -> @error. ]
+  # Explicit upper words keep bounded header semantics on 32-bit Zero targets.
+  ? (:load32[@input+28] != 0)+(:load32[@input+36] != 0)+(:load32[@input+52] != 0)+(:load32[@input+60] != 0) [ 65 -> @error. ]
+  @width*@height -> @pixels. :load64[@input+32] -> @payload. :load32[@input+40] -> @wanted.
+  ? (:load64[@input+24] != @pixels)+(:load64[@input+48] != @size)+(@payload != @size-64)+(:bitand[@payload|3] != 0) [ 65 -> @error. ]
+ ]
+ ? @error == 0 [
+  "Invalid ZPIX0001 run length, decoded length or RGB checksum.\n" -> @message.
+  64 -> @position. 0 -> @count. 2166136261 -> @hash.
+  ?? (@position < @size)*(@error == 0) [
+   :load8[@input+@position] -> @run.
+   ? (@run == 0)+(@run > @pixels-@count) [ 65 -> @error. ]
+   ? @error == 0 [
+    :load8[@input+@position+1] -> @red. :load8[@input+@position+2] -> @green. :load8[@input+@position+3] -> @blue.
+    0 -> @i.
+    ?? @i < @run [
+     @output+64+(@count+@i)*3 -> @raster.
+     !store8[@raster|@red]. !store8[@raster+1|@green]. !store8[@raster+2|@blue].
+     :bitand[:bitxor[@hash|@red]*16777619|4294967295] -> @hash.
+     :bitand[:bitxor[@hash|@green]*16777619|4294967295] -> @hash.
+     :bitand[:bitxor[@hash|@blue]*16777619|4294967295] -> @hash.
+     @i+1 -> @i.
+    ]
+    @count+@run -> @count. @position+4 -> @position.
+   ]
+  ]
+  ? (@count != @pixels)+(@hash != @wanted) [ 65 -> @error. ]
+ ]
+]
+   # End of the shared original Zpix decoder; publish only complete metadata.
+   ? @error == 0 [
+    48 -> @i. ? @operation == 2 [ 72 -> @i. ]
+    !store64[@pd+@i|@width]. !store64[@pd+@i+8|@height]. !store64[@pd+@i+16|@pixels].
+    !store64[@pd+168+@operation*8|1].
+   ]
+  ]
+  ? (@operation == 3)*(@error == 0) [
+   "Both pictures must be fully decoded before comparison.\n" -> @message.
+   ? (:load64[@pd+176] != 1)+(:load64[@pd+184] != 1) [ 65 -> @error. ]
+   ? @error == 0 [
+    "Pictures must have identical width and height; threshold must be 0..255.\n" -> @message.
+    :load64[@pd+48] -> @width. :load64[@pd+56] -> @height. :load64[@pd+64] -> @pixels.
+    ? (@width != :load64[@pd+72])+(@height != :load64[@pd+80])+(@threshold > 255) [ 65 -> @error. ]
+   ]
+   ? @error == 0 [
+    @work+33554496 -> @input. @work+58437760 -> @output.
+    0 -> @i. 1 -> @x. 1 -> @y.
+    ?? @i < @pixels [
+     0 -> @difference. 0 -> @j.
+     ?? @j < 3 [
+      :load8[@input+@i*3+@j] -> @red. :load8[@output+@i*3+@j] -> @green.
+      @red-@green -> @blue. ? @green > @red [ @green-@red -> @blue. ]
+      ? @blue > @difference [ @blue -> @difference. ]
+      !store8[@output+@i*3+@j|@blue]. @j+1 -> @j.
+     ]
+     ? @difference > :load64[@pd+112] [ !store64[@pd+112|@difference]. ]
+     ? @difference > @threshold [
+      ? :load64[@pd+104] == 0 [
+       !store64[@pd+120|@i+1]. !store64[@pd+128|@x]. !store64[@pd+136|@y].
+       !store64[@pd+144|@x]. !store64[@pd+152|@y]. !store64[@pd+160|@x]. !store64[@pd+168|@y].
+      ] ~ [
+       ? @x < :load64[@pd+144] [ !store64[@pd+144|@x]. ]
+       ? @y < :load64[@pd+152] [ !store64[@pd+152|@y]. ]
+       ? @x > :load64[@pd+160] [ !store64[@pd+160|@x]. ]
+       ? @y > :load64[@pd+168] [ !store64[@pd+168|@y]. ]
+      ]
+      !store64[@pd+104|:load64[@pd+104]+1].
+     ] ~ [
+      !store8[@output+@i*3|0]. !store8[@output+@i*3+1|0]. !store8[@output+@i*3+2|0].
+     ]
+     @i+1 -> @i. @x+1 -> @x. ? @x > @width [ 1 -> @x. @y+1 -> @y. ]
+    ]
+    # The second decoded raster now contains the thresholded absolute RGB map.
+    # It cannot be compared again without decoding the second input again.
+    !store64[@pd+184|0].
+    @output -> @raster. @work -> @output. 2166136261 -> @hash. 0 -> @i.
+    ?? @i < @pixels*3 [
+     :bitand[:bitxor[@hash|:load8[@raster+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i.
+    ]
+    0 -> @i. 64 -> @bytes.
+    ?? @i < @pixels [
+     :load8[@raster+@i*3] -> @red. :load8[@raster+@i*3+1] -> @green. :load8[@raster+@i*3+2] -> @blue.
+     1 -> @run. 1 -> @same.
+     ?? (@run < 255)*(@i+@run < @pixels)*@same [
+      @raster+(@i+@run)*3 -> @position.
+      ? (:load8[@position] == @red)*(:load8[@position+1] == @green)*(:load8[@position+2] == @blue) [ @run+1 -> @run. ] ~ [ 0 -> @same. ]
+     ]
+     !store8[@output+@bytes|@run]. !store8[@output+@bytes+1|@red]. !store8[@output+@bytes+2|@green]. !store8[@output+@bytes+3|@blue].
+     @bytes+4 -> @bytes. @i+@run -> @i.
+    ]
+    !store64[@output|0x313030305849505a]. !store32[@output+8|@width]. !store32[@output+12|@height].
+    !store32[@output+16|3]. !store32[@output+20|1]. !store64[@output+24|@pixels]. !store64[@output+32|@bytes-64].
+    !store32[@output+40|@hash]. !store32[@output+44|0]. !store64[@output+48|@bytes]. !store64[@output+56|0].
+    !store64[@pd+96|@bytes]. "Picture difference completed.\n" -> @message.
+   ]
+  ]
+  !store64[@pd+32|@error]. !store64[@pd+40|@message].
+  !switch[@pd+352|@pd+256].
+ ]
+]
+# Original Zero checks against the exact memory worker used by the native CLI.
+# Optional NEW_DIRECTORY receives original valid and malformed Zpix fixtures.
+0 => @dt_work. 0 => @dt_base. 0 => @dt_case. 0 => @dt_i. 0 => @dt_j.
+0 => @dt_k. 0 => @dt_size. 0 => @dt_saved. 0 => @dt_checks. 0 => @dt_fail.
+0 => @dt_name. 0 => @dt_value. 0 => @dt_path. 0 => @dt_len. 0 => @dt_dir.
+-1 => @dt_handle. 0 => @dt_n. 0 => @dt_used. 0 => @dt_phase.
+0 => @dt_expected. 0 => @dt_literal. 0 => @dt_power. 0 => @dt_digit.
+0 => @dt_started. 0 => @dt_first.
+? :argcount[] > 1 [ !exit[64]. ]
+:hostalloc[83320960] -> @dt_work. ? @dt_work == 0 [ !exit[71]. ]
+!store64[@pd+8|@dt_work]. @pd+90112 -> @dt_base. @pd+100000 -> @dt_path.
+# Fixtures use fixed, independently known FNV1a32 vectors. RGB is hand-authored.
+0 -> @dt_i. ?? @dt_i < 8192 [ !store8[@dt_base+@dt_i|0]. @dt_i+1 -> @dt_i. ]
+0 -> @dt_case.
+?? @dt_case < 12 [
+ @dt_base+@dt_case*256 -> @dt_literal. 68 -> @dt_size. 1 -> @dt_value.
+ ? @dt_case < 2 [ 88 -> @dt_size. 3 -> @dt_value. ]
+ ? (@dt_case >= 4)*(@dt_case <= 5) [ 255 -> @dt_value. ]
+ ? (@dt_case >= 6)*(@dt_case <= 7) [ 256 -> @dt_value. 72 -> @dt_size. ]
+ ? (@dt_case >= 8)*(@dt_case <= 9) [ 257 -> @dt_value. 72 -> @dt_size. ]
+ !store64[@dt_literal|0x313030305849505a]. !store32[@dt_literal+8|@dt_value].
+ !store32[@dt_literal+12|1]. !store32[@dt_literal+16|3]. !store32[@dt_literal+20|1].
+ !store64[@dt_literal+24|@dt_value]. !store64[@dt_literal+32|@dt_size-64]. !store64[@dt_literal+48|@dt_size].
+ ? @dt_case < 2 [
+  !store32[@dt_literal+12|2]. !store64[@dt_literal+24|6].
+  !store32[@dt_literal+64|0x00000001]. !store32[@dt_literal+68|0x1e140a01].
+  !store32[@dt_literal+72|0xff00ff01]. !store32[@dt_literal+76|0x3264c801].
+  !store32[@dt_literal+80|0x09080701]. !store32[@dt_literal+84|0x05ff0001].
+  !store32[@dt_literal+40|3648988585].
+  ? @dt_case == 1 [
+   !store32[@dt_literal+68|0x1e140b01]. !store32[@dt_literal+72|0xff00f501].
+   !store32[@dt_literal+76|0x37656401]. !store32[@dt_literal+84|0x00ffff01].
+   !store32[@dt_literal+40|1564523700].
+  ]
+ ] ~ [
+  ? @dt_case < 10 [
+   @dt_value -> @dt_n. ? @dt_n > 255 [ 255 -> @dt_n. ]
+   !store8[@dt_literal+64|@dt_n].
+   ? @dt_value > 255 [ !store8[@dt_literal+68|@dt_value-255]. ]
+   ? :bitand[@dt_case|1] == 0 [
+    !store8[@dt_literal+65|255]. !store8[@dt_literal+66|255]. !store8[@dt_literal+67|255].
+    ? @dt_size == 72 [ !store8[@dt_literal+69|255]. !store8[@dt_literal+70|255]. !store8[@dt_literal+71|255]. ]
+   ]
+   2405598420 -> @dt_n. ? @dt_case == 3 [ 1253111735 -> @dt_n. ]
+   ? @dt_case == 4 [ 2127678354 -> @dt_n. ] ? @dt_case == 5 [ 4158885167 -> @dt_n. ]
+   ? @dt_case == 6 [ 2536285381 -> @dt_n. ] ? @dt_case == 7 [ 4120656325 -> @dt_n. ]
+   ? @dt_case == 8 [ 2230948308 -> @dt_n. ] ? @dt_case == 9 [ 3458706359 -> @dt_n. ]
+   !store32[@dt_literal+40|@dt_n].
+  ] ~ [
+   0 -> @dt_i. ?? @dt_i < 88 [ !store8[@dt_literal+@dt_i|:load8[@dt_base+@dt_i]]. @dt_i+1 -> @dt_i. ]
+   ? @dt_case == 10 [ !store32[@dt_literal+8|2]. !store32[@dt_literal+12|3]. ]
+   ? @dt_case == 11 [ !store32[@dt_literal+84|0x00ffff01]. !store32[@dt_literal+40|2038569751]. ]
+  ]
+ ]
+ @dt_case+1 -> @dt_case.
+]
+# State and operation rejection cannot expose a stale output length.
+!store64[@pd|3]. !switch[@pd+256|@pd+352]. @dt_checks+1 -> @dt_checks.
+? (:load64[@pd+32] != 65)+(:load64[@pd+96] != 0) [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+!store64[@pd|0]. !switch[@pd+256|@pd+352]. @dt_checks+1 -> @dt_checks.
+? :load64[@pd+32] != 70 [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+# Every fixture is decoded for both input positions, with local output canaries.
+0 -> @dt_case.
+?? @dt_case < 12 [
+ @dt_base+@dt_case*256 -> @dt_literal. :load64[@dt_literal+48] -> @dt_size.
+ 1 -> @dt_phase.
+ ?? @dt_phase <= 2 [
+  0 -> @dt_i. ?? @dt_i < @dt_size [ !store8[@dt_work+@dt_i|:load8[@dt_literal+@dt_i]]. @dt_i+1 -> @dt_i. ]
+  @dt_work+33554432 -> @dt_saved. ? @dt_phase == 2 [ @dt_work+58437696 -> @dt_saved. ]
+  !store64[@dt_saved|0x5a7b123456789abc]. !store64[@dt_saved+56|0x5a7b123456789abc].
+  !store64[@dt_saved+64+:load64[@dt_literal+24]*3|0x5a7b123456789abc].
+  !store64[@pd|@dt_phase]. !store64[@pd+16|@dt_size]. !switch[@pd+256|@pd+352]. @dt_checks+1 -> @dt_checks.
+  48 -> @dt_i. ? @dt_phase == 2 [ 72 -> @dt_i. ]
+  ? (:load64[@pd+32] != 0)+(:load64[@pd+@dt_i] != :load32[@dt_literal+8])+(:load64[@pd+@dt_i+8] != :load32[@dt_literal+12])+(:load64[@pd+@dt_i+16] != :load64[@dt_literal+24])+(:load64[@pd+168+@dt_phase*8] != 1) [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+  @dt_checks+1 -> @dt_checks.
+  ? (:load64[@dt_saved] != 0x5a7b123456789abc)+(:load64[@dt_saved+56] != 0x5a7b123456789abc)+(:load64[@dt_saved+64+:load64[@dt_literal+24]*3] != 0x5a7b123456789abc) [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+  @dt_phase+1 -> @dt_phase.
+ ]
+ @dt_case+1 -> @dt_case.
+]
+# Every encoded byte corruption is rejected, including all checksum bytes.
+0 -> @dt_i. ?? @dt_i < 88 [ !store8[@dt_work+@dt_i|:load8[@dt_base+@dt_i]]. @dt_i+1 -> @dt_i. ]
+0 -> @dt_case.
+?? @dt_case < 88 [
+ :load8[@dt_work+@dt_case] -> @dt_saved. !store8[@dt_work+@dt_case|:bitxor[@dt_saved|128]].
+ !store64[@pd|1]. !store64[@pd+16|88]. !switch[@pd+256|@pd+352]. @dt_checks+1 -> @dt_checks.
+ ? (:load64[@pd+32] != 65)+(:load64[@pd+176] != 0)+(:load64[@pd+184] != 0)+(:load64[@pd+48] != 0)+(:load64[@pd+96] != 0) [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+ !store8[@dt_work+@dt_case|@dt_saved]. @dt_case+1 -> @dt_case.
+]
+# All encoded truncations plus a trailing byte and an over-capacity size.
+0 -> @dt_case.
+?? @dt_case <= 89 [
+ @dt_case -> @dt_size. ? @dt_case == 88 [ 89 -> @dt_size. ] ? @dt_case == 89 [ 33554433 -> @dt_size. ]
+ !store64[@pd|1]. !store64[@pd+16|@dt_size]. !switch[@pd+256|@pd+352]. @dt_checks+1 -> @dt_checks.
+ ? (:load64[@pd+32] != 65)+(:load64[@pd+176] != 0)+(:load64[@pd+96] != 0) [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+ @dt_case+1 -> @dt_case.
+]
+# All256 thresholds against six known pixels. Expected intervals are fixed:
+# maximum changes are1,10,100,255 at pixels2,3,4,6; pixels1/5 are identical.
+0 -> @dt_case.
+?? @dt_case <= 255 [
+ 1 -> @dt_phase.
+ ?? @dt_phase <= 2 [
+  0 -> @dt_i. ?? @dt_i < 88 [ !store8[@dt_work+@dt_i|:load8[@dt_base+(@dt_phase-1)*256+@dt_i]]. @dt_i+1 -> @dt_i. ]
+  !store64[@pd|@dt_phase]. !store64[@pd+16|88]. !switch[@pd+256|@pd+352].
+  @dt_checks+1 -> @dt_checks. ? :load64[@pd+32] != 0 [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+  @dt_phase+1 -> @dt_phase.
+ ]
+ !store64[@pd|3]. !store64[@pd+24|@dt_case]. !switch[@pd+256|@pd+352].
+ :load64[@pd+96] -> @dt_size. @dt_checks+1 -> @dt_checks.
+ 4 -> @dt_expected. 2 -> @dt_value. 2 -> @dt_j. 1 -> @dt_k.
+ ? @dt_case >= 1 [ 3 -> @dt_expected. 3 -> @dt_value. 3 -> @dt_j. ]
+ ? @dt_case >= 10 [ 2 -> @dt_expected. 4 -> @dt_value. 1 -> @dt_j. 2 -> @dt_k. ]
+ ? @dt_case >= 100 [ 1 -> @dt_expected. 6 -> @dt_value. 3 -> @dt_j. ]
+ ? @dt_case == 255 [ 0 -> @dt_expected. 0 -> @dt_value. 0 -> @dt_j. 0 -> @dt_k. ]
+ ? (:load64[@pd+32] != 0)+(:load64[@pd+104] != @dt_expected)+(:load64[@pd+112] != 255)+(:load64[@pd+120] != @dt_value)+(:load64[@pd+128] != @dt_j)+(:load64[@pd+136] != @dt_k)+(:load64[@pd+176] != 1)+(:load64[@pd+184] != 0) [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+ 1 -> @dt_i. 1 -> @dt_j. 3 -> @dt_k. 2 -> @dt_n.
+ ? @dt_case >= 10 [ 2 -> @dt_j. ] ? @dt_case >= 100 [ 3 -> @dt_i. ]
+ ? @dt_case == 255 [ 0 -> @dt_i. 0 -> @dt_j. 0 -> @dt_k. 0 -> @dt_n. ]
+ @dt_checks+1 -> @dt_checks.
+ ? (:load64[@pd+144] != @dt_i)+(:load64[@pd+152] != @dt_j)+(:load64[@pd+160] != @dt_k)+(:load64[@pd+168] != @dt_n) [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+ # Input A remains unchanged. B has become the thresholded difference map.
+ 0 -> @dt_i.
+ ?? @dt_i < 6 [
+  0 -> @dt_j. ?? @dt_j < 3 [
+   @dt_checks+1 -> @dt_checks.
+   ? :load8[@dt_work+33554496+@dt_i*3+@dt_j] != :load8[@dt_base+64+@dt_i*4+1+@dt_j] [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+   @dt_j+1 -> @dt_j.
+  ] @dt_i+1 -> @dt_i.
+ ]
+ # Reusing the now-invalid B must fail and clear result diagnostics.
+ !switch[@pd+256|@pd+352]. @dt_checks+1 -> @dt_checks.
+ ? (:load64[@pd+32] != 65)+(:load64[@pd+96] != 0)+(:load64[@pd+104] != 0)+(:load64[@pd+120] != 0) [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+ # Decode the generated output through the strict shared format decoder.
+ !store64[@pd|1]. !store64[@pd+16|@dt_size]. !switch[@pd+256|@pd+352]. @dt_checks+1 -> @dt_checks.
+ ? (:load64[@pd+32] != 0)+(:load64[@pd+48] != 3)+(:load64[@pd+56] != 2) [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+ 0 -> @dt_i.
+ ?? @dt_i < 6 [
+  0 -> @dt_value. 0 -> @dt_j. 0 -> @dt_k.
+  ? (@dt_i == 1)*(@dt_case == 0) [ 1 -> @dt_value. ]
+  ? (@dt_i == 2)*(@dt_case < 10) [ 10 -> @dt_value. ]
+  ? (@dt_i == 3)*(@dt_case < 100) [ 100 -> @dt_value. 1 -> @dt_j. 5 -> @dt_k. ]
+  ? (@dt_i == 5)*(@dt_case < 255) [ 255 -> @dt_value. 5 -> @dt_k. ]
+  @dt_work+33554496+@dt_i*3 -> @dt_literal. @dt_checks+1 -> @dt_checks.
+  ? (:load8[@dt_literal] != @dt_value)+(:load8[@dt_literal+1] != @dt_j)+(:load8[@dt_literal+2] != @dt_k) [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+  @dt_i+1 -> @dt_i.
+ ]
+ @dt_case+1 -> @dt_case.
+]
+# Identical pictures, reversed subtraction, shape mismatch, invalid thresholds,
+# one-pixel bounds, and RLE run limits255/256/257.
+0 -> @dt_case.
+?? @dt_case < 12 [
+ 0 -> @dt_j. 1 -> @dt_k.
+ ? @dt_case == 0 [ 0 -> @dt_k. ]
+ ? @dt_case == 1 [ 1 -> @dt_j. 0 -> @dt_k. ]
+ ? @dt_case == 2 [ 10 -> @dt_k. ]
+ ? @dt_case >= 5 [ 2+(@dt_case-5)*2 -> @dt_j. @dt_j+1 -> @dt_k. ]
+ ? @dt_case >= 9 [ 4+(@dt_case-9)*2 -> @dt_j. @dt_j+1 -> @dt_k. ]
+ 1 -> @dt_phase.
+ ?? @dt_phase <= 2 [
+  @dt_j -> @dt_value. ? @dt_phase == 2 [ @dt_k -> @dt_value. ]
+  @dt_base+@dt_value*256 -> @dt_literal. :load64[@dt_literal+48] -> @dt_size.
+  0 -> @dt_i. ?? @dt_i < @dt_size [ !store8[@dt_work+@dt_i|:load8[@dt_literal+@dt_i]]. @dt_i+1 -> @dt_i. ]
+  !store64[@pd|@dt_phase]. !store64[@pd+16|@dt_size]. !switch[@pd+256|@pd+352].
+  @dt_checks+1 -> @dt_checks. ? :load64[@pd+32] != 0 [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+  @dt_phase+1 -> @dt_phase.
+ ]
+ 0 -> @dt_value. ? @dt_case == 3 [ 256 -> @dt_value. ] ? @dt_case == 4 [ -1 -> @dt_value. ] ? @dt_case >= 9 [ 255 -> @dt_value. ]
+ !store64[@pd|3]. !store64[@pd+24|@dt_value]. !switch[@pd+256|@pd+352]. @dt_checks+1 -> @dt_checks.
+ 0 -> @dt_expected. ? (@dt_case >= 2)*(@dt_case <= 4) [ 65 -> @dt_expected. ]
+ ? :load64[@pd+32] != @dt_expected [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+ ? @dt_expected [
+  @dt_checks+1 -> @dt_checks. ? (:load64[@pd+96] != 0)+(:load64[@pd+104] != 0)+(:load64[@pd+120] != 0) [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+ ] ~ [
+  ? @dt_case <= 1 [
+   0 -> @dt_expected. 0 -> @dt_value. 68 -> @dt_size.
+   ? @dt_case == 1 [ 4 -> @dt_expected. 255 -> @dt_value. 88 -> @dt_size. ]
+   @dt_checks+1 -> @dt_checks.
+   ? (:load64[@pd+104] != @dt_expected)+(:load64[@pd+112] != @dt_value)+(:load64[@pd+96] != @dt_size) [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+  ] ~ [
+   :load32[@dt_base+@dt_j*256+8] -> @dt_value. @dt_value -> @dt_expected.
+   ? @dt_case >= 9 [ 0 -> @dt_expected. ]
+   @dt_checks+1 -> @dt_checks.
+   ? (:load64[@pd+104] != @dt_expected)+(:load64[@pd+112] != 255) [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+   ? @dt_case < 9 [
+    @dt_checks+1 -> @dt_checks.
+    ? (:load64[@pd+120] != 1)+(:load64[@pd+128] != 1)+(:load64[@pd+136] != 1)+(:load64[@pd+144] != 1)+(:load64[@pd+152] != 1)+(:load64[@pd+160] != @dt_value)+(:load64[@pd+168] != 1) [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+   ]
+   68 -> @dt_size. @dt_value -> @dt_n. ? @dt_value > 255 [ 72 -> @dt_size. 255 -> @dt_n. ]
+   @dt_checks+1 -> @dt_checks.
+   ? (:load64[@pd+96] != @dt_size)+(:load8[@dt_work+64] != @dt_n) [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+   ? @dt_value > 255 [ @dt_checks+1 -> @dt_checks. ? :load8[@dt_work+68] != @dt_value-255 [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ] ]
+  ]
+  !store64[@pd|1]. !store64[@pd+16|:load64[@pd+96]]. !switch[@pd+256|@pd+352]. @dt_checks+1 -> @dt_checks.
+  ? :load64[@pd+32] != 0 [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+ ]
+ @dt_case+1 -> @dt_case.
+]
+# A change confined to the last pixel must report index6 and coordinates3,2.
+1 -> @dt_phase. ?? @dt_phase <= 2 [
+ 0 -> @dt_value. ? @dt_phase == 2 [ 11 -> @dt_value. ]
+ 0 -> @dt_i. ?? @dt_i < 88 [ !store8[@dt_work+@dt_i|:load8[@dt_base+@dt_value*256+@dt_i]]. @dt_i+1 -> @dt_i. ]
+ !store64[@pd|@dt_phase]. !store64[@pd+16|88]. !switch[@pd+256|@pd+352]. @dt_phase+1 -> @dt_phase.
+]
+!store64[@pd|3]. !store64[@pd+24|0]. !switch[@pd+256|@pd+352]. @dt_checks+1 -> @dt_checks.
+? (:load64[@pd+32] != 0)+(:load64[@pd+104] != 1)+(:load64[@pd+112] != 255)+(:load64[@pd+120] != 6)+(:load64[@pd+128] != 3)+(:load64[@pd+136] != 2)+(:load64[@pd+144] != 3)+(:load64[@pd+152] != 2)+(:load64[@pd+160] != 3)+(:load64[@pd+168] != 2) [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+@dt_checks+1 -> @dt_checks.
+? (:load64[@pd+96] != 72)+(:load8[@dt_work+64] != 5)+(:load8[@dt_work+68] != 1)+(:load8[@dt_work+69] != 255)+(:load8[@dt_work+70] != 0)+(:load8[@dt_work+71] != 5) [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+!store64[@pd|1]. !store64[@pd+16|72]. !switch[@pd+256|@pd+352]. @dt_checks+1 -> @dt_checks.
+? :load64[@pd+32] != 0 [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+# A malformed replacement of B preserves A but cannot revive the old B.
+1 -> @dt_phase. ?? @dt_phase <= 2 [
+ 0 -> @dt_i. ?? @dt_i < 88 [ !store8[@dt_work+@dt_i|:load8[@dt_base+(@dt_phase-1)*256+@dt_i]]. @dt_i+1 -> @dt_i. ]
+ !store64[@pd|@dt_phase]. !store64[@pd+16|88]. !switch[@pd+256|@pd+352]. @dt_phase+1 -> @dt_phase.
+]
+!store8[@dt_work+64|0]. !store64[@pd|2]. !switch[@pd+256|@pd+352]. @dt_checks+1 -> @dt_checks.
+? (:load64[@pd+32] != 65)+(:load64[@pd+176] != 1)+(:load64[@pd+184] != 0)+(:load64[@pd+48] != 3)+(:load64[@pd+72] != 0) [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+!store64[@pd|3]. !store64[@pd+24|0]. !switch[@pd+256|@pd+352]. @dt_checks+1 -> @dt_checks.
+? :load64[@pd+32] != 65 [ @dt_fail+1 -> @dt_fail. ? @dt_first == 0 [ @dt_checks -> @dt_first. ] ]
+# Emit fixtures only after checks pass. No existing directory or file is replaced.
+? (:argcount[] == 1)*(@dt_fail == 0) [
+ :argument[1] -> @dt_dir. 0 -> @dt_len.
+ ?? (:load8[@dt_dir+@dt_len] != 0)*(@dt_len < 2048) [ !store8[@dt_path+@dt_len|:load8[@dt_dir+@dt_len]]. @dt_len+1 -> @dt_len. ]
+ ? (@dt_len == 0)+(@dt_len >= 2048) [ !exit[64]. ]
+ ? :makedir[@dt_dir] != 0 [ !exit[73]. ]
+ !store8[@dt_path+@dt_len|47]. @dt_len+1 -> @dt_len. 0 -> @dt_case.
+ ?? @dt_case < 15 [
+  @dt_case -> @dt_value. ? @dt_case >= 12 [ 0 -> @dt_value. ]
+  @dt_base+@dt_value*256 -> @dt_literal. :load64[@dt_literal+48] -> @dt_size.
+  "a.zpix" -> @dt_name. ? @dt_case == 1 [ "b.zpix" -> @dt_name. ]
+  ? @dt_case == 2 [ "white-1.zpix" -> @dt_name. ] ? @dt_case == 3 [ "black-1.zpix" -> @dt_name. ]
+  ? @dt_case == 4 [ "white-255.zpix" -> @dt_name. ] ? @dt_case == 5 [ "black-255.zpix" -> @dt_name. ]
+  ? @dt_case == 6 [ "white-256.zpix" -> @dt_name. ] ? @dt_case == 7 [ "black-256.zpix" -> @dt_name. ]
+  ? @dt_case == 8 [ "white-257.zpix" -> @dt_name. ] ? @dt_case == 9 [ "black-257.zpix" -> @dt_name. ]
+  ? @dt_case == 10 [ "shape-2x3.zpix" -> @dt_name. ]
+  ? @dt_case == 11 [ "last-only.zpix" -> @dt_name. ]
+  ? @dt_case == 12 [ "bad-checksum.zpix" -> @dt_name. !store32[@dt_literal+40|3648988584]. ]
+  ? @dt_case == 13 [ "truncated.zpix" -> @dt_name. 87 -> @dt_size. ]
+  ? @dt_case == 14 [ "bad-run.zpix" -> @dt_name. !store8[@dt_literal+64|0]. ]
+  0 -> @dt_i. ?? :load8[@dt_name+@dt_i] [ !store8[@dt_path+@dt_len+@dt_i|:load8[@dt_name+@dt_i]]. @dt_i+1 -> @dt_i. ] !store8[@dt_path+@dt_len+@dt_i|0].
+  :fileopen[@dt_path|1] -> @dt_handle. ? @dt_handle == -1 [ !exit[73]. ]
+  0 -> @dt_used. ?? @dt_used < @dt_size [
+   :filewrite[@dt_handle|@dt_literal+@dt_used|@dt_size-@dt_used] -> @dt_n.
+   ? (@dt_n == 0)+(@dt_n > @dt_size-@dt_used) [ !exit[74]. ] @dt_used+@dt_n -> @dt_used.
+  ]
+  ? :filesync[@dt_handle] != 0 [ !exit[74]. ] ? :fileclose[@dt_handle] != 0 [ !exit[74]. ]
+  ? @dt_case >= 12 [ !store32[@dt_literal+40|3648988585]. !store8[@dt_literal+64|1]. ]
+  @dt_case+1 -> @dt_case.
+ ]
+]
+# Report the count on success, or the first failed assertion on failure.
+"Picture difference checks passed: " -> @dt_name. ? @dt_fail [ "Picture difference first failed check: " -> @dt_name. ]
+0 -> @dt_i. ?? :load8[@dt_name+@dt_i] [ !put[:load8[@dt_name+@dt_i]]. @dt_i+1 -> @dt_i. ]
+@dt_checks -> @dt_value. ? @dt_fail [ @dt_first -> @dt_value. ]
+100000 -> @dt_power. 0 -> @dt_started. 0 -> @dt_i.
+?? @dt_i < 6 [
+ ? @dt_i == 1 [ 10000 -> @dt_power. ] ? @dt_i == 2 [ 1000 -> @dt_power. ] ? @dt_i == 3 [ 100 -> @dt_power. ] ? @dt_i == 4 [ 10 -> @dt_power. ] ? @dt_i == 5 [ 1 -> @dt_power. ]
+ 0 -> @dt_digit. ?? @dt_value >= @dt_power [ @dt_value-@dt_power -> @dt_value. @dt_digit+1 -> @dt_digit. ]
+ ? @dt_digit+@dt_started+(@dt_i == 5) [ !put[48+@dt_digit]. 1 -> @dt_started. ] @dt_i+1 -> @dt_i.
+]
+!put[10]. :hostfree[@dt_work|83320960] -> @dt_n.
+? @dt_fail [ !exit[1]. ] !exit[0].
