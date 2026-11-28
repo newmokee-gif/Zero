@@ -1,9 +1,9 @@
-ZTEXT0010000123b5e85fe640000000
-ZERO PS/2 POINTER ABI 1
+ZTEXT0010000160c57a998580000000
+ZERO PS/2 POINTER ABI 2
 
 Implementation: original Zero only. A standard PS/2 auxiliary device produces three-byte relative packets. The keyboard remains translated set 1 and polled; mouse IRQs are not required. USB-only pointer devices are not implemented.
 
-All coordinates below are physical framebuffer pixels, zero-based internally. User-visible coordinates should start at one. Coordinates clamp to width-1 and height-1; each drawn cursor pixel is also clipped independently. The cursor is a 12 by 17 original arrow with 92 opaque pixels.
+All coordinates below are physical framebuffer pixels, zero-based internally. User-visible coordinates should start at one. Coordinates clamp to width-1 and height-1; each drawn cursor pixel is also clipped independently. The original arrow has a 16 by 24 mask with 204 opaque cells. Its four colors are a deep outline (#172331), ivory (#f2f6ff), lavender (#c0b1fb) and mint (#66decf). Physical sizes are 16 by 24 at 100% and 32 by 48 at 200%. Both sizes use the same hotspot at the top left. F11 controls the desktop scale on supported displays.
 
 Console fields, unsigned 64-bit unless noted:
 2520 device initialized, 0 or 1
@@ -23,9 +23,13 @@ Console fields, unsigned 64-bit unless noted:
 2632 captured left-button press X
 2640 captured left-button press Y
 2648 read-only original cursor mask pointer
-2656..3055 private saved raw pixels, 100 entries of 32 bits
+2656 pointer to 6144 bytes of saved background in the renderer task arena
+2664 scale shift of the last drawn arrow (0 for 100%, 1 for 200%)
+2684, 2688, 2692, 2696 four 32-bit palette entries in framebuffer channel order
 
 Only mouse parts own console+2520..3055. The text renderer owns console+3072 onward. Existing filesystem state at console+2512 remains separate. Pointer saving and restoring never yield; this prevents a renderer slice from overwriting saved background while the snapshot is incomplete. An idle frame retains its existing pointer pixels. Before repainting, the renderer invalidates the saved overlay for pointer movement, layout or theme changes, unfinished frames, terminal caret changes, or a changed generation in any visible window. The visibility scan follows tiled, scrolling and modal-owner rules; hidden dirty windows do not trigger flicker. Drawing occurs after a complete scene and before the final switch. The pixel command updates a saved background entry and redraws the covered mask pixel if a user explicitly writes beneath the pointer.
+
+The renderer task reserves its backing once at startup. It uses a fixed stride of 32 physical pixels and 48 rows. Row/column indices, the saved scale and independent clipping keep restoration valid across display scale changes. Each saved value is the full original framebuffer word under an opaque cell. See verification/cursor-0.31.ztext for the current framebuffer checks.
 
 Integration locations:
 init.zero.part: after existing keyboard initialization, before worker startup.
@@ -36,7 +40,7 @@ pixel.zero.part: after the terminal pixel command writes the framebuffer, with c
 
 The polling parser drops parity/timeout-corrupt packets, resynchronizes on the mandatory first-byte bit, and ignores movement in overflow packets while retaining button state. AUX bytes cannot become keyboard characters. The GUI compares press generation with its previous value; a held button does not repeatedly emit press events.
 
-Validation: the original native Zero compiler built an executable which passed signed relative movement, both clipping directions, overflow handling, button-edge capture, keyboard-byte isolation, controller-error reset, exact background restoration, edge-clipped restoration, and explicit pixel writes underneath the cursor. Actual device initialization, framebuffer display and relative movement passed BIOS64, BIOS32 without long mode, UEFI64 and UEFI32 VM verification. Release ISO SHA256 a95ac7d301c08e4e4dd100cdd4c6e4d1786635199bb1d0f60319aa95eb90dac5. The focused regression also verified four stable idle captures, both screen corners, clipped background restoration, a user pixel written while rendering was paused and preserved after resume and movement, and window/focus/theme changes. These are QEMU device tests, not a claim of testing every physical PS/2 controller.
+Earlier pointer validation: the original native Zero compiler built an executable which passed signed relative movement, both clipping directions, overflow handling, button-edge capture, keyboard-byte isolation, controller-error reset, exact background restoration, edge-clipped restoration, and explicit pixel writes underneath the cursor. Actual device initialization, framebuffer display and relative movement passed BIOS64, BIOS32 without long mode, UEFI64 and UEFI32 VM verification. Release ISO SHA256 a95ac7d301c08e4e4dd100cdd4c6e4d1786635199bb1d0f60319aa95eb90dac5. The focused regression also verified four stable idle captures, both screen corners, clipped background restoration, a user pixel written while rendering was paused and preserved after resume and movement, and window/focus/theme changes. These are QEMU device tests, not a claim of testing every physical PS/2 controller.
 
 F12 pointer locator (0.29)
 
@@ -47,7 +51,7 @@ screen edges. The ring follows a moving mouse. Text-mode firmware and
 sessions without a working PS/2 pointer have no pointer overlay.
 
 Toggling bit 7 of each RGB channel reversibly changes every covered pixel.
-The fourth byte is preserved. The renderer removes the old ring and arrow
+The fourth byte is preserved. When the ring crosses the arrow, the ring acts on the painted arrow color. A terminal pixel write updates the saved background so movement reveals the new color. The renderer removes the old ring and arrow
 before repainting the scene and applies the new overlays only after a full
 frame. A terminal pixel write under a displayed ring also applies the
 overlay to its new color, so a later redraw or expiry reveals the new pixel.

@@ -1,22 +1,16 @@
-# After the terminal pixel store, preserve an explicit write under the cursor.
-# c3 is the framebuffer-format pixel value; request coordinates are one-based.
-? :load64[@console + 2584] [
- 0 -> @i. 0 -> @k.
- ?? @i < 17 [
-  0 -> @j.
-  ?? @j < 12 [
-   ? :load8[:load64[@console + 2648] + @i * 12 + @j] != 48 [
-    ? (:load64[@console + 1024] == :load64[@console + 2592] + @j + 1) * (:load64[@console + 1032] == :load64[@console + 2600] + @i + 1) [
-     !store32[@console + 2656 + @k * 4|@c3].
-     0x151515 -> @temporary.
-     ? :load8[:load64[@console + 2648] + @i * 12 + @j] == 50 [ 0xf2f2f2 -> @temporary. ]
-     !store32[:load64[@console + 8] + ((:load64[@console + 1032] - 1) * :load64[@console + 32] + :load64[@console + 1024] - 1) * 4|@temporary].
-    ]
-    @k + 1 -> @k.
-   ]
-   @j + 1 -> @j.
+# Preserve a terminal pixel write behind the pointer at its last drawn
+# position. Coordinate subtraction outside the overlay wraps out of range.
+? :load64[@console+2584] [
+ :load64[@console+1024]-1-:load64[@console+2592] -> @j.
+ :load64[@console+1032]-1-:load64[@console+2600] -> @i.
+ :load64[@console+2664] -> @c0. 1+@c0 -> @c1.
+ ? (@j < 16*@c1)*(@i < 24*@c1) [
+  :load8[:load64[@console+2648]+:shr[@i|@c0]*16+:shr[@j|@c0]]-48 -> @c4.
+  ? @c4 [
+   !store32[:load64[@console+2656]+(@i*32+@j)*4|@c3].
+   :load64[@console+8]+((:load64[@console+1032]-1)*:load64[@console+32]+:load64[@console+1024]-1)*4 -> @c2.
+   !store32[@c2|:load32[@console+2680+@c4*4]].
   ]
-  @i + 1 -> @i.
  ]
 ]
 # A terminal pixel update can land on the displayed locator between frames.
@@ -26,6 +20,7 @@
  @j - :load64[@console + 2600] -> @temporary.
  @k * @k + @temporary * @temporary -> @k.
  ? (@k >= 676) * (@k <= 784) [
-  !store32[:load64[@console + 8] + (@j * :load64[@console + 32] + @i) * 4 | :bitxor[@c3 | 0x808080]].
+  :load64[@console+8]+(@j*:load64[@console+32]+@i)*4 -> @c2.
+  !store32[@c2|:bitxor[:load32[@c2]|0x808080]].
  ]
 ]

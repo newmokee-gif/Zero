@@ -1,0 +1,102 @@
+ZTEXT001000016cc7b53fb8c0000000
+Zero OS 0.31 preview | Recovery during write replace
+
+51  Original entry in Zero-OS-148-ideas.md, line 70. The public Zero OS
+command write replace NAME [TEXT] replaces an existing file on the
+dedicated, two-bank ZeroFS disk. A completed replacement flushes the
+inactive bank's contents, reads and compares all 4096 bytes, publishes its
+new generation header, flushes again, then acknowledges completion. After
+a power cut the standard boot path selects the newest valid generation.
+The implementation is in kernel.zero and fs/volumes.zero.part. The
+terminal guide is fs/write-replace.ztext.
+
+Combined filesystem acceptance ISO SHA256
+10621ed88aec02bcbf118de0dfc0f4f6581ca11358746a96f5299ab328974009
+
+Normal entry points and limits
+
+The ordinary command write TEXT continued to print. Commands using both
+relative names and A:| names replaced file contents with a different
+400-byte value, preserved leading, internal and trailing spaces and
+truncated to zero when text was omitted. A 401-byte value, bad path,
+absent regular file and absent volume each gave a diagnostic. Writes to
+ext4 were refused, and a normal range read then verified its original
+text. A sibling file kept its contents. The previous save and create
+commands retained their behavior. On restart the guest reopened both
+files and made a further replacement through its normal terminal.
+
+A separate synthetic boundary fixture started with valid ZeroFS banks and
+a current generation of 18446744073709551614. The guest performed the last
+available commit. After a cold boot the next replacement was refused, the
+latest file and its sibling remained readable and the complete volume
+remained byte-for-byte unchanged. These are explicit test inputs for the
+64-bit generation boundary. In each of the four guest profiles, the
+ordinary suite made 35 public shell calls over two boots. The boundary
+suite made seven calls over two boots. The last complete test volumes
+independently matched the same SHA256
+55fba1925776615426b4106a3311ed9c9dc290a8b1581d86f0a94668239663bb.
+
+Power-cut acceptance
+
+The private test block backend served a disposable ZeroFS disk to a real
+QEMU guest. The operating system generated actual ATA requests. The
+backend recorded data from WRITE requests and controlled when they
+reached its test medium. To cut power it held the request response and
+terminated the current QEMU process with SIGKILL. Another QEMU process
+booted the same durable medium. Its ordinary read and watch commands
+checked all eight file names and their complete contents. The fixture
+contained a 392-byte old target and a 399-byte replacement. Both banks
+were used in separate test cases.
+
+A write-through model and a write-back model covered individual data
+sectors, publication of the header and both flush barriers. Further cases
+persisted only the first 213 bytes of the fourth data-sector write or
+the first 13 or 29 bytes of the header write. The new process reopened a
+whole old or new edition in each tested state. These cuts were generated
+by the block backend during the actual writes. Physical hardware and all
+possible torn sectors are outside the test.
+
+Readback and device errors
+
+A separate backend deliberately reported write success while changing a
+bit in the fourth sector at offset 206 or at the last byte of the eighth
+sector. Both times the guest sent eight 512-byte data WRITE requests and
+one FLUSH, then eight physical 512-byte READ requests. It detected the
+different returned bytes before sending the header. The file system
+locked subsequent writes until restart. In each case a new process read
+the old complete file and its seven unaffected neighbours. In the control
+case the readback matched, a ninth WRITE published the header and a
+second FLUSH completed. The new file reopened intact.
+
+BIOS IA32 | Replacement, save and create survived restart. All 24 physical cut points returned the old or new complete file.
+BIOS x64 | All 24 cut points and eight additional cuts immediately after physical sector readback preserved an entire file.
+UEFI IA32 | All 24 physical cut points reopened eight files with their original names and the expected complete contents.
+UEFI x64 | All 24 cut points and the checks for both corrupted readbacks kept all seven neighbouring files unchanged.
+
+Each profile had one successful transaction control and two controls with
+intentional corruption. In the 104 abrupt stops, 84 cold restarts read
+the old complete target and 20 read the new complete target. All seven
+neighbour files kept their original bytes.
+
+The profile supports one writable ZeroFS disk and eight flat files of up
+to 400 text bytes each. The explicit replace subcommand returns a
+diagnostic for other volume types. Ordinary non-replacement output and
+the earlier filesystem operations are still available.
+
+Shipping image
+
+Shipping ISO SHA256 1a6e091658dc1472c9594c0a9c46ec3859b5e4b1df6117cdbd511c4b35957397
+Each of the four profiles repeated the 35 ordinary public commands over
+two boots. One additional physical cut per profile covered publication
+and barriers. BIOS IA32 used write-through and reopened the complete new
+version after the header write. BIOS x64 used write-back at the same
+boundary and reopened the complete old version. UEFI IA32 recovered the
+old version after the first flush. UEFI x64 recovered the new version
+after the second flush. Every neighbouring file kept its original bytes.
+
+On each of the four profiles a matching readback allowed publication.
+A modified byte in sector four or the final byte of sector eight blocked
+publication. The ordinary replace, save, create and del commands sent no
+further writes while the affected filesystem remained locked. These four
+cuts and twelve controls used forty QEMU processes, including preparation
+of independent disks and cold reopening of all eight names per case.

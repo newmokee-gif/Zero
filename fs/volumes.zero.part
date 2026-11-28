@@ -89,6 +89,31 @@
       0 -> @valid. 255 -> @c5.
      ]
     ]
+    ? @operation == 48 [
+     # Space uses an exclusive slice of the in-guest language workspace.
+     :load64[@boot_information+144] -> @c1.
+     ? (@c1 == 0)+(:load64[@boot_information+152] != 8388608)+(:load8[@pointer+17] != 1) [ 0 -> @valid. ]
+     ? @valid [
+      @c1+262144 -> @c1. !store64[@c1|0]. !store64[@c1+8|0]. !store64[@c1+16|@name].
+      0 -> @j. ?? @j < 4096 [ !store64[@c1+220160+@j|0]. @j+8 -> @j. ]
+      !store64[@c1+32|@i]. 0 -> @j. 0 -> @k. 0 -> @ready.
+      ?? :load8[@name+@j]*@valid [
+       :load8[@name+@j] -> @character.
+       ? @character == 124 [
+        ? (@k == 0)+(@k > 31)+((@k == 1)*(:load8[@name+@j-1] == 46))+((@k == 2)*(:load16[@name+@j-2] == 0x2e2e)) [ 0 -> @valid. ]
+        0 -> @k. @ready+1 -> @ready.
+       ] ~ [ ? (@character < 32)+(@character > 126)+(@character == 47)+(@character == 92) [ 0 -> @valid. ] @k+1 -> @k. ]
+       @j+1 -> @j.
+      ]
+      ? (@k > 31)+(@ready > 7)+((@k == 1)*(:load8[@name+@j-1] == 46))+((@k == 2)*(:load16[@name+@j-2] == 0x2e2e)) [ 0 -> @valid. ]
+      ? @j*(@k == 0) [ @j-1 -> @j. ]
+      !store64[@c1+24|@j].
+      ? @valid [
+       !store64[@console+3064|@c1]. !store64[@console+3056|2051]. !store64[@memory+24752|8].
+       5 -> @operation. "" -> @name.
+      ]
+     ]
+    ]
     ? @operation == 31 [
      0 -> @j.
      ?? (:load8[@name+@j] != 0)*(@j < 32) [
@@ -125,6 +150,10 @@
      !store64[@memory+26224|@k].
      ? :load8[@pointer+17] != 1 [ 0 -> @valid. ]
     ]
+    ? @operation == 46 [
+     # Only the dedicated ZeroFS disk implements the two-bank commit below.
+     ? (:load8[@pointer+17] != 4)+(:load8[@pointer+16] != 0)+(:load64[@pointer] != 0)+:load8[@pointer+19] [ 0 -> @valid. ]
+    ]
     ? (@operation == 35) * (:load8[@pointer + 17] != 1) [ 0 -> @valid. ]
     ? @valid [
      ? :load8[@pointer + 17] == 4 [
@@ -136,6 +165,8 @@
      "watch accepts only a volume root.\r\n" -> @message.
      ? @c5 == 255 [ "Search size supports ZeroFS and ext4; modified dates require ext4. Recursive directories require ext4.\r\n" -> @message. ]
      ? @operation == 38 [ "Use create dir [B:|]NAME[|NAME...] on ext4, 1..8 components.\r\n" -> @message. ]
+     ? @operation == 46 [ "write replace requires a writable ZeroFS volume. No file changed.\r\n" -> @message. ]
+     ? @operation == 48 [ "Use space [#PAGE] [B:|FOLDER] on a supported ext4 volume.\r\n" -> @message. ]
      ? @operation == 35 [ "Run requires an ext4 volume.\r\n" -> @message. ]
     ]
    ]

@@ -55,6 +55,7 @@
 0 => @total.
 0 => @hash.
 0 => @wanted_hash.
+0 => @iso_bytes.
 0 => @iso_hash.
 0 => @data_hash.
 0 => @equal.
@@ -118,7 +119,7 @@
  :fileopen[@source|0] -> @input.
  ? @input == -1 [ 65 -> @error. ]
  ? @error == 0 [
-  :filesize[@input] -> @size. ? @size != 18890752 [ 65 -> @error. ]
+  :filesize[@input] -> @iso_bytes. ? (@iso_bytes != 18890752)*(@iso_bytes != 22102016) [ 65 -> @error. ]
  ]
  0 -> @got.
  ?? (@got < 65536)*(@error == 0) [
@@ -130,13 +131,60 @@
   ? (:load8[@pointer] != 1)+(:load32[@pointer+1] != 0x30304443)+(:load8[@pointer+5] != 49)+(:load8[@pointer+6] != 1) [ 65 -> @error. ]
   "ZERO_SYSTEM" -> @suffix. 0 -> @i.
   ?? @i < 11 [ ? :load8[@pointer+40+@i] != :load8[@suffix+@i] [ 65 -> @error. ] @i+1 -> @i. ]
-  ? (:load32[@pointer+80] != 9224)+(:load32[@pointer+84] != 0x08240000)+(:load16[@pointer+128] != 2048)+(:load16[@pointer+130] != 0x0008) [ 65 -> @error. ]
-  ? (:load32[@buffer+34816+71] != 23)+(:load8[@buffer+36864] != 255) [ 65 -> @error. ]
+  ? :load32[@pointer+80]*2048 != @iso_bytes [ 65 -> @error. ]
+  ? @iso_bytes == 18890752 [
+   ? :load32[@pointer+84] != 0x08240000 [ 65 -> @error. ]
+  ] ~ [
+   ? :load32[@pointer+84] != 0x282a0000 [ 65 -> @error. ]
+  ]
+  ? (:load16[@pointer+128] != 2048)+(:load16[@pointer+130] != 0x0008) [ 65 -> @error. ]
+  ? (:load8[@pointer+156] != 34)+(:load32[@pointer+158] != 20)+(:load32[@pointer+162] != 0x14000000) [ 65 -> @error. ]
+  ? (:load32[@pointer+166] != 2048)+(:load32[@pointer+170] != 0x00080000)+(:load8[@pointer+181] != 2) [ 65 -> @error. ]
+  ? (:load64[@buffer+34816] != 0x4501313030444300)+(:load32[@buffer+34816+71] != 23)+(:load64[@buffer+36864] != 0x00013130304443ff) [ 65 -> @error. ]
   @buffer+47104 -> @pointer. 0 -> @temporary. 0 -> @i.
   ?? @i < 32 [ @temporary+:load16[@pointer+@i] -> @temporary. @i+2 -> @i. ]
-  ? (:bitand[@temporary|65535] != 0)+(:load16[@pointer+30] != 0xaa55) [ 65 -> @error. ]
-  ? (:load8[@pointer+32] != 0x88)+(:load16[@pointer+38] != 32)+(:load32[@pointer+40] != 32) [ 65 -> @error. ]
-  ? (:load8[@pointer+96] != 0x88)+(:load16[@pointer+102] != 32768)+(:load32[@pointer+104] != 520) [ 65 -> @error. ]
+  ? (:bitand[@temporary|65535] != 0)+(:load16[@pointer] != 1)+(:load16[@pointer+30] != 0xaa55) [ 65 -> @error. ]
+  ? (:load16[@pointer+32] != 0x88)+(:load16[@pointer+38] != 32)+(:load32[@pointer+40] != 32) [ 65 -> @error. ]
+  # The catalog points to the 8192-sector FAT image before the 512-sector tools extent.
+  ? (:load32[@pointer+64] != 0x0001ef91)+(:load16[@pointer+96] != 0x88)+(:load16[@pointer+102] != 32768)+(:load32[@pointer+104] != :shr[@iso_bytes|11]-8704) [ 65 -> @error. ]
+  # Read the root records already present in the header buffer. Require one
+  # x64 kernel and one tools slot, with both endian copies matching this ISO.
+  0 -> @index. 0 -> @other.
+  ?? (@index < 2048)*(@error == 0) [
+   @buffer+40960+@index -> @pointer. :load8[@pointer] -> @length.
+   ? @length == 0 [ 2048 -> @index. ] ~ [
+    ? (@length < 34)+(@length > 2048-@index) [ 65 -> @error. ] ~ [
+     :load8[@pointer+32] -> @j. ? @j > @length-33 [ 65 -> @error. ]
+     0 -> @slot.
+     ? @j == 12 [ 1 -> @slot. "KERNEL.BIN;1" -> @suffix. ]
+     ? @j == 11 [ 2 -> @slot. "TOOLS.BIN;1" -> @suffix. ]
+     0 -> @i. ?? (@i < @j)*@slot*(@error == 0) [
+      ? :load8[@pointer+33+@i] != :load8[@suffix+@i] [ 0 -> @slot. ] @i+1 -> @i.
+     ]
+     ? @slot [
+      ? :bitand[@other|@slot] [ 65 -> @error. ] @other+@slot -> @other.
+      ? (:load8[@pointer+1] != 0)+(:load8[@pointer+25] != 0)+(:load16[@pointer+26] != 0)+(:load32[@pointer+28] != 0x01000001) [ 65 -> @error. ]
+      ? @slot == 1 [
+       ? (:load32[@pointer+2] != 40)+(:load32[@pointer+6] != 0x28000000) [ 65 -> @error. ]
+       :load32[@pointer+10] -> @size.
+       ? @iso_bytes == 22102016 [
+        ? (@size != 2097152)+(:load32[@pointer+14] != 0x00002000) [ 65 -> @error. ]
+       ] ~ [
+        ? (@size != 475136)*(@size != 491520) [ 65 -> @error. ]
+        ? (@size == 475136)*(:load32[@pointer+14] != 0x00400700) [ 65 -> @error. ]
+        ? (@size == 491520)*(:load32[@pointer+14] != 0x00800700) [ 65 -> @error. ]
+       ]
+      ] ~ [
+       ? (@iso_bytes == 18890752)*(:load32[@pointer+6] != 0x08220000) [ 65 -> @error. ]
+       ? (@iso_bytes == 22102016)*(:load32[@pointer+6] != 0x28280000) [ 65 -> @error. ]
+       ? (:load32[@pointer+2] != :shr[@iso_bytes|11]-512)+(:load32[@pointer+10] != 1048576)+(:load32[@pointer+14] != 0x00001000) [ 65 -> @error. ]
+      ]
+     ]
+    ]
+    @index+@length -> @index.
+   ]
+  ]
+  ? @other != 3 [ 65 -> @error. ]
  ]
  ? (@error == 0)*(@action == 4) [
   "Loader is unreadable or not a bounded x64 UEFI application. Nothing was installed.\n" -> @message.
@@ -200,7 +248,7 @@
  ? @input != -1 [ :fileclose[@input] -> @status. -1 -> @input. ? @status != 0 [ 74 -> @error. ] ]
  ? @error == 0 [
   ? (:load64[@manifest] != 0x315055544553525a)+(:load64[@manifest+8] != 1)*(:load64[@manifest+8] != 2)+(:load64[@manifest+16] != 1) [ 65 -> @error. ]
-  ? (:load64[@manifest+24] != 18890752)+(:load64[@manifest+40] != 16777216)+(:load64[@manifest+72] != 1) [ 65 -> @error. ]
+  ? ((:load64[@manifest+24] != 18890752)*(:load64[@manifest+24] != 22102016))+(:load64[@manifest+40] != 16777216)+(:load64[@manifest+72] != 1) [ 65 -> @error. ]
   ? (:load64[@manifest+56] != 1)*(:load64[@manifest+56] != 2) [ 65 -> @error. ]
   :load64[@manifest+8] -> @version.
   ? (@version == 1)*(:load64[@manifest+64] != 0) [ 65 -> @error. ]
@@ -215,6 +263,7 @@
   14695981039346656037 -> @hash. 0 -> @i.
   ?? @i < 240 [ :bitxor[@hash|:load8[@manifest+@i]]*1099511628211 -> @hash. @i+1 -> @i. ]
   ? @hash != :load64[@manifest+240] [ 65 -> @error. ]
+  :load64[@manifest+24] -> @iso_bytes.
   :load64[@manifest+32] -> @iso_hash. :load64[@manifest+48] -> @data_hash.
  ]
 ]
@@ -223,7 +272,7 @@
 0 -> @index.
 ?? (@index < @payloads)*(@error == 0) [
  @memory+@index*8192 -> @final. ? @index == 2 [ @memory+24576 -> @final. ] @final+4096 -> @stage.
- 18890752 -> @expected. 1 -> @stage_bit. 2 -> @final_bit.
+ @iso_bytes -> @expected. 1 -> @stage_bit. 2 -> @final_bit.
  ? @index == 1 [ 16777216 -> @expected. 4 -> @stage_bit. 8 -> @final_bit. ]
  ? @index == 2 [ @loader_size -> @expected. 64 -> @stage_bit. 128 -> @final_bit. ]
  ? @making [
@@ -365,7 +414,7 @@
  "Preparation failed while publishing the ownership manifest.\n" -> @message.
  0 -> @i. ?? @i < 256 [ !store64[@manifest+@i|0]. @i+8 -> @i. ]
  !store64[@manifest|0x315055544553525a]. !store64[@manifest+8|@version]. !store64[@manifest+16|1].
- !store64[@manifest+24|18890752]. !store64[@manifest+32|@iso_hash].
+ !store64[@manifest+24|@iso_bytes]. !store64[@manifest+32|@iso_hash].
  !store64[@manifest+40|16777216]. !store64[@manifest+48|@data_hash].
  !store64[@manifest+56|@platform]. !store64[@manifest+72|1].
  ? @version == 2 [ !store64[@manifest+64|1]. !store64[@manifest+80|@loader_size]. !store64[@manifest+88|@loader_hash]. ]

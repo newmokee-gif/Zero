@@ -1,0 +1,136 @@
+# Read-only ext4 space map. All requests use the audited directory walker.
+# Private region: 64-byte header, 512 records of 288 bytes starting at 256,
+# 512 summary rows of 48 bytes at 148480, decimal powers at 176000,
+# and up to eight printed rows at 177152.
+? @boot_information*(:load64[@console+3056] == 2051)*(@current == 281) [
+ :load64[@console+3064] -> @c5.
+ :load64[@memory+26224] -> @k. @memory+26304+@k*72 -> @c1.
+ :load64[@c1+48] -> @i.
+ ? @i <= 4088 [
+  @memory+53248+@i -> @pointer. :load8[@pointer+7] -> @j.
+  ? :load32[@pointer] [
+   :load8[@pointer+6] -> @c2.
+   ((@c2 == 1)*(:load8[@pointer+8] == 46))+((@c2 == 2)*(:load16[@pointer+8] == 0x2e2e)) -> @c3.
+   ? (@c3 == 0)*((@j > 2)+((@j == 2)*(@k >= 7))) [ !store64[@c5+8|1]. ]
+  ]
+ ]
+]
+? @boot_information*(:load64[@console+3056] == 2051)*(@current == 283) [
+ :load64[@console+3064] -> @c5. :load64[@memory+26224] -> @k.
+ @memory+57344+:load64[@memory+26128] -> @pointer.
+ :bitand[:load16[@pointer]|0xf000] -> @c0.
+ ? ((@c0 != 0x4000)*(@c0 != 0x8000))+((@c0 == 0x4000)*(@k >= 7))+((@c0 == 0x8000)*(:load16[@pointer+26] != 1)) [ !store64[@c5+8|1]. ]
+ :load64[@memory+26264] -> @name_length. @memory+53256+:load64[@memory+26248] -> @name.
+ ? (:load64[@c5] >= 512)+(@name_length > 31)+(:load32[@pointer+108] > 65535)+(:load16[@pointer+116] != 0)+(:load32[@pointer+28] > :load64[@memory+25600]*8) [ !store64[@c5+8|1]. ]
+ ? :load64[@c5+8] == 0 [
+  :load64[@memory+26280] -> @c1. @c5+220160+:shr[@c1|3] -> @c2. :shr[128|7-:bitand[@c1|7]] -> @c3.
+  ? :bitand[:load8[@c2]|@c3] [ !store64[@c5+8|1]. ]
+  ? :bitand[:load8[@c2]|@c3] == 0 [ !store8[@c2|:load8[@c2]+@c3]. ]
+  @c5+256+:load64[@c5]*288 -> @file. :load64[@memory+26304+@k*72+16] -> @j.
+  !store64[@file|@c0 == 0x4000]. 0 -> @c1.
+  ? @c0 == 0x8000 [ :load32[@pointer+108]*4294967296+:load32[@pointer+4] -> @c1. ]
+  !store64[@file+8|@c1]. !store64[@file+16|:load32[@pointer+28]*512].
+  !store64[@file+24|@j+@name_length].
+  0 -> @i. ?? @i < @j [ !store8[@file+32+@i|:load8[@memory+27000+@i]]. @i+1 -> @i. ]
+  0 -> @i. ?? @i < @name_length [
+   :load8[@name+@i] -> @character.
+   ? (@character < 32)+(@character > 126)+(@character == 124)+(@character == 47)+(@character == 92) [ !store64[@c5+8|1]. ]
+   !store8[@file+32+@j+@i|@character]. @i+1 -> @i.
+  ]
+  # Reject two directory records claiming the same pathname.
+  0 -> @i. ?? (@i < :load64[@c5])*(:load64[@c5+8] == 0) [
+   @c5+256+@i*288 -> @c1. :load64[@c1+24] == :load64[@file+24] -> @equal.
+   0 -> @j. ?? @equal*(@j < :load64[@file+24]) [
+    ? :load8[@c1+32+@j] != :load8[@file+32+@j] [ 0 -> @equal. ] @j+1 -> @j.
+   ]
+   ? @equal [ !store64[@c5+8|1]. ] @i+1 -> @i.
+  ]
+  !store64[@c5|:load64[@c5]+1].
+ ]
+ # A map collects inode metadata directly, so no path listing is emitted.
+ !store64[@memory+26288|0].
+]
+? @boot_information*(:load64[@console+3056] == 2051)*(@current == 765)*(:load64[@memory+24640] == 0) [
+ :load64[@console+3064] -> @c5. 9 -> @state.
+ "Space map incomplete: unsupported tree, link, name or capacity.\r\n" -> @message.
+ ? :load64[@c5+8] == 0 [
+  :load64[@c5+24] -> @name_length. :load64[@c5+16] -> @wanted.
+  0 -> @slot. 0 -> @k. @name_length == 0 -> @ready.
+  ?? @slot < :load64[@c5] [
+   @c5+256+@slot*288 -> @file. :load64[@file+24] -> @line_length.
+   @line_length >= @name_length -> @equal. 0 -> @i.
+   ?? @equal*(@i < @name_length) [
+    ? :load8[@file+32+@i] != :load8[@wanted+@i] [ 0 -> @equal. ] @i+1 -> @i.
+   ]
+   ? @equal*(@line_length == @name_length)*:load64[@file] [ 1 -> @ready. ]
+   ? @equal*(@line_length > @name_length) [
+    @file+32+@name_length -> @text.
+    ? @name_length [ ? :load8[@text] != 124 [ 0 -> @equal. ] @text+1 -> @text. ]
+    ? @equal [
+     @file+32+@line_length -> @pointer. 0 -> @j.
+     ?? (@text+@j < @pointer)*(:load8[@text+@j] != 124) [ @j+1 -> @j. ]
+     0 -> @i. 0 -> @done.
+     ?? (@i < @k)*(@done == 0) [
+      @c5+148480+@i*48 -> @c1. :load64[@c1+8] == @j -> @equal. 0 -> @c2.
+      ?? @equal*(@c2 < @j) [ ? :load8[:load64[@c1]+@c2] != :load8[@text+@c2] [ 0 -> @equal. ] @c2+1 -> @c2. ]
+      ? @equal [ 1 -> @done. ] ~ [ @i+1 -> @i. ]
+     ]
+     ? @done == 0 [
+      @c5+148480+@k*48 -> @c1. !store64[@c1|@text]. !store64[@c1+8|@j].
+      !store64[@c1+16|0]. !store64[@c1+24|0]. !store64[@c1+32|:load64[@file]]. !store64[@c1+40|0]. @k+1 -> @k.
+     ]
+     !store64[@c1+16|:load64[@c1+16]+:load64[@file+8]]. !store64[@c1+24|:load64[@c1+24]+:load64[@file+16]].
+    ]
+   ]
+   @slot+1 -> @slot.
+  ]
+  "Folder not found.\r\n" -> @message.
+  ? @ready [
+   @c5+177152 -> @text. 0 -> @j.
+   "Disk " -> @wanted. 0 -> @i. ?? @i < 5 [ !store8[@text+@j|:load8[@wanted+@i]]. @j+1 -> @j. @i+1 -> @i. ]
+   !store8[@text+@j|65+:load64[@c5+32]]. !store16[@text+@j+1|0x7c3a]. @j+3 -> @j.
+   0 -> @i. ?? @i < @name_length [ !store8[@text+@j|:load8[:load64[@c5+16]+@i]]. @j+1 -> @j. @i+1 -> @i. ]
+   "\nType  Allocated bytes  File bytes  Name\n" -> @wanted. 0 -> @i.
+   ?? :load8[@wanted+@i] [ !store8[@text+@j|:load8[@wanted+@i]]. @j+1 -> @j. @i+1 -> @i. ]
+   1 -> @temporary. 0 -> @i. ?? @i < 19 [ !store64[@c5+176000+@i*8|@temporary]. @temporary*10 -> @temporary. @i+1 -> @i. ]
+   0 -> @slot. ?? (@slot < @k)*(@slot < :load64[@memory+24736]*8) [
+    0 -> @i. 0 -> @file.
+    ?? @i < @k [
+     @c5+148480+@i*48 -> @c1.
+     ? :load64[@c1+40] == 0 [
+      @file == 0 -> @valid.
+      ? @file [
+       ? (:load64[@c1+24] > :load64[@file+24])+((:load64[@c1+24] == :load64[@file+24])*(:load64[@c1+16] > :load64[@file+16])) [ 1 -> @valid. ]
+      ]
+      ? @valid [ @c1 -> @file. ]
+     ]
+     @i+1 -> @i.
+    ]
+    !store64[@file+40|1].
+    ? @slot >= (:load64[@memory+24736]-1)*8 [
+    "file  " -> @wanted. ? :load64[@file+32] [ "dir   " -> @wanted. ]
+    0 -> @i. ?? @i < 6 [ !store8[@text+@j|:load8[@wanted+@i]]. @i+1 -> @i. @j+1 -> @j. ]
+    24 -> @c4. ?? @c4 >= 16 [
+     :load64[@file+@c4] -> @temporary. 19 -> @i. 0 -> @ready.
+     ?? @i [ @i-1 -> @i. :load64[@c5+176000+@i*8] -> @c2. 0 -> @c3.
+      ?? @temporary >= @c2 [ @temporary-@c2 -> @temporary. @c3+1 -> @c3. ]
+      ? @c3+@ready+(@i == 0) [ !store8[@text+@j|48+@c3]. @j+1 -> @j. 1 -> @ready. ]
+     ]
+     !store16[@text+@j|0x2020]. @j+2 -> @j. @c4-8 -> @c4.
+    ]
+    0 -> @i. ?? @i < :load64[@file+8] [ !store8[@text+@j|:load8[:load64[@file]+@i]]. @j+1 -> @j. @i+1 -> @i. ]
+    !store8[@text+@j|10]. @j+1 -> @j.
+    ]
+    @slot+1 -> @slot.
+   ]
+   ? @k == 0 [
+    "Empty folder.\n" -> @wanted. 0 -> @i. ?? :load8[@wanted+@i] [ !store8[@text+@j|:load8[@wanted+@i]]. @i+1 -> @i. @j+1 -> @j. ]
+   ]
+   ? @slot < @k [
+    "More entries: space #N PATH.\n" -> @wanted. 0 -> @i. ?? :load8[@wanted+@i] [ !store8[@text+@j|:load8[@wanted+@i]]. @i+1 -> @i. @j+1 -> @j. ]
+   ]
+   !store8[@text+@j|0]. @text -> @message.
+   ? (:load64[@memory+24736] > 1)*((:load64[@memory+24736]-1)*8 >= @k) [ "Page is outside this folder.\r\n" -> @message. ]
+  ]
+ ]
+]

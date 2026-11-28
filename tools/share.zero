@@ -1,0 +1,317 @@
+# Publish a deliberately selected directory read-only on one local IPv4 address.
+# Files are opened relative to the pinned directory handle. A client never supplies a host path.
+0 => @platform. 0 => @mem. 0 => @rootPath. 0 => @address. 0 => @portText.
+0 => @port. 0 => @requests. 0 => @octets. 0 => @network. 0 => @parameter.
+0 => @part. 0 => @digits. 0 => @octet. 0 => @i. 0 => @j. 0 => @c.
+0 => @status. 0 => @root. 0 => @file. 0 => @listener. 0 => @peer.
+0 => @ws. 0 => @kernel. 0 => @native. 0 => @name. 0 => @request.
+0 => @response. 0 => @data. 0 => @have. 0 => @end. 0 => @fd.
+0 => @reason. 0 => @length. 0 => @body.  0 => @start.
+0 => @field. 0 => @sizes. 0 => @result.  0 => @count.
+0 => @need. 0 => @state. 0 => @now. 0 => @deadline. 0 => @print.
+0 => @table. 0 => @slot. 0 => @handle. 0 => @headers. 0 => @piece.
+0 => @work. 0 => @uri. 0 => @components. 0 => @unit. 0 => @message.
+0 => @bytes. 0 => @code. 0 => @number. 0 => @next. 0 => @left.
+? (:argcount[] < 3)+(:argcount[] > 4) [ 64 -> @status. ]
+:argument[1] -> @rootPath. :argument[2] -> @address. :argument[3] -> @portText.
+4294967296 -> @requests.
+? @status == 0 [
+ 0 -> @i. 0 -> @octets. 0 -> @digits. 0 -> @octet.
+ ?? @octets < 4 [
+  :load8[@address+@i] -> @c.
+  ? (@c >= 48)*(@c <= 57) [
+   ? (@digits >= 3)+((@digits > 0)*(@octet == 0)) [ 64 -> @status. ]
+   @octet*10+@c-48 -> @octet. @digits+1 -> @digits. @i+1 -> @i.
+  ] ~ [
+   ? (@digits == 0)+(@octet > 255)+((@octets < 3)*(@c != 46))+((@octets == 3)*(@c != 0)) [ 64 -> @status. ]
+   ? @octets == 0 [ @octet -> @network. ]
+   ? @octets == 1 [ @octet -> @part. ]
+   @octets+1 -> @octets. @i+1 -> @i. 0 -> @digits. 0 -> @octet.
+  ]
+  ? @status [ 4 -> @octets. ]
+ ]
+ # A listener requires one LAN, link-local or loopback address, never a wildcard.
+ ? ((@network == 127)+(@network == 10)+((@network == 192)*(@part == 168))+((@network == 172)*(@part >= 16)*(@part <= 31))+((@network == 169)*(@part == 254))) == 0 [ 64 -> @status. ]
+ 3 -> @parameter. ?? (@parameter <= :argcount[])*(@status == 0) [
+  :argument[@parameter] -> @name. 0 -> @i. 0 -> @number.
+  ?? :load8[@name+@i]*(@status == 0) [
+   :load8[@name+@i] -> @c. ? (@c < 48)+(@c > 57)+(@i >= 5) [ 64 -> @status. ]
+   @number*10+@c-48 -> @number. @i+1 -> @i.
+  ]
+  ? (@number == 0)+(@number > 65535)+(:load8[@name] == 48) [ 64 -> @status. ]
+  ? @parameter == 3 [ @number -> @port. ] ~ [ @number -> @requests. ]
+  @parameter+1 -> @parameter.
+ ]
+]
+? @status [
+ "Usage: zero-share DIRECTORY LOCAL-IP PORT [REQUESTS]\n" -> @message.
+ 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[64].
+]
+:host[] -> @platform. :hostalloc[131072] -> @mem. ? @mem == 0 [ !exit[71]. ]
+@mem+2048 -> @request. @mem+8192 -> @uri. @mem+12288 -> @response. @mem+16384 -> @data.
+@mem+81000 -> @table. @mem+82000 -> @work. -1 -> @root. -1 -> @listener.
+? @platform == 2 [
+ :hostlibrary["ws2_32.dll"] -> @ws. :hostlibrary["kernel32.dll"] -> @kernel. :hostlibrary["ntdll.dll"] -> @native.
+ ? (@ws == 0)+(@kernel == 0)+(@native == 0) [ !exit[69]. ]
+ # Resolve the native socket and filesystem operations once for the listener.
+ "WSAStartup socket setsockopt bind listen accept recv send closesocket WSACleanup" -> @name.
+ 0 -> @slot. 0 -> @i.
+ ?? @slot < 19 [
+  ? @slot == 10 [ "MultiByteToWideChar CreateFileW GetFileInformationByHandle CloseHandle ReadFile GetTickCount64 NtCreateFile GetFileType GetFinalPathNameByHandleW" -> @name. 0 -> @i. ]
+  0 -> @j. ?? (:load8[@name+@i] > 32)*(@j < 40) [
+   !store8[@work+@j|:load8[@name+@i]]. @j+1 -> @j. @i+1 -> @i.
+  ] !store8[@work+@j|0]. @i+1 -> @i.
+  @ws -> @handle. ? @slot >= 10 [ @kernel -> @handle. ] ? @slot == 16 [ @native -> @handle. ]
+  :hostsymbol[@handle|@work] -> @result. ? @result == 0 [ !exit[69]. ]
+  !store64[@table+@slot*8|@result]. @slot+1 -> @slot.
+ ]
+ :hostcall12[:load64[@table]|0x202|@mem+1024|0|0|0|0|0|0|0|0|0|0] -> @result.
+ ? @result [ !exit[69]. ]
+ :hostcall12[:load64[@table+80]|65001|8|@rootPath|-1|@work|4096|0|0|0|0|0|0] -> @result.
+ ? @result [ :hostcall12[:load64[@table+88]|@work|0x1000a1|7|0|3|0x02200000|0|0|0|0|0|0] -> @root. ]
+ ? @root != -1 [
+  :hostcall12[:load64[@table+96]|@root|@mem+448|0|0|0|0|0|0|0|0|0|0] -> @result.
+  ? (@result == 0)+(:bitand[:load32[@mem+448]|0x410] != 16) [ !exit[66]. ]
+ ]
+] ~ [
+ ? @platform != 1 [ !exit[69]. ]
+ # O_PATH | O_CLOEXEC | O_DIRECTORY | O_NOFOLLOW. Directory survives rename.
+ :hostsyscall[257|-100|@rootPath|0x2b0000|0|0|0] -> @root.
+ ? @root > 0x7fffffff [ -1 -> @root. ]
+ # Require the beneath/no-link boundary before making a port visible.
+ ? @root != -1 [
+  !store64[@mem+64|0x290000]. !store64[@mem+72|0]. !store64[@mem+80|15].
+  :hostsyscall[437|@root|"."|@mem+64|24|0|0] -> @result.
+  ? @result > 0x7fffffff [ !exit[69]. ] :hostsyscall[3|@result|0|0|0|0|0] -> @result.
+ ]
+]
+? @root == -1 [ !exit[66]. ]
+!store16[@mem+32|2]. !store8[@mem+34|:shr[@port|8]]. !store8[@mem+35|@port].
+0 -> @octets. 0 -> @octet. 0 -> @i.
+?? @octets < 4 [ :load8[@address+@i] -> @c.
+ ? (@c >= 48)*(@c <= 57) [ @octet*10+@c-48 -> @octet. ] ~ [
+  !store8[@mem+36+@octets|@octet]. @octets+1 -> @octets. 0 -> @octet.
+ ] @i+1 -> @i.
+]
+? @platform == 1 [
+ :hostsyscall[41|2|0x80001|6|0|0|0] -> @listener. ? @listener > 0x7fffffff [ !exit[69]. ]
+ !store32[@mem+96|1]. :hostsyscall[54|@listener|1|2|@mem+96|4|0] -> @result.
+ ? @result == 0 [ :hostsyscall[49|@listener|@mem+32|16|0|0|0] -> @result. ]
+ ? @result == 0 [ :hostsyscall[50|@listener|8|0|0|0|0] -> @result. ]
+] ~ [
+ :hostcall12[:load64[@table+8]|2|1|6|0|0|0|0|0|0|0|0|0] -> @listener. ? @listener == -1 [ !exit[69]. ]
+ !store32[@mem+96|1]. :hostcall12[:load64[@table+16]|@listener|65535|0xfffffffb|@mem+96|4|0|0|0|0|0|0|0] -> @result.
+ ? @result == 0 [ :hostcall12[:load64[@table+24]|@listener|@mem+32|16|0|0|0|0|0|0|0|0|0] -> @result. ]
+ ? @result == 0 [ :hostcall12[:load64[@table+32]|@listener|8|0|0|0|0|0|0|0|0|0|0] -> @result. ]
+]
+? @result [ !exit[69]. ]
+"Read-only directory ready. Use Ctrl+C to stop.\n" -> @message.
+0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+?? @requests [
+ ? @platform == 1 [ :hostsyscall[288|@listener|0|0|0x80000|0|0] -> @peer. ? @peer > 0x7fffffff [ !exit[69]. ] ] ~ [
+  :hostcall12[:load64[@table+40]|@listener|0|0|0|0|0|0|0|0|0|0|0] -> @peer. ? @peer == -1 [ !exit[69]. ]
+ ]
+ 0 -> @reason. 0 -> @end. 0 -> @have. 0 -> @deadline.
+ ? @platform == 1 [
+  !store64[@mem+96|3]. !store64[@mem+104|0].
+  :hostsyscall[54|@peer|1|20|@mem+96|16|0] -> @result.
+  ? @result == 0 [ :hostsyscall[54|@peer|1|21|@mem+96|16|0] -> @result. ]
+ ] ~ [
+  !store32[@mem+96|3000].
+  :hostcall12[:load64[@table+16]|@peer|65535|4102|@mem+96|4|0|0|0|0|0|0|0] -> @result.
+  ? @result == 0 [ :hostcall12[:load64[@table+16]|@peer|65535|4101|@mem+96|4|0|0|0|0|0|0|0] -> @result. ]
+ ]
+ ? @result [ 400 -> @reason. ]
+ ?? (@reason == 0)*(@end == 0) [
+  ? @platform == 1 [
+   :hostsyscall[228|1|@mem+96|0|0|0|0] -> @result. ? @result [ 400 -> @reason. ]
+   :load64[@mem+96]*1000+:shr[:load64[@mem+104]*1099512|40] -> @now.
+  ] ~ [ :hostcall12[:load64[@table+120]|0|0|0|0|0|0|0|0|0|0|0|0] -> @now. ]
+  ? @deadline == 0 [ @now+3000 -> @deadline. ]
+  ? @now >= @deadline [ 408 -> @reason. ]
+  ? @reason == 0 [
+   4096-@have -> @left.
+   ? @platform == 1 [ :hostsyscall[45|@peer|@request+@have|@left|0|0|0] -> @result. ] ~ [
+    :hostcall12[:load64[@table+48]|@peer|@request+@have|@left|0|0|0|0|0|0|0|0|0] -> @result.
+   ]
+   ? (@result == 0)+(@result > @left) [ 400 -> @reason. ] ~ [
+    0 -> @i. ? @have > 3 [ @have-3 -> @i. ] @have+@result -> @have.
+    ?? (@i+3 < @have)*(@end == 0) [ ? :load32[@request+@i] == 0x0a0d0a0d [ @i+4 -> @end. ] @i+1 -> @i. ]
+    ? (@end == 0)*(@have == 4096) [ 431 -> @reason. ]
+   ]
+  ]
+ ]
+ ? @reason == 0 [
+  ? (@have < 18)+(@end != @have) [ 400 -> @reason. ]
+  ? :load32[@request] != 0x20544547 [ 405 -> @reason. ]
+  ? (@reason == 0)*(:load8[@request+4] != 47) [ 403 -> @reason. ]
+ ]
+ ? @reason == 0 [
+  # A spelling may carry percent-encoded spaces. Separators are literal.
+  0 -> @j. 0 -> @start. 0 -> @components. 5 -> @i.
+  ?? (@i < @end)*(@reason == 0)*(:load8[@request+@i] != 32) [
+   :load8[@request+@i] -> @c. @i+1 -> @i.
+   ? @c == 37 [
+    ? (@i+1 < @end)*(:load8[@request+@i] == 50)*(:load8[@request+@i+1] == 48) [ 32 -> @c. @i+2 -> @i. ] ~ [ 403 -> @reason. ]
+   ]
+   ? @c == 47 [
+    ? (@j == @start)+(@j-@start > 127)+(:load8[@uri+@j-1] == 46)+(:load8[@uri+@j-1] == 32) [ 403 -> @reason. ]
+    @components+1 -> @components. @j+1 -> @start.
+   ] ~ [
+    ? (((@c >= 65)*(@c <= 90))+((@c >= 97)*(@c <= 122))+((@c >= 48)*(@c <= 57))+(@c == 46)+(@c == 95)+(@c == 45)+(@c == 32)) == 0 [ 403 -> @reason. ]
+   ]
+   ? (@components >= 8)+(@j >= 510) [ 403 -> @reason. ]
+   ? @reason == 0 [ !store8[@uri+@j|@c]. @j+1 -> @j. ]
+  ]
+  ? (@j == @start)+(@j-@start > 127)+(:load8[@uri+@j-1] == 46)+(:load8[@uri+@j-1] == 32) [ 403 -> @reason. ]
+  !store8[@uri+@j|0]. @j -> @length.
+  ? (@reason == 0)*((@i+10 >= @end)+(:load32[@request+@i] != 0x54544820)+(:load32[@request+@i+4] != 0x2e312f50)+((:load8[@request+@i+8] != 48)*(:load8[@request+@i+8] != 49))+(:load16[@request+@i+9] != 0x0a0d)) [ 400 -> @reason. ]
+ ]
+ -1 -> @file. 0 -> @bytes. 0 -> @components.
+ ? @reason == 0 [
+  ? @platform == 1 [
+   # Pin the object without opening its device or FIFO. The lookup forbids
+   # symlinks, magic links, mount transitions and escapes from the chosen root.
+   !store64[@mem+64|0x280000]. !store64[@mem+72|0]. !store64[@mem+80|15].
+   :hostsyscall[437|@root|@uri|@mem+64|24|0|0] -> @fd.
+   ? @fd > 0x7fffffff [ 404 -> @reason. ] ~ [
+    :hostsyscall[5|@fd|@mem+192|0|0|0|0] -> @result.
+    ? @result+(:bitand[:load32[@mem+216]|0xf000] != 0x8000)+(:load64[@mem+208] != 1) [ 403 -> @reason. ]
+    :load64[@mem+240] -> @bytes.
+    ? @reason == 0 [
+     # Linux gives this process its own immutable handle-to-object mapping.
+     # Reopen only the previously validated regular file while the pin is live.
+     @mem+900 -> @piece. !store8[@piece|0]. @fd -> @number.
+     ?? (@number > 0)+(@piece == @mem+900) [
+      :shr[@number*0xcccccccd|35] -> @next. @piece-1 -> @piece.
+      !store8[@piece|48+@number-@next*10]. @next -> @number.
+     ]
+     @piece-14 -> @piece. "/proc/self/fd/" -> @name. 0 -> @i.
+     ?? @i < 14 [ !store8[@piece+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+     :hostsyscall[257|-100|@piece|0x80000|0|0|0] -> @file.
+     ? @file > 0x7fffffff [ -1 -> @file. 503 -> @reason. ]
+    ]
+    :hostsyscall[3|@fd|0|0|0|0|0] -> @result.
+   ]
+  ] ~ [
+   # Open each directory relative to its pinned parent. Only share READ for
+   # these handles, so an ordinary Windows process cannot rename a component
+   # or replace its contents during validation and the bounded response read.
+   @root -> @handle. 0 -> @components. 0 -> @start. 0 -> @i.
+   ?? (@i < @length)*(@reason == 0) [
+    @i -> @start. ?? (@i < @length)*(:load8[@uri+@i] != 47) [
+     !store16[@work+(@i-@start)*2|:load8[@uri+@i]]. @i+1 -> @i.
+    ] @i-@start -> @count. !store16[@work+@count*2|0].
+    !store16[@mem+64|@count*2]. !store16[@mem+66|@count*2+2]. !store64[@mem+72|@work].
+    !store64[@mem+96|48]. !store64[@mem+104|@handle]. !store64[@mem+112|@mem+64]. !store64[@mem+120|0x1040]. !store64[@mem+128|0]. !store64[@mem+136|0].
+    0x200060 -> @code. 0x100081 -> @field.
+    ? @i < @length [ 0x200021 -> @code. 0x1000a1 -> @field. ]
+    :hostcall12[:load64[@table+128]|@mem+160|@field|@mem+96|@mem+168|0|0|1|1|@code|0|0|0] -> @result.
+    ? :bitand[@result|0xffffffff] [ 404 -> @reason. ] ~ [
+     :load64[@mem+160] -> @handle.
+     ? @i == @length [ @handle -> @file. ] ~ [
+      !store64[@mem+704+@components*8|@handle]. @components+1 -> @components.
+     ]
+     :hostcall12[:load64[@table+136]|@handle|0|0|0|0|0|0|0|0|0|0|0] -> @result.
+     ? @result != 1 [ 403 -> @reason. ]
+     :hostcall12[:load64[@table+96]|@handle|@mem+448|0|0|0|0|0|0|0|0|0|0] -> @result.
+     ? (@result == 0)+:bitand[:load32[@mem+448]|0x400] [ 403 -> @reason. ]
+     ? @i < @length [
+      ? :bitand[:load32[@mem+448]|16] == 0 [ 403 -> @reason. ]
+     ] ~ [
+      ? :bitand[:load32[@mem+448]|16]+(:load32[@mem+488] != 1) [ 403 -> @reason. ]
+      :load32[@mem+480]*0x100000000+:load32[@mem+484] -> @bytes.
+     ]
+     # Compare the normalized physical names of the actual handles. Some
+     # compatible hosts expose a filesystem link as ordinary file attributes.
+     # In that case a different ancestor/name must still be refused.
+     ? @reason == 0 [
+      :hostcall12[:load64[@table+144]|@root|@mem+94000|8192|0|0|0|0|0|0|0|0|0] -> @sizes.
+      :hostcall12[:load64[@table+144]|@handle|@mem+111000|8192|0|0|0|0|0|0|0|0|0] -> @headers.
+      ? (@sizes == 0)+(@sizes >= 8192)+(@headers == 0)+(@headers >= 8192) [ 403 -> @reason. ] ~ [
+       ? :load16[@mem+94000+(@sizes-1)*2] == 92 [ @sizes-1 -> @sizes. ]
+       ? @headers != @sizes+1+@i [ 403 -> @reason. ]
+       0 -> @j. ?? (@j < @headers)*(@reason == 0) [
+        ? @j < @sizes [ :load16[@mem+94000+@j*2] -> @c. ] ~ [
+         92 -> @c. ? @j > @sizes [ :load8[@uri+@j-@sizes-1] -> @c. ? @c == 47 [ 92 -> @c. ] ]
+        ]
+        :load16[@mem+111000+@j*2] -> @unit.
+        ? (@j > @sizes)*(@c >= 65)*(@c <= 90) [ @c+32 -> @c. ]
+        ? (@j > @sizes)*(@unit >= 65)*(@unit <= 90) [ @unit+32 -> @unit. ]
+        ? @c != @unit [ 403 -> @reason. ] @j+1 -> @j.
+       ]
+      ]
+     ]
+    ] @i+1 -> @i.
+   ]
+  ]
+ ]
+ ? (@reason == 0)*(@bytes > 61440) [ 413 -> @reason. ]
+ 0 -> @have.
+ ?? (@reason == 0)*(@have < @bytes) [
+  @bytes-@have -> @need.
+  ? @platform == 1 [ :hostsyscall[0|@file|@data+@have|@need|0|0|0] -> @result. ] ~ [
+   :hostcall12[:load64[@table+112]|@file|@data+@have|@need|@mem+144|0|0|0|0|0|0|0|0] -> @result.
+   ? @result [ :load32[@mem+144] -> @result. ]
+  ]
+  ? (@result == 0)+(@result > @need) [ 409 -> @reason. ] ~ [ @have+@result -> @have. ]
+ ]
+ ? @file != -1 [
+  ? @platform == 1 [
+   ? @reason == 0 [
+    :hostsyscall[5|@file|@mem+352|0|0|0|0] -> @result.
+    ? @result+(:load64[@mem+240] != :load64[@mem+400])+(:load64[@mem+280] != :load64[@mem+440])+(:load64[@mem+288] != :load64[@mem+448])+(:load64[@mem+296] != :load64[@mem+456])+(:load64[@mem+304] != :load64[@mem+464]) [ 409 -> @reason. ]
+   ]
+   :hostsyscall[3|@file|0|0|0|0|0] -> @result.
+  ] ~ [ :hostcall12[:load64[@table+104]|@file|0|0|0|0|0|0|0|0|0|0|0] -> @result. ]
+ ]
+ ? @platform == 2 [ ?? @components [
+  @components-1 -> @components. :hostcall12[:load64[@table+104]|:load64[@mem+704+@components*8]|0|0|0|0|0|0|0|0|0|0|0] -> @result.
+ ] ]
+ "200 OK" -> @print. @data -> @body.
+ ? @reason [
+  "400 Bad Request" -> @print. ? @reason == 403 [ "403 Forbidden" -> @print. ]
+  ? @reason == 404 [ "404 Not Found" -> @print. ] ? @reason == 405 [ "405 Method Not Allowed" -> @print. ]
+  ? @reason == 408 [ "408 Request Timeout" -> @print. ] ? @reason == 409 [ "409 File Changed" -> @print. ]
+  ? @reason == 413 [ "413 File Too Large" -> @print. ] ? @reason == 431 [ "431 Headers Too Large" -> @print. ]
+  ? @reason == 503 [ "503 File Service Unavailable" -> @print. ]
+  @print -> @body. 0 -> @bytes. ?? :load8[@body+@bytes] [ @bytes+1 -> @bytes. ]
+ ]
+ "HTTP/1.0 " -> @piece. 0 -> @have. 0 -> @state.
+ ?? @state < 5 [
+  0 -> @i. ?? :load8[@piece+@i] [ !store8[@response+@have|:load8[@piece+@i]]. @have+1 -> @have. @i+1 -> @i. ]
+  @state+1 -> @state.
+  ? @state == 1 [ @print -> @piece. ]
+  ? @state == 2 [ "\r\nContent-Type: application/octet-stream\r\nConnection: close\r\nContent-Length: " -> @piece. ]
+  ? @state == 3 [
+   @mem+900 -> @piece. !store8[@piece|0]. @bytes -> @number.
+   # The number is unsigned and at most 61440. For u32, multiplying by
+   # 0xcccccccd and shifting 35 bits gives the exact quotient by ten.
+   ?? (@number > 0)+(@piece == @mem+900) [
+    :shr[@number*0xcccccccd|35] -> @next. @piece-1 -> @piece.
+    !store8[@piece|48+@number-@next*10]. @next -> @number.
+   ]
+  ]
+  ? @state == 4 [ "\r\n\r\n" -> @piece. ]
+ ]
+ 0 -> @state. ?? @state < 2 [
+  @response -> @piece. @have -> @left. ? @state [ @body -> @piece. @bytes -> @left. ]
+  ?? @left [
+   ? @platform == 1 [ :hostsyscall[44|@peer|@piece|@left|16384|0|0] -> @result. ] ~ [
+    :hostcall12[:load64[@table+56]|@peer|@piece|@left|0|0|0|0|0|0|0|0|0] -> @result.
+   ]
+   ? (@result == 0)+(@result > @left) [ 0 -> @left. 2 -> @state. ] ~ [ @piece+@result -> @piece. @left-@result -> @left. ]
+  ] @state+1 -> @state.
+ ]
+ ? @platform == 1 [ :hostsyscall[3|@peer|0|0|0|0|0] -> @result. ] ~ [
+  :hostcall12[:load64[@table+64]|@peer|0|0|0|0|0|0|0|0|0|0|0] -> @result.
+ ] @requests-1 -> @requests.
+]
+? @platform == 1 [
+ :hostsyscall[3|@root|0|0|0|0|0] -> @result. :hostsyscall[3|@listener|0|0|0|0|0] -> @result.
+] ~ [
+ :hostcall12[:load64[@table+104]|@root|0|0|0|0|0|0|0|0|0|0|0] -> @result.
+ :hostcall12[:load64[@table+64]|@listener|0|0|0|0|0|0|0|0|0|0|0] -> @result.
+ :hostcall12[:load64[@table+72]|0|0|0|0|0|0|0|0|0|0|0|0] -> @result.
+]
+!exit[0].

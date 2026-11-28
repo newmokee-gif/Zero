@@ -43,7 +43,7 @@
 0 => @gc.
 0 => @base.
 0 => @mask.
-0 => @root.
+0 => @history.
 0 => @depth.
 0 => @columnView.
 0 => @leftCell.
@@ -90,6 +90,14 @@
 # 8192..73727 staged text; 73728..139263 previous text for one undo.
 @e + 700000 -> @board.
 0 -> @i. ?? @i < 320 [ !store64[@board + @i | 0]. @i + 8 -> @i. ]
+# Session build history after the column-edit scratch and undo buffers.
+# +0 newest ID, +8 resident count, +16 center view (0/1/2), +24 row from
+# newest, +32 current stage, +40 last successful stage, +48 toast ticks.
+# Sixteen records of 1024 bytes begin at +2048. Layout of each record:
+# id, failed, source length, published bytes, pending edits, Ezero flag,
+# last attempted stage, last completed stage, path at +64, diagnostic +576.
+@e + 850000 -> @history.
+0 -> @i. ?? @i < 64 [ !store64[@history + @i | 0]. @i + 8 -> @i. ]
 !store64[@e + 320 | :program[]].
 ? :argcount[] > 0 [
  :argument[1] -> @a. 0 -> @i.
@@ -97,6 +105,8 @@
  !store8[@prompt + @i | 0]. @i -> @plen.
  ? :load8[@a + @i] != 0 [ "Startup path exceeds 500 bytes; no file was opened." -> @status. ] ~ [ 1 -> @phase. ]
 ]
+# Decimal places for stable one-based event numbers and byte counts.
+1 -> @a. 0 -> @i. ?? @i < 20 [ !store64[@history + 512 + @i * 8 | @a]. @a * 10 -> @a. @i + 1 -> @i. ]
 # Original X11 wire protocol client. No Xlib, toolkit or external GUI process.
 # Local DISPLAY and MIT-MAGIC-COOKIE-1 are read from this process's environment.
 ? @platform == 1 [
@@ -210,7 +220,7 @@
    ? @c == 0 [ 0 -> @running. 1 -> @failed. "X11 screen needs 32-bit padded TrueColor pixels." -> @status. ]
    @i + :load8[@wire + 21] * 8 -> @i.
    ? @i + 40 > @target [ 0 -> @running. 1 -> @failed. "Truncated X11 screen description." -> @status. ] ~ [
-    :load32[@wire + @i] -> @root. :load32[@wire + @i + 32] -> @d. :load8[@wire + @i + 38] -> @depth.
+    !store64[@e + 432 | :load32[@wire + @i]]. :load32[@wire + @i + 32] -> @d. :load8[@wire + @i + 38] -> @depth.
     !store64[@e + 280 | @d].
     ? @depth != 24 [ 0 -> @running. 1 -> @failed. "This editor requires a 24-bit X11 TrueColor screen." -> @status. ]
    ]
@@ -229,7 +239,7 @@
  ? @running [
   @base + 1 -> @window. @base + 2 -> @gc.
   0 -> @i. ?? @i < 256 [ !store8[@wire + @i | 0]. @i + 1 -> @i. ]
-  !store8[@wire | 1]. !store8[@wire + 1 | @depth]. !store16[@wire + 2 | 10]. !store32[@wire + 4 | @window]. !store32[@wire + 8 | @root].
+  !store8[@wire | 1]. !store8[@wire + 1 | @depth]. !store16[@wire + 2 | 10]. !store32[@wire + 4 | @window]. !store32[@wire + 8 | :load64[@e + 432]].
   !store16[@wire + 12 | 30]. !store16[@wire + 14 | 30]. !store16[@wire + 16 | 1280]. !store16[@wire + 18 | 800]. !store16[@wire + 22 | 1].
   !store32[@wire + 24 | :load64[@e + 280]]. !store32[@wire + 28 | 2050]. !store32[@wire + 32 | 0x141824]. !store32[@wire + 36 | 2261261].
   !store8[@wire + 40 | 55]. !store16[@wire + 42 | 4]. !store32[@wire + 44 | @gc]. !store32[@wire + 48 | @window].
@@ -343,7 +353,7 @@
     ? @c == 65535 [ 9 -> @key. ] ? @c == 65288 [ 10 -> @key. ] ? @c == 65293 [ 11 -> @key. ] ? @c == 65289 [ 12 -> @key. ]
     ? @c == 65307 [ 1006 -> @key. ] ? @c == 65474 [ 1003 -> @key. ]
     ? @c == 65475 [ 1007 -> @key. ] ? @c == 65476 [ 1008 -> @key. ] ? @c == 65477 [ 1010 -> @key. ]
-    ? @c == 65478 [ 1013 -> @key. ] ? @c == 65479 [ 1014 -> @key. ]
+    ? @c == 65478 [ 1013 -> @key. ] ? @c == 65479 [ 1014 -> @key. ] ? @c == 65480 [ 1016 -> @key. ]
     ? :bitand[@mod | 4] [
      0 -> @key. ? (@c == 111) + (@c == 79) [ 1001 -> @key. ] ? (@c == 115) + (@c == 83) [ 1002 -> @key. ] ? (@c == 113) + (@c == 81) [ 1004 -> @key. ]
      ? (@c == 122) + (@c == 90) [ 1015 -> @key. ]
@@ -365,7 +375,7 @@
    ? @c == 36 [ 5 -> @key. ] ? @c == 35 [ 6 -> @key. ] ? @c == 33 [ 7 -> @key. ] ? @c == 34 [ 8 -> @key. ]
    ? @c == 46 [ 9 -> @key. ] ? @c == 27 [ 1006 -> @key. ] ? @c == 116 [ 1003 -> @key. ]
    ? @c == 117 [ 1007 -> @key. ] ? @c == 118 [ 1008 -> @key. ] ? @c == 119 [ 1010 -> @key. ]
-   ? @c == 120 [ 1013 -> @key. ] ? @c == 121 [ 1014 -> @key. ]
+   ? @c == 120 [ 1013 -> @key. ] ? @c == 121 [ 1014 -> @key. ] ? @c == 122 [ 1016 -> @key. ]
    ? @mod != 0 [
     ? @c == 79 [ 1001 -> @key. ] ? @c == 83 [ 1002 -> @key. ] ? @c == 81 [ 1004 -> @key. ]
     ? @c == 71 [ 1009 -> @key. ]
@@ -398,6 +408,45 @@
    :hostcall12[:load64[@api + 24] | @message | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a.
   ]
  ]
+]
+# The editor remains active after the completion notice. History is a
+# read-only overlay. No history command reruns a build or opens its source.
+? :load64[@history + 48] [
+ !store64[@history + 48 | :load64[@history + 48] - 1].
+ ? :load64[@history + 48] == 0 [ 1 -> @dirty. ]
+]
+? (@key == 1016) * (@mode == 0) [
+ ? :load64[@history + 16] [ !store64[@history + 16 | 0]. ] ~ [
+  !store64[@history + 16 | 1]. !store64[@history + 24 | 0]. !store64[@history + 48 | 0].
+ ] 0 -> @key. 1 -> @dirty.
+]
+? :load64[@history + 16] [
+ ? @key + @event [ 1 -> @dirty. ]
+ ? @key == 1004 [ !store64[@history + 16 | 0]. ] ~ [
+  :load64[@history + 16] -> @a. :load64[@history + 24] -> @b. :load64[@history + 8] -> @c.
+  ? @a == 1 [
+   ? (@key == 3) * (@b > 0) [ @b - 1 -> @b. ]
+   ? (@key == 4) * (@b + 1 < @c) [ @b + 1 -> @b. ]
+   ? @key == 5 [ 0 -> @b. ] ? (@key == 6) * (@c != 0) [ @c - 1 -> @b. ]
+   ? (@key == 11) * (@c != 0) [ 2 -> @a. ]
+   ? @key == 1006 [ 0 -> @a. ]
+   ? (@event == 2) * (@mousex >= 24) * (@mousex < 1248) [
+    0 -> @i. ?? @i < @c [
+     ? (@mousey >= 144 + @i * 18) * (@mousey < 162 + @i * 18) [ @i -> @b. 2 -> @a. ]
+     @i + 1 -> @i.
+    ]
+   ]
+  ] ~ [
+   ? @key == 1006 [ 1 -> @a. ]
+   ? (@key == 1) * (@b + 1 < @c) [ @b + 1 -> @b. ]
+   ? (@key == 2) * (@b > 0) [ @b - 1 -> @b. ]
+  ]
+  ? (@event == 2) * (@mousey >= 702) * (@mousey < 720) [
+   ? (@mousex >= 24) * (@mousex < 120) [ ? @a == 2 [ 1 -> @a. ] ~ [ 0 -> @a. ] ]
+   ? (@mousex >= 144) * (@mousex < 252) [ 0 -> @a. ]
+  ]
+  !store64[@history + 16 | @a]. !store64[@history + 24 | @b]. 0 -> @key.
+ ] 0 -> @event.
 ]
 # Column tool state survives redraws in board. Escape discards an uncommitted
 # gesture or list. The source and its last on-disk save are separate.
@@ -1014,7 +1063,7 @@
 # In-process Zero/Ezero compilation using original ZEROAPP1 companions.
 # Work offsets mirror the native compiler command; no process launch.
 ? @phase == 3 [
- 0 -> @a. 0 -> @compilebytes.
+ 0 -> @a. 0 -> @compilebytes. !store64[@history + 32 | 0]. !store64[@history + 40 | 0]. !store64[@e + 352 | 0].
  ? @code == 0 [ :hostalloc[1048576] -> @code. ]
  ? @work == 0 [ :hostalloc[8388608] -> @work. ]
  ? (@code == 0) + (@work == 0) [ 1 -> @a. "Cannot allocate compiler workspace." -> @status. ]
@@ -1048,7 +1097,7 @@
   0 -> @i. ?? @i < @length [ !store8[@work + 4096 + @i | :load8[@text + @i]]. @i + 1 -> @i. ]
  ]
  ?? (@a == 0) * (:load64[@e + 368] <= 5) [
-  :load64[@e + 368] -> @k. "lib/zero64.app" -> @b. @code -> @d. 1048576 -> @target.
+   :load64[@e + 368] -> @k. !store64[@history + 32 | @k]. "lib/zero64.app" -> @b. @code -> @d. 1048576 -> @target.
   ? @k == 1 [ "lib/frontend64.app" -> @b. ]
   ? @k == 2 [ "lib/pack64.app" -> @b. ]
   ? @k == 3 [ "lib/runtime-prefix.zero.part" -> @b. @work + 589824 -> @d. 4095 -> @target. ]
@@ -1110,10 +1159,10 @@
     ]
    ]
   ]
-  !store64[@e + 368 | @k + 1].
+  ? @a == 0 [ !store64[@history + 40 | @k]. ] !store64[@e + 368 | @k + 1].
  ]
  ? @a == 0 [
-  @e + 300000 -> @b. 0 -> @i. ?? :load8[@path + @i] [ !store8[@b + @i | :load8[@path + @i]]. @i + 1 -> @i. ]
+  !store64[@history + 32 | 6]. @e + 300000 -> @b. 0 -> @i. ?? :load8[@path + @i] [ !store8[@b + @i | :load8[@path + @i]]. @i + 1 -> @i. ]
   ".zrun" -> @d. ? @platform == 2 [ ".zrun.exe" -> @d. ] 0 -> @j. ?? :load8[@d + @j] [ !store8[@b + @i | :load8[@d + @j]]. @i + 1 -> @i. @j + 1 -> @j. ] !store8[@b + @i | 0].
   # Create an executable temporary sibling, then atomically publish a successful
   # build. A failed compilation or write leaves the last executable untouched.
@@ -1133,6 +1182,19 @@
    ? @a != 0 [ :filedelete[@e + 305000] -> @c. "Cannot publish build; previous executable is preserved." -> @status. ] ~ [ "Built source.zrun beside the source; F5 rebuilds it atomically." -> @status. ]
   ]
  ]
+ # The compiler result is captured before another build or edit can replace
+ # its diagnostic. Each entry owns its filename and message.
+ :load64[@history] + 1 -> @i. !store64[@history | @i].
+ :bitand[@i - 1 | 15] * 1024 + @history + 2048 -> @target.
+ !store64[@target | @i]. !store64[@target + 8 | @a]. !store64[@target + 16 | @length].
+ !store64[@target + 24 | 0]. ? @a == 0 [ !store64[@target + 24 | @compilebytes]. !store64[@history + 40 | 6]. ]
+ !store64[@target + 32 | @changed]. !store64[@target + 40 | :load64[@e + 352]].
+ !store64[@target + 48 | :load64[@history + 32]]. !store64[@target + 56 | :load64[@history + 40]].
+ @path -> @b. ? :load8[@b] == 0 [ "Untitled" -> @b. ]
+ 0 -> @i. ?? (:load8[@b + @i] != 0) * (@i < 500) [ !store8[@target + 64 + @i | :load8[@b + @i]]. @i + 1 -> @i. ] !store8[@target + 64 + @i | 0].
+ 0 -> @i. ?? (:load8[@status + @i] != 0) * (@i < 255) [ !store8[@target + 576 + @i | :load8[@status + @i]]. @i + 1 -> @i. ] !store8[@target + 576 + @i | 0].
+ ? :load64[@history + 8] < 16 [ !store64[@history + 8 | :load64[@history + 8] + 1]. ]
+ !store64[@history + 48 | 240].
  0 -> @phase. 1 -> @dirty.
 ]
 ? @dirty [
@@ -1367,7 +1429,7 @@
  ? @k == 1 [ @path -> @a. ? :load8[@path] == 0 [ "Untitled.zero" -> @a. ] 320 -> @b. ]
  ? @k == 2 [ @status -> @a. 4348 -> @b. ]
  ? @k == 3 [
-  "Ctrl+O OPEN    Ctrl+S SAVE    Ctrl+G LINE    F5 BUILD    F6 INSPECT    F8 COLUMNS    Ctrl+Q QUIT" -> @a. 4454 -> @b.
+  "Ctrl+O OPEN   Ctrl+S SAVE   Ctrl+G LINE   F5 BUILD   F6 INSPECT   F8 COLUMNS   F11 HISTORY   Ctrl+Q QUIT" -> @a. 4454 -> @b.
   ? :load64[@inspection] [ "Ctrl+O OPEN    Ctrl+S SAVE    Ctrl+G LINE    F5 BUILD    F6 INSPECT OFF    F7 STACK    Ctrl+Q QUIT" -> @a. ]
   ? @columnView [ "F8 WRAP   Ctrl+Left/Right PAN   F9 COLUMN SWAP   F10 COLUMN CARETS   Ctrl+Z UNDO   Ctrl+S SAVE" -> @a. ]
   ? :load64[@board] == 1 [ "F9 NEW FRAME   Drag to choose columns   Drag a frame to exchange    Esc EXIT   Ctrl+Z UNDO" -> @a. ]
@@ -1424,6 +1486,83 @@
   ? @i == 0 [ 1000 -> @d. ] ? @i == 1 [ 100 -> @d. ] ? @i == 2 [ 10 -> @d. ] ? @i == 3 [ 1 -> @d. ] @i + 1 -> @i.
  ] @k + 1 -> @k.
 ]
+# Write the panel into Studio's ordinary glyph grid. Metadata and paths are
+# copied at F5 completion, so selecting an older event never consults the
+# current source, working file or the mutable compiler diagnostic buffer.
+? :load64[@history + 16] [
+ 0 -> @i. ?? @i < 4664 [ !store8[@render + @i | 32]. !store8[@inspection + 256 + @i | 0]. @i + 1 -> @i. ]
+]
+? :load64[@history + 16] + :load64[@history + 48] [
+ 0 -> @row. ?? @row < 44 [
+  "" -> @a. 2 -> @col. @history + 96 -> @base.
+  ? :load64[@history + 16] == 0 [
+   ? @row == 2 [
+    :bitand[:load64[@history] - 1 | 15] * 1024 + @history + 2048 -> @target.
+    "BUILD #%u COMPLETE   |   F11 for build history" -> @a.
+    ? :load64[@target + 8] [ "BUILD #%u FAILED   |   F11 for build history" -> @a. ]
+    !store64[@base | :load64[@target]].
+   ]
+  ] ~ [
+   ? @row == 1 [ "ZERO STUDIO   /   NOTIFICATIONS" -> @a. ]
+   ? @row == 39 [ "[ Back ]  [ Close ]" -> @a. ]
+   ? :load64[@history + 16] == 1 [
+    ? @row == 3 [ "Build history" -> @a. ]
+    ? @row == 5 [ "Builds kept here: %u of 16   |   Newest first" -> @a. !store64[@base | :load64[@history + 8]]. ]
+    ? (@row == 8) * (:load64[@history + 8] == 0) [ "No build notifications yet. Return to your source and press F5 to build." -> @a. ]
+    ? (@row >= 8) * (@row < 8 + :load64[@history + 8]) [
+     :bitand[:load64[@history] - 1 - (@row - 8) | 15] * 1024 + @history + 2048 -> @target.
+     "  Build #%u   COMPLETE   %s" -> @a. ? :load64[@target + 8] [ "  Build #%u   FAILED     %s" -> @a. ]
+     @target + 64 -> @d. @d -> @n. 0 -> @i. ?? :load8[@d + @i] [
+      ? (:load8[@d + @i] == 47) + (:load8[@d + @i] == 92) [ @d + @i + 1 -> @n. ] @i + 1 -> @i.
+     ] !store64[@base | :load64[@target]]. !store64[@base + 8 | @n].
+     ? @row == 8 + :load64[@history + 24] [ 2 -> @i. ?? @i < 104 [ !store8[@inspection + 256 + @row * 106 + @i | 1]. @i + 1 -> @i. ] ]
+    ]
+    ? @row == 41 [ "Up / Down select   Enter or click opens a log   Home newest   End oldest" -> @a. ]
+   ] ~ [
+    :bitand[:load64[@history] - 1 - :load64[@history + 24] | 15] * 1024 + @history + 2048 -> @target.
+    ? @row == 3 [ "Build #%u   |   COMPLETE" -> @a. ? :load64[@target + 8] [ "Build #%u   |   FAILED" -> @a. ] !store64[@base | :load64[@target]]. ]
+    ? @row == 4 [ "Target: Linux x64" -> @a. ? @platform == 2 [ "Target: Windows x64" -> @a. ] ]
+    ? @row == 6 [ "Source" -> @a. ]
+    ? (@row >= 7) * (@row <= 12) [
+     @target + 64 -> @d. 0 -> @i. ?? :load8[@d + @i] [ @i + 1 -> @i. ] (@row - 7) * 98 -> @n.
+     ? @n < @i [ "%s" -> @a. !store64[@base | @d + @n]. ]
+    ]
+    ? @row == 14 [ "Buffer: %u bytes   |   Saved source" -> @a. ? :load64[@target + 32] [ "Buffer: %u bytes   |   Included unsaved edits" -> @a. ] !store64[@base | :load64[@target + 16]]. ]
+    ? @row == 16 [ "Compiler pipeline" -> @a. ]
+    ? (@row >= 17) * (@row <= 23) [
+     @row - 17 -> @n.
+     "Check source and workspace" -> @b. ? @n == 1 [ "Ezero frontend" -> @b. ] ? @n == 2 [ "Pack Ezero source" -> @b. ]
+     ? @n == 3 [ "Read runtime prefix" -> @b. ] ? @n == 4 [ "Read runtime" -> @b. ]
+     ? @n == 5 [ "Zero native compiler" -> @b. ] ? @n == 6 [ "Publish executable" -> @b. ]
+     ? ((@n == 0) + :load64[@target + 40] + (@n >= 5)) * (@n <= :load64[@target + 48]) [
+      "  OK       %s" -> @a. ? @n > :load64[@target + 56] [ "  STARTED  %s" -> @a. ] ? (@n == :load64[@target + 48]) * (:load64[@target + 8] != 0) [ "  FAILED   %s" -> @a. ] !store64[@base | @b].
+     ]
+    ]
+    ? @row == 25 [ "Result" -> @a. ]
+    ? (@row >= 26) * (@row <= 28) [
+     0 -> @i. ?? :load8[@target + 576 + @i] [ @i + 1 -> @i. ] (@row - 26) * 98 -> @n.
+     ? @n < @i [ "%s" -> @a. !store64[@base | @target + 576 + @n]. ]
+    ]
+    ? (@row == 30) * (:load64[@target + 8] == 0) [ "Published %u bytes beside the source with suffix %s" -> @a. !store64[@base | :load64[@target + 24]]. ".zrun" -> @b. ? @platform == 2 [ ".zrun.exe" -> @b. ] !store64[@base + 8 | @b]. ]
+    ? @row == 41 [ "Left older log   Right newer log   Escape history   F11 editor" -> @a. ]
+   ]
+  ]
+  0 -> @i. 0 -> @j. ?? (:load8[@a + @i] != 0) * (@col < 104) [
+   :load8[@a + @i] -> @b. @i + 1 -> @i. ? @b != 37 [ !store8[@render + @row * 106 + @col | @b]. @col + 1 -> @col. ] ~ [
+    :load8[@a + @i] -> @b. @i + 1 -> @i. :load64[@base + @j * 8] -> @d. @j + 1 -> @j.
+    ? @b == 115 [ 0 -> @k. ?? (:load8[@d + @k] != 0) * (@col < 104) * (@k < 98) [
+     :load8[@d + @k] -> @c. ? (@c < 32) + (@c > 126) [ 63 -> @c. ] !store8[@render + @row * 106 + @col | @c]. @k + 1 -> @k. @col + 1 -> @col.
+    ] ]
+    ? @b == 117 [
+     19 -> @k. 0 -> @x. ?? @k != -1 [
+      :load64[@history + 512 + @k * 8] -> @n. 0 -> @c. ?? @d >= @n [ @d - @n -> @d. @c + 1 -> @c. ]
+      ? (@c + @x + (@k == 0)) * (@col < 104) [ !store8[@render + @row * 106 + @col | 48 + @c]. @col + 1 -> @col. 1 -> @x. ] @k - 1 -> @k.
+     ]
+    ]
+   ]
+  ] @row + 1 -> @row.
+ ]
+]
 # Dark canvas and header/footer bands. Pixel format is native little-endian BGRX.
 0 -> @y. ?? @y < 800 [
  0x141824 -> @color. ? @y < 90 [ 0x20283a -> @color. ] ? @y >= 726 [ 0x20283a -> @color. ]
@@ -1459,12 +1598,12 @@
 # A visible insertion caret, separate from the native pointer cursor.
 :load64[@e + 200] -> @col. :load64[@e + 208] -> @row.
 ? @mode != 0 [ 42 -> @row. @plen + 2 -> @col. ? @col > 103 [ 103 -> @col. ] ]
-? @row != 0 [
+? (@row != 0) * (:load64[@history + 16] == 0) [
  0 -> @y. ?? @y < 16 [ !store64[@pixels + ((@row * 18 + @y + 1) * 1280 + @col * 12) * 4 | 0x0075e5cb0075e5cb]. @y + 1 -> @y. ]
 ]
 # Overlay exact rectangles and insertion bars on the existing native canvas.
 # Global visual coordinates are clipped against the same 98 by 34 viewport.
-? @columnView * :load64[@board] [
+? @columnView * :load64[@board] * (:load64[@history + 16] == 0) [
  0 -> @k. ?? @k < 3 [
   0 -> @n. 0x55bfdb -> @color.
   ? (@k < 2) * (:load64[@board] == 1) [

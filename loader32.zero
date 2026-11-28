@@ -20,6 +20,7 @@
 0 => @root.
 0 => @file.
 0 => @fileSize.
+0 => @kernelPages.
 0 => @code.
 0 => @bundle.
 0 => @workspace.
@@ -135,16 +136,19 @@
         ? @status == 0 [
             :load64[@fileInfo+8] -> @fileSize.
             ? @fileSize == 0 [ 0x80000001 -> @status. ]
-            ? @fileSize > 507904 [ 0x80000001 -> @status. ]
+            ? @fileSize > 2097152 [ 0x80000001 -> @status. ]
         ]
     ]
 ]
 ? @status == 0 [
     6 -> @step.
+    :shr[@fileSize+4095|12] -> @kernelPages.
     !store64[@result|0xffffefff].
-    :call[:load32[@services+32]|1|1|124|@result|0] -> @status.
+    :call[:load32[@services+32]|1|1|@kernelPages|@result|0] -> @status.
     :load64[@result] -> @code.
-    ? @status == 0 [ ? @code > 0xfff83000 [ 0x80000001 -> @status. ] ]
+    ? @status == 0 [
+        ? (@code == 0)+(:bitand[@code|4095] != 0)+(@code > 0xfffff000-@kernelPages*4096) [ 0x80000001 -> @status. ]
+    ]
 ]
 # File completion has its own flag; no EFI warning can mean completion.
 ?? @done == 0 [

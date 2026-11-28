@@ -1,6 +1,6 @@
 # Original BIOS optical loader, compiled by our real-mode Zero compiler.
 # El Torito loads this <=16 KiB program at 0000:7c00. Values are u32.
-# ISO layout: kernels40..271/272..519, EFI FAT520, compiler bundle8712.
+# CD (2048-byte LBAs): x64 40, x86 1064, EFI FAT 2088, tools 10280.
 :arg0[] => @drive.
 0 => @status.
 1 => @good.
@@ -17,7 +17,7 @@
 0x0900 => @handoff.
 "ZERO BIOS: boot failed\r\n" => @error.
 32 => @architecture.
-272 => @kernel_lba.
+1064 => @kernel_lba.
 0 => @directory.
 0 => @page_directory.
 0 => @video_found.
@@ -96,16 +96,15 @@
     ? @status != 0 [ 0 -> @good. "ZERO BIOS: extended disk reads unavailable\r\n" -> @error. ]
 ]
 
-# Refuse conventional RAM or EBDA overlap before any optical payload read.
-# The 64-bit slot ends at94000; the larger32-bit slot ends at9c000.
-0x9c000 -> @temporary.
-? @architecture == 64 [ 0x94000 -> @temporary. ]
-? :load16[0x0413]*1024 < @temporary [
+# 0000:0000..1ffff includes the entry, page tables and all firmware call
+# records. The only disk transfer window is 2000:0000..7fff. All following
+# payload blocks reuse this window and go directly to E820-validated high RAM.
+? :load16[0x0413]*1024 < 0x28000 [
     0 -> @good. "ZERO BIOS: insufficient conventional memory\r\n" -> @error.
 ]
 ? :load16[0x040e] != 0 [
-    ? :load16[0x040e]*16 < @temporary [
-        0 -> @good. "ZERO BIOS: kernel would overlap EBDA\r\n" -> @error.
+    ? :load16[0x040e]*16 < 0x28000 [
+        0 -> @good. "ZERO BIOS: transfer buffer would overlap EBDA\r\n" -> @error.
     ]
 ]
 
@@ -187,30 +186,24 @@
     ]
 ]
 
-# Load the1MiB compiler bundle first through a32KiB bounce buffer. INT15/AH87
-# copies each completed optical read into4..5MiB; the kernel then reuses the
-# same low-memory region. Every DAP/table is rebuilt before firmware calls.
+# Read 32 KiB at a time into physical 0x20000. Stage 0 places 1 MiB
+# of compiler tools at [4,5) MiB. Stage 1 places one complete 2 MiB
+# kernel slot at [6,8) MiB. These physical addresses are below the AH=87h
+# 24-bit ceiling. Rebuild input records after every firmware call.
 0 -> @directory.
 ?? (@directory < 2) * @good [
-    0 -> @block. 32 -> @map_count.
-    ? @directory [
-        16 -> @map_count.
-        ? @architecture == 64 [ 15 -> @map_count. ]
-    ]
+    32 -> @map_count.
+    ? @directory [ 64 -> @map_count. ]
+    0 -> @block.
     ?? (@block < @map_count) * @good [
         0 -> @attempt. 1 -> @status.
         ?? (@attempt < 3) * (@status != 0) [
-            !store32[@dap|0x00100010]. !store16[@dap+4|0].
-            # Both kernel slots end in one16KiB half-block. A full read here
-            # would cross the slot and may overwrite the BIOS EBDA.
-            ? @directory * (@block+1 == @map_count) [ !store16[@dap+2|8]. ]
-            0x2000 -> @temporary.
-            ? @directory [ @temporary+@block*0x800 -> @temporary. ]
-            !store16[@dap+6|@temporary].
-            8712+@block*16 -> @temporary.
+            !store32[@dap|0x00100010]. !store32[@dap+4|0x20000000].
+            10280+@block*16 -> @temporary.
             ? @directory [ @kernel_lba+@block*16 -> @temporary. ]
             !store32[@dap+8|@temporary]. !store32[@dap+12|0].
             :bios[@drive|@dap] -> @status.
+            ? :load16[@dap+2] != 16 [ 1 -> @status. ]
             @attempt+1 -> @attempt.
             ? @status != 0 [ :biosreset[@drive] -> @temporary. ]
         ]
@@ -221,21 +214,22 @@
                 ? @architecture == 64 [ "ZERO BIOS: read kernel slot\r\nExpected: /KERNEL.BIN;1\r\n" -> @error. ]
             ]
         ]
-        ? (@directory == 0) * @good [
-            ? @block == 0 [
-                ? (:far16[0x2000|0] != 0x525a) + (:far16[0x2000|2] != 0x4e42) + (:far16[0x2000|4] != 0x4c44) + (:far16[0x2000|6] != 0x3130) [
-                    0 -> @good. "ZERO BIOS: invalid compiler bundle\r\nStage: validate tools slot\r\nExpected: /TOOLS.BIN;1\r\n" -> @error.
-                ]
+        ? (@directory == 0) * (@block == 0) * @good [
+            ? (:far16[0x2000|0] != 0x525a) + (:far16[0x2000|2] != 0x4e42) + (:far16[0x2000|4] != 0x4c44) + (:far16[0x2000|6] != 0x3130) [
+                0 -> @good. "ZERO BIOS: invalid compiler bundle\r\nStage: validate tools slot\r\nExpected: /TOOLS.BIN;1\r\n" -> @error.
             ]
-            ? @good [
-                0 -> @index.
-                ?? @index < 48 [ !store32[0x6800+@index|0]. @index+4 -> @index. ]
-                !store16[0x6810|32767]. !store8[0x6814|2]. !store8[0x6815|0x93].
-                0x400000+@block*32768 -> @temporary.
-                !store16[0x6818|32767]. !store16[0x681a|@temporary].
-                !store8[0x681c|:shr[@temporary|16]]. !store8[0x681d|0x93].
-                :biosmove[0x6800|16384] -> @status.
-                ? @status != 0 [ 0 -> @good. "ZERO BIOS: compiler bundle copy failed\r\n" -> @error. ]
+        ]
+        ? @good [
+            0 -> @index.
+            ?? @index < 48 [ !store32[0x6800+@index|0]. @index+4 -> @index. ]
+            !store16[0x6810|32767]. !store8[0x6814|2]. !store8[0x6815|0x93].
+            0x400000+@block*32768 -> @temporary.
+            ? @directory [ @temporary+0x200000 -> @temporary. ]
+            !store16[0x6818|32767]. !store16[0x681a|@temporary].
+            !store8[0x681c|:shr[@temporary|16]]. !store8[0x681d|0x93].
+            :biosmove[0x6800|16384] -> @status.
+            ? @status != 0 [
+                0 -> @good. "ZERO BIOS: high-memory copy failed\r\n" -> @error.
             ]
         ]
         @block+1 -> @block.
@@ -385,8 +379,9 @@
                         ? @video_pitch > 16384 [ 0 -> @mode_valid. ]
                         ? @video_pitch*0x40000000 != 0 [ 0 -> @mode_valid. ]
                         ? @video_pitch*@video_height > @video_memory [ 0 -> @mode_valid. ]
-                        # The display must not alias our validated stack pool.
-                        ? @video_base < 0x400000 [ 0 -> @mode_valid. ]
+                        # A framebuffer must start beyond the entire live boot layout:
+                        # stacks, tools, kernel and runtime scratch through 16 MiB.
+                        ? @video_base < 0x1000000 [ 0 -> @mode_valid. ]
                         ? @video_base+@video_pitch*@video_height <= @video_base [ 0 -> @mode_valid. ]
                         ? :load8[0x6400+@mask_offset] != 8 [ 0 -> @mode_valid. ]
                         ? :load8[0x6402+@mask_offset] != 8 [ 0 -> @mode_valid. ]
@@ -449,11 +444,11 @@
         ? @flags*0x00800000 < 0x80000000 [ @flags+256 -> @flags. ]
         !wrmsr[0xc0000080|@flags|0].
         !cr0[0x80010011].
-        !longjump[8|0x20000|@handoff|0x400000].
+        !longjump[8|0x600000|@handoff|0x400000].
     ] ~ [
         # Protected mode, flat 4 GiB segments, no paging, PAE or MSR use.
         !cr0[0x00010011].
-        !protectedjump[8|0x20000|@handoff|0x400000].
+        !protectedjump[8|0x600000|@handoff|0x400000].
     ]
 ]
 

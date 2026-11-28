@@ -10,23 +10,24 @@ The official license text is also available in our own [LICENSE.ztext](LICENSE.z
 
 ## Download
 
-The 0.30 preview includes the system image, native Linux and Windows kits,
-guest programs and their corresponding source. [What changed in 0.30](#version-030) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.30.0-preview.1)
+The 0.31 preview includes the system image, native Linux and Windows kits,
+guest programs and their corresponding source. [What changed in 0.31](#version-031) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.31.0-preview.1)
 
 | Download | Purpose |
 | --- | --- |
-| `zero-os-0.30.zmedia` | Own system-media container, written with Zero Flash |
-| `zero-os-0.30.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
-| `zero-native-linux-x64-0.30.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
-| `zero-native-windows-x64-0.30.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
-| `zero-programs-0.30.zpack` | 74 guest programs, sources, sample data and utilities in total |
-| `zero-source-0.30-preview.zpack` | Complete corresponding source, seed and own tests |
-| `inspector.zpix` | The native page inspector measuring a green button after a live padding edit |
-| `read-page.zpix` | A large ext4 log paused in the active terminal tile |
-| `one-hand.zpix` | The guest desktop with a one-handed modifier ready |
-| `save-100.zpix` | The guest Save As dialog at 100% display scale |
-| `save-200.zpix` | The same dialog and filename at 200% |
-| `relative-loop.zpix` | The guest browser identifying a loop between relative HTTP redirects |
+| `zero-os-0.31.zmedia` | Own system-media container, written with Zero Flash |
+| `zero-os-0.31.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
+| `zero-native-linux-x64-0.31.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
+| `zero-native-windows-x64-0.31.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
+| `zero-programs-0.31.zpack` | 78 entries including guest programs, sources, sample data and utilities |
+| `zero-source-0.31-preview.zpack` | Complete corresponding source, seed and own tests |
+| `zero-desktop.zpix` | The live graphical Zero OS desktop and tiled windows |
+| `zero-studio.zpix` | Zero Studio running inside the graphical Zero OS guest |
+| `cursor-detail.zpix` | Magnified crop of the guest pointer from the live desktop |
+| `build-history.zpix` | The native Studio log recording a successful Ezero build |
+| `share-read.zpix` | Zero OS reading the canal journal from the host publisher |
+| `disk-space.zpix` | The guest terminal showing allocated and file bytes by folder |
+| `project-reminder.zpix` | The selected Ezero project displaying its deferred reminder |
 | `zero-archive` / `zero-archive.exe` | Standalone original unpacker for the `.zpack` downloads |
 | `zero-text` / `zero-text.exe` | Standalone original reader for `.ztext` documentation |
 
@@ -35,7 +36,7 @@ directory name in the current directory**, preserving its `lib` subdirectory:
 
 ```console
 chmod +x zero-archive
-./zero-archive read zero-native-linux-x64-0.30.zpack zero-tools
+./zero-archive read zero-native-linux-x64-0.31.zpack zero-tools
 cd zero-tools
 ./zero-text read README.ztext
 ./zero examples/hello.zero hello
@@ -47,7 +48,7 @@ cd zero-tools
 On Windows, use the corresponding `.exe` programs and Windows kit:
 
 ```console
-zero-archive.exe read zero-native-windows-x64-0.30.zpack zero-tools
+zero-archive.exe read zero-native-windows-x64-0.31.zpack zero-tools
 cd zero-tools
 zero-text.exe read README.ztext
 zero.exe examples/hello.zero hello.exe
@@ -481,7 +482,27 @@ Version 0.29 brought the catalogue to 182 verified entries. [0.29 verification](
 
 The native kits include 80 commands in 281 files per platform, including 33 Ezero applications. The guest archive contains 74 entries.
 
-The fixed 28 November snapshot has **85,148 entries in 86 documents**. **190 entries** have verified implementations and **84,958** await individual verification. This release adds 8. [Catalogue ledger](IDEAS.ztext) · [Current verification](verification/catalogue-0.30.ztext) · [Release passport](verification/release-passport-0.30.ztext)
+Version 0.30 brought the catalogue to 190 verified entries. [0.30 verification](verification/catalogue-0.30.ztext) · [0.30 release passport](verification/release-passport-0.30.ztext)
+
+### Version 0.31
+
+The graphical Zero OS guest includes its terminal and Studio. Its pointer measures 16 × 24 pixels. F11 doubles its size to 32 × 48 with the display scale. F12 marks its position. [Pointer detail](distributions/cursor-detail.zpix) · [Guest desktop](distributions/zero-desktop.zpix) · [Guest Studio](distributions/zero-studio.zpix)
+
+**Read a build log after its notification has gone.** In a native kit, open `zero-studio examples/hello.ezero` and press F5. Press F11 later, select a numbered build and press Enter. Each event keeps its own source name, compiler stages, diagnostic and published size. Left and Right switch between the last 16 builds in the current session. [Studio guide](editor/host/HISTORY.ztext) · [Actual window](distributions/build-history.zpix) · [Window and compiler checks](verification/catalogue-notifications-0.31.ztext)
+
+**Read a shared folder from Zero OS.** On the host start `zero-share net/examples 127.0.0.1 8310`. In a QEMU guest using its default user network, run `fetch 10.0.2.2:8310/canal.zlog`. The first entry reads `01 Amber lamp at the canal gate`. For another computer on the LAN, use the server's assigned private address. The read-only publisher runs on Linux or Windows. [Sharing guide](tools/share.ztext) · [Host and guest checks](verification/catalogue-share-0.31.ztext) · [Guest reading the file](distributions/share-read.zpix)
+
+**Replace the contents of a ZeroFS file.** At the guest prompt, run `create meeting`, then `write replace A:|meeting Tuesday at 15:30`. The guest flushes the inactive copy and reads it back before publishing a new generation. After a restart it opens the newest valid copy. The replacement supports up to 400 text bytes. [ZeroFS guide](fs/write-replace.ztext) · [Recovery checks](verification/catalogue-write-replace-0.31.ztext)
+
+**Find the largest folders.** In Zero OS, `space B:|` ranks entries on a supported ext4 volume by allocated bytes and also shows file lengths. Open a folder with `space B:|albums`. Use `space #2 B:|stacks` for its second page. Folder totals include their descendants. [Space guide](fs/space.ztext) · [Guest checks](verification/catalogue-space-0.31.ztext) · [Space map](distributions/disk-space.zpix)
+
+**See a reminder when you start its project.** `apps/followup defer examples/catalogue/club.zfollow 1 PROJECT` attaches the workshop reply to the next launch of an Ezero executable compiled with this release. Substitute the executable's path for `PROJECT`. The first launch shows the reminder before the program output. The second launch resumes normal output. [Journal guide](ezero/examples/catalogue/followup.ztext) · [Startup checks](verification/catalogue-project-reminder-0.31.ztext) · [Reminder screenshot](distributions/project-reminder.zpix)
+
+The optical and USB images reserve more space for the kernels. The installer recognizes the previous and expanded optical layouts. [Media layout checks](verification/media-layout-0.31.ztext) · [Installed layout checks](verification/installed-layout-0.31.ztext)
+
+Each native kit includes 81 commands in 285 files, including 33 Ezero applications. The separate guest archive contains 78 entries.
+
+The fixed 28 November snapshot has **85,148 entries in 86 documents**. **195 entries** have verified implementations and **84,953** await individual verification. This release adds 5. [Catalogue ledger](IDEAS.ztext) · [Current verification](verification/catalogue-0.31.ztext) · [Release passport](verification/release-passport-0.31.ztext)
 
 The local browser covers a subset of HTML, CSS and JavaScript. Its original
 font draws ASCII, Russian Cyrillic and selected combining marks. Other base
@@ -504,7 +525,7 @@ zero-build PROJECT_DIRECTORY NEW_BUILD_DIRECTORY
 ```
 
 It uses the included original compiler seed and checks its self-hosted fixed
-point. The current build produces **119 artifacts in 122 stages**. It does not
+point. The current build produces **121 artifacts in 124 stages**. It does not
 invoke a foreign compiler, assembler, linker or shell. Read `tools/build.ztext`
 with `zero-text` for the raw compiler entry point and full build contracts.
 
@@ -514,13 +535,13 @@ checks exercise Linux x86-64 and Windows x64 through Wine. The compiler
 fixed point and full output set can be checked from the source package by
 rebuilding into another empty directory and comparing the files.
 
-The 0.30 ISO and the disk extracted from Zmedia each passed three cold boots
+The 0.31 ISO and the disk extracted from Zmedia each passed three cold boots
 per guest mode in QEMU, covering x86 BIOS, x86-64 BIOS, UEFI IA32 and UEFI
 X64. The suite checked the shell, compilers and files across restarts. Four
 additional QEMU boots used genuine VirtualBox BIOS firmware. This host lacks
 the kernel device and hardened launcher required to run VirtualBox itself.
-Physical hardware remains unverified. [Media tests](verification/media-0.30.ztext)
-· [VirtualBox firmware test](verification/virtualbox-0.30.ztext) · [0.29 firmware test](verification/virtualbox-0.29.ztext) · [0.28 firmware test](verification/virtualbox-0.28.ztext) · [0.27 firmware test](verification/virtualbox-0.27.ztext) · [0.26 firmware test](verification/virtualbox-0.26.ztext)
+Physical hardware remains unverified. [Media tests](verification/media-0.31.ztext)
+· [VirtualBox firmware test](verification/virtualbox-0.31.ztext) · [0.30 firmware test](verification/virtualbox-0.30.ztext) · [0.29 firmware test](verification/virtualbox-0.29.ztext) · [0.28 firmware test](verification/virtualbox-0.28.ztext) · [0.27 firmware test](verification/virtualbox-0.27.ztext) · [0.26 firmware test](verification/virtualbox-0.26.ztext)
 · [0.25 firmware test](verification/virtualbox-0.25.ztext) · [0.24 firmware test](verification/virtualbox-0.24.ztext) · [Previous 0.23 firmware test](verification/virtualbox-0.23.ztext)
 
 Development rules: [AGENTS.md](AGENTS.md). Detailed documentation uses the own

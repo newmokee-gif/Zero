@@ -17,10 +17,8 @@ dateParts :: fields | index | padded [
     number(fields[index + 1] | 1 | 12 | padded) => month
     number(fields[index + 2] | 1 | 31 | padded) => day
     (year == 0) + (month == 0) + (day == 0) => when [ [] => return ]
-    31 => maximum
-    (month == 4) + (month == 6) + (month == 9) + (month == 11) => when [ 30 => maximum ]
+    [31 | 28 | 31 | 30 | 31 | 30 | 31 | 31 | 30 | 31 | 30 | 31][month] => maximum
     month == 2 => when [
-        28 => maximum
         # Within 1900..2199 the century that contains a leap day is 2000.
         1904 => leap
         74 => repeat [
@@ -45,48 +43,130 @@ stamp :: date [
     (empty + date[1] + "-" + two(date[2]) + "-" + two(date[3])) => return
 ]
 
-labelOK :: textValue [
-    (size(textValue) == 0) + (size(textValue) > 40) => when [ 0 => return ]
+labelOK :: textValue | maximum [
     lines(textValue + "\n") => parts
-    ((size(parts) == 2) * (parts[1] == textValue)) => return
+    ((size(textValue) > 0) * (size(textValue) <= maximum) * (size(parts) == 2) * (parts[1] == textValue)) => return
 ]
 
 loadBook :: filename [
     sequence(filename) => stream
-    take(stream | 86) => raw
+    take(stream | 102) => raw
     close(stream) => done
-    (size(raw) < 1) + (size(raw) > 85) => when [ [] => return ]
-    raw[1] != "ZFOLLOW1" => when [ [] => return ]
+    size(raw) < 1 => when [ [] => return ]
+    1 => header
+    raw[1] == "ZPROJECT1" => when [
+        size(raw) < 4 => when [ [] => return ]
+        4 => header
+    ]
+    (raw[header] != "ZFOLLOW1") * (raw[header] != "ZFOLLOW2") => when [ [] => return ]
     [] => records
-    2 => pos
+    header + 1 => pos
     12 => repeat [ pos <= size(raw) => when [
         pos + 6 > size(raw) => when [ [] => return ]
         raw[pos] => kind
         raw[pos + 1] => state
         dateParts(raw | pos + 4 | 0) => date
         (kind != "W") * (kind != "L") * (kind != "B") => when [ [] => return ]
-        (state != "O") * (state != "C") => when [ [] => return ]
-        (labelOK(raw[pos + 2]) == 0) + (labelOK(raw[pos + 3]) == 0) + (size(date) == 0) => when [ [] => return ]
-        records + [[kind | state | raw[pos + 2] | raw[pos + 3] | date]] => records
+        (state != "O") * (state != "C") * ((state != "P") + (kind != "W") + (raw[header] != "ZFOLLOW2")) => when [ [] => return ]
+        (labelOK(raw[pos + 2] | 40) == 0) + (labelOK(raw[pos + 3] | 40) == 0) + (size(date) == 0) => when [ [] => return ]
+        [kind | state | raw[pos + 2] | raw[pos + 3] | date] => record
         pos + 7 => pos
+        state == "P" => when [
+            pos > size(raw) => when [ [] => return ]
+            size(raw[pos]) == 0 => when [ [] => return ]
+            record + [raw[pos]] => record
+            pos + 1 => pos
+        ]
+        records + [record] => records
     ] ]
+    pos <= size(raw) => when [ [] => return ]
     [records] => return
+]
+
+encode :: records | version [
+    [version] => raw
+    records => each r [
+        r[5] => date
+        raw + [r[1] | r[2] | r[3] | r[4] | empty + date[1] | empty + date[2] | empty + date[3]] => raw
+        r[2] == "P" => when [ raw + [r[6]] => raw ]
+    ]
+    join(raw | "\n") => return
 ]
 
 publish :: name | records [
     fileexists(name) => when [ "Choose a fresh output name. The existing file was kept." => show
         0 => return ]
-    ["ZFOLLOW1"] => raw
-    records => each r [
-        r[5] => date
-        raw + [r[1] | r[2] | r[3] | r[4] | empty + date[1] | empty + date[2] | empty + date[3]] => raw
-    ]
-    writefile(name | join(raw | "\n")) => written
+    "ZFOLLOW1" => version
+    records => each record [ record[2] == "P" => when [ "ZFOLLOW2" => version ] ]
+    writefile(name | encode(records | version)) => written
     "Edition saved." => show
-    1 => return
+]
+
+replaced :: records | id | replacement [
+    [] => result
+    1 => index
+    records => each r [
+        index == id => when [ replacement => r ]
+        result + [r] => result
+        index + 1 => index
+    ]
+    result => return
+]
+
+guestProject :: candidate [
+    search(candidate) => found
+    size(found) == 1 => when [ disks() => each root [
+        root + found[1] == candidate => when [
+            search(root + "*.ezero") => each name [ name == found[1] => when [ 1 => return ] ]
+        ]
+    ] ]
+    0 => return
+]
+
+announced :: ticket [
+    ("Next launch edition: " + ticket) => show
+]
+
+defer :: records | id | project [
+    records[id] => r
+    r[1] + r[2] != "WO" => when [ "Select an open waiting entry." => show
+        0 => return ]
+    labelOK(project | 512) == 0 => when [ "Invalid project path." => show
+        0 => return ]
+    project + "." => prefix
+    "-" => identity
+    host() == 0 => when [
+        guestProject(project) == 0 => when [ "Use the absolute guest path to an Ezero source." => show
+            0 => return ]
+        "A:|" => prefix
+        project => identity
+    ] ~ [ fileexists(project) == 0 => when [ "Project not found." => show
+        0 => return ] ]
+    # An immutable edition is both the journal and the launch notification.
+    # Existing journal and receipt names are kept. A second arm may retry
+    # another slot if a concurrent publisher already reserved its candidate.
+    replaced(records | id | [r[1] | "P" | r[3] | r[4] | r[5] | project]) => result
+    ("#" + id + " | " + r[3] + " | From " + r[4]) => message
+    join(["ZPROJECT1" | identity | message | encode(result | "ZFOLLOW2")] | "\n") => payload
+    empty => vacant
+    1 => slot
+    16 => repeat [
+        prefix + "znext-" + slot => ticket
+        fileexists(prefix + "zseen-" + slot) == 0 => when [
+            fileexists(ticket) => when [
+                read(ticket) == payload => when [ announced(ticket) => return ]
+            ] ~ [ vacant == empty => when [ ticket => vacant ] ]
+        ]
+        slot + 1 => slot
+    ]
+    vacant == empty => when [ "No free launch-reminder slot." => show
+        0 => return ]
+    writefile(vacant | payload) => written
+    announced(vacant) => return
 ]
 
 entry :: id | r [
+    stamp(r[5]) => schedule
     "Waiting" => kind
     "From" => role
     "Next reminder" => field
@@ -99,7 +179,10 @@ entry :: id | r [
     r[2] == "C" => when [
         r[1] == "W" => when [ "Completed" => state ] ~ [ "Returned" => state ]
     ]
-    ("#" + id + " | " + kind + " | " + r[3] + " | " + role + " " + r[4] + " | " + field + " " + stamp(r[5]) + " | " + state) => return
+    r[2] == "P" => when [ "Next launch" => field
+        r[6] => schedule
+        "Deferred" => state ]
+    ("#" + id + " | " + kind + " | " + r[3] + " | " + role + " " + r[4] + " | " + field + " " + schedule + " | " + state) => return
 ]
 
 display :: records | group [
@@ -148,15 +231,13 @@ arity :: op [
     (op == "new") + (op == "list") + (op == "waiting") + (op == "loans") => when [ 2 => return ]
     op == "due" => when [ 5 => return ]
     (op == "wait") + (op == "lend") + (op == "borrow") => when [ 8 => return ]
-    op == "close" => when [ 4 => return ]
+    (op == "close") + (op == "defer") => when [ 4 => return ]
     op == "reschedule" => when [ 7 => return ]
-    0 => return
+    65 => return
 ]
 
 actions :: args [
-    size(args) < 2 => when [ "See followup.ztext for commands." => show
-        0 => return ]
-    args[1] => op
+    (args + [empty])[1] => op
     size(args) != arity(op) => when [ "See followup.ztext for commands." => show
         0 => return ]
     op == "new" => when [ publish(args[2] | []) => return ]
@@ -164,7 +245,7 @@ actions :: args [
     size(model) == 0 => when [ "Invalid ZFOLLOW1 register." => show
         0 => return ]
     model[1] => records
-    (op == "list") + (op == "waiting") + (op == "loans") => when [
+    size(args) == 2 => when [
         display(records | op) => return
     ]
     op == "due" => when [
@@ -173,11 +254,11 @@ actions :: args [
             0 => return ]
         due(records | dateKey(date)) => return
     ]
-    (op == "wait") + (op == "lend") + (op == "borrow") => when [
+    size(args) == 8 => when [
         size(records) >= 12 => when [ "The register holds at most 12 entries." => show
             0 => return ]
         dateParts(args | 6 | 1) => date
-        (size(date) == 0) + (labelOK(args[4]) == 0) + (labelOK(args[5]) == 0) => when [
+        (size(date) == 0) + (labelOK(args[4] | 40) == 0) + (labelOK(args[5] | 40) == 0) => when [
             "Invalid title, person or Gregorian date." => show
             0 => return ]
         "W" => kind
@@ -185,29 +266,23 @@ actions :: args [
         op == "borrow" => when [ "B" => kind ]
         publish(args[3] | records + [[kind | "O" | args[4] | args[5] | date]]) => return
     ]
-    (op == "close") + (op == "reschedule") => when [
-        number(args[4] | 1 | 12 | 0) => id
-        (id == 0) + (id > size(records)) => when [ "Unknown entry number." => show
-            0 => return ]
-        records[id] => prior
-        prior[2] == "C" => when [ "This entry is already closed." => show
-            0 => return ]
-        "C" => state
-        prior[5] => date
-        op == "reschedule" => when [ "O" => state
-            dateParts(args | 5 | 1) => date
-            size(date) == 0 => when [ "Invalid Gregorian date." => show
-                0 => return ] ]
-        [] => edition
-        1 => index
-        records => each r [
-            index == id => when [ [prior[1] | state | prior[3] | prior[4] | date] => r ]
-            edition + [r] => edition
-            index + 1 => index
-        ]
-        publish(args[3] | edition) => return
-    ]
-    "See followup.ztext for commands." => show
+    number(args[4 - (op == "defer")] | 1 | 12 | 0) => id
+    (id == 0) + (id > size(records)) => when [ "Unknown entry number." => show
+        0 => return ]
+    op == "defer" => when [ defer(records | id | args[4]) => return ]
+    records[id] => prior
+    prior[2] == "P" => when [ "This edition records a project launch reminder." => show
+        0 => return ]
+    prior[2] == "C" => when [ "This entry is already closed." => show
+        0 => return ]
+    "C" => state
+    prior[5] => date
+    op == "reschedule" => when [ "O" => state
+        dateParts(args | 5 | 1) => date
+        size(date) == 0 => when [ "Invalid Gregorian date." => show
+            0 => return ] ]
+    replaced(records | id | [prior[1] | state | prior[3] | prior[4] | date]) => edition
+    publish(args[3] | edition) => return
 ]
 
 host() => when [ actions(arguments()) => done ] ~ [

@@ -11,7 +11,7 @@
 0 => @memory. 0 => @cursor. 0 => @index. 0 => @item. 0 => @kind.
 0 => @span. 0 => @size. 0 => @module. 0 => @tool. 0 => @label. 0 => @context.
 0 => @count. 0 => @entry. 0 => @part. 0 => @end. 0 => @from. 0 => @to. 0 => @hash.
-0 => @failedPath.
+0 => @failedPath. 0 => @imageBytes. :reserve[16] => @imageSizes.
 # Optical comparison accumulates five disjoint byte classes per module.
 # Each record has a name and two sets of five 64-bit counters.
 :reserve[1320] => @totals. :reserve[288] => @owners. :reserve[82200] => @growthctx.
@@ -181,13 +181,13 @@
  ?? (@part <= 4)*(@error == 0) [
   :argument[@part] -> @arg. 0 -> @i. 0 -> @n.
   ?? :load8[@arg+@i]*(@error == 0) [ :load8[@arg+@i] -> @c.
-   ? (@c < 48)+(@c > 57) [ 64 -> @error. ] ~ [ @n*10+@c-48 -> @n. ? @n > 18890752 [ 64 -> @error. ] ]
+   ? (@c < 48)+(@c > 57) [ 64 -> @error. ] ~ [ @n*10+@c-48 -> @n. ? @n > 22102016 [ 64 -> @error. ] ]
    @i+1 -> @i.
   ] ? @n == 0 [ 64 -> @error. ] ? @part == 3 [ @n -> @first. ] ~ [ @n -> @last. ] @part+1 -> @part.
  ] ? @last < @first [ 64 -> @error. ]
 ]
 ? @error == 0 [
- :hostalloc[18890760] -> @memory. ? @memory == 0 [ 71 -> @error. "Cannot allocate image memory.\n" -> @message. ]
+ :hostalloc[22102024] -> @memory. ? @memory == 0 [ 71 -> @error. "Cannot allocate image memory.\n" -> @message. ]
 ]
  # system area
 !store64[@items+0|1]. !store64[@items+8|32768]. !store64[@items+16|"iso.zero"]. !store64[@items+24|"iso64.app"]. !store64[@items+32|27].
@@ -333,9 +333,38 @@
  ? @growth [ :argument[2+@side*2] -> @source. :argument[3+@side*2] -> @build. ]
 ? @error == 0 [
  !store64[@args+96|@build]. !store64[@args+104|"zero.iso"]. !store64[@args+112|@memory].
- !store64[@args+120|18890752]. !store64[@args+128|1]. !switch[@ctx|@ctx+82176].
- :load64[@args+136] -> @error. ? :load64[@args+144] != 18890752 [ ? @error == 0 [ 65 -> @error. ] ]
- "Cannot read this Zero optical image at its exact size: zero.iso\n" -> @message.
+ !store64[@args+120|22102016]. !store64[@args+128|1]. !switch[@ctx|@ctx+82176].
+ :load64[@args+136] -> @error. :load64[@args+144] -> @imageBytes.
+ !store64[@imageSizes+@side*8|@imageBytes].
+ ? (@imageBytes != 18890752)*(@imageBytes != 22102016)*(@error == 0) [ 65 -> @error. ]
+ "Cannot read a supported Zero optical image: zero.iso\n" -> @message.
+ ? (@error == 0)*(@growth == 0)*(@last > @imageBytes) [ 64 -> @error. "The byte range ends beyond this image.\n" -> @message. ]
+ # Reset the geometry and metadata checks for each side of a comparison.
+ ? @imageBytes == 22102016 [
+  !store64[@items+152|4253556814].
+  !store64[@items+472|424089154].
+  !store64[@items+712|3541435453].
+  !store64[@items+888|2097152].
+  !store64[@items+968|2097152].
+  !store64[@items+1192|2873748507].
+  !store64[@items+1272|2873748507].
+  !store64[@items+1352|1040295209].
+  !store64[@items+1688|2097152].
+  !store64[@items+1768|2097152].
+  !store64[@items+2808|11254272].
+ ] ~ [
+  !store64[@items+152|327052654].
+  !store64[@items+472|2489295916].
+  !store64[@items+712|2492292735].
+  !store64[@items+888|475136].
+  !store64[@items+968|507904].
+  !store64[@items+1192|1273796331].
+  !store64[@items+1272|1273796331].
+  !store64[@items+1352|1549426785].
+  !store64[@items+1688|475136].
+  !store64[@items+1768|507904].
+  !store64[@items+2808|14465536].
+ ]
 ]
 # The second bundle has the same layout and inputs as the FAT copy. Physical
 # intervals are stored only after validating their metadata, inputs and padding.
@@ -346,7 +375,7 @@
  :load64[@item+24] -> @tool. :load64[@item+32] -> @stage. :load64[@item+40] -> @label.
  :load64[@item+48] -> @name. :load64[@item+56] -> @context. ? @index >= 36 [ "optical/TOOLS.BIN" -> @context. ]
  @span -> @size. @cursor+@span -> @end.
- ? @end > 18890752 [ 70 -> @error. "Internal image extent outside the optical layout.\n" -> @message. ]
+ ? @end > @imageBytes [ 70 -> @error. "Internal image extent outside the optical layout.\n" -> @message. ]
  ? @kind == 2 [
   2166136261 -> @hash. @cursor -> @i. ?? @i < @end [
    :bitand[:bitxor[@hash|:load8[@memory+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i.
@@ -432,7 +461,7 @@
   ]
  ] @end -> @cursor. @index+1 -> @index.
 ]
-? (@error == 0)*(@cursor != 18890752) [ 70 -> @error. "Incomplete optical layout.\n" -> @message. ]
+? (@error == 0)*(@cursor != @imageBytes) [ 70 -> @error. "Incomplete optical layout.\n" -> @message. ]
  @side+1 -> @side.
 ]
 ? @growth*(@error == 0) [
@@ -442,7 +471,7 @@
    0 -> @size. 0 -> @index. ?? @index < 14 [
     @size+:load64[@totals+@index*88+8+@side*40+@kind*8] -> @size. @index+1 -> @index.
    ] !store64[@totals+14*88+8+@side*40+@kind*8|@size]. @span+@size -> @span. @kind+1 -> @kind.
-  ] ? @span != 18890752 [ 70 -> @error. "Optical class totals do not cover the image.\n" -> @message. ] @side+1 -> @side.
+  ] ? @span != :load64[@imageSizes+@side*8] [ 70 -> @error. "Optical class totals do not cover the image.\n" -> @message. ] @side+1 -> @side.
  ]
 ]
 ? @growth*(@error == 0) [
