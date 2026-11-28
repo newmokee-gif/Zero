@@ -1,9 +1,9 @@
-ZTEXT0010000160c57a998580000000
-ZERO PS/2 POINTER ABI 2
+ZTEXT00100001a2c705084010000000
+ZERO PS/2 POINTER ABI 3
 
 Implementation: original Zero only. A standard PS/2 auxiliary device produces three-byte relative packets. The keyboard remains translated set 1 and polled; mouse IRQs are not required. USB-only pointer devices are not implemented.
 
-All coordinates below are physical framebuffer pixels, zero-based internally. User-visible coordinates should start at one. Coordinates clamp to width-1 and height-1; each drawn cursor pixel is also clipped independently. The original arrow has a 16 by 24 mask with 204 opaque cells. Its four colors are a deep outline (#172331), ivory (#f2f6ff), lavender (#c0b1fb) and mint (#66decf). Physical sizes are 16 by 24 at 100% and 32 by 48 at 200%. Both sizes use the same hotspot at the top left. F11 controls the desktop scale on supported displays.
+All coordinates below are physical framebuffer pixels, zero-based internally. User-visible coordinates should start at one. Coordinates clamp to width-1 and height-1; each drawn cursor pixel is also clipped independently. The original arrow has a 16 by 24 mask with 204 opaque cells. Its face uses ivory (#f2f6ff), lavender (#c0b1fb) and mint (#66decf). Each outline pixel uses deep blue (#172331) on bright surfaces and pale lavender (#e8e7ff) on dark surfaces. Physical sizes are 16 by 24 at 100% and 32 by 48 at 200%. Both sizes use the same hotspot at the top left. F11 controls the desktop scale on supported displays.
 
 Console fields, unsigned 64-bit unless noted:
 2520 device initialized, 0 or 1
@@ -25,11 +25,13 @@ Console fields, unsigned 64-bit unless noted:
 2648 read-only original cursor mask pointer
 2656 pointer to 6144 bytes of saved background in the renderer task arena
 2664 scale shift of the last drawn arrow (0 for 100%, 1 for 200%)
-2684, 2688, 2692, 2696 four 32-bit palette entries in framebuffer channel order
+2684, 2688, 2692, 2696, 2700 five 32-bit palette entries in framebuffer channel order
+2704..2767 32 little-endian linear luminance levels for eight-value sRGB bins
+2768, 2769 red and blue source bit shifts for the configured framebuffer order
 
 Only mouse parts own console+2520..3055. The text renderer owns console+3072 onward. Existing filesystem state at console+2512 remains separate. Pointer saving and restoring never yield; this prevents a renderer slice from overwriting saved background while the snapshot is incomplete. An idle frame retains its existing pointer pixels. Before repainting, the renderer invalidates the saved overlay for pointer movement, layout or theme changes, unfinished frames, terminal caret changes, or a changed generation in any visible window. The visibility scan follows tiled, scrolling and modal-owner rules; hidden dirty windows do not trigger flicker. Drawing occurs after a complete scene and before the final switch. The pixel command updates a saved background entry and redraws the covered mask pixel if a user explicitly writes beneath the pointer.
 
-The renderer task reserves its backing once at startup. It uses a fixed stride of 32 physical pixels and 48 rows. Row/column indices, the saved scale and independent clipping keep restoration valid across display scale changes. Each saved value is the full original framebuffer word under an opaque cell. See verification/cursor-0.31.ztext for the current framebuffer checks.
+The renderer task reserves its backing once at startup. It uses a fixed stride of 32 physical pixels and 48 rows. Row/column indices, the saved scale and independent clipping keep restoration valid across display scale changes. Each saved value is the full original framebuffer word under an opaque cell. See verification/cursor-contrast-0.33.ztext for the adaptive rim and simultaneous pixel-write tests. The fixed palette was tested in verification/cursor-0.31.ztext.
 
 Integration locations:
 init.zero.part: after existing keyboard initialization, before worker startup.
@@ -57,3 +59,7 @@ frame. A terminal pixel write under a displayed ring also applies the
 overlay to its new color, so a later redraw or expiry reveals the new pixel.
 Timing uses the guest scheduler clock. A paused renderer shows its last
 drawn frame until rendering resumes.
+
+Adaptive outline in 0.33
+
+The renderer samples the original surface at each physical outline pixel before painting. It converts the top five bits of each channel to an approximate linear level and weights red, green and blue by 54, 183 and 19. The threshold 48405 selects between the two rim colors. A single shape can therefore span a pale glyph and a dark panel. The normal pixel command updates the saved background and evaluates the rim immediately when it writes underneath the tip. Moving the pointer restores the latest saved color exactly. Transparent cells remain on the scene throughout. An ordinary window repaint can replace pixel drawings on that window. F12 shows the location ring around the same hotspot.

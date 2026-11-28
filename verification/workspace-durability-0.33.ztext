@@ -1,0 +1,55 @@
+ZTEXT0010000099e67aaf2330000000
+Zero OS 0.33 preview
+Working-set storage and recovery
+
+Item 29 on line 45 of Zero-OS-148-ideas.md calls for saving an editor,
+help and terminal arrangement and opening it again in one action. This
+record verifies the persistent save and reopen in the guest. The desktop
+verification checks the displayed windows, layout, focus and editor.
+
+Public terminal commands
+
+  format ZERO
+  save owner A kept owner file
+  workspace new EHT
+  workspace save oldset
+  read oldset
+
+The initial format ran on a fresh 16 MiB disposable virtual disk. Four
+separate initial boots used SeaBIOS i386 and x86-64, and OVMF IA32 and
+X64. Each created a working set and an independent owner file. For each
+test, a fresh copy of that disk started in a new virtual machine.
+
+  workspace open oldset
+  workspace save newset
+
+A local block-device fixture recorded all guest reads, writes and flushes
+on the emulated ATA drive. At each selected interruption it stopped the
+response and the test harness killed QEMU, discarding unflushed writes.
+A second, independent VM then tried workspace open newset and read the
+original working set and owner document. If newset was absent, the same
+VM reopened oldset. Other inputs and the optical boot image stayed
+read-only. A disk hash before and after the recovery reads verified that
+opening a working set preserved the system disk.
+
+With a healthy device, the guest wrote eight inactive data sectors,
+flushed them, read back and compared all 4096 bytes, wrote the new header
+and issued the final flush. A separate test device acknowledged its
+seventh data-sector write while changing one byte. The guest detected
+the mismatch during readback and returned an error before publishing
+a new header. The tests comprised sixteen independent boots.
+
+Final ISO and observed recovery outcomes
+
+SHA256 33afff6dde2f2f156bcce1de7f46ba54e08a9e99896577cdb0e931866b3e7c70
+
+bios32   Four data writes reached the device      newset absent
+bios64   Interrupted during third readback        newset absent
+uefi32   Final header flush pending               newset absent
+uefi64   Final header flush complete              newset reopened
+bios64   Readback found a corrupted byte          newset absent
+uefi64   Successful save                          newset reopened
+
+All six recovery cases preserved the prior working set and the distinct
+owner file. Four forced stops, one corruption case and one success
+control used a volatile write cache on the virtual disk.

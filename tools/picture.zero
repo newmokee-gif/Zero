@@ -25,6 +25,11 @@
 0 => @height.
 0 => @pixels.
 0 => @raster.
+1 => @cell_scale.
+0 => @cell_x.
+0 => @cell_y.
+0 => @copy_x.
+0 => @copy_y.
 0 => @payload.
 0 => @bytes.
 0 => @position.
@@ -42,13 +47,13 @@
 0 => @error.
 0 => @message.
 -1 => @handle.
-"Usage: zero-picture make INPUT.ppm NEW.zpix | verify FILE.zpix | corners FILE.zpix\n       zero-picture read FILE.zpix NEW.ppm | raw FILE.zpix NEW.rgb\nRGB images: width 1..3840, height 1..2160; P6 input must use maxval 255.\n" -> @message.
-? (:argcount[] < 2)+(:argcount[] > 3) [ 64 -> @error. ]
+"Usage: zero-picture make INPUT.ppm NEW.zpix | cellmap INPUT NEW.zpix [SCALE_1_TO_8] | verify FILE.zpix | corners FILE.zpix\n       zero-picture read FILE.zpix NEW.ppm | raw FILE.zpix NEW.rgb\nRGB images: width 1..3840, height 1..2160; P6 input must use maxval 255.\n" -> @message.
+? (:argcount[] < 2)+(:argcount[] > 4) [ 64 -> @error. ]
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @option. 1 -> @phase.
- ?? @phase <= 5 [
-  "make" -> @literal. ? @phase == 2 [ "read" -> @literal. ] ? @phase == 3 [ "verify" -> @literal. ] ? @phase == 4 [ "raw" -> @literal. ] ? @phase == 5 [ "corners" -> @literal. ]
+ ?? @phase <= 6 [
+  "make" -> @literal. ? @phase == 2 [ "read" -> @literal. ] ? @phase == 3 [ "verify" -> @literal. ] ? @phase == 4 [ "raw" -> @literal. ] ? @phase == 5 [ "corners" -> @literal. ] ? @phase == 6 [ "cellmap" -> @literal. ]
   0 -> @i. 1 -> @same.
   ?? :load8[@literal+@i]*@same [
    ? :load8[@option+@i] != :load8[@literal+@i] [ 0 -> @same. ] ~ [ @i+1 -> @i. ]
@@ -57,8 +62,12 @@
   @phase+1 -> @phase.
  ]
  3 -> @n. ? (@mode == 3)+(@mode == 5) [ 2 -> @n. ]
+ ? (@mode == 6)*(:argcount[] == 4) [
+  4 -> @n. :argument[4] -> @scratch. :load8[@scratch] -> @c.
+  ? (@c < 49)+(@c > 56)+(:load8[@scratch+1] != 0) [ 64 -> @error. ] ~ [ @c-48 -> @cell_scale. ]
+ ]
  ? (@mode == 0)+(:argcount[] != @n) [ 64 -> @error. ]
- :argument[2] -> @source. ? @n == 3 [ :argument[3] -> @destination. ]
+ :argument[2] -> @source. ? @n >= 3 [ :argument[3] -> @destination. ]
 ]
 ? @error == 0 [
  :hostalloc[67112960] -> @work.
@@ -134,7 +143,62 @@
   ? @size-@position != @pixels*3 [ 65 -> @error. ]
   @input+@position -> @raster.
  ]
- ? @error == 0 [
+]
+
+# ZCELLMAP1 stores one ASCII pixel per position. Expand the small source
+# into RGB24 once and pass it to the ordinary Zpix encoder below.
+? (@mode == 6)*(@error == 0) [
+ "Invalid ZCELLMAP1 raster. Use 1..96 columns and 1..64 equal rows of dots and #, each ending in LF.\n" -> @message.
+ "ZCELLMAP1\n" -> @literal. 0 -> @position.
+ ? (@size < 12)+(@size > 6218) [ 65 -> @error. ]
+ ?? (@position < 10)*(@error == 0) [
+  ? :load8[@input+@position] != :load8[@literal+@position] [ 65 -> @error. ]
+  @position+1 -> @position.
+ ]
+ @input+8192 -> @raster. 0 -> @width. 0 -> @height. 0 -> @digits. 0 -> @pixels.
+ ?? (@position < @size)*(@error == 0) [
+  :load8[@input+@position] -> @c. @position+1 -> @position.
+  ? @c == 10 [
+   ? (@digits == 0)+(@height >= 64) [ 65 -> @error. ]
+   ? @height == 0 [ @digits -> @width. ] ~ [ ? @digits != @width [ 65 -> @error. ] ]
+   @height+1 -> @height. 0 -> @digits.
+  ] ~ [
+   ? ((@c != 46)*(@c != 35))+(@digits >= 96)+(@height >= 64) [ 65 -> @error. ] ~ [
+    # Dark blue off, pale cyan on.
+    19 -> @red. 32 -> @green. 45 -> @blue.
+    ? @c == 35 [ 120 -> @red. 227 -> @green. 206 -> @blue. ]
+    !store8[@raster+@pixels*3|@red]. !store8[@raster+@pixels*3+1|@green]. !store8[@raster+@pixels*3+2|@blue].
+    @pixels+1 -> @pixels. @digits+1 -> @digits.
+   ]
+  ]
+ ]
+ ? (@height == 0)+(@digits != 0) [ 65 -> @error. ]
+ ? (@error == 0)*(@cell_scale > 1) [
+  # Replicate one source pixel to an exact square. The new raster is disjoint.
+  0 -> @cell_y. @input+65536 -> @position.
+  ?? @cell_y < @height [
+   0 -> @copy_y.
+   ?? @copy_y < @cell_scale [
+    0 -> @cell_x.
+    ?? @cell_x < @width [
+     @raster+(@cell_y*@width+@cell_x)*3 -> @source.
+     0 -> @copy_x.
+     ?? @copy_x < @cell_scale [
+      !store8[@position|:load8[@source]]. !store8[@position+1|:load8[@source+1]]. !store8[@position+2|:load8[@source+2]].
+      @position+3 -> @position. @copy_x+1 -> @copy_x.
+     ]
+     @cell_x+1 -> @cell_x.
+    ]
+    @copy_y+1 -> @copy_y.
+   ]
+   @cell_y+1 -> @cell_y.
+  ]
+  @input+65536 -> @raster. @width*@cell_scale -> @width. @height*@cell_scale -> @height. @width*@height -> @pixels.
+ ]
+]
+
+? (@error == 0)*((@mode == 1)+(@mode == 6)) [
+  1 -> @mode.
   2166136261 -> @hash. 0 -> @i.
   ?? @i < @pixels*3 [ :bitand[:bitxor[@hash|:load8[@raster+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i. ]
   0 -> @i. 64 -> @bytes.
@@ -152,7 +216,6 @@
   !store32[@output+8|@width]. !store32[@output+12|@height]. !store32[@output+16|3]. !store32[@output+20|1].
   !store64[@output+24|@pixels]. !store64[@output+32|@bytes-64]. !store32[@output+40|@hash]. !store32[@output+44|0].
   !store64[@output+48|@bytes]. !store64[@output+56|0].
- ]
 ]
 
 # BEGIN ZERO PICTURE DECODER

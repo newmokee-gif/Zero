@@ -2,7 +2,7 @@
 # Only this worker owns framebuffer/VGA output while the window pool exists.
 # The renderer owns its own 64 KiB arena. Publish its cursor backing once.
 !store64[@console+2656|:reserve[6144]].
--1 -> @status. -1 -> @timeout. !store64[@console + 2384 | 2].
+-1 -> @status. -1 -> @timeout. -1 -> @line. !store64[@console + 2384 | 2].
 ?? 1 [
  # INCLUDE MOUSE restore.zero.part
  0 -> @valid. 0 -> @done.
@@ -15,7 +15,25 @@
  ? :load64[@console + 320] [ 1 - :bitand[:shr[:load64[@console + 440] | 2] | 1] -> @ready. ]
  !store64[@console + 2368 | @ready].
  !store64[@console + 2376 | @ready != :load64[@console + 2384]].
- 0 -> @state.
+ # The rendering worker owns these locals. io_ok is the fullscreen modal,
+ # disk_ready is a tiled Studio slot, and listing is a group's first slot ID.
+ :load64[@console+2416] -> @io_ok. 0 -> @disk_ready. 0 -> @listing.
+ ? (@validate_ptr!=0)*(@disk_select<@validate_good) [
+  @validate_ptr+@disk_select*8192 -> @c0.
+  :load64[@c0+248] -> @i.
+  ? :load64[@c0]*(@validate_good>=3)*(@i>0)*(@i<=@validate_good-2)*(@disk_select+1>=@i)*(@disk_select+1<=@i+2) [
+   @validate_ptr+(@i-1)*8192 -> @c1.
+   ? (:load64[@c1]==1)*(:load64[@c1+8192]==1)*(:load64[@c1+16384]==1)*(:load64[@c1+248]==@i)*(:load64[@c1+8440]==@i)*(:load64[@c1+16632]==@i) [
+    @i -> @listing.
+   ]
+   ? (@listing!=0)*(@io_ok==3)*(:load64[@c0+176]==1)*(:load64[@console+2424]==@disk_select)*(:load64[@console+2400]!=0) [
+    :load64[@console+2400]+163840 -> @work.
+    ? :load64[@work+8]==0 [ @c0 -> @disk_ready. 0 -> @io_ok. ]
+   ]
+  ]
+ ]
+ # Returning from a fullscreen editor dialog also changes the tile geometry.
+ 0 -> @state. ? @line!=@io_ok [ 1 -> @state. ]
  ? (@current != @status) + (@fs_ready != @timeout) + (:load64[@console + 328] == 0) [ 1 -> @state. ]
  ? (@validate_ptr != 0) * (@validate_good > 0) [
   :load64[@console + 8] -> @file. :load64[@console + 16] -> @wanted.
@@ -41,6 +59,11 @@
   0 -> @good_b.
   ? @word_index > @good_a [ @word_index - @good_a -> @good_b. ]
   ? @good_b > 3 [ 3 -> @good_b. ]
+  ? @listing [
+   # Existing terminals can precede a workset by any number of slots.
+   # Anchor the master tile to its first live slot and exclude other sets.
+   @active_bank-(@disk_select+1-@listing) -> @good_a. 3 -> @good_b.
+  ]
   ? :load64[@console] == 2 [
    ? @state [
     # Full refresh clears old layouts; no worker drawing touches user disks.
@@ -75,31 +98,32 @@
     ?? (@ready < 5) * (@valid == 0) [
      18 -> @io_lba. 15 -> @io_buffer. 2 -> @k. 0xdce3ef -> @checksum.
      "ZERO / TILES" -> @message. ? :load64[@console + 2080] [ "ZERO / SCROLL" -> @message. ]
-     ? :load64[@console + 2416] [ "ZERO / WIFI" -> @message. ? :load64[@console+2472] [ "ZERO / APPS" -> @message. ] ]
-     ? :load64[@console+2416] == 2 [ "ZERO / BROWSER" -> @message. ]
-     ? :load64[@console+2416] == 3 [ "ZERO / EDITOR" -> @message. ]
+     ? @io_ok [ "ZERO / WIFI" -> @message. ? :load64[@console+2472] [ "ZERO / APPS" -> @message. ] ]
+     ? @io_ok == 2 [ "ZERO / BROWSER" -> @message. ]
+     ? @io_ok == 3 [ "ZERO / EDITOR" -> @message. ]
      ? @ready == 1 [ 73 -> @io_buffer. ? @name < 600 [ 63 -> @io_buffer. ] 1 -> @k. "WORKSPACE" -> @message. 0x8596af -> @checksum. ]
-     ? @ready == 2 [ @wanted - 112 -> @io_lba. 23 -> @io_buffer. 1 -> @k. @console + 2304 -> @message. ? :load64[@console + 2416] [ "WIRELESS" -> @message. ? :load64[@console+2472] [ "APPLICATION" -> @message. ] ] ]
+     ? @ready == 2 [ @wanted - 112 -> @io_lba. 23 -> @io_buffer. 1 -> @k. @console + 2304 -> @message. ? @io_ok [ "WIRELESS" -> @message. ? :load64[@console+2472] [ "APPLICATION" -> @message. ] ] ]
      ? @ready == 3 [ @name - 19 -> @io_buffer. 1 -> @k. "F1 NEW  F2 CLOSE  F3 NEXT  F4 PREV  F5 LAYOUT" -> @message. 0x8596af -> @checksum. ]
-     ? (@ready == 3) * (:load64[@console + 2416] != 0) [ "UP/DOWN CHOOSE  ENTER SELECT  ESC CLOSE" -> @message. ]
-     ? (@ready == 3)*(:load64[@console+2416] == 2) [ "O ADDRESS  B BACK  R RELOAD  UP/DOWN SCROLL  SPACE LINK  ENTER FOLLOW" -> @message. ]
-     ? (@ready == 3)*(:load64[@console+2416] == 3) [ "F6 SAVE  F7 OPEN  F8 BUILD/RUN  F9 LANGUAGE  F10 NEW  ESC CLOSE" -> @message. ]
+     ? (@ready == 3) * (@io_ok != 0) [ "UP/DOWN CHOOSE  ENTER SELECT  ESC CLOSE" -> @message. ]
+     ? (@ready == 3)*(@io_ok == 2) [ "O ADDRESS  B BACK  R RELOAD  UP/DOWN SCROLL  SPACE LINK  ENTER FOLLOW" -> @message. ]
+     ? (@ready == 3)*(@io_ok == 3) [ "F6 SAVE  F7 OPEN  F8 BUILD/RUN  F9 LANGUAGE  F10 NEW  ESC CLOSE" -> @message. ]
      ? @ready == 4 [
       @wanted - 200 -> @io_lba. 73 -> @io_buffer. ? @name < 600 [ 63 -> @io_buffer. ]
-      1 -> @k. "AUTO TILE" -> @message. ? :load64[@console + 2080] [ "HORIZONTAL STRIP" -> @message. ] ? :load64[@console + 2416] [ "CONNECTION SETUP" -> @message. ? :load64[@console+2472] [ "KEYBOARD APPS" -> @message. ] ] 0x89d8cd -> @checksum.
+      1 -> @k. "AUTO TILE" -> @message. ? :load64[@console + 2080] [ "HORIZONTAL STRIP" -> @message. ] ? @io_ok [ "CONNECTION SETUP" -> @message. ? :load64[@console+2472] [ "KEYBOARD APPS" -> @message. ] ] 0x89d8cd -> @checksum.
      ]
-     ? :load64[@console+2416] == 2 [
+     ? @io_ok == 2 [
       ? @ready == 2 [ "HTTP" -> @message. ] ? @ready == 4 [ "PAGE READER" -> @message. ]
      ]
-     ? :load64[@console+2416] == 3 [
+     ? @io_ok == 3 [
       ? @ready == 2 [ "ZERO+EZERO" -> @message. ] ? @ready == 4 [ "CODE EDITOR" -> @message. ]
      ]
-     ? :load64[@console+2416] == 4 [
+     ? @io_ok == 4 [
       ? @ready == 0 [ "ZERO / PICTURE" -> @message. ]
       ? @ready == 2 [ "ZPIX" -> @message. ]
       ? @ready == 3 [ "ESC CLOSE" -> @message. ]
       ? @ready == 4 [ "PICTURE VIEWER" -> @message. ]
      ]
+     ? (@ready==3)*(@disk_ready!=0) [ "F6 SAVE   F8 BUILD/RUN   ESC BACK TO WORKSPACE" -> @message. ]
      ? (@ready == 4)*:load64[@console+136] [
       "ONE-HAND KEYS: READY" -> @message.
       ? :load64[@console+144] [ "SHIFT: NEXT KEY" -> @message. ]
@@ -157,11 +181,12 @@
       ? (@word_index + 1 >= @active_bank) * (@word_index <= @active_bank + 1) [ 1 -> @equal. ]
      ]
     ]
-    ? :load64[@console + 2416] [
+    ? (@listing!=0)*((@sector_index+1<@listing)+(@sector_index+1>@listing+2)) [ 0 -> @equal. ]
+    ? @io_ok [
      0 -> @equal. ? @sector_index == :load64[@console + 2424] [ 1 -> @equal. ]
     ]
     :load64[@pointer + 64] -> @validate_return.
-    ? @equal * ((@state != 0) + (@validate_return != :load64[@pointer + 72]) + ((@sector_index == @disk_select) * :load64[@console + 2376] * (:load64[@console+2416] == 0))) [
+    ? @equal * ((@state != 0) + (@validate_return != :load64[@pointer + 72]) + ((@pointer!=@disk_ready)*(@sector_index == @disk_select) * :load64[@console + 2376] * (@io_ok == 0))) [
      # Compute the readable grid with the same layout at the largest supported
      # scale, then compute its actual rendering geometry. A waiting page
      # therefore fits even if F11 changes the scale before the next key.
@@ -176,7 +201,7 @@
       ? @name < 600 [ 80 -> @io_buffer. ]
       @name - @io_buffer - 60 -> @io_write. @wanted - 32 -> @io_count.
       ? :load64[@console] == 2 [
-       ? :load64[@console + 2416] == 0 [
+       ? @io_ok == 0 [
        ? :load64[@console + 2080] == 0 [
         ? @good_b >= 2 [
          :shr[@wanted - 48 | 1] -> @io_count.
@@ -218,16 +243,19 @@
      ? @command >= 7168 [ 0 -> @command. ]
      ? @command >= @operation [ @command - @operation -> @command. ]
      ~ [ @command + 7168 - @operation -> @command. ]
-     ? :load64[@console + 2416] [ 0 -> @command. 552 -> @operation. ? :load64[@console+2416] >= 2 [ 1295 -> @operation. ]
-      ? :load64[@console+2416] == 4 [ 0 -> @operation. ]
-      ? :load64[@console+2416] == 3 [
+     ? @io_ok [ 0 -> @command. 552 -> @operation. ? @io_ok >= 2 [ 1295 -> @operation. ]
+      ? @io_ok == 4 [ 0 -> @operation. ]
+      ? @io_ok == 3 [
        ? :load64[:load64[@console+2400]+163848] == 2 [ 552 -> @operation. ]
       ]
      ]
+     # Draw the active tiled editor directly from its document. Its fullscreen
+     # 80-column dialog grid would otherwise reflow into a narrow side tile.
+     ? @pointer==@disk_ready [ 0 -> @operation. ]
      ?? @operation [
       :load8[@pointer + 1024 + @command] -> @character.
-      ? :load64[@console + 2416] == 1 [ :load8[:load64[@console + 2408] + 4096 + @command] -> @character. ]
-      ? :load64[@console + 2416] >= 2 [ :load8[:load64[@console+2400]+167936+@command] -> @character. ]
+      ? @io_ok == 1 [ :load8[:load64[@console + 2408] + 4096 + @command] -> @character. ]
+      ? @io_ok >= 2 [ :load8[:load64[@console+2400]+167936+@command] -> @character. ]
       ? @character == 13 [ 0 -> @ignore_lf. ]
       ? @character == 8 [
        ? @ignore_lf [ @ignore_lf - 1 -> @ignore_lf. ]
@@ -250,7 +278,38 @@
       @command + 1 -> @command. ? @command >= 7168 [ 0 -> @command. ]
       @operation - 1 -> @operation.
      ]
-     ? (@sector_index == @disk_select) * (@ignore_lf < @line_length) * :load64[@console + 2368] * (:load64[@console + 2416] == 0) [
+     ? (@pointer==@disk_ready)*(@text_length>1)*(@line_length>0) [
+      :load64[@work+16] -> @c1. ? @c1>400 [ 400 -> @c1. ]
+      :load64[@work+24] -> @c2. ? @c2>@c1 [ @c1 -> @c2. ]
+      # First measure the caret's wrapped row, then replay only visible rows.
+      0 -> @c3. 0 -> @c4. 0 -> @i.
+      ?? @i<@c2 [
+       :load8[@work+512+@i] -> @character.
+       ? (@c4==@line_length)+(@character==10) [ @c3+1 -> @c3. 0 -> @c4. ]
+       ? @character!=10 [ @c4+1 -> @c4. ]
+       @i+1 -> @i.
+      ]
+      ? @c4==@line_length [ @c3+1 -> @c3. ]
+      0 -> @c5. ? @c3>=@text_length-1 [ @c3+2-@text_length -> @c5. ]
+      0 -> @c3. 0 -> @c4. 0 -> @i.
+      ?? @i<=@c1 [
+       (@c4==@line_length) -> @k. ? @k [ @c3+1 -> @c3. 0 -> @c4. ]
+       :load8[@work+512+@i] -> @character.
+       ? (@c3>=@c5)*(@c3<@c5+@text_length-1) [
+        @console+3072+(@c3-@c5+1)*@line_length+@c4 -> @temporary.
+        ? (@i<@c1)*(@character>=32)*(@character<=126) [ !store8[@temporary|@character]. ]
+        ? @i==@c2 [ !store8[@temporary|95]. ]
+       ]
+       ? @character==10 [ ? @k==0 [ @c3+1 -> @c3. ] 0 -> @c4. ] ~ [ @c4+1 -> @c4. ]
+       @i+1 -> @i.
+      ]
+      @work+128 -> @message. ? :load8[@message]==0 [ "Untitled" -> @message. ]
+      0 -> @i. ?? (@i<@line_length)*(@i<35)*(:load8[@message+@i]!=0) [
+       !store8[@console+3072+@i|:load8[@message+@i]]. @i+1 -> @i.
+      ]
+      ? :load64[@work+40]*(@i<@line_length) [ !store8[@console+3072+@i|42]. ]
+     ]
+     ? (@pointer!=@disk_ready)*(@sector_index == @disk_select) * (@ignore_lf < @line_length) * :load64[@console + 2368] * (@io_ok == 0) [
       @overflow + @arguments -> @i. ? @i >= @text_length [ @i - @text_length -> @i. ]
       !store8[@console + 3072 + @i * @line_length + @ignore_lf | 95].
      ]
@@ -263,7 +322,7 @@
      # redraw. The border and text continue to indicate keyboard focus.
      0x111a2a -> @equal. ? @sector_index == @disk_select [ 0x20263b -> @equal. ]
      1792 -> @text. :load64[@pointer+56] -> @k.
-     ? (:load64[@console+2416] == 0)*(@k < 26)*(@k < :load64[@memory+24704]) [
+     ? (@io_ok == 0)*(@k < 26)*(@k < :load64[@memory+24704]) [
       !store8[@console+2348|32]. !store8[@console+2349|65+@k]. !store16[@console+2350|0x7c3a]. !store8[@console+2352|0].
       # Red identifies the low two bits. Green and blue mix the remaining
       # bits so adjacent drive letters have different hues. The mapping
@@ -273,10 +332,15 @@
       "1425360" -> @message. @k -> @j. ?? @j >= 7 [ @j-7 -> @j. ]
       (:load8[@message+@j]-48)*4096+3840 -> @text.
      ]
-     ? :load64[@console+2416] >= 2 [
-      "ZERO BROWSER" -> @message. ? :load64[@console+2416] == 3 [ "ZERO STUDIO " -> @message. ]
-      ? :load64[@console+2416] == 4 [ "ZERO PICTURE" -> @message. ]
+     ? @io_ok >= 2 [
+      "ZERO BROWSER" -> @message. ? @io_ok == 3 [ "ZERO STUDIO " -> @message. ]
+      ? @io_ok == 4 [ "ZERO PICTURE" -> @message. ]
       0 -> @i. ?? @i < 13 [ !store8[@console+2336+@i|:load8[@message+@i]]. @i+1 -> @i. ]
+     ]
+     ? (@io_ok==0)*((:load64[@pointer+176]==1)+(:load64[@pointer+176]==2)) [
+      "ZERO STUDIO" -> @message. ? :load64[@pointer+176]==2 [ "QUICK HELP" -> @message. ]
+      0 -> @i. ?? :load8[@message+@i] [ !store8[@console+2336+@i|:load8[@message+@i]]. @i+1 -> @i. ]
+      ?? @i<16 [ !store8[@console+2336+@i|32]. @i+1 -> @i. ] !store8[@console+2352|0].
      ]
      ? :load64[@console] == 2 [
       # Window fill, title and border; every row is a bounded cooperative slice.
@@ -309,7 +373,7 @@
       ]
       # A verified RGB thumbnail is private to this active modal. Keep its
       # integer magnification inside the same bounds as the owning window.
-      ? (:load64[@console+2416] == 4)*(@valid == 0) [
+      ? (@io_ok == 4)*(@valid == 0) [
        :load64[@console+2400]+163840 -> @c0. :load64[@c0] -> @c1. :load64[@c0+8] -> @c2. @c0+8192 -> @c0.
        8 -> @ready. 3 -> @c3.
        ?? (@ready > 1)*((@c1*@ready > @io_count-32)+(@c2*@ready > @io_write-92)) [
@@ -340,10 +404,10 @@
       0 -> @ready.
       ?? (@ready < @text_length + 2) * (@valid == 0) [
        @console + 2336 -> @message. 12+4*(:load8[@console+2348] == 32) -> @name_length.
-       ? :load64[@console + 2416] [ "WIFI CONNECTION" -> @message. 15 -> @name_length. ? :load64[@console+2472] [ "APPLICATION" -> @message. 11 -> @name_length. ] ]
-       ? :load64[@console+2416] == 2 [ "ZERO BROWSER" -> @message. 12 -> @name_length. ]
-       ? :load64[@console+2416] == 3 [ "ZERO STUDIO" -> @message. 11 -> @name_length. ]
-       ? :load64[@console+2416] == 4 [ "ZERO PICTURE" -> @message. 12 -> @name_length. ]
+       ? @io_ok [ "WIFI CONNECTION" -> @message. 15 -> @name_length. ? :load64[@console+2472] [ "APPLICATION" -> @message. 11 -> @name_length. ] ]
+       ? @io_ok == 2 [ "ZERO BROWSER" -> @message. 12 -> @name_length. ]
+       ? @io_ok == 3 [ "ZERO STUDIO" -> @message. 11 -> @name_length. ]
+       ? @io_ok == 4 [ "ZERO PICTURE" -> @message. 12 -> @name_length. ]
        @io_buffer + 10 -> @j. 0x8596af -> @checksum.
        ? @sector_index == @disk_select [ 0xdce3ef -> @checksum. ]
        ? (@ready > 0) * (@ready <= @text_length) [
@@ -354,6 +418,23 @@
        ? @ready == @text_length + 1 [
         "READY" -> @message. 5 -> @name_length.
         ? @sector_index == @disk_select [ "FOCUSED" -> @message. 7 -> @name_length. ]
+        ? @pointer==@disk_ready [
+         "F6 SAVE   F8 BUILD/RUN" -> @message. 22 -> @name_length.
+         :load64[@work+64] -> @c0.
+         ? @c0==2 [ "SAVED" -> @message. 5 -> @name_length. ]
+         ? @c0==4 [ "FILE OPERATION FAILED" -> @message. 21 -> @name_length. ]
+         ? @c0==5 [ "400-BYTE LIMIT" -> @message. 14 -> @name_length. ]
+         ? @c0==6 [ "COMPILER UNAVAILABLE" -> @message. 20 -> @name_length. ]
+         ? (@c0==7)+(@c0==8) [
+          "BUILD COMPLETE" -> @message. 14 -> @name_length. ? @c0==8 [ "BUILD FAILED" -> @message. 12 -> @name_length. ]
+          ? :load64[@work+104] [
+           @work+1024 -> @message. 0 -> @name_length.
+           ?? (@name_length<@line_length)*(@name_length<:load64[@work+104])*(:load8[@message+@name_length]>=32) [
+            @name_length+1 -> @name_length.
+           ]
+          ]
+         ]
+        ]
         @io_buffer + @io_write - 19 -> @j. 0x89d8cd -> @checksum.
        ]
        ? @free_file == 0 [ :bitand[@checksum | 255] * 65536 + :bitand[@checksum | 65280] + :shr[@checksum | 16] -> @checksum. ]
@@ -430,7 +511,7 @@
   ]
  ]
  ? (@valid == 0) * (:load64[@console + 2088] == @current) [
-  @current -> @status. @fs_ready -> @timeout. !store64[@console + 328 | 1].
+  @io_ok -> @line. @current -> @status. @fs_ready -> @timeout. !store64[@console + 328 | 1].
   !store64[@console + 2384 | :load64[@console + 2368]].
   ? @done [ !store64[@console + 280 | :load64[@console + 280] + 1]. ]
  ]

@@ -1,0 +1,69 @@
+# Check two physical RGB samples before and after moving the Zero OS arrow.
+# Inputs are two full-HD unpadded RGB rasters from "zero-picture raw".
+:hostalloc[6220801] => @frame.
+0 => @x. 0 => @y. 0 => @scale. 0 => @field. 0 => @number.
+0 => @index. 0 => @digits. 0 => @digit. 0 => @phase.
+0 => @handle. 0 => @count. 0 => @chunk. 0 => @face. 0 => @gap.
+0 => @expected. 0 => @address. 0 => @channel. 0 => @status.
+"Usage: cursor-pair COVERED.rgb REVEALED.rgb TIP_X TIP_Y SCALE_1_OR_2\n" => @message.
+? :argcount[] != 5 [ 64 -> @status. ]
+3 -> @field.
+?? (@field <= 5)*(@status == 0) [
+ :argument[@field] -> @digits. 0 -> @number. 0 -> @index.
+ ?? :load8[@digits+@index]*(@status == 0) [
+  :load8[@digits+@index] -> @digit.
+  ? (@digit < 48)+(@digit > 57)+(@index >= 4) [ 64 -> @status. ]
+  ~ [ @number*10+@digit-48 -> @number. @index+1 -> @index. ]
+ ]
+ ? @number == 0 [ 64 -> @status. ]
+ ? @field == 3 [ @number -> @x. ]
+ ? @field == 4 [ @number -> @y. ]
+ ? @field == 5 [ @number -> @scale. ]
+ @field+1 -> @field.
+]
+? (@scale > 2)+(@x+10*@scale > 1920)+(@y+2*@scale > 1080) [ 64 -> @status. ]
+? (@status == 0)*(@frame == 0) [ 71 -> @status. "Frame buffer unavailable.\n" -> @message. ]
+? @status == 0 [
+ # At either scale, (1,2) is ivory and (10,1) is transparent.
+ ((@y-1+2*@scale)*1920+@x-1+@scale)*3 -> @face.
+ ((@y-1+@scale)*1920+@x-1+10*@scale)*3 -> @gap.
+]
+1 -> @phase.
+?? (@phase <= 2)*(@status == 0) [
+ :fileopen[:argument[@phase]|0] -> @handle.
+ ? @handle == -1 [ 66 -> @status. "Cannot open the RGB frame.\n" -> @message. ]
+ ~ [
+  0 -> @count.
+  ? :filesize[@handle] != 6220800 [ 65 -> @status. ]
+  ?? (@count < 6220800)*(@status == 0) [
+   :fileread[@handle|@frame+@count|6220800-@count] -> @chunk.
+   ? (@chunk == 0)+(@chunk > 6220800-@count) [ 65 -> @status. ]
+   ~ [ @count+@chunk -> @count. ]
+  ]
+  ? @status == 0 [
+   ? (:fileread[@handle|@frame+6220800|1] != 0)+(:filesize[@handle] != 6220800) [ 65 -> @status. ]
+  ]
+  ? :fileclose[@handle] != 0 [ 65 -> @status. ]
+  ? @status [ "Expected exactly 1920 by 1080 RGB pixels.\n" -> @message. ]
+ ]
+ ? @status == 0 [
+  1 -> @field.
+  ?? (@field <= 2)*(@status == 0) [
+   @face -> @address. 0xf2f6ff -> @expected.
+   ? @phase == 2 [ 0x25496d -> @expected. ]
+   ? @field == 2 [ @gap -> @address. 0xd5531c -> @expected. ]
+   0 -> @channel.
+   ?? @channel < 3 [
+    ? :load8[@frame+@address+@channel] != :bitand[:shr[@expected|(2-@channel)*8]|255] [
+     65 -> @status. "Covered or revealed pixel differs from the expected RGB.\n" -> @message.
+    ]
+    @channel+1 -> @channel.
+   ]
+   @field+1 -> @field.
+  ]
+ ]
+ @phase+1 -> @phase.
+]
+? @status == 0 [ "Both latest pixel writes survived pointer movement.\n" -> @message. ]
+0 -> @index. ?? :load8[@message+@index] [ !put[:load8[@message+@index]]. @index+1 -> @index. ]
+!exit[@status].

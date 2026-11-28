@@ -1,0 +1,125 @@
+# ZWORK01 carries layout, one-based focus, help page, language, role order,
+# three volume letters, and optionally a fully qualified editor document.
+# The eight hexadecimal FNV-1a digits cover all bytes after the checksum.
+? @boot_information*(@current==871) [
+ :load64[@console+2400]+216000 -> @c5. 9 -> @state.
+ ? :load64[@c5+304] [
+  "Working set file unavailable; desktop unchanged.\r\n" -> @message.
+  ? :load64[@c5+304]==4 [ "Working set file not found.\r\n" -> @message. ]
+  ? :load64[@c5+304]==5 [ "That name already exists; choose a new working set name.\r\n" -> @message. ]
+  ? :load64[@c5+304]==6 [ "Working set storage is full.\r\n" -> @message. ]
+ ] ~ [ ? :load64[@c5]==2 [ "Working set saved to ZeroFS.\r\n" -> @message. ] ~ [ 874 -> @state. ] ]
+]
+? @boot_information*(@current==874) [
+ :load64[@console+2400]+216000 -> @c5. :load64[@c5+8] -> @text_length.
+ (@text_length>=26)*(@text_length<=60)*(:load64[@c5+64]==0x2031304b524f575a) -> @valid.
+ ? (:load8[@c5+80]!=84)*(:load8[@c5+80]!=83) [ 0 -> @valid. ]
+ ? (:load8[@c5+81]<49)+(:load8[@c5+81]>51)+(:load8[@c5+82]<49)+(:load8[@c5+82]>51) [ 0 -> @valid. ]
+ ? (:load8[@c5+83]!=90)*(:load8[@c5+83]!=69) [ 0 -> @valid. ]
+ 0 -> @i. 0 -> @k. ?? @i<3 [
+  :load8[@c5+84+@i] -> @j.
+  ? (@j!=69)*(@j!=72)*(@j!=84) [ 0 -> @valid. ]
+  ? @i [ ? @j==:load8[@c5+84] [ 0 -> @valid. ] ]
+  ? @i==2 [ ? @j==:load8[@c5+85] [ 0 -> @valid. ] ]
+  :load8[@c5+87+@i] -> @j. ? (@j<65)+(@j>=65+:load64[@memory+24704]) [ 0 -> @valid. ]
+  @i+1 -> @i.
+ ]
+ ? @text_length>26 [
+  ? (@text_length<30)+(:load8[@c5+90]<65)+(:load8[@c5+90]>=65+:load64[@memory+24704])+(:load16[@c5+91]!=0x7c3a) [ 0 -> @valid. ]
+  29 -> @i. ?? (@i<@text_length)*@valid [
+   :load8[@c5+64+@i] -> @j.
+   ? ((@j>=65)*(@j<=90)+(@j>=97)*(@j<=122)+(@j>=48)*(@j<=57)+(@j==45)+(@j==95)+(@j==46))==0 [ 0 -> @valid. ]
+   @i+1 -> @i.
+  ]
+  ? (@text_length==30)*(:load8[@c5+93]==46)+(@text_length==31)*(:load16[@c5+93]==0x2e2e) [ 0 -> @valid. ]
+ ]
+ ? @valid [
+  !store8[@c5+64+@text_length|0].
+  2166136261 -> @checksum. 16 -> @i. ?? @i<@text_length [
+   :bitand[:bitxor[@checksum|:load8[@c5+64+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+  ]
+  0 -> @i. ?? @i<8 [
+   :load8["0123456789ABCDEF"+:bitand[:shr[@checksum|(7-@i)*4]|15]] -> @j.
+   ? :load64[@c5+336] [ !store8[@c5+72+@i|@j]. ] ~ [ ? :load8[@c5+72+@i]!=@j [ 0 -> @valid. ] ]
+   @i+1 -> @i.
+  ]
+ ]
+ ? @valid [
+  ? :load64[@c5+336]==2 [ 870 -> @state. ] ~ [
+   ? @text_length>26 [ 872 -> @state. ] ~ [ !store64[@c5+312|0]. !store64[@c5+320|0]. 873 -> @state. ]
+  ]
+ ] ~ [ 9 -> @state. "Invalid working set metadata; desktop unchanged.\r\n" -> @message. ]
+]
+? @boot_information*(@current==873) [
+ :load64[@console+2400]+216000 -> @c5.
+ (:load64[@c5+320]==0)*(:load64[@c5+312]<=400) -> @valid.
+ 0 -> @i. 0 -> @k. ?? (@i<:load64[@c5+312])*@valid [
+  :load8[@c5+704+@i] -> @j. @i+1 -> @i.
+  ? ((@j<32)*(@j!=9)*(@j!=10)*(@j!=13))+(@j>126) [ 0 -> @valid. ]
+  ? @j==13 [ ? (@i<:load64[@c5+312])*(:load8[@c5+704+@i]==10) [ @i+1 -> @i. ] 10 -> @j. ]
+  !store8[@c5+704+@k|@j]. @k+1 -> @k.
+ ]
+ !store64[@c5+312|@k]. 9 -> @state.
+ ? @valid [
+  :load64[@console+2048] -> @c0. :load64[@console+2056] -> @c1.
+  0 -> @i. 0 -> @k. 0 -> @ready.
+  ?? (@i<@c1)*(@ready==0) [
+   ? :load64[@c0+@i*8192] [ 0 -> @k. ] ~ [ @k+1 -> @k. ]
+   ? @k==3 [ @i-1 -> @ready. ] @i+1 -> @i.
+  ]
+  ? @ready [ !store64[@c5+328|@ready]. 875 -> @state. ] ~ [
+   "Three adjacent free window slots are needed; desktop unchanged.\r\n" -> @message.
+  ]
+ ] ~ [ "Editor file missing, unreadable or outside the 400-byte text profile; desktop unchanged.\r\n" -> @message. ]
+]
+? @boot_information*(@current==875) [
+ # All fields, source bytes, and capacity have been validated before this point.
+ # The foreground thread installs three previously unused slots without yielding.
+ :load64[@console+2400]+216000 -> @c5. :load64[@c5+328] -> @c4.
+ 0 -> @i. ?? @i<3 [
+  :load64[@console+2048]+(@c4-1+@i)*8192 -> @c3.
+  0 -> @j. ?? @j<8192 [ !store64[@c3+@j|0]. @j+8 -> @j. ]
+  !store64[@c3+8|@c4+@i]. !store64[@c3+56|:load8[@c5+87+@i]-65]. !store64[@c3+64|1]. !store64[@c3+248|@c4].
+  :load8[@c5+84+@i] -> @j.
+  ? @j==69 [
+   !store64[@c3+176|1]. !store64[@c3+144|1]. !store64[@c3+184|:load64[@c5+312]].
+   ? :load8[@c5+83]==69 [ !store64[@c3+240|2]. ]
+   0 -> @j. ?? :load8[@c5+90+@j] [
+    !store8[@c3+192+@j|:load8[@c5+90+@j]]. !store8[@c3+1024+@j|:load8[@c5+90+@j]]. @j+1 -> @j.
+   ]
+   !store16[@c3+1024+@j|0x0a0d]. @j+2 -> @j. 0 -> @k.
+   ?? @k<:load64[@c5+312] [
+    :load8[@c5+704+@k] -> @c2. !store8[@c3+256+@k|@c2]. !store8[@c3+1024+@j|@c2].
+    @j+1 -> @j. @k+1 -> @k.
+   ] !store64[@c3+16|@j]. !store64[@c3+24|@j].
+  ] ~ [ ? @j==72 [
+   !store64[@c3+176|2]. !store64[@c3+184|:load8[@c5+82]-48]. !store64[@c3+144|1]. !store64[@c5+344|@c3].
+  ] ~ [ !store64[@c3+176|3]. ] ]
+  !store64[@c3|1]. @i+1 -> @i.
+ ]
+ !store64[:load64[@console+2048]+(@c4-1)*8192+48|84-:load8[@c5+80]].
+ !store64[@console+2072|:load64[@console+2072]+3].
+ !store64[@console+2088|:load64[@console+2088]+1]. !store64[@console+2096|8].
+ !store64[@console+2104|@c4-1+:load8[@c5+81]-49]. 876 -> @state.
+ "Working set opened. F3/F4 switch panes.\r\n" -> @message.
+]
+? @boot_information*(@current==876) [
+ :load64[@console+2400]+216000 -> @c5. :load64[@c5+344] -> @c3.
+ :load64[@c3+184] -> @i.
+ "QUICK HELP / Windows\r\nF3 next / F4 previous\r\nF5 tile or scroll\r\nworkspace help 2: files\r\nworkspace help 3: editor\r\n" -> @text.
+ ? @i==2 [ "QUICK HELP / Files\r\nwatch: list files\r\nread NAME: display text\r\nGO B:| selects a volume\r\nworkspace help 3: editor\r\n" -> @text. ]
+ ? @i==3 [ "QUICK HELP / Studio\r\nF6 saves your document\r\nF8 builds and runs it\r\nF3 switches with the draft kept\r\nworkspace help 1: windows\r\n" -> @text. ]
+ 0 -> @i. ?? :load8[@text+@i] [ !store8[@c3+1024+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+ !store64[@c3+16|@i]. !store64[@c3+24|@i]. !store64[@c3+64|:load64[@c3+64]+1]. 9 -> @state.
+ ? :load64[@c3+184]==1 [ "Quick help: Windows.\r\n" -> @message. ]
+ ? :load64[@c3+184]==2 [ "Quick help: Files.\r\n" -> @message. ]
+ ? :load64[@c3+184]==3 [ "Quick help: Studio.\r\n" -> @message. ]
+]
+? @boot_information*(@current==878) [
+ :load64[@console+2112] -> @c3. :load64[@c3+248] -> @c2. :load64[@console+2048]+(@c2-1)*8192 -> @c1.
+ "Working set: ... | focus . | tile\r\n" -> @text. ? :load64[@console+2080] [ "Working set: ... | focus . | scroll\r\n" -> @text. ]
+ 0 -> @i. ?? :load8[@text+@i] [ !store8[@listing+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+ !store8[@listing+@i|0]. !store8[@listing+25|50+:load64[@console+2064]-@c2].
+ 0 -> @i. ?? @i<3 [ !store8[@listing+13+@i|:load8[" EHT"+:load64[@c1+@i*8192+176]]]. @i+1 -> @i. ]
+ @listing -> @message. 9 -> @state.
+]

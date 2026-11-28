@@ -1,0 +1,211 @@
+# A row uses one bit per column, west to east. Boards have 2..4 rows and columns.
+num :: token | limit [
+    0 => i
+    (limit + 1) => repeat [token == (empty + i) => when [i => return]
+        i + 1 => i]
+    limit + 1 => return
+]
+
+quot :: n | d [
+    n < d => when [[0 | n] => return]
+    quot(n | d + d) => p
+    p[2] >= d => when [[p[1] * 2 + 1 | p[2] - d] => return]
+    [p[1] * 2 | p[2]] => return
+]
+
+bits :: n | count [
+    [] => list
+    count => repeat [quot(n | 2) => p
+        list + [p[2]] => list
+        p[1] => n]
+    list => return
+]
+
+board :: path [
+    fileexists(path) == 0 => when [[] => return]
+    lines(read(path)) => rows
+    size(rows) => n
+    n => when [rows[n] == empty => when [n - 1 => n]]
+    (n < 4) + (n > 6) => when [[] => return]
+    rows[1] != "ZCELLS1" => when [[] => return]
+    num(rows[2] | 4) => w
+    (w < 2) + (w > 4) => when [[] => return]
+    1 => ceiling
+    w => repeat [ceiling * 2 => ceiling]
+    [0] => cells
+    3 => row
+    (n - 2) => repeat [num(rows[row] | ceiling - 1) => v
+        v >= ceiling => when [[] => return]
+        cells + bits(v | w) => cells
+        row + 1 => row]
+    [w | n - 2 | cells] => return
+]
+
+edges :: w | h | wrap [
+    [] => result
+    0 => i
+    1 => y
+    h => repeat [
+        1 => x
+        w => repeat [i + 1 => i
+            0 => north
+            0 => west
+            y > 1 => when [i - w => north] ~ [wrap => when [i + (h - 1) * w => north]]
+            x > 1 => when [i - 1 => west] ~ [wrap => when [i + w - 1 => west]]
+            result + [[north | west]] => result
+            x + 1 => x]
+        y + 1 => y]
+    result => return
+]
+
+advance :: rule | before | map | sweep [
+    [0] => after
+    1 => i
+    map => each near [
+        near[1] => n
+        near[2] => w
+        before[n + 1] => top
+        before[w + 1] => left
+        sweep * (n < i) => when [after[n + 1] => top]
+        sweep * (w < i) => when [after[w + 1] => left]
+        1 + 4 * top + 2 * left + before[i + 1] => slot
+        after + [rule[slot]] => after
+        i + 1 => i]
+    after => return
+]
+
+rowText :: v | start | width [
+    empty => line
+    width => repeat [
+        v[start + 1] => when [line + "#" => line] ~ [line + "." => line]
+        start + 1 => start]
+    line => return
+]
+
+plot :: v | w | h [
+    [] => rows
+    1 => left
+    h => repeat [rows + [rowText(v | left | w)] => rows
+        left + w => left]
+    join(rows | "\n") => return
+]
+
+fromDisk :: path [
+    fileexists(path) == 0 => when [[] => return]
+    lines(read(path)) => linesIn
+    size(linesIn) => n
+    n => when [linesIn[n] == empty => when [n - 1 => n]]
+    [] => args
+    1 => i
+    n => repeat [args + [linesIn[i]] => args
+        i + 1 => i]
+    args => return
+]
+orders :: rule | b | map [
+    "Simultaneous:" => show
+    plot(advance(rule | b[3] | map | 0) | b[1] | b[2]) => show
+    "Row-major sweep:" => show
+    plot(advance(rule | b[3] | map | 1) | b[1] | b[2]) => show
+]
+
+influence :: rule | b | map | target [
+    map[target] => near
+    [near[1] | near[2] | target] => neighbours
+    [4 | 2 | 1] => weights
+    b[3] => v
+    1 + 4 * v[near[1] + 1] + 2 * v[near[2] + 1] + v[target + 1] => index
+    ("New cell: " + rule[index]) => show
+    1 => j
+    neighbours => each pos [
+        pos > 0 => when [
+            index + weights[j] => flip
+            v[pos + 1] => when [index - weights[j] => flip]
+            rule[flip] != rule[index] => when [
+                j < 3 => when [("Influential neighbour " + pos + " | old " + v[pos + 1]) => show] ~ [("Influential centre " + pos + " | old " + v[pos + 1]) => show]
+            ]
+        ]
+        j + 1 => j]
+]
+
+history :: rule | b | map | row | rounds | dest [
+    dest != empty => when [fileexists(dest) => when ["Choose a fresh ZCELLMAP1 name." => show
+        0 => return]]
+    "ZCELLMAP1\n" => raster
+    b[3] => v
+    0 => tick
+    ("Row " + row + " | columns 1.." + b[1] + " | time downward") => show
+    (rounds + 1) => repeat [
+        rowText(v | (row - 1) * b[1] + 1 | b[1]) => strip
+        ("t=" + tick + " " + strip) => show
+        raster + strip + "\n" => raster
+        tick < rounds => when [advance(rule | v | map | 0) => v]
+        tick + 1 => tick]
+    dest != empty => when [writefile(dest | raster) => wrote
+        wrote == size(raster) => when [("Saved raster: " + dest) => show]]
+]
+
+sensitive :: rule | b | map | target | rounds [
+    b[3] => a
+    [0] => c
+    1 => i
+    size(map) => repeat [
+        a[i + 1] => t
+        i == target => when [1 - t => t]
+        c + [t] => c
+        i + 1 => i]
+    0 => tick
+    (rounds + 1) => repeat [
+        empty => field
+        0 => distance
+        1 => i
+        b[2] => repeat [b[1] => repeat [
+            a[i + 1] != c[i + 1] => when [field + "X" => field
+                distance + 1 => distance] ~ [field + "." => field]
+            i + 1 => i]
+            field + " " => field]
+        ("t=" + tick + " | differences " + distance + " | " + field) => show
+        tick < rounds => when [advance(rule | a | map | 0) => a
+            advance(rule | c | map | 0) => c]
+        tick + 1 => tick]
+]
+
+lab :: args [
+    size(args) == 3 => when [args[1] == edges => when [
+        [args[1] | args[2] | closed | args[3]] => args]]
+    size(args) => argc
+    (argc >= 4) * (argc <= 7) => when [
+        args[1] => op
+        num(args[2] | 255) => code
+        args[3] == wrap => ring
+        (code <= 255) * (ring + (args[3] == closed)) => when [
+            board(args[4]) => b
+            size(b) == 0 => when ["Invalid ZCELLS1 board." => show
+                0 => return]
+            edges(b[1] | b[2] | ring) => map
+            bits(code | 8) => rule
+            (op == orders) * (argc == 4) => when [orders(rule | b | map) => return]
+            (op == edges) * (argc == 4) => when [
+                "Closed edges:" => show
+                plot(advance(rule | b[3] | edges(b[1] | b[2] | 0) | 0) | b[1] | b[2]) => show
+                "Wrapped edges:" => show
+                plot(advance(rule | b[3] | edges(b[1] | b[2] | 1) | 0) | b[1] | b[2]) => show
+                1 => return]
+            argc >= 5 => when [
+                num(args[5] | size(map)) => pos
+                (pos >= 1) * (pos <= size(map)) => when [
+                    (op == influence) * (argc == 5) => when [influence(rule | b | map | pos) => return]
+                    argc >= 6 => when [num(args[6] | 9) => rounds
+                        rounds <= 9 => when [
+                            (op == history) * (pos <= b[2]) => when [empty => dest
+                                argc == 7 => when [args[7] => dest]
+                                history(rule | b | map | pos | rounds | dest) => return]
+                            (op == sensitive) * (argc == 6) => when [sensitive(rule | b | map | pos | rounds) => return]
+                        ]
+                    ]
+                ]
+            ]
+        ]
+    ]
+    "Try orders, influence, edges, history or sensitive. Read cells.ztext." => show
+]
+host() => when [lab(arguments()) => done] ~ [lab(fromDisk(cells.in)) => done]

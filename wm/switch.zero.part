@@ -37,7 +37,8 @@
    ]
    ? @ready == 0 [ "Window memory is full. Close a window first." -> @message. ]
   ]
-  ? @operation == 2 [
+  ? (@operation == 2)*(:load64[@c3+248] != 0) [ "This window belongs to a working set. Use F3 or F4 to leave the pane." -> @message. ]
+  ? (@operation == 2)*(:load64[@c3+248] == 0) [
    ? :load64[@console + 2072] > 1 [
     0 -> @i.
     ?? (@i < @c1) * (@ready == 0) [
@@ -51,7 +52,12 @@
     ] ~ [ "No other window is available." -> @message. ]
    ] ~ [ "The last terminal must stay open." -> @message. ]
   ]
-  ? (@operation == 3) + (@operation == 4) [
+  ? ((@operation == 3)+(@operation == 4))*(:load64[@c3+248] != 0) [
+   :load64[@c3+248]-1 -> @j. @c4-@j -> @i.
+   ? @operation==3 [ @i+1 -> @i. ? @i==3 [ 0 -> @i. ] ] ~ [ ? @i==0 [ 3 -> @i. ] @i-1 -> @i. ]
+   @j+@i -> @c4. 1 -> @ready.
+  ]
+  ? ((@operation == 3)+(@operation == 4))*(:load64[@c3+248] == 0) [
    0 -> @i. 0 -> @valid.
    ?? (@i < @c1) * (@valid == 0) [
     ? @operation == 3 [
@@ -83,6 +89,20 @@
   ? @operation > 8 [ "Unknown window action." -> @message. ]
   ? @ready [
    @c0 + @c4 * 8192 -> @c5.
+   # Each group keeps its own mode; the ordinary desktop also keeps its mode.
+   ? :load64[@c3+248] [
+    !store64[@c0+(:load64[@c3+248]-1)*8192+48|:load64[@console+2080]].
+   ] ~ [ !store64[@console+2120|:load64[@console+2080]]. ]
+   ? :load64[@c5+248] [
+    !store64[@console+2080|:load64[@c0+(:load64[@c5+248]-1)*8192+48]].
+   ] ~ [ !store64[@console+2080|:load64[@console+2120]]. ]
+   ? :load64[@console+2128] [
+    :load64[@console+2128] -> @j. !store64[@console+2128|0].
+    ? (:load64[@c3+248]==@j)*(:load64[@c5+248]!=@j) [
+     0 -> @i. ?? @i<3 [ !store64[@c0+(@j-1+@i)*8192|0]. @i+1 -> @i. ]
+     !store64[@console+2072|:load64[@console+2072]-3].
+    ]
+   ]
    !store64[@console + 2064| @c4]. !store64[@console + 2112| @c5].
    @c5 + 256 -> @line.
    :load64[@c5 + 32] -> @line_length.

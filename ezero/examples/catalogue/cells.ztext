@@ -1,0 +1,71 @@
+ZTEXT0010000184c0be41b8f0000000
+Cell laboratory
+
+The cells and cell-cases applications run the same two-state cellular automaton. One generation uses three inputs for each site: north, west and centre, in that order. The rule number is 0..255. Its least significant bit gives the outcome for 000; the next bit is for 001, continuing through 111. For example, rule 204 copies the west neighbour. Rule 170 keeps the centre unchanged. Rule 0 clears the board.
+
+Closed boundaries treat sites beyond the board as off. Wrapped boundaries use the opposite edge. Simultaneous updates read only the old generation. A row-major sweep visits cells left to right, top to bottom and can read a value written earlier in that sweep. Site 1 is at the top left, followed by site 2 one column to the right. Time 0 denotes the input before an update.
+
+The commands below run from the top directory of a native kit. On Windows, append .exe to each program name.
+
+  ./apps/cells orders 204 closed examples/catalogue/corner.zcells
+  ./apps/cells influence 204 wrap examples/catalogue/corner.zcells 2
+  ./apps/cells edges 204 examples/catalogue/corner.zcells
+  ./apps/cells history 204 wrap examples/catalogue/corner.zcells 1 5 evolution
+  ./apps/cells sensitive 204 closed examples/catalogue/corner.zcells 1 4
+
+orders shows the next generation computed both ways on one board and rule. influence lists any north/west neighbours whose individual flip changes the next state of the selected site while its other inputs remain fixed. It identifies the centre separately if it is influential. An off neighbour can be influential and an on neighbour can be irrelevant. A fixed outside value has no site number. edges runs one synchronous generation from the same starting board with both boundaries.
+
+history plots one chosen row across consecutive generations. The horizontal axis is the cell position and each next printed line advances time by one. An optional unused name saves the same graphical data as ZCELLMAP1. The input widths and heights are each 2..4. A history or sensitivity experiment accepts 0..9 updates. sensitive flips precisely the numbered site in a second copy and displays the number and positions of all cells that now differ after each simultaneous update.
+
+To convert the saved history into an ordinary Zero raster and inspect it, run
+
+  ./zero-picture cellmap evolution result.zpix 8
+  ./zero-picture corners result.zpix
+
+The result is byte-for-byte the kit's examples/catalogue/space-time.zpix. It has 32 columns and 48 rows of RGB pixels. The optional scale is 1..8, default 1. The codec replicates each source pixel into a square. Dark blue (#13202d) means off and pale cyan (#78e3ce) means on. Transferring the result to an ext4 volume allows the guest picture viewer to open it.
+
+Four-site experiments
+
+  ./apps/cell-cases period 204 wrap 2
+  ./apps/cell-cases recover 204 wrap 3 1 2
+  ./apps/cell-cases table 204 transition-sheet
+  ./apps/cell-cases converge 0 wrap 1 2 2 two-paths
+  ./apps/cell-cases replay two-paths
+  ./apps/cell-cases deliver 204 closed 1 1 2 2
+
+These experiments use the complete 2 by 2 field. Its source states 0..15 are sums of site weights 1 and 2 across the top row, 4 and 8 across the bottom. For example, 9 means top-left and bottom-right are on. An output such as #./.# uses a slash between rows.
+
+period RULE EDGE LENGTH tests each nonuniform state (1..14) in ascending order for a cycle of the requested exact length 1..4. The first match includes its complete cycle. A short orbit traversed twice is still the short orbit. recover RULE EDGE SLOT BEFORE AFTER considers the specified rule slot missing, tries both possible values and compares every site of the predicted next snapshot. It reports a unique answer, both possibilities, or an inconsistency. Slot numbers run from 1 (000) to 8 (111).
+
+table RULE NEWFILE saves a pocket sheet with all eight input triples and outcomes for hand modelling. converge RULE EDGE LEFT RIGHT STEPS NEWFILE saves two distinct initial states and their complete trajectories only if they reach the same state after 1..6 updates. Existing files are preserved. replay FILE checks both trajectories using their stored rule and boundary and prints each pair only after verifying their shared final state.
+
+deliver RULE EDGE BUDGET START TARGET TURNS is a small game. Select a nonempty initial pattern with at most BUDGET chips (1..3). TARGET (1..4) must start empty. The rule must keep an empty board empty. Watch the pattern move and try to reach the target within the turn limit (1..6). The example moves one chip from site 1 to site 2 in a single turn. Change the destination or start pattern to try a different route.
+
+On Zero OS
+
+Place the two Ezero sources, corner.zcells and space-time.zpix on the ext4 source volume. With the files on B and A writable, use one argument per line in cells.in or cases.in.
+
+  GO A:|
+  ezero save(cells.in | "history\n204\nwrap\nB:|corner.zcells\n1\n5\nevolution") => show
+  run B:|cells.ezero
+  read evolution
+  open B:|space-time.zpix
+
+Escape returns from the image viewer. To send a pocket rule sheet to the guest LPT1 port, use
+
+  ezero save(cases.in | "table\n204\nchart") => show
+  run B:|cell-cases.ezero
+  print chart
+
+Run a delivery challenge with
+
+  ezero save(cases.in | "deliver\n204\nclosed\n1\n1\n2\n2") => show
+  run B:|cell-cases.ezero
+
+File formats
+
+ZCELLS1: the first line contains the signature, the second is the width and each remaining line is a decimal row mask from 0 up to 2^width - 1. There are 2..4 equal-width rows. In each row the lowest bit represents the leftmost site. The supplied width-4 corner pattern has rows 9, 2 and 0.
+
+ZCELLMAP1: the signature occupies the first line. The following equal-length rows use one dot per off pixel and one # per on pixel, in display order. Every line ends in LF. The picture encoder supports 1..96 columns and 1..64 rows.
+
+ZCELLPAIRS1: the signature is followed by the decimal rule, a boundary flag (0 closed or 1 wrapped), the update count, then the entire first trajectory and the entire second trajectory. Each state occupies one decimal line. Lists include the initial state and the common final state. The reader checks all transitions, distinct starts and matching ends.

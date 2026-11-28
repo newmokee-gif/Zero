@@ -1,0 +1,83 @@
+# Foreground working-set storage. W = network scratch + 216000.
+# 870 -> 871: snapshot op at W (1 read, 2 create), length +8, A:|NAME
+# at +16, content at +64 (240 bytes), result +304. Creation is exclusive.
+# 872 -> 873: source path at +90, length +312, result +320, data +704
+# (400 bytes). This read does not change the snapshot name, data or result.
+? @boot_information*((@current == 870)+(@current == 872)) [
+ @current+1 -> @state. 0 -> @message. :load64[@console+2400] -> @c5.
+ ? @c5 == 0 [
+  9 -> @state. "Window set memory unavailable.\r\n" -> @message.
+ ] ~ [
+  @c5+216000 -> @c5.
+  @c5+16 -> @name. @c5+64 -> @text. 240 -> @text_length.
+  @c5+304 -> @wanted. :load64[@c5] -> @operation.
+  (@operation == 1)+(@operation == 2) -> @valid.
+  ? @current == 872 [
+   @c5+90 -> @name. @c5+704 -> @text. 400 -> @text_length.
+   @c5+320 -> @wanted. !store64[@c5+312|0]. 1 -> @operation. 1 -> @valid.
+  ]
+  !store64[@wanted|7].
+  :load8[@name] -> @i.
+  ? (@i < 65)+(@i > 90)+(:load8[@name+1] != 58)+(:load8[@name+2] != 124)+((@current == 870)*(@i != 65)) [ 0 -> @valid. ]
+  @i-65 -> @slot.
+  # Reject an unterminated name before the service scans beyond this field.
+  0 -> @i. ?? (@i < 32)*(:load8[@name+3+@i] != 0) [ @i+1 -> @i. ]
+  ? (@i == 0)+(@i >= 32) [ 0 -> @valid. ]
+  ? @current == 870 [
+   ? @operation == 2 [
+    :load64[@c5+8] -> @text_length.
+    ? (@text_length == 0)+(@text_length > 240) [ 0 -> @valid. !store64[@wanted|8]. ]
+   ] ~ [ !store64[@c5+8|0]. ]
+  ]
+  ? @valid [
+   ? @slot >= :load64[@memory+24704] [ 0 -> @valid. !store64[@wanted|9]. ] ~ [
+    @memory+24832+@slot*24 -> @pointer. :load8[@pointer+17] -> @temporary.
+    ? ((@temporary != 4)*(@temporary != 1))+((@current == 870)*(@temporary != 4)) [ 0 -> @valid. !store64[@wanted|9]. ]
+    # The mounted ZeroFS lives on the whole first physical drive. The ordinary
+    # service checks the name, text bytes, writable flag and free record.
+    ? @temporary == 4 [
+     ? (@fs_ready == 0)+(:load64[@pointer] != 0)+(:load8[@pointer+16] != 0)+(:load64[@pointer+8] != :load64[@memory+25472]) [
+      0 -> @valid. !store64[@wanted|9].
+     ]
+     ? (@operation == 2)*(:load64[@work+8] == -1) [ 0 -> @valid. !store64[@wanted|9]. ]
+    ]
+   ]
+  ]
+  :load64[@boot_information+144] -> @c1.
+  ? @valid*((@c1 == 0)+(:load64[@boot_information+152] != 8388608)) [ 0 -> @valid. !store64[@wanted|9]. ]
+  ? @valid [
+   @c1+256 -> @c2. 0 -> @i. ?? @i < 512 [ !store64[@c2+@i|0]. @i+8 -> @i. ]
+   !store64[@c2|0x313053464f52455a]. !store64[@c2+8|1].
+   !store64[@c2+16|@c2+256]. !store64[@c2+24|@c2+352].
+   !store64[@c2+32|1]. !store64[@c2+40|@name]. !store64[@c2+48|@text]. !store64[@c2+56|@text_length].
+   ? @operation == 2 [ !store64[@c2+32|3]. !store64[@c2+200|0x315445534d57]. ]
+   !store64[@c2+64|-1]. !store64[@c2+80|1].
+   !store64[@c2+120|@fs_ready]. !store64[@c2+128|@active_bank]. !store64[@console+2496|@c2].
+   :fork[@c2+256|@c1+1703936|81920] -> @ready.
+   ? @ready == 1 [
+    0 -> @boot_information. 700 -> @state. 0 -> @operation. 0 -> @message. 0 -> @valid.
+   ] ~ [
+    !switch[@c2+352|@c2+256].
+    :load64[@console+2496] -> @c2.
+    :load64[@c2+120] -> @fs_ready. :load64[@c2+128] -> @active_bank.
+    3 -> @status.
+    ? :load64[@c2+80] == 2 [
+     :load64[@c2+72] -> @status.
+     ? @status == 0 [
+      :load64[@c2+64] -> @j.
+      ? (@j > @text_length)+((@operation == 2)*(@j != @text_length)) [ 3 -> @status. ]
+      ~ [ ? @current == 872 [ !store64[@c5+312|@j]. ] ~ [ !store64[@c5+8|@j]. ] ]
+     ]
+    ]
+    !store64[@wanted|@status]. !store64[@c2+200|0].
+   ]
+  ]
+ ]
+]
+# At state 70 the original create-new operation has already secured a fresh
+# record. Reuse the same 4 KiB pre-publication readback as write replace.
+# The public service retrieves its original operation from its descriptor.
+? (@boot_information == 0)*(@current == 70)*(@operation == 6) [
+ :load64[@console+2496] -> @c5.
+ ? (:load64[@c5+32] == 3)*(:load64[@c5+200] == 0x315445534d57) [ 46 -> @operation. ]
+]

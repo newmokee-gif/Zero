@@ -1,0 +1,237 @@
+# Four-cell workbench shares the displayed numbering and the north-west-centre rule.
+num :: token | limit [
+    0 => i
+    (limit + 1) => repeat [token == (empty + i) => when [i => return]
+        i + 1 => i]
+    limit + 1 => return
+]
+
+quot :: n | d [
+    n < d => when [[0 | n] => return]
+    quot(n | d + d) => p
+    p[2] >= d => when [[p[1] * 2 + 1 | p[2] - d] => return]
+    [p[1] * 2 | p[2]] => return
+]
+
+bits :: n | count [
+    [] => list
+    count => repeat [quot(n | 2) => p
+        list + [p[2]] => list
+        p[1] => n]
+    list => return
+]
+
+edges :: w | h | wrap [
+    [] => result
+    0 => i
+    1 => y
+    h => repeat [
+        1 => x
+        w => repeat [i + 1 => i
+            0 => north
+            0 => west
+            y > 1 => when [i - w => north] ~ [wrap => when [i + (h - 1) * w => north]]
+            x > 1 => when [i - 1 => west] ~ [wrap => when [i + w - 1 => west]]
+            result + [[north | west]] => result
+            x + 1 => x]
+        y + 1 => y]
+    result => return
+]
+
+rowText :: v | start | width [
+    empty => line
+    width => repeat [
+        v[start + 1] => when [line + "#" => line] ~ [line + "." => line]
+        start + 1 => start]
+    line => return
+]
+
+fromDisk :: path [
+    fileexists(path) == 0 => when [[] => return]
+    lines(read(path)) => linesIn
+    size(linesIn) => n
+    n => when [linesIn[n] == empty => when [n - 1 => n]]
+    [] => args
+    1 => i
+    n => repeat [args + [linesIn[i]] => args
+        i + 1 => i]
+    args => return
+]
+# Exhaustive experiments on four sites, numbered 1 2 / 3 4.
+# A state is the sum of 1, 2, 4 and 8 for the occupied sites.
+nibble :: mask [
+    bits(mask | 4) => b
+    [0] + b => return
+]
+
+transition :: rule | cells | map | gap | trial [
+    0 => mask
+    1 => place
+    1 => i
+    map => each pair [
+        1 + 4 * cells[pair[1] + 1] + 2 * cells[pair[2] + 1] + cells[i + 1] => slot
+        rule[slot] => outcome
+        gap == slot => when [trial => outcome]
+        mask + place * outcome => mask
+        place * 2 => place
+        i + 1 => i]
+    mask => return
+]
+
+machine :: rule | map [
+    [] => table
+    0 => state
+    16 => repeat [table + [transition(rule | nibble(state) | map | 0 | 0)] => table
+        state + 1 => state]
+    table => return
+]
+
+ribbon :: state [
+    nibble(state) => b
+    (rowText(b | 1 | 2) + "/" + rowText(b | 3 | 2)) => return
+]
+
+period :: table | length [
+    1 => orig
+    14 => repeat [
+        orig => current
+        [] => sequence
+        0 => first
+        1 => t
+        length => repeat [
+            sequence + [empty + current] => sequence
+            table[current + 1] => current
+            (current == orig) * (first == 0) => when [t => first]
+            t + 1 => t]
+        first == length => when [("Exact period " + first + " | " + join(sequence | " -> ") + " -> " + current) => show
+            sequence => each item [ribbon(num(item | 15)) => show]
+            1 => return]
+        orig + 1 => orig]
+    ("No nonuniform 2 x 2 figure has exact period " + length + ".") => show
+]
+
+recover :: rule | map | gap | before | after [
+    [] => options
+    0 => trial
+    2 => repeat [transition(rule | nibble(before) | map | gap | trial) == after => when [options + [empty + trial] => options]
+        trial + 1 => trial]
+    size(options) => when [("Possible outcomes for slot " + gap + ": " + join(options | ", ")) => show] ~ [
+        "The other rule outcomes contradict these snapshots." => show]
+]
+
+traces :: table | left | right | options | dest [
+    options[3] => steps
+    (left == right) + (size(dest) == 0) => when ["Choose two distinct starting states and a new filename." => show
+        0 => return]
+    fileexists(dest) => when ["Choose a fresh history name." => show
+        0 => return]
+    [empty + left] => l
+    [empty + right] => r
+    steps => repeat [table[left + 1] => left
+        table[right + 1] => right
+        l + [empty + left] => l
+        r + [empty + right] => r]
+    left != right => when ["The histories have different final states; nothing was saved." => show
+        0 => return]
+    "ZCELLPAIRS1\n" + options[1] + "\n" + options[2] + "\n" + steps + "\n" + join(l | "\n") + "\n" + join(r | "\n") + "\n" => data
+    writefile(dest | data) => wrote
+    wrote == size(data) => when [("Saved two histories | common final " + left) => show]
+]
+
+game :: rule | table | budget | state | target | steps [
+    rule[1] => when ["Use a delivery rule whose empty field stays empty." => show
+        0 => return]
+    nibble(state) => b
+    0 => count
+    b => each value [count + value => count]
+    (count == 0) + (count > budget) => when ["Place 1 or more tokens within the budget." => show
+        0 => return]
+    b[target + 1] => when ["The target must start empty." => show
+        0 => return]
+    0 => t
+    (steps + 1) => repeat [
+        ("t=" + t + " " + ribbon(state)) => show
+        nibble(state)[target + 1] => when [("Delivered at t=" + t + " to site " + target) => show
+            1 => return]
+        table[state + 1] => state
+        t + 1 => t]
+    "Not delivered within the turn limit." => show
+]
+
+chart :: rule | dest [
+    (dest == empty) + fileexists(dest) => when ["Choose a new table filename." => show
+        0 => return]
+    "ZERO CELL POCKET TABLE\nSlot | North West Centre -> Next\n" => text
+    0 => k
+    8 => repeat [bits(k | 3) => flags
+        text + (k + 1) + " | " + flags[3] + " " + flags[2] + " " + flags[1] + " -> " + rule[k + 1] + "\n" => text
+        k + 1 => k]
+    writefile(dest | text) => wrote
+    wrote == size(text) => when [("Saved eight transitions: " + dest) => show]
+]
+
+replay :: path [
+    fromDisk(path) => data
+    size(data) >= 8 => when [
+        data[1] == "ZCELLPAIRS1" => when [
+            num(data[2] | 255) => code
+            num(data[3] | 1) => ring
+            num(data[4] | 6) => rounds
+            (code <= 255) * (ring <= 1) * (rounds >= 1) * (rounds <= 6) * (size(data) == 6 + 2 * rounds) => when [
+                machine(bits(code | 8) | edges(2 | 2 | ring)) => table
+                0 => i
+                1 => valid
+                [] => rows
+                0 => left
+                0 => right
+                (rounds + 1) => repeat [
+                    num(data[5 + i] | 15) => l
+                    num(data[6 + rounds + i] | 15) => r
+                    (l > 15) + (r > 15) => when [0 => valid] ~ [
+                        i == 0 => when [l == r => when [0 => valid]] ~ [
+                            (table[left + 1] != l) + (table[right + 1] != r) => when [0 => valid]]
+                        l => left
+                        r => right
+                        rows + [("t=" + i + " | " + l + " | " + r)] => rows]
+                    i + 1 => i]
+                valid * (left == right) => when [join(rows | "\n") => show
+                    ("Verified common state " + left) => show
+                    1 => return]
+            ]
+        ]
+    ]
+    "Invalid or inconsistent pair of histories." => show
+]
+
+cases :: a [
+    size(a) == 2 => when [a[1] == "replay" => when [replay(a[2]) => return]]
+    size(a) => n
+    n >= 3 => when [
+        a[1] => op
+        num(a[2] | 255) => code
+        code <= 255 => when [bits(code | 8) => rule
+            (op == table) * (n == 3) => when [chart(rule | a[3]) => return]
+            a[3] == wrap => ring
+            (ring + (a[3] == closed)) * (n >= 4) => when [
+                edges(2 | 2 | ring) => map
+                num(a[4] | 15) => x
+                x <= 15 => when [
+                    (op == period) * (n == 4) * (x >= 1) * (x <= 4) => when [period(machine(rule | map) | x) => return]
+                    n >= 6 => when [
+                        num(a[5] | 15) => y
+                        num(a[6] | 15) => z
+                        (y <= 15) * (z <= 15) => when [
+                            (op == recover) * (n == 6) * (x >= 1) * (x <= 8) => when [recover(rule | map | x | y | z) => return]
+                            (op == converge) * (n == 7) * (z >= 1) * (z <= 6) => when [traces(machine(rule | map) | x | y | [code | ring | z] | a[7]) => return]
+                            (op == deliver) * (n == 7) * (x >= 1) * (x <= 3) * (z >= 1) * (z <= 4) => when [
+                                num(a[7] | 6) => steps
+                                (steps >= 1) * (steps <= 6) => when [game(rule | machine(rule | map) | x | y | z | steps) => return]]
+                        ]
+                    ]
+                ]
+            ]
+        ]
+    ]
+    "Try period, recover, table, converge, replay or deliver. Read cells.ztext." => show
+]
+host() => when [cases(arguments()) => done] ~ [cases(fromDisk(cases.in)) => done]

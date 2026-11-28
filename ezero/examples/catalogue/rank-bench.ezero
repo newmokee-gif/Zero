@@ -1,0 +1,209 @@
+# Values use an internal offset of 50. Quartiles use twice that scale.
+value :: x [
+  x < 50 => when [("-" + (50 - x)) => return]
+  (empty + (x - 50)) => return
+]
+number :: token [
+  10 => x
+  81 => repeat [token == value(x) => when [x => return]
+    x + 1 => x]
+  200 => return
+]
+input :: name | cap [
+  sequence(name) => file
+  take(file | cap) => rows
+  close(file) => closed
+  rows => return
+]
+invalid :: s | limit [
+  ((size(s) == 0) + (size(s) > limit)) => return
+]
+insert :: sorted | row [
+  [] => below
+  [] => above
+  row[3] * 16 + row[1] => key
+  sorted => each other [key < other[3] * 16 + other[1] => when [
+    above + [other] => above] ~ [below + [other] => below]]
+  below + [row] + above => return
+]
+dataset :: name [
+  input(name | 51) => raw
+  size(raw) => n
+  n < 10 => when [[] => return]
+  (n > 50) + (raw[1] != "ZRANK1") + invalid(raw[2] | 24) => when [[] => return]
+  [] => rows
+  [] => sorted
+  3 => i
+  12 => repeat [i <= n => when [
+    i + 3 > n => when [[] => return]
+    raw[i] => label
+    number(raw[i + 1]) => x
+    number(raw[i + 2]) => r
+    raw[i + 3] => note
+    (x == 200) + (r < 50) + (r > 60) + invalid(note | 48) + invalid(label | 16) => when [[] => return]
+    rows => each old [old[2] == label => when [[] => return]]
+    [size(rows) + 1 | label | x | r - 50 | note] => item
+    rows + [item] => rows
+    insert(sorted | item) => sorted
+    i + 4 => i
+  ]]
+  [raw[2] | rows | sorted] => return
+]
+mid :: lo | hi [
+  hi <= lo + 1 => when [[lo | hi] => return]
+  mid(lo + 1 | hi - 1) => return
+]
+half :: x [
+  empty => sign
+  x < 100 => when ["-" => sign
+    100 - x => x] ~ [x - 100 => x]
+  mid(0 | x) => p
+  p[1] == p[2] => when [(sign + p[1]) => return]
+  (sign + p[1] + ".5") => return
+]
+quarters :: n | incl [
+  mid(1 | n) => m
+  (m[1] == m[2]) * (incl == 0) => trim
+  [mid(1 | m[1] - trim) | m | mid(m[2] + trim | n)] => return
+]
+stat :: sorted | pair [
+  sorted[pair[1]][3] + sorted[pair[2]][3] => return
+]
+centres :: sorted | p [
+  ("#" + sorted[p[1]][1] + "/#" + sorted[p[2]][1]) => return
+]
+# A half-sample rule gives the positions on the actual ordered cards.
+# Counts of lower, equal, definitely lower and possibly lower observations.
+group :: rows | row [
+  0 => lo
+  [] => equal
+  row[3] => x
+  1 => first
+  1 => last
+  rows => each s [
+    lo + (s[3] < x) => lo
+    s[3] == x => when [equal + [s[2]] => equal]
+    s[1] != row[1] => when [
+      first + (s[3] + s[4] < x - row[4]) => first
+      last + (s[3] - s[4] < x + row[4]) => last]
+  ]
+  [lo | equal | first | last] => return
+]
+portray :: d | label [
+  size(d) == 0 => when ["Invalid second ZRANK1 table." => show
+    0 => return]
+  d[2] => each r [r[2] == label => when [
+    group(d[2] | r) => g
+    (d[1] + " | " + label + " rank " + (1 + g[1]) + "/" + size(d[2]) + " | equals " + join(g[2] | ", ")) => show
+    1 => return]]
+  (d[1] + " | " + label + " missing") => show
+]
+moved :: row | x [
+  [row[1] | row[2] | x | row[4] | row[5]] => return
+]
+emit :: dst | text [
+  size(text) > 400 => when ["Edition exceeds 400 characters." => show
+    0 => return]
+  writefile(dst | text) => bytes
+  ("Saved " + dst) => show
+]
+walk :: fixed | p | row | x [
+  row[3] => v
+  empty => mark
+  81 => repeat [
+    insert(fixed | moved(row | v)) => a
+    centres(a | p) => now
+    (v == row[3]) + (v == x) => when [
+      ("Value " + value(v) + " | central " + now + " | median " + half(stat(a | p)) + " | range " + (a[size(a)][3] - a[1][3])) => show
+    ] ~ [now != mark => when [("At " + value(v) + " | central " + now) => show]]
+    v == x => when [1 => return]
+    now => mark
+    v < x => when [v + 1 => v] ~ [v - 1 => v]]
+]
+change :: data | id | dest | x [
+  data[2] => rows
+  [] => fixed
+  ["ZRANK1" | data[1]] => out
+  rows => each r [
+    r[1] == id => when [moved(r | x) => r] ~ [insert(fixed | r) => fixed]
+    out + [r[2] | value(r[3]) | empty + r[4] | r[5]] => out]
+  walk(fixed | mid(1 | size(rows)) | rows[id] | x) => seen
+  dest != empty => when [emit(dest | join(out | "\n")) => saved]
+]
+tag :: r [
+  ("#" + r[1] + " " + r[2]) => return
+]
+report :: cmd | sorted [
+  size(sorted) => n
+  quarters(n | 0) => q
+  stat(sorted | q[1]) => lower
+  stat(sorted | q[3]) - lower => spread
+  cmd == "quartiles" => rule
+  1 + rule => repeat [
+    quarters(n | rule) => which
+    cmd == "quartiles" => when [
+      (["Exclude" | "Include"][rule + 1] + " Q1=" + half(stat(sorted | which[1])) + " Q2=" + half(stat(sorted | which[2])) + " Q3=" + half(stat(sorted | which[3]))) => show]
+    1 => pos
+    sorted => each r [
+      group(sorted | r) => g
+      empty => marks
+      cmd == "quartiles" => when [1 => k
+        which => each p [(p[1] <= pos) * (pos <= p[2]) => when [marks + " Q" + k => marks]
+          k + 1 => k]]
+      ((cmd == "table") + (cmd == "quartiles")) => when [(empty + pos + " | " + tag(r) + " " + value(r[3]) + marks) => show]
+      cmd == "ties" => when [(pos == g[1] + 1) * (size(g[2]) > 1) => when [("Rank " + pos + " | " + join(g[2] | ", ")) => show]]
+      cmd == "bounds" => when [(r[2] + " | " + value(r[3] - r[4]) + ".." + value(r[3] + r[4]) + " | rank " + g[3] + ".." + g[4]) => show]
+      cmd == "outliers" => when [
+        (r[3] - sorted[1][3]) => repeat [marks + "." => marks]
+        (4 * r[3] + 3 * spread < 2 * lower) + (4 * r[3] > 2 * lower + 5 * spread) => when [
+          marks + "! | " + r[5] => marks] ~ [marks + "*" => marks]
+        (tag(r) + " | " + marks) => show]
+      pos + 1 => pos]
+    0 => rule]
+]
+lab :: args [
+  size(args) => n
+  n < 2 => when ["Use table, quartiles, ties, place, move, edit, profile, bounds, outliers or strips." => show
+    0 => return]
+  args[1] => cmd
+  dataset(args[2]) => data
+  size(data) == 0 => when ["Invalid ZRANK1 table." => show
+    0 => return]
+  data[2] => rows
+  size(rows) => count
+  n == 2 => when [
+    ((cmd == "table") + (cmd == "quartiles") + (cmd == "bounds") + (cmd == "ties") + (cmd == "outliers")) => when [
+      report(cmd | data[3]) => return]
+    "Unknown report." => show
+    0 => return]
+    (cmd == "strips") * (n == 3) => when [
+      mid(1 | count) => p
+      p[1] == p[2] => when ["Use an even number of cards for a central pair." => show
+        0 => return]
+      [data[1] + " | Cut and sort each strip; circle the middle pair."] => out
+      rows => each r [out + ["[ " + tag(r) + " | " + value(r[3]) + " ]"] => out]
+      emit(args[3] | join(out | "\n")) => return]
+    number(args[3]) => num
+    (cmd == "place") * (n == 3) * (num < 200) => when [
+      group(rows | [0 | empty | num | 0]) => g
+      g[1] + 1 => rank
+      ("New result | rank " + rank + " | shared positions " + rank + ".." + (rank + size(g[2]))) => show
+      0 => return]
+    empty => dst
+    (cmd == "edit") * (n == 5) => when [args[3] => dst
+      number(args[4]) => num]
+    (num > 50) * (num <= 50 + count) => when [
+      num - 50 => id
+      (cmd == "profile") * ((n == 3) + (n == 4)) => when [
+        rows[id][2] => label
+        portray(data | label) => found
+        n == 4 => when [portray(dataset(args[4]) | label) => found]
+        1 => return]
+      ((cmd == "move") * (n == 4)) + ((cmd == "edit") * (n == 5)) => when [
+        number(args[n]) => x
+        x < 200 => when [change(data | id | dst | x) => return]]
+    ]
+  "Invalid command or numeric argument." => show
+]
+host() => when [arguments() => commands] ~ [input(rank.in | 8) => commands]
+lab(commands) => done
