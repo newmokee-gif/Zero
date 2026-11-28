@@ -1,0 +1,56 @@
+# A finite planning horizon starts on a Monday. The first week has seven possible starts.
+value :: text | limit [
+    1 => n
+    limit => repeat [
+        (empty + n) == text => when [ n => return ]
+        n + 1 => n
+    ]
+    0 => return
+]
+
+plan :: args [
+    size(args) != 4 => when [
+        "Usage: club-start DAYS FIRST_DAY INTERVAL_A INTERVAL_B" => show
+        0 => return ]
+    value(args[1] | 366) => horizon
+    value(args[2] | 7) => first
+    value(args[3] | 28) => a
+    value(args[4] | 28) => b
+    (horizon < 7) + (first == 0) + (a == 0) + (b == 0) => when [
+        "Use 7..366 days, a first weekday 1..7, and intervals 1..28 days." => show
+        0 => return ]
+    ["Monday" | "Tuesday" | "Wednesday" | "Thursday" | "Friday" | "Saturday" | "Sunday"] => names
+    horizon + 1 => best
+    1 => winner
+    1 => start
+    7 => repeat [
+        first => nextA
+        start => nextB
+        0 => hits
+        # Advance both ordered schedules monotonically. A meeting is counted once.
+        horizon => repeat [
+            (nextA <= horizon) * (nextB <= horizon) => when [
+                nextA == nextB => when [ hits + 1 => hits
+                    nextA + a => nextA
+                    nextB + b => nextB ] ~ [
+                    nextA < nextB => when [ nextA + a => nextA ] ~ [ nextB + b => nextB ]
+                ]
+            ]
+        ]
+        ("Day " + start + " " + names[start] + " | conflicts " + hits) => show
+        hits < best => when [ hits => best
+            start => winner ]
+        start + 1 => start
+    ]
+    ("Earliest best: " + names[winner] + " | day " + winner + " | conflicts " + best) => show
+]
+
+host() => when [ plan(arguments()) => done ] ~ [
+    fileexists(club.in) => when [
+        lines(read(club.in)) => data
+        size(data) == 5 => when [
+            data[5] == empty => when [ [data[1] | data[2] | data[3] | data[4]] => data ]
+        ]
+        plan(data) => done
+    ] ~ [ "Put one club-start argument per line in club.in." => show ]
+]

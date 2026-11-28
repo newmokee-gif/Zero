@@ -1,0 +1,362 @@
+# Calculate the native byte layout of a named record for a selected Zero UEFI
+# interface. A control is a separate list of driver offsets in any field order.
+:reserve[128] => @docs. :reserve[65536] => @fields. :reserve[48] => @tokens.
+:reserve[40] => @powers. :reserve[4096] => @verifyBuffer. :reserve[82176] => @ctx. :reserve[64] => @bus.
+0 => @mode. 0 => @parts. 0 => @pointer. 0 => @target. 0 => @source.
+0 => @doc. 0 => @side. 0 => @buffer. 0 => @payload. 0 => @size. 0 => @length.
+0 => @byte. 0 => @extra. 0 => @next. 0 => @field. 0 => @value. 0 => @n.
+0 => @hash. 0 => @declaredHash. 0 => @i. 0 => @j. 0 => @k. 0 => @last.
+0 => @status. 0 => @error. 0 => @message. -1 => @handle. 0 => @worker.
+0 => @pos. 0 => @end. 0 => @line. 0 => @tokensUsed. 0 => @stage. 0 => @where.
+0 => @name. 0 => @op. 0 => @arg. 0 => @a. 0 => @b. 0 => @ok. 0 => @digit.
+0 => @rows. 0 => @table. 0 => @entry. 0 => @index. 0 => @kind. 0 => @count.
+0 => @element. 0 => @offset. 0 => @bytes. 0 => @align. 0 => @found. 0 => @mismatches.
+# Ten powers of ten keep decimal output independent of host division.
+!store32[@powers+0|1000000000]. !store32[@powers+4|100000000]. !store32[@powers+8|10000000].
+!store32[@powers+12|1000000]. !store32[@powers+16|100000]. !store32[@powers+20|10000].
+!store32[@powers+24|1000]. !store32[@powers+28|100]. !store32[@powers+32|10].
+!store32[@powers+36|1].
+# The utility worker compares text (1), validates identifiers (2), parses u32
+# decimals (3), writes text (4) or formats an unsigned number (5).
+:fork[@ctx+128|@ctx+256|81920] -> @worker.
+? @worker == 1 [ ?? 1 [
+ :load64[@bus] -> @op. :load64[@bus+8] -> @a. :load64[@bus+16] -> @b.
+ 1 -> @ok. 0 -> @value. 0 -> @i.
+ ? @op == 1 [
+  ?? :load8[@a+@i]*(:load8[@a+@i] == :load8[@b+@i]) [ @i+1 -> @i. ]
+  :load8[@a+@i] == :load8[@b+@i] -> @ok.
+ ]
+ ? @op == 2 [
+  ?? :load8[@a+@i]*@ok [
+   :load8[@a+@i] -> @byte.
+   ((@byte >= 65)*(@byte <= 90))+((@byte >= 97)*(@byte <= 122))+(@byte == 95)+((@i != 0)*(@byte >= 48)*(@byte <= 57)) -> @ok.
+   @i+1 -> @i. ? @i > 63 [ 0 -> @ok. ]
+  ] ? @i == 0 [ 0 -> @ok. ]
+ ]
+ ? @op == 3 [
+  ?? :load8[@a+@i]*@ok [
+   :load8[@a+@i] -> @byte.
+   ? (@byte < 48)+(@byte > 57) [ 0 -> @ok. ] ~ [
+    @value*10+@byte-48 -> @value. ? @value > 4294967295 [ 0 -> @ok. ]
+   ] @i+1 -> @i.
+  ] ? @i == 0 [ 0 -> @ok. ]
+ ]
+ ? @op == 4 [ ?? :load8[@a+@i] [ !put[:load8[@a+@i]]. @i+1 -> @i. ] ]
+ ? @op == 5 [
+  0 -> @i. 0 -> @ok. @a -> @value.
+  ?? @i < 10 [
+   :load32[@powers+@i*4] -> @n. 0 -> @digit. ?? @value >= @n [ @value-@n -> @value. @digit+1 -> @digit. ]
+   ? @digit+@ok+(@n == 1) [ !put[48+@digit]. 1 -> @ok. ]
+   @i+1 -> @i.
+  ]
+ ]
+ !store64[@bus+24|@ok]. !store64[@bus+32|@value]. !switch[@ctx+128|@ctx].
+] ]
+"Usage: zero-record-layout show uefi-x64|uefi-ia32 SCHEMA.ztext\n       zero-record-layout check uefi-x64|uefi-ia32 SCHEMA.ztext CONTROL.ztext\n" -> @message.
+? (:argcount[] != 3)*(:argcount[] != 4) [ 64 -> @error. ]
+? @error == 0 [
+ :argument[1] -> @arg. !store64[@bus|1]. !store64[@bus+8|@arg]. !store64[@bus+16|"show"]. !switch[@ctx|@ctx+128].
+ :load64[@bus+24] -> @ok. ? @ok [ 1 -> @mode. 1 -> @parts. ]
+ !store64[@bus|1]. !store64[@bus+8|@arg]. !store64[@bus+16|"check"]. !switch[@ctx|@ctx+128]. :load64[@bus+24] -> @ok. ? @ok [ 2 -> @mode. 2 -> @parts. ]
+ :argument[2] -> @target. !store64[@bus|1]. !store64[@bus+8|@target]. !store64[@bus+16|"uefi-x64"]. !switch[@ctx|@ctx+128].
+ :load64[@bus+24] -> @ok. ? @ok [ 8 -> @pointer. ]
+ !store64[@bus|1]. !store64[@bus+8|@target]. !store64[@bus+16|"uefi-ia32"]. !switch[@ctx|@ctx+128]. :load64[@bus+24] -> @ok. ? @ok [ 4 -> @pointer. ]
+ ? (@pointer == 0)+(@mode == 0)+(:argcount[] != @parts+2) [ 64 -> @error. ]
+]
+# Validate each complete native document before splitting it into words.
+0 -> @side. ?? (@side < @parts)*(@error == 0) [
+ @docs+@side*64 -> @doc. :argument[3+@side] -> @source.
+? @error == 0 [
+ :fileopen[@source|0] -> @handle.
+ ? @handle == -1 [ "Cannot open the input.\n" -> @message. 66 -> @error. ]
+]
+? @error == 0 [
+ :filesize[@handle] -> @size.
+ ? @size == -1 [ "Cannot measure the input.\n" -> @message. 74 -> @error. ] ~ [
+  ? (@size < 32)+(@size > 1048608) [ "Invalid Ztext file size.\n" -> @message. 65 -> @error. ]
+ ]
+]
+? @error == 0 [
+ :hostalloc[@size+8] -> @buffer.
+ ? @buffer == 0 [ "Cannot allocate document memory.\n" -> @message. 71 -> @error. ] ~ [
+  @buffer+32 -> @payload.  @size-32 -> @length.
+ ]
+]
+? @error == 0 [
+ "Incomplete or unstable input.\n" -> @message.
+ 0 -> @i.
+ ?? (@i < @size)*(@error == 0) [
+  :fileread[@handle|@buffer+@i|@size-@i] -> @n.
+  ? (@n == 0)+(@n > @size-@i) [ 74 -> @error. ] ~ [ @i+@n -> @i. ]
+ ]
+ ? @error == 0 [
+  ? (:fileread[@handle|@verifyBuffer|1] != 0)+(:filesize[@handle] != @size) [ 74 -> @error. ]
+ ]
+]
+? @handle != -1 [
+ :fileclose[@handle] -> @status. -1 -> @handle.
+ ? (@status != 0)*(@error == 0) [ "Cannot close input.\n" -> @message. 74 -> @error. ]
+]
+? @error == 0 [
+ "Invalid Ztext header, length or hexadecimal field.\n" -> @message.
+ ? (:load64[@buffer] != 0x313030545845545a)+(:load64[@buffer+24] != 0x0a30303030303030) [ 65 -> @error. ]
+ 0 -> @field.
+ ?? (@field < 2)*(@error == 0) [
+  0 -> @i. 0 -> @value.
+  ?? @i < 8 [
+   :load8[@buffer+8+@field*8+@i] -> @byte.
+   ? (@byte >= 48)*(@byte <= 57) [ @byte-48 -> @n. ] ~ [
+    ? (@byte >= 97)*(@byte <= 102) [ @byte-87 -> @n. ] ~ [ 65 -> @error. 0 -> @n. ]
+   ]
+   @value*16+@n -> @value. @i+1 -> @i.
+  ]
+  ? @field == 0 [ ? @value != @length [ 65 -> @error. ] ] ~ [ @value -> @declaredHash. ]
+  @field+1 -> @field.
+ ]
+]
+# Ztext requires a valid scalar sequence, no NUL and its declared payload hash.
+? @error == 0 [
+ "Invalid UTF-8 or NUL in the input.\n" -> @message.
+ 2166136261 -> @hash. 0 -> @i.
+ ?? (@i < @length)*(@error == 0) [
+  :load8[@payload+@i] -> @byte. 0 -> @extra.
+  ? @byte == 0 [ 65 -> @error. ]
+  ? @byte >= 128 [
+   ? (@byte >= 194)*(@byte <= 223) [ 1 -> @extra. ] ~ [
+    ? (@byte >= 224)*(@byte <= 239) [ 2 -> @extra. ] ~ [
+     ? (@byte >= 240)*(@byte <= 244) [ 3 -> @extra. ] ~ [ 65 -> @error. ]
+    ]
+   ]
+  ]
+  ? @extra >= @length-@i [ 65 -> @error. ]
+  ? @extra*(@error == 0) [
+   :load8[@payload+@i+1] -> @next.
+   ? ((@byte == 224)*(@next < 160))+((@byte == 237)*(@next > 159))+((@byte == 240)*(@next < 144))+((@byte == 244)*(@next > 143)) [ 65 -> @error. ]
+  ]
+  0 -> @j.
+  ?? (@j <= @extra)*(@error == 0) [
+   :load8[@payload+@i+@j] -> @next.
+   ? @j [ ? (@next < 128)+(@next > 191) [ 65 -> @error. ] ]
+   :bitand[:bitxor[@hash|@next]*16777619|4294967295] -> @hash.
+   @j+1 -> @j.
+  ]
+  @i+@extra+1 -> @i.
+ ]
+ ? (@error == 0)*(@hash != @declaredHash) [ "Ztext checksum mismatch.\n" -> @message. 65 -> @error. ]
+]
+? @error == 0 [
+ # Meta: name, control target, record size, alignment, field count, field table.
+ # Each field slot stores name, type, array count, offset, bytes and alignment.
+ @fields+@side*32768 -> @table. !store64[@doc+40|@table].
+ !store8[@payload+@length|0].
+ 0 -> @rows. 0 -> @stage. 0 -> @pos. 1 -> @line. 0 -> @offset. 1 -> @align. 1 -> @where.
+ ?? (@pos < @length)*(@error == 0) [
+  @pos -> @j. ?? (@pos < @length)*(:load8[@payload+@pos] != 10)*(:load8[@payload+@pos] != 13) [ @pos+1 -> @pos. ]
+  @pos -> @end. ? @pos < @length [
+   :load8[@payload+@pos] -> @byte. @pos+1 -> @pos.
+   ? (@byte == 13)*(@pos < @length)*(:load8[@payload+@pos] == 10) [ @pos+1 -> @pos. ]
+  ]
+  !store8[@payload+@end|0]. 0 -> @tokensUsed.
+  ?? (@j < @end)*(@error == 0) [
+   :load8[@payload+@j] -> @byte.
+   ? (@byte == 32)+(@byte == 9) [ !store8[@payload+@j|0]. @j+1 -> @j. ] ~ [
+    ? @byte == 35 [ @end -> @j. ] ~ [
+     ? @tokensUsed >= 4 [ "Too many words on a line.\n" -> @message. 65 -> @error. ] ~ [
+      !store64[@tokens+@tokensUsed*8|@payload+@j]. @tokensUsed+1 -> @tokensUsed.
+      ?? (@j < @end)*(:load8[@payload+@j] != 32)*(:load8[@payload+@j] != 9) [ @j+1 -> @j. ]
+     ]
+    ]
+   ]
+  ]
+  ? @tokensUsed*(@error == 0) [
+   ? @stage == 0 [
+    "Invalid record or control header.\n" -> @message.
+    "record" -> @arg. ? @side [ "control" -> @arg. ]
+    !store64[@bus|1]. !store64[@bus+8|:load64[@tokens]]. !store64[@bus+16|@arg]. !switch[@ctx|@ctx+128].
+    :load64[@bus+24] -> @ok. ? (@ok == 0)+(@tokensUsed != 2+@side) [ 65 -> @error. ]
+    ? @error == 0 [
+     :load64[@tokens+8] -> @name. !store64[@bus|2]. !store64[@bus+8|@name]. !switch[@ctx|@ctx+128]. :load64[@bus+24] -> @ok.
+     ? @ok == 0 [ 65 -> @error. ] ~ [ !store64[@doc|@name]. ]
+    ]
+    ? @side*(@error == 0) [
+     :load64[@tokens+16] -> @arg. !store64[@bus|1]. !store64[@bus+8|@arg]. !store64[@bus+16|"uefi-x64"]. !switch[@ctx|@ctx+128].
+     :load64[@bus+24] -> @ok. @ok -> @found.
+     !store64[@bus|1]. !store64[@bus+8|@arg]. !store64[@bus+16|"uefi-ia32"]. !switch[@ctx|@ctx+128].
+     :load64[@bus+24] -> @ok. ? @ok+@found [ !store64[@doc+8|@arg]. ] ~ [ 65 -> @error. ]
+    ]
+    2 -> @stage. ? @side [ 1 -> @stage. ]
+   ] ~ [
+    ? @stage == 1 [
+     "Expected size BYTES align ALIGNMENT in the control.\n" -> @message.
+     ? @tokensUsed != 4 [ 65 -> @error. ] ~ [
+      !store64[@bus|1]. !store64[@bus+8|:load64[@tokens]]. !store64[@bus+16|"size"]. !switch[@ctx|@ctx+128].
+      :load64[@bus+24] -> @ok. ? @ok == 0 [ 65 -> @error. ]
+      !store64[@bus|1]. !store64[@bus+8|:load64[@tokens+16]]. !store64[@bus+16|"align"]. !switch[@ctx|@ctx+128].
+      :load64[@bus+24] -> @ok. ? @ok == 0 [ 65 -> @error. ]
+      !store64[@bus|3]. !store64[@bus+8|:load64[@tokens+8]]. !switch[@ctx|@ctx+128].
+      :load64[@bus+24] -> @ok. :load64[@bus+32] -> @value. ? (@ok == 0)+(@value == 0) [ 65 -> @error. ]
+      !store64[@doc+16|@value].
+      !store64[@bus|3]. !store64[@bus+8|:load64[@tokens+24]]. !switch[@ctx|@ctx+128].
+      :load64[@bus+24] -> @ok. :load64[@bus+32] -> @value. ? (@ok == 0)+((@value != 1)*(@value != 2)*(@value != 4)*(@value != 8)) [ 65 -> @error. ]
+      !store64[@doc+24|@value].
+     ] 2 -> @stage.
+    ] ~ [
+     ? (@tokensUsed < 2)+(@tokensUsed > 3)+(@side*(@tokensUsed != 2)) [ 65 -> @error. "Invalid field declaration.\n" -> @message. ]
+     ? @rows == 512 [ 65 -> @error. "A record or control supports at most 512 fields.\n" -> @message. ]
+     ? @error == 0 [
+      :load64[@tokens] -> @name. !store64[@bus|2]. !store64[@bus+8|@name]. !switch[@ctx|@ctx+128]. :load64[@bus+24] -> @ok.
+      ? @ok == 0 [ 65 -> @error. "Invalid field identifier.\n" -> @message. ]
+      0 -> @index. ?? (@index < @rows)*(@error == 0) [
+       !store64[@bus|1]. !store64[@bus+8|@name]. !store64[@bus+16|:load64[@table+@index*64]]. !switch[@ctx|@ctx+128]. :load64[@bus+24] -> @ok.
+       ? @ok [ 65 -> @error. "Duplicate field name.\n" -> @message. ]
+       @index+1 -> @index.
+      ]
+     ]
+     ? @error == 0 [
+      @table+@rows*64 -> @entry. !store64[@entry|@name].
+      ? @side [
+       !store64[@bus|3]. !store64[@bus+8|:load64[@tokens+8]]. !switch[@ctx|@ctx+128].
+       :load64[@bus+24] -> @ok. :load64[@bus+32] -> @value. ? @ok == 0 [ 65 -> @error. "Invalid control byte offset.\n" -> @message. ]
+       !store64[@entry+24|@value].
+      ] ~ [
+       :load64[@tokens+8] -> @arg. 0 -> @kind. 1 -> @index.
+       ?? @index <= 5 [
+        "u8" -> @op. ? @index == 2 [ "u16" -> @op. ] ? @index == 3 [ "u32" -> @op. ]
+        ? @index == 4 [ "u64" -> @op. ] ? @index == 5 [ "ptr" -> @op. ]
+        !store64[@bus|1]. !store64[@bus+8|@arg]. !store64[@bus+16|@op]. !switch[@ctx|@ctx+128].
+        :load64[@bus+24] -> @ok. ? @ok [ @index -> @kind. ] @index+1 -> @index.
+       ]
+       ? @kind == 0 [ "Unknown field type.\n" -> @message. 65 -> @error. ]
+       1 -> @count. ? (@tokensUsed == 3)*(@error == 0) [
+        !store64[@bus|3]. !store64[@bus+8|:load64[@tokens+16]]. !switch[@ctx|@ctx+128].
+        :load64[@bus+24] -> @ok. :load64[@bus+32] -> @value. ? (@ok == 0)+(@value == 0) [ 65 -> @error. "Array count must be a positive u32 decimal.\n" -> @message. ] ~ [ @value -> @count. ]
+       ]
+       ? @error == 0 [
+        1 -> @element. ? @kind == 2 [ 2 -> @element. ] ? @kind == 3 [ 4 -> @element. ]
+        ? @kind == 4 [ 8 -> @element. ] ? @kind == 5 [ @pointer -> @element. ]
+        ? @element > @align [ @element -> @align. ]
+        :bitand[@offset+@element-1|0-@element] -> @offset. @element*@count -> @bytes.
+        ? @offset+@bytes > 4294967295 [ "Field or record exceeds the supported u32 byte range.\n" -> @message. 65 -> @error. ]
+        !store64[@entry+8|@arg]. !store64[@entry+16|@count]. !store64[@entry+24|@offset].
+        !store64[@entry+32|@bytes]. !store64[@entry+40|@element].
+        @offset+@bytes -> @offset.
+       ]
+      ] @rows+1 -> @rows.
+     ]
+    ]
+   ]
+  ]
+  ? @error == 0 [ @line+1 -> @line. ]
+ ]
+ ? (@error == 0)*((@stage != 2)+(@rows == 0)) [
+  "Expected a complete header and at least one field.\n" -> @message. 65 -> @error.
+ ]
+ ? (@side == 0)*(@error == 0) [
+  :bitand[@offset+@align-1|0-@align] -> @bytes.
+  ? @bytes > 4294967295 [ 65 -> @error. "Tail padding exceeds the supported u32 byte range.\n" -> @message. ]
+  !store64[@doc+16|@bytes]. !store64[@doc+24|@align].
+ ]
+ !store64[@doc+32|@rows].
+ ? @error == 0 [ 0 -> @where. ]
+]
+ ? @error == 0 [ @side+1 -> @side. ]
+]
+? @error == 0 [
+ !store64[@bus|4]. !store64[@bus+8|"Target "]. !switch[@ctx|@ctx+128]. !store64[@bus|4]. !store64[@bus+8|@target]. !switch[@ctx|@ctx+128]. !put[10].
+ !store64[@bus|4]. !store64[@bus+8|"Record "]. !switch[@ctx|@ctx+128]. !store64[@bus|4]. !store64[@bus+8|:load64[@docs]]. !switch[@ctx|@ctx+128]. !put[10].
+ !store64[@bus|4]. !store64[@bus+8|"Size "]. !switch[@ctx|@ctx+128].
+ !store64[@bus|5]. !store64[@bus+8|:load64[@docs+16]]. !switch[@ctx|@ctx+128].
+ !store64[@bus|4]. !store64[@bus+8|" bytes | alignment "]. !switch[@ctx|@ctx+128].
+ !store64[@bus|5]. !store64[@bus+8|:load64[@docs+24]]. !switch[@ctx|@ctx+128].
+ !put[10].
+ 0 -> @index. ?? @index < :load64[@docs+32] [
+  @fields+@index*64 -> @entry. !store64[@bus|4]. !store64[@bus+8|"Field "]. !switch[@ctx|@ctx+128].
+  !store64[@bus|5]. !store64[@bus+8|@index+1]. !switch[@ctx|@ctx+128].
+  !store64[@bus|4]. !store64[@bus+8|" | "]. !switch[@ctx|@ctx+128].
+  !store64[@bus|4]. !store64[@bus+8|:load64[@entry]]. !switch[@ctx|@ctx+128].
+  !store64[@bus|4]. !store64[@bus+8|" | "]. !switch[@ctx|@ctx+128].
+  !store64[@bus|4]. !store64[@bus+8|:load64[@entry+8]]. !switch[@ctx|@ctx+128].
+  !store64[@bus|4]. !store64[@bus+8|" | count "]. !switch[@ctx|@ctx+128].
+  !store64[@bus|5]. !store64[@bus+8|:load64[@entry+16]]. !switch[@ctx|@ctx+128].
+  !store64[@bus|4]. !store64[@bus+8|" | offset "]. !switch[@ctx|@ctx+128].
+  !store64[@bus|5]. !store64[@bus+8|:load64[@entry+24]]. !switch[@ctx|@ctx+128].
+  !store64[@bus|4]. !store64[@bus+8|" | bytes "]. !switch[@ctx|@ctx+128].
+  !store64[@bus|5]. !store64[@bus+8|:load64[@entry+32]]. !switch[@ctx|@ctx+128].
+  !store64[@bus|4]. !store64[@bus+8|" | align "]. !switch[@ctx|@ctx+128].
+  !store64[@bus|5]. !store64[@bus+8|:load64[@entry+40]]. !switch[@ctx|@ctx+128].
+  !put[10]. @index+1 -> @index.
+ ]
+ ? @mode == 2 [
+  !store64[@bus|1]. !store64[@bus+8|:load64[@docs]]. !store64[@bus+16|:load64[@docs+64]]. !switch[@ctx|@ctx+128]. :load64[@bus+24] -> @ok. ? @ok == 0 [
+   !store64[@bus|4]. !store64[@bus+8|"Record mismatch | calculated "]. !switch[@ctx|@ctx+128].
+   !store64[@bus|4]. !store64[@bus+8|:load64[@docs]]. !switch[@ctx|@ctx+128].
+   !store64[@bus|4]. !store64[@bus+8|" | control "]. !switch[@ctx|@ctx+128].
+   !store64[@bus|4]. !store64[@bus+8|:load64[@docs+64]]. !switch[@ctx|@ctx+128].
+   !put[10].
+   @mismatches+1 -> @mismatches.
+  ]
+  !store64[@bus|1]. !store64[@bus+8|@target]. !store64[@bus+16|:load64[@docs+72]]. !switch[@ctx|@ctx+128]. :load64[@bus+24] -> @ok. ? @ok == 0 [
+   !store64[@bus|4]. !store64[@bus+8|"Target mismatch | calculated "]. !switch[@ctx|@ctx+128].
+   !store64[@bus|4]. !store64[@bus+8|@target]. !switch[@ctx|@ctx+128].
+   !store64[@bus|4]. !store64[@bus+8|" | control "]. !switch[@ctx|@ctx+128].
+   !store64[@bus|4]. !store64[@bus+8|:load64[@docs+72]]. !switch[@ctx|@ctx+128].
+   !put[10].
+   @mismatches+1 -> @mismatches.
+  ]
+  0 -> @i. ?? @i < 2 [
+   :load64[@docs+16+@i*8] -> @a. :load64[@docs+80+@i*8] -> @b.
+   ? @a != @b [
+    ? @i == 0 [ !store64[@bus|4]. !store64[@bus+8|"Size mismatch"]. !switch[@ctx|@ctx+128].
+    ] ~ [ !store64[@bus|4]. !store64[@bus+8|"Alignment mismatch"]. !switch[@ctx|@ctx+128].
+    ]
+    !store64[@bus|4]. !store64[@bus+8|" | calculated "]. !switch[@ctx|@ctx+128].
+    !store64[@bus|5]. !store64[@bus+8|@a]. !switch[@ctx|@ctx+128].
+    !store64[@bus|4]. !store64[@bus+8|" | control "]. !switch[@ctx|@ctx+128].
+    !store64[@bus|5]. !store64[@bus+8|@b]. !switch[@ctx|@ctx+128].
+    !put[10]. @mismatches+1 -> @mismatches.
+   ] @i+1 -> @i.
+  ]
+  0 -> @i. ?? @i < :load64[@docs+32] [
+   @fields+@i*64 -> @entry. :load64[@entry] -> @name. 0 -> @found. 0 -> @j.
+   ?? (@j < :load64[@docs+96])*(@found == 0) [
+    @fields+32768+@j*64 -> @arg. !store64[@bus|1]. !store64[@bus+8|@name]. !store64[@bus+16|:load64[@arg]]. !switch[@ctx|@ctx+128]. :load64[@bus+24] -> @ok.
+    ? @ok [
+     1 -> @found. !store64[@arg+48|1]. :load64[@entry+24] -> @a. :load64[@arg+24] -> @b.
+     ? @a != @b [
+      !store64[@bus|4]. !store64[@bus+8|"Offset mismatch "]. !switch[@ctx|@ctx+128].
+      !store64[@bus|4]. !store64[@bus+8|@name]. !switch[@ctx|@ctx+128].
+      !store64[@bus|4]. !store64[@bus+8|" | calculated "]. !switch[@ctx|@ctx+128].
+      !store64[@bus|5]. !store64[@bus+8|@a]. !switch[@ctx|@ctx+128].
+      !store64[@bus|4]. !store64[@bus+8|" | control "]. !switch[@ctx|@ctx+128].
+      !store64[@bus|5]. !store64[@bus+8|@b]. !switch[@ctx|@ctx+128].
+      !put[10].
+      @mismatches+1 -> @mismatches.
+     ]
+    ] @j+1 -> @j.
+   ]
+   ? @found == 0 [ !store64[@bus|4]. !store64[@bus+8|"Missing control field "]. !switch[@ctx|@ctx+128].
+   !store64[@bus|4]. !store64[@bus+8|@name]. !switch[@ctx|@ctx+128].
+   !put[10]. @mismatches+1 -> @mismatches. ]
+   @i+1 -> @i.
+  ]
+  0 -> @j. ?? @j < :load64[@docs+96] [
+   @fields+32768+@j*64 -> @arg. ? :load64[@arg+48] == 0 [
+    !store64[@bus|4]. !store64[@bus+8|"Extra control field "]. !switch[@ctx|@ctx+128].
+    !store64[@bus|4]. !store64[@bus+8|:load64[@arg]]. !switch[@ctx|@ctx+128].
+    !put[10]. @mismatches+1 -> @mismatches.
+   ] @j+1 -> @j.
+  ]
+  ? @mismatches [ !store64[@bus|4]. !store64[@bus+8|"Differences "]. !switch[@ctx|@ctx+128].
+  !store64[@bus|5]. !store64[@bus+8|@mismatches]. !switch[@ctx|@ctx+128].
+  !put[10]. 1 -> @error. ] ~ [ !store64[@bus|4]. !store64[@bus+8|"Control matches."]. !switch[@ctx|@ctx+128].
+  !put[10]. ]
+ ]
+] ~ [
+ ? @where [
+  ? @side [ !store64[@bus|4]. !store64[@bus+8|"Control line "]. !switch[@ctx|@ctx+128].
+  ] ~ [ !store64[@bus|4]. !store64[@bus+8|"Schema line "]. !switch[@ctx|@ctx+128].
+  ] !store64[@bus|5]. !store64[@bus+8|@line]. !switch[@ctx|@ctx+128].
+  !store64[@bus|4]. !store64[@bus+8|" | "]. !switch[@ctx|@ctx+128].
+ ] !store64[@bus|4]. !store64[@bus+8|@message]. !switch[@ctx|@ctx+128].
+]
+!exit[@error].

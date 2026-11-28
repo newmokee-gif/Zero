@@ -1,6 +1,11 @@
 # Character grid, original 5x7 glyphs, 2x scale. No imported font or assets.
 @e + 262144 -> @render.
 0 -> @i. ?? @i < 4664 [ !store8[@render + @i | 32]. !store8[@inspection + 256 + @i | 0]. @i + 1 -> @i. ]
+? :load64[@inspection + 8152] [
+ ? @mode == 0 [ 0 -> @leftCell. !store64[@inspection + 8128 | 1]. ]
+ !store64[@inspection + 8152 | 0].
+]
+? @columnView == 0 [
 # Keep caret in the visible page. Long source lines wrap at 98 columns.
 ? @caret < @top [ @caret -> @top. ]
 @top -> @i. 0 -> @row. 0 -> @col.
@@ -42,6 +47,73 @@
  ]
  @i + 1 -> @i.
 ]
+] ~ [
+# Column view, 98 cells by 34 logical lines. The caret may be off screen
+# after an explicit pan. Navigation and editing reveal it again.
+# i = source byte, col = expanded column, j = logical line; a/b = caret
+# and first visible line, n = longest line. Tabs occupy four cells.
+0 -> @i. 0 -> @col. 0 -> @j. 0 -> @a. 0 -> @b. 0 -> @n.
+?? @i <= @length [
+ ? @i == @caret [ @j -> @a. !store64[@inspection + 8136 | @col]. ]
+ ? @i == @top [ @j -> @b. ]
+ ? @i < @length [
+  :load8[@text + @i] -> @c.
+  ? @c == 10 [ @j + 1 -> @j. 0 -> @col. ] ~ [
+   ? @c == 9 [ @col + 4 -> @col. ] ~ [ ? @c != 13 [ @col + 1 -> @col. ] ]
+   ? @col > @n [ @col -> @n. ]
+  ]
+ ]
+ @i + 1 -> @i.
+]
+? @a < @b [ @a -> @b. ]
+? @a >= @b + 34 [ @a - 33 -> @b. ]
+0 -> @i. 0 -> @j.
+?? (@j < @b) * (@i < @length) [
+ ? :load8[@text + @i] == 10 [ @j + 1 -> @j. ] @i + 1 -> @i.
+]
+@i -> @top.
+? :load64[@inspection + 8128] [
+ :load64[@inspection + 8136] -> @col.
+ ? @col < @leftCell [ @col -> @leftCell. ]
+ ? @col >= @leftCell + 98 [ @col - 97 -> @leftCell. ]
+ !store64[@inspection + 8128 | 0].
+]
+? @n < 98 [ 0 -> @leftCell. ] ~ [ ? @leftCell > @n - 97 [ @n - 97 -> @leftCell. ] ]
+!store64[@e + 200 | 0]. !store64[@e + 208 | 0].
+# Format the gutter once, in six fixed cells immediately left of the text.
+# Its one-based value stays aligned with every visible logical row.
+@leftCell + 1 -> @a. 100000 -> @d. 0 -> @k. 0 -> @b.
+?? @k < 6 [
+ 0 -> @n. ?? @a >= @d [ @a - @d -> @a. @n + 1 -> @n. ]
+ 32 -> @c. ? @n + @b + (@d == 1) [ 48 + @n -> @c. 1 -> @b. ]
+ !store8[@inspection + 8144 + @k | @c].
+ ? @k == 0 [ 10000 -> @d. ] ? @k == 1 [ 1000 -> @d. ]
+ ? @k == 2 [ 100 -> @d. ] ? @k == 3 [ 10 -> @d. ] ? @k == 4 [ 1 -> @d. ]
+ @k + 1 -> @k.
+]
+6 -> @row. 0 -> @col.
+?? (@i <= @length) * (@row < 40) [
+ ? @col == 0 [
+  0 -> @k. ?? @k < 6 [
+   !store8[@render + @row * 106 + @k | :load8[@inspection + 8144 + @k]]. @k + 1 -> @k.
+  ]
+ ]
+ ? (@i == @caret) * (@col >= @leftCell) * (@col < @leftCell + 98) [
+  !store64[@e + 200 | 6 + @col - @leftCell]. !store64[@e + 208 | @row].
+ ]
+ ? @i < @length [
+  :load8[@text + @i] -> @c.
+  ? @c == 10 [ @row + 1 -> @row. 0 -> @col. ] ~ [
+   ? @c == 9 [ @col + 4 -> @col. ] ~ [ ? @c != 13 [
+    ? (@col >= @leftCell) * (@col < @leftCell + 98) [
+     @row * 106 + 6 + @col - @leftCell -> @j. !store8[@render + @j | @c].
+     ? (@tokenStart <= @i) * (@i < @tokenEnd) [ !store8[@inspection + 256 + @j | 1]. ]
+    ] @col + 1 -> @col.
+   ] ]
+  ]
+ ] @i + 1 -> @i.
+]
+]
 # Labels share the same bounded glyph renderer.
 0 -> @k.
 ?? @k < 5 [
@@ -49,8 +121,9 @@
  ? @k == 1 [ @path -> @a. ? :load8[@path] == 0 [ "Untitled.zero" -> @a. ] 320 -> @b. ]
  ? @k == 2 [ @status -> @a. 4348 -> @b. ]
  ? @k == 3 [
-  "Ctrl+O OPEN    Ctrl+S SAVE    Ctrl+G LINE    F5 BUILD    F6 INSPECT    Ctrl+Q QUIT" -> @a. 4454 -> @b.
+  "Ctrl+O OPEN    Ctrl+S SAVE    Ctrl+G LINE    F5 BUILD    F6 INSPECT    F8 COLUMNS    Ctrl+Q QUIT" -> @a. 4454 -> @b.
   ? :load64[@inspection] [ "Ctrl+O OPEN    Ctrl+S SAVE    Ctrl+G LINE    F5 BUILD    F6 INSPECT OFF    F7 STACK    Ctrl+Q QUIT" -> @a. ]
+  ? @columnView [ "F8 WRAP    Ctrl+Left / Ctrl+Right PAN    Ctrl+O OPEN    Ctrl+S SAVE    F5 BUILD    Ctrl+Q QUIT" -> @a. ]
   ? @mode != 0 [ @prompt -> @a. ]
  ]
  ? @k == 4 [
@@ -59,6 +132,15 @@
  ]
  0 -> @i. ?? (:load8[@a + @i] != 0) * (@i < 100) [ !store8[@render + @b + @i | :load8[@a + @i]]. @i + 1 -> @i. ]
  @k + 1 -> @k.
+]
+? @columnView [
+ "CELL |" -> @a. 0 -> @i. ?? @i < 6 [ !store8[@render + 530 + @i | :load8[@a + @i]]. @i + 1 -> @i. ]
+ # Units label every cell; the fixed gutter supplies the full column number.
+ :load8[@inspection + 8149] - 48 -> @c. 0 -> @i.
+ ?? @i < 98 [
+  !store8[@render + 536 + @i | 48 + @c]. @c + 1 -> @c.
+  ? @c == 10 [ 0 -> @c. ] @i + 1 -> @i.
+ ]
 ]
 ? @changed [ !store8[@render + 318 | 42]. ]
 # Logical line and character count source bytes in the ASCII buffer.
@@ -69,7 +151,16 @@
 ?? :load8[@d + @i] [ !store8[@render + 164 + @i | :load8[@d + @i]]. @i + 1 -> @i. ]
 0 -> @k. ?? @k < 3 [
  10000 -> @d. 169 -> @j. ? @k == 1 [ @b -> @a. 181 -> @j. ]
- ? @k == 2 [ :load64[@e + 200] - 5 -> @a. 195 -> @j. ]
+ ? @k == 2 [
+  :load64[@e + 200] - 5 -> @a. 195 -> @j.
+  ? @columnView [
+   :load64[@inspection + 8136] + 1 -> @a.
+   ? @a >= 100000 [
+    0 -> @n. ?? @a >= 100000 [ @a - 100000 -> @a. @n + 1 -> @n. ]
+    !store8[@render + @j | 48 + @n]. @j + 1 -> @j.
+   ]
+  ]
+ ]
  0 -> @i. ?? @i < 5 [
   0 -> @n. ?? @a >= @d [ @a - @d -> @a. @n + 1 -> @n. ] !store8[@render + @j + @i | @n + 48].
   ? @i == 0 [ 1000 -> @d. ] ? @i == 1 [ 100 -> @d. ] ? @i == 2 [ 10 -> @d. ] ? @i == 3 [ 1 -> @d. ] @i + 1 -> @i.

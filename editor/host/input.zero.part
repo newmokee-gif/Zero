@@ -17,6 +17,18 @@
   4 -> @mode. 0 -> @plen. !store8[@prompt | 0].
   "Go to line: enter its number, starting at 1. Escape cancels." -> @status.
  ]
+ ? (@mode == 0) * (@key == 1010) [
+  @columnView == 0 -> @columnView. 0 -> @leftCell.
+  !store64[@inspection + 8128 | 1].
+  ? @columnView [
+   "Column view. Ctrl+Left / Ctrl+Right pan. F8 wraps lines." -> @status.
+  ] ~ [ 0 -> @top. "Wrapped source view." -> @status. ]
+ ]
+ ? (@mode == 0) * @columnView [
+  ? @key == 1011 [ ? @leftCell >= 16 [ @leftCell - 16 -> @leftCell. ] ~ [ 0 -> @leftCell. ] ]
+  ? @key == 1012 [ @leftCell + 16 -> @leftCell. ]
+  ? @key < 1000 [ !store64[@inspection + 8128 | 1]. ]
+ ]
  ? (@mode == 0) * (@key == 1007) [ !store64[@inspection | :load64[@inspection] == 0]. ]
  ? @key != 1008 [ !store64[@inspection + 8 | 0]. ] ~ [
   ? (@mode == 0) * :load64[@inspection] [ !store64[@inspection + 8 | :load64[@inspection + 8] + 1]. ]
@@ -45,7 +57,7 @@
       @i + 1 -> @i.
      ]
      ? @row == @n [
-      @i -> @caret. 0 -> @mode. "At the start of the requested line." -> @status.
+      @i -> @caret. !store64[@inspection + 8128 | 1]. 0 -> @mode. "At the start of the requested line." -> @status.
      ] ~ [ "Line is past the end. Ctrl+G clears the entry." -> @status. ]
     ]
    ] ~ [ ? @plen > 0 [ @mode -> @phase. ] ]
@@ -59,14 +71,28 @@
    @caret - @a -> @col.
    ? @key == 5 [ @a -> @caret. ]
    ? @key == 6 [ ?? (@caret < @length) * (:load8[@text + @caret] != 10) [ @caret + 1 -> @caret. ] ]
+   0 -> @d.
    ? (@key == 3) * (@a > 0) [
+    1 -> @d.
     @a - 1 -> @b. @b -> @a.
     ?? (@a > 0) * (:load8[@text + @a - (@a > 0)] != 10) [ @a - 1 -> @a. ]
-    @a + @col -> @caret. ? @caret > @b [ @b -> @caret. ]
    ]
    ? @key == 4 [
     @caret -> @b. ?? (@b < @length) * (:load8[@text + @b] != 10) [ @b + 1 -> @b. ]
-    ? @b < @length [ @b + 1 -> @a. @a -> @b. ?? (@b < @length) * (:load8[@text + @b] != 10) [ @b + 1 -> @b. ] @a + @col -> @caret. ? @caret > @b [ @b -> @caret. ] ]
+    ? @b < @length [
+     1 -> @d. @b + 1 -> @a. @a -> @b.
+     ?? (@b < @length) * (:load8[@text + @b] != 10) [ @b + 1 -> @b. ]
+    ]
+   ]
+   # The neighboring line spans [a,b). Wrapped navigation follows a byte
+   # offset. Column view follows the expanded cell and snaps before a tab.
+   ? (@columnView == 0) * @d [ @a + @col -> @caret. ? @caret > @b [ @b -> @caret. ] ]
+   ? @columnView * @d [
+    :load64[@inspection + 8136] -> @x. @a -> @caret. 0 -> @col. 1 -> @d.
+    ?? (@caret < @b) * @d [
+     :load8[@text + @caret] -> @c. 1 -> @n. ? @c == 9 [ 4 -> @n. ]
+     ? @col + @n > @x [ 0 -> @d. ] ~ [ @col + @n -> @col. @caret + 1 -> @caret. ]
+    ]
    ]
   ]
   ? (@key == 7) + (@key == 8) [
@@ -92,17 +118,42 @@
 ]
 # Mouse coordinates refer to text cells. Scan the current visual page, respecting wraps.
 ? @event == 2 [
- ? (@mousex >= 72) * (@mousex < 1250) * (@mousey >= 102) * (@mousey < 714) * (@mode == 0) [
-  @top -> @i. 0 -> @row. 0 -> @col. 1 -> @a.
-  ?? (@i < @length) * @a [
-   ? ((102 + @row * 18 + 18) > @mousey) * ((72 + @col * 12 + 12) > @mousex) [ 0 -> @a. ] ~ [
-    :load8[@text + @i] -> @c.
-    ? @c == 10 [ ? 102 + @row * 18 + 18 > @mousey [ 0 -> @a. ] ~ [ @row + 1 -> @row. 0 -> @col. @i + 1 -> @i. ] ] ~ [
-     @col + 1 -> @col. ? @c == 9 [ @col + 3 -> @col. ]
-     ? @col >= 98 [ @row + 1 -> @row. 0 -> @col. ] @i + 1 -> @i.
+ 0 -> @a.
+ ? @columnView [ (@mousex >= 72) * (@mousex < 1248) * (@mousey >= 108) * (@mousey < 720) -> @a. ] ~ [
+  (@mousex >= 72) * (@mousex < 1250) * (@mousey >= 102) * (@mousey < 714) -> @a.
+ ]
+ ? @a * (@mode == 0) [
+  ? @columnView [
+   @top -> @i. 0 -> @row.
+   ?? (@i < @length) * (108 + (@row + 1) * 18 <= @mousey) [
+    ? :load8[@text + @i] == 10 [ @row + 1 -> @row. ] @i + 1 -> @i.
+   ]
+   0 -> @col. 0 -> @d.
+   ?? 72 + (@d + 1) * 12 <= @mousex [ @d + 1 -> @d. ]
+   @d + @leftCell -> @d. 1 -> @a.
+   ?? (@i < @length) * @a * (@col < @d) [
+    :load8[@text + @i] -> @c. 1 -> @n.
+    ? @c == 9 [ 4 -> @n. ] ? @c == 13 [ 0 -> @n. ]
+    ? (@c == 10) + (@col + @n > @d) [
+     # A partly clipped tab has only one visible insertion boundary.
+     ? (@c == 9) * (@col < @leftCell) [ @i + 1 -> @i. ]
+     0 -> @a.
+    ] ~ [ @col + @n -> @col. @i + 1 -> @i. ]
+   ]
+  ] ~ [
+   @top -> @i. 0 -> @row. 0 -> @col. 1 -> @a.
+   ?? (@i < @length) * @a [
+    ? ((102 + @row * 18 + 18) > @mousey) * ((72 + @col * 12 + 12) > @mousex) [ 0 -> @a. ] ~ [
+     :load8[@text + @i] -> @c.
+     ? @c == 10 [ ? 102 + @row * 18 + 18 > @mousey [ 0 -> @a. ] ~ [ @row + 1 -> @row. 0 -> @col. @i + 1 -> @i. ] ] ~ [
+      @col + 1 -> @col. ? @c == 9 [ @col + 3 -> @col. ]
+      ? @col >= 98 [ @row + 1 -> @row. 0 -> @col. ] @i + 1 -> @i.
+     ]
     ]
    ]
   ]
-  @i -> @caret. !store64[@inspection + 8 | 0]. 1 -> @dirty.
+  @i -> @caret. !store64[@inspection + 8128 | 1]. !store64[@inspection + 8 | 0]. 1 -> @dirty.
  ]
 ]
+# Opening a different file resets the view only after a successful read.
+? @phase == 1 [ !store64[@inspection + 8152 | 1]. ]

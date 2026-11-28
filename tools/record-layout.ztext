@@ -1,0 +1,80 @@
+ZTEXT001000010574cc8181c0000000
+ZERO RECORD LAYOUT
+
+Show the in-memory byte layout of a fixed-size record before changing a
+firmware interface. Check the computed offsets against a separately supplied
+table to find the field that moved. Both commands open their inputs read-only
+and print to the terminal.
+
+  zero-record-layout show uefi-x64 examples/layout/queue.ztext
+  zero-record-layout check uefi-x64 examples/layout/block-io.ztext examples/layout/block-io-x64.ztext
+  zero-record-layout check uefi-ia32 examples/layout/block-io.ztext examples/layout/block-io-ia32.ztext
+  zero-record-layout check uefi-x64 examples/layout/block-media.ztext examples/layout/block-media-x64.ztext
+  zero-record-layout check uefi-ia32 examples/layout/block-media.ztext examples/layout/block-media-ia32.ztext
+
+A record definition lives in a Zero text document. Make one with zero-text
+make. The first meaningful line declares the record name. Each following
+line declares a field. The optional positive decimal number is a fixed array
+count. A field without a count occupies one element. For example:
+
+  record Queue
+  Tag u8
+  Slots ptr 3
+  Weights u16 5
+  State u8
+
+Field numbers start at 1. Each byte offset is measured from the first byte of
+the record, whose address has offset 0. Sizes and offsets are printed in
+decimal. u8, u16, u32 and u64 occupy and align to 1, 2, 4 and 8 bytes
+respectively in both UEFI profiles. ptr occupies and aligns to 8 bytes on
+uefi-x64 and 4 on uefi-ia32. A field begins at the next multiple of its
+required alignment. Array elements are contiguous. The record alignment is
+the largest alignment of its fields. The final size includes padding to a
+multiple of that record alignment. Selecting a target changes the layout
+independently of the computer running the tool.
+
+For Queue, uefi-x64 gives offsets 0, 8, 32, 42 and size 48 with alignment 8.
+uefi-ia32 gives 0, 4, 16, 26 and size 28 with alignment 4.
+
+The control file names the record and its target. Its second meaningful line
+supplies size and alignment. Then give every expected field name and byte
+offset, in any order. For example:
+
+  control Queue uefi-ia32
+  size 28 align 4
+  State 26
+  Tag 0
+  Slots 4
+  Weights 16
+
+A successful check lists all computed fields and ends with 'Control matches.'
+A difference prints its calculated and control values, and a final count.
+Missing and extra names are listed separately. A syntactically valid control
+for another target also reports that target difference.
+
+In the shipped EFI_BLOCK_IO_PROTOCOL example the Media pointer begins at byte
+8 on both targets. ReadBlocks begins at 24 for x64 and 16 for IA32. The entire
+protocol occupies 48 or 32 bytes respectively. In EFI_BLOCK_IO_MEDIA both
+targets put MediaId at 0, MediaPresent at 5, LogicalPartition at 6, BlockSize
+at 12, IoAlign at 16 and LastBlock at 24. loader.zero and loader32.zero use
+those fields when reading through Block I/O. The full example describes the
+revision-3 media record, including LowestAlignedLba, LogicalBlocksPerPhysicalBlock
+and OptimalTransferLengthGranularity. Older protocol revisions expose a
+shorter prefix. Their firmware revision governs which fields are available.
+
+Identifiers contain ASCII letters, digits and underscore, begin with a letter
+or underscore, and have at most 63 characters. Names are case sensitive.
+A schema and a control each allow 1 through 512 distinct field names. A space
+or tab separates words. Blank lines and comments beginning with # at the start
+of a word are accepted. LF, CRLF, CR and an unterminated last line are
+supported. Each input has up to 1 MiB of checked Ztext payload. Numeric values
+use unsigned decimal through 4294967295; an array count and a record size must
+be positive. The same bound applies after field and tail padding.
+
+The two UEFI layouts cover fixed fields and one-dimensional arrays. Packed
+records, bit fields, unions, nested records, function signatures and other
+calling conventions require their own descriptions.
+
+Process status 0 means success, 1 means control differences, 64 indicates a
+command syntax error, and 65 means an invalid document or size overflow.
+Statuses 66, 71 and 74 indicate input open, memory allocation or I/O failure.

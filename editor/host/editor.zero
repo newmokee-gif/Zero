@@ -45,8 +45,8 @@
 0 => @mask.
 0 => @root.
 0 => @depth.
-1280 => @width.
-800 => @height.
+0 => @columnView.
+0 => @leftCell.
 0 => @api.
 0 => @message.
 0 => @keys.
@@ -70,6 +70,10 @@
 :hostalloc[262144] -> @wire.
 ? (@e == 0) + (@pixels == 0) + (@wire == 0) [ !exit[1]. ]
 @e + 620000 -> @inspection. !store64[@inspection | 0]. !store64[@inspection + 8 | 0].
+# Column view state between the inspection cell mask and delimiter stack.
+# +8128 follows the caret, +8136 stores its visual column, +8144..8149
+# holds six rendered digits and +8152 remembers a pending open.
+!store64[@inspection + 8128 | 0]. !store64[@inspection + 8136 | 0]. !store64[@inspection + 8152 | 0].
 @e + 4096 -> @text. @e + 512 -> @path. @e + 1024 -> @prompt.
 @e + 2048 -> @api. @e + 76800 -> @message. @e + 131072 -> @keys.
 !store64[@e + 400 | 0]. !store64[@e + 408 | 0].
@@ -274,12 +278,13 @@
  !store64[@api + 120 | :hostsymbol[@a | "AdjustWindowRectEx"]].
  !store64[@api + 128 | :hostsymbol[@d | "MoveFileExW"]].
  0 -> @i. ?? @i < 136 [ ? :load64[@api + @i] == 0 [ !exit[21]. ] @i + 8 -> @i. ]
+ # SS_NOTIFY lets this top-level STATIC accept client mouse hits.
  # Fixed client canvas fits a 1080p desktop. Caption + system menu + minimize.
  !store32[@e + 3144 | 1280]. !store32[@e + 3148 | 800].
- :hostcall12[:load64[@api + 120] | @e + 3136 | 0x10ca0000 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @c.
+ :hostcall12[:load64[@api + 120] | @e + 3136 | 0x10ca0100 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @c.
  :bitand[:load32[@e + 3144] - :load32[@e + 3136] | 0xffffffff] -> @a.
  :bitand[:load32[@e + 3148] - :load32[@e + 3140] | 0xffffffff] -> @b.
- :hostcall12[:load64[@api] | 0 | "STATIC" | "Zero Studio - original Zero editor" | 0x10ca0000 | 30 | 30 | @a | @b | 0 | 0 | 0 | 0] -> @window.
+ :hostcall12[:load64[@api] | 0 | "STATIC" | "Zero Studio - original Zero editor" | 0x10ca0100 | 30 | 30 | @a | @b | 0 | 0 | 0 | 0] -> @window.
  ? @window == 0 [ !exit[22]. ]
  :hostcall12[:load64[@api + 96] | @window | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @c.
  :hostcall12[:load64[@api + 104] | @window | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @c.
@@ -320,9 +325,10 @@
     ? @c == 65360 [ 5 -> @key. ] ? @c == 65367 [ 6 -> @key. ] ? @c == 65365 [ 7 -> @key. ] ? @c == 65366 [ 8 -> @key. ]
     ? @c == 65535 [ 9 -> @key. ] ? @c == 65288 [ 10 -> @key. ] ? @c == 65293 [ 11 -> @key. ] ? @c == 65289 [ 12 -> @key. ]
     ? @c == 65307 [ 1006 -> @key. ] ? @c == 65474 [ 1003 -> @key. ]
-    ? @c == 65475 [ 1007 -> @key. ] ? @c == 65476 [ 1008 -> @key. ]
+    ? @c == 65475 [ 1007 -> @key. ] ? @c == 65476 [ 1008 -> @key. ] ? @c == 65477 [ 1010 -> @key. ]
     ? :bitand[@mod | 4] [
      0 -> @key. ? (@c == 111) + (@c == 79) [ 1001 -> @key. ] ? (@c == 115) + (@c == 83) [ 1002 -> @key. ] ? (@c == 113) + (@c == 81) [ 1004 -> @key. ]
+     ? @columnView [ ? @c == 65361 [ 1011 -> @key. ] ? @c == 65363 [ 1012 -> @key. ] ]
      ? (@c == 103) + (@c == 71) [ 1009 -> @key. ]
     ]
    ]
@@ -339,10 +345,11 @@
    ? @c == 37 [ 1 -> @key. ] ? @c == 39 [ 2 -> @key. ] ? @c == 38 [ 3 -> @key. ] ? @c == 40 [ 4 -> @key. ]
    ? @c == 36 [ 5 -> @key. ] ? @c == 35 [ 6 -> @key. ] ? @c == 33 [ 7 -> @key. ] ? @c == 34 [ 8 -> @key. ]
    ? @c == 46 [ 9 -> @key. ] ? @c == 27 [ 1006 -> @key. ] ? @c == 116 [ 1003 -> @key. ]
-   ? @c == 117 [ 1007 -> @key. ] ? @c == 118 [ 1008 -> @key. ]
+   ? @c == 117 [ 1007 -> @key. ] ? @c == 118 [ 1008 -> @key. ] ? @c == 119 [ 1010 -> @key. ]
    ? @mod != 0 [
     ? @c == 79 [ 1001 -> @key. ] ? @c == 83 [ 1002 -> @key. ] ? @c == 81 [ 1004 -> @key. ]
     ? @c == 71 [ 1009 -> @key. ]
+    ? @columnView [ ? @c == 37 [ 1011 -> @key. ] ? @c == 39 [ 1012 -> @key. ] ]
    ]
    :hostcall12[:load64[@api + 16] | @message | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a.
   ]
@@ -350,11 +357,11 @@
    ? (@c >= 32) * (@c <= 126) [ @c -> @key. ]
    ? @c == 8 [ 10 -> @key. ] ? @c == 13 [ 11 -> @key. ] ? @c == 9 [ 12 -> @key. ]
   ]
-  ? @b == 513 [ :bitand[:load64[@message + 24] | 65535] -> @mousex. :bitand[:shr[:load64[@message + 24] | 16] | 65535] -> @mousey. 2 -> @event. ]
+  ? (@b == 513) + (@b == 515) [ :bitand[:load64[@message + 24] | 65535] -> @mousex. :bitand[:shr[:load64[@message + 24] | 16] | 65535] -> @mousey. 2 -> @event. ]
   ? @b == 15 [ 1 -> @dirty. ]
   ? @b == 32 [ :hostcall12[:load64[@api + 88] | @gc | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a. ]
   ? (@b == 16) + (@b == 18) [ 1004 -> @key. ]
-  ? (@b != 16) * (@b != 18) * (@b != 15) * (@b != 32) * (@b != 256) * (@b != 258) [
+  ? (@b != 16) * (@b != 18) * (@b != 15) * (@b != 32) * (@b != 256) * (@b != 258) * (@b != 513) * (@b != 514) * (@b != 515) [
    :hostcall12[:load64[@api + 24] | @message | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a.
   ]
  ]
@@ -377,6 +384,18 @@
  ? (@key == 1009) * ((@mode == 0) + (@mode == 4)) [
   4 -> @mode. 0 -> @plen. !store8[@prompt | 0].
   "Go to line: enter its number, starting at 1. Escape cancels." -> @status.
+ ]
+ ? (@mode == 0) * (@key == 1010) [
+  @columnView == 0 -> @columnView. 0 -> @leftCell.
+  !store64[@inspection + 8128 | 1].
+  ? @columnView [
+   "Column view. Ctrl+Left / Ctrl+Right pan. F8 wraps lines." -> @status.
+  ] ~ [ 0 -> @top. "Wrapped source view." -> @status. ]
+ ]
+ ? (@mode == 0) * @columnView [
+  ? @key == 1011 [ ? @leftCell >= 16 [ @leftCell - 16 -> @leftCell. ] ~ [ 0 -> @leftCell. ] ]
+  ? @key == 1012 [ @leftCell + 16 -> @leftCell. ]
+  ? @key < 1000 [ !store64[@inspection + 8128 | 1]. ]
  ]
  ? (@mode == 0) * (@key == 1007) [ !store64[@inspection | :load64[@inspection] == 0]. ]
  ? @key != 1008 [ !store64[@inspection + 8 | 0]. ] ~ [
@@ -406,7 +425,7 @@
       @i + 1 -> @i.
      ]
      ? @row == @n [
-      @i -> @caret. 0 -> @mode. "At the start of the requested line." -> @status.
+      @i -> @caret. !store64[@inspection + 8128 | 1]. 0 -> @mode. "At the start of the requested line." -> @status.
      ] ~ [ "Line is past the end. Ctrl+G clears the entry." -> @status. ]
     ]
    ] ~ [ ? @plen > 0 [ @mode -> @phase. ] ]
@@ -420,14 +439,28 @@
    @caret - @a -> @col.
    ? @key == 5 [ @a -> @caret. ]
    ? @key == 6 [ ?? (@caret < @length) * (:load8[@text + @caret] != 10) [ @caret + 1 -> @caret. ] ]
+   0 -> @d.
    ? (@key == 3) * (@a > 0) [
+    1 -> @d.
     @a - 1 -> @b. @b -> @a.
     ?? (@a > 0) * (:load8[@text + @a - (@a > 0)] != 10) [ @a - 1 -> @a. ]
-    @a + @col -> @caret. ? @caret > @b [ @b -> @caret. ]
    ]
    ? @key == 4 [
     @caret -> @b. ?? (@b < @length) * (:load8[@text + @b] != 10) [ @b + 1 -> @b. ]
-    ? @b < @length [ @b + 1 -> @a. @a -> @b. ?? (@b < @length) * (:load8[@text + @b] != 10) [ @b + 1 -> @b. ] @a + @col -> @caret. ? @caret > @b [ @b -> @caret. ] ]
+    ? @b < @length [
+     1 -> @d. @b + 1 -> @a. @a -> @b.
+     ?? (@b < @length) * (:load8[@text + @b] != 10) [ @b + 1 -> @b. ]
+    ]
+   ]
+   # The neighboring line spans [a,b). Wrapped navigation follows a byte
+   # offset. Column view follows the expanded cell and snaps before a tab.
+   ? (@columnView == 0) * @d [ @a + @col -> @caret. ? @caret > @b [ @b -> @caret. ] ]
+   ? @columnView * @d [
+    :load64[@inspection + 8136] -> @x. @a -> @caret. 0 -> @col. 1 -> @d.
+    ?? (@caret < @b) * @d [
+     :load8[@text + @caret] -> @c. 1 -> @n. ? @c == 9 [ 4 -> @n. ]
+     ? @col + @n > @x [ 0 -> @d. ] ~ [ @col + @n -> @col. @caret + 1 -> @caret. ]
+    ]
    ]
   ]
   ? (@key == 7) + (@key == 8) [
@@ -453,20 +486,45 @@
 ]
 # Mouse coordinates refer to text cells. Scan the current visual page, respecting wraps.
 ? @event == 2 [
- ? (@mousex >= 72) * (@mousex < 1250) * (@mousey >= 102) * (@mousey < 714) * (@mode == 0) [
-  @top -> @i. 0 -> @row. 0 -> @col. 1 -> @a.
-  ?? (@i < @length) * @a [
-   ? ((102 + @row * 18 + 18) > @mousey) * ((72 + @col * 12 + 12) > @mousex) [ 0 -> @a. ] ~ [
-    :load8[@text + @i] -> @c.
-    ? @c == 10 [ ? 102 + @row * 18 + 18 > @mousey [ 0 -> @a. ] ~ [ @row + 1 -> @row. 0 -> @col. @i + 1 -> @i. ] ] ~ [
-     @col + 1 -> @col. ? @c == 9 [ @col + 3 -> @col. ]
-     ? @col >= 98 [ @row + 1 -> @row. 0 -> @col. ] @i + 1 -> @i.
+ 0 -> @a.
+ ? @columnView [ (@mousex >= 72) * (@mousex < 1248) * (@mousey >= 108) * (@mousey < 720) -> @a. ] ~ [
+  (@mousex >= 72) * (@mousex < 1250) * (@mousey >= 102) * (@mousey < 714) -> @a.
+ ]
+ ? @a * (@mode == 0) [
+  ? @columnView [
+   @top -> @i. 0 -> @row.
+   ?? (@i < @length) * (108 + (@row + 1) * 18 <= @mousey) [
+    ? :load8[@text + @i] == 10 [ @row + 1 -> @row. ] @i + 1 -> @i.
+   ]
+   0 -> @col. 0 -> @d.
+   ?? 72 + (@d + 1) * 12 <= @mousex [ @d + 1 -> @d. ]
+   @d + @leftCell -> @d. 1 -> @a.
+   ?? (@i < @length) * @a * (@col < @d) [
+    :load8[@text + @i] -> @c. 1 -> @n.
+    ? @c == 9 [ 4 -> @n. ] ? @c == 13 [ 0 -> @n. ]
+    ? (@c == 10) + (@col + @n > @d) [
+     # A partly clipped tab has only one visible insertion boundary.
+     ? (@c == 9) * (@col < @leftCell) [ @i + 1 -> @i. ]
+     0 -> @a.
+    ] ~ [ @col + @n -> @col. @i + 1 -> @i. ]
+   ]
+  ] ~ [
+   @top -> @i. 0 -> @row. 0 -> @col. 1 -> @a.
+   ?? (@i < @length) * @a [
+    ? ((102 + @row * 18 + 18) > @mousey) * ((72 + @col * 12 + 12) > @mousex) [ 0 -> @a. ] ~ [
+     :load8[@text + @i] -> @c.
+     ? @c == 10 [ ? 102 + @row * 18 + 18 > @mousey [ 0 -> @a. ] ~ [ @row + 1 -> @row. 0 -> @col. @i + 1 -> @i. ] ] ~ [
+      @col + 1 -> @col. ? @c == 9 [ @col + 3 -> @col. ]
+      ? @col >= 98 [ @row + 1 -> @row. 0 -> @col. ] @i + 1 -> @i.
+     ]
     ]
    ]
   ]
-  @i -> @caret. !store64[@inspection + 8 | 0]. 1 -> @dirty.
+  @i -> @caret. !store64[@inspection + 8128 | 1]. !store64[@inspection + 8 | 0]. 1 -> @dirty.
  ]
 ]
+# Opening a different file resets the view only after a successful read.
+? @phase == 1 [ !store64[@inspection + 8152 | 1]. ]
 # Open commits only a complete, stable-size, closed and validated source.
 # Raw baseline: e+524288, at most65535 bytes; size400, valid408.
 # Save scratch: same-path416, owned-temporary424; header offsets are private.
@@ -871,6 +929,11 @@
 # Character grid, original 5x7 glyphs, 2x scale. No imported font or assets.
 @e + 262144 -> @render.
 0 -> @i. ?? @i < 4664 [ !store8[@render + @i | 32]. !store8[@inspection + 256 + @i | 0]. @i + 1 -> @i. ]
+? :load64[@inspection + 8152] [
+ ? @mode == 0 [ 0 -> @leftCell. !store64[@inspection + 8128 | 1]. ]
+ !store64[@inspection + 8152 | 0].
+]
+? @columnView == 0 [
 # Keep caret in the visible page. Long source lines wrap at 98 columns.
 ? @caret < @top [ @caret -> @top. ]
 @top -> @i. 0 -> @row. 0 -> @col.
@@ -912,6 +975,73 @@
  ]
  @i + 1 -> @i.
 ]
+] ~ [
+# Column view, 98 cells by 34 logical lines. The caret may be off screen
+# after an explicit pan. Navigation and editing reveal it again.
+# i = source byte, col = expanded column, j = logical line; a/b = caret
+# and first visible line, n = longest line. Tabs occupy four cells.
+0 -> @i. 0 -> @col. 0 -> @j. 0 -> @a. 0 -> @b. 0 -> @n.
+?? @i <= @length [
+ ? @i == @caret [ @j -> @a. !store64[@inspection + 8136 | @col]. ]
+ ? @i == @top [ @j -> @b. ]
+ ? @i < @length [
+  :load8[@text + @i] -> @c.
+  ? @c == 10 [ @j + 1 -> @j. 0 -> @col. ] ~ [
+   ? @c == 9 [ @col + 4 -> @col. ] ~ [ ? @c != 13 [ @col + 1 -> @col. ] ]
+   ? @col > @n [ @col -> @n. ]
+  ]
+ ]
+ @i + 1 -> @i.
+]
+? @a < @b [ @a -> @b. ]
+? @a >= @b + 34 [ @a - 33 -> @b. ]
+0 -> @i. 0 -> @j.
+?? (@j < @b) * (@i < @length) [
+ ? :load8[@text + @i] == 10 [ @j + 1 -> @j. ] @i + 1 -> @i.
+]
+@i -> @top.
+? :load64[@inspection + 8128] [
+ :load64[@inspection + 8136] -> @col.
+ ? @col < @leftCell [ @col -> @leftCell. ]
+ ? @col >= @leftCell + 98 [ @col - 97 -> @leftCell. ]
+ !store64[@inspection + 8128 | 0].
+]
+? @n < 98 [ 0 -> @leftCell. ] ~ [ ? @leftCell > @n - 97 [ @n - 97 -> @leftCell. ] ]
+!store64[@e + 200 | 0]. !store64[@e + 208 | 0].
+# Format the gutter once, in six fixed cells immediately left of the text.
+# Its one-based value stays aligned with every visible logical row.
+@leftCell + 1 -> @a. 100000 -> @d. 0 -> @k. 0 -> @b.
+?? @k < 6 [
+ 0 -> @n. ?? @a >= @d [ @a - @d -> @a. @n + 1 -> @n. ]
+ 32 -> @c. ? @n + @b + (@d == 1) [ 48 + @n -> @c. 1 -> @b. ]
+ !store8[@inspection + 8144 + @k | @c].
+ ? @k == 0 [ 10000 -> @d. ] ? @k == 1 [ 1000 -> @d. ]
+ ? @k == 2 [ 100 -> @d. ] ? @k == 3 [ 10 -> @d. ] ? @k == 4 [ 1 -> @d. ]
+ @k + 1 -> @k.
+]
+6 -> @row. 0 -> @col.
+?? (@i <= @length) * (@row < 40) [
+ ? @col == 0 [
+  0 -> @k. ?? @k < 6 [
+   !store8[@render + @row * 106 + @k | :load8[@inspection + 8144 + @k]]. @k + 1 -> @k.
+  ]
+ ]
+ ? (@i == @caret) * (@col >= @leftCell) * (@col < @leftCell + 98) [
+  !store64[@e + 200 | 6 + @col - @leftCell]. !store64[@e + 208 | @row].
+ ]
+ ? @i < @length [
+  :load8[@text + @i] -> @c.
+  ? @c == 10 [ @row + 1 -> @row. 0 -> @col. ] ~ [
+   ? @c == 9 [ @col + 4 -> @col. ] ~ [ ? @c != 13 [
+    ? (@col >= @leftCell) * (@col < @leftCell + 98) [
+     @row * 106 + 6 + @col - @leftCell -> @j. !store8[@render + @j | @c].
+     ? (@tokenStart <= @i) * (@i < @tokenEnd) [ !store8[@inspection + 256 + @j | 1]. ]
+    ] @col + 1 -> @col.
+   ] ]
+  ]
+ ] @i + 1 -> @i.
+]
+]
 # Labels share the same bounded glyph renderer.
 0 -> @k.
 ?? @k < 5 [
@@ -919,8 +1049,9 @@
  ? @k == 1 [ @path -> @a. ? :load8[@path] == 0 [ "Untitled.zero" -> @a. ] 320 -> @b. ]
  ? @k == 2 [ @status -> @a. 4348 -> @b. ]
  ? @k == 3 [
-  "Ctrl+O OPEN    Ctrl+S SAVE    Ctrl+G LINE    F5 BUILD    F6 INSPECT    Ctrl+Q QUIT" -> @a. 4454 -> @b.
+  "Ctrl+O OPEN    Ctrl+S SAVE    Ctrl+G LINE    F5 BUILD    F6 INSPECT    F8 COLUMNS    Ctrl+Q QUIT" -> @a. 4454 -> @b.
   ? :load64[@inspection] [ "Ctrl+O OPEN    Ctrl+S SAVE    Ctrl+G LINE    F5 BUILD    F6 INSPECT OFF    F7 STACK    Ctrl+Q QUIT" -> @a. ]
+  ? @columnView [ "F8 WRAP    Ctrl+Left / Ctrl+Right PAN    Ctrl+O OPEN    Ctrl+S SAVE    F5 BUILD    Ctrl+Q QUIT" -> @a. ]
   ? @mode != 0 [ @prompt -> @a. ]
  ]
  ? @k == 4 [
@@ -929,6 +1060,15 @@
  ]
  0 -> @i. ?? (:load8[@a + @i] != 0) * (@i < 100) [ !store8[@render + @b + @i | :load8[@a + @i]]. @i + 1 -> @i. ]
  @k + 1 -> @k.
+]
+? @columnView [
+ "CELL |" -> @a. 0 -> @i. ?? @i < 6 [ !store8[@render + 530 + @i | :load8[@a + @i]]. @i + 1 -> @i. ]
+ # Units label every cell; the fixed gutter supplies the full column number.
+ :load8[@inspection + 8149] - 48 -> @c. 0 -> @i.
+ ?? @i < 98 [
+  !store8[@render + 536 + @i | 48 + @c]. @c + 1 -> @c.
+  ? @c == 10 [ 0 -> @c. ] @i + 1 -> @i.
+ ]
 ]
 ? @changed [ !store8[@render + 318 | 42]. ]
 # Logical line and character count source bytes in the ASCII buffer.
@@ -939,7 +1079,16 @@
 ?? :load8[@d + @i] [ !store8[@render + 164 + @i | :load8[@d + @i]]. @i + 1 -> @i. ]
 0 -> @k. ?? @k < 3 [
  10000 -> @d. 169 -> @j. ? @k == 1 [ @b -> @a. 181 -> @j. ]
- ? @k == 2 [ :load64[@e + 200] - 5 -> @a. 195 -> @j. ]
+ ? @k == 2 [
+  :load64[@e + 200] - 5 -> @a. 195 -> @j.
+  ? @columnView [
+   :load64[@inspection + 8136] + 1 -> @a.
+   ? @a >= 100000 [
+    0 -> @n. ?? @a >= 100000 [ @a - 100000 -> @a. @n + 1 -> @n. ]
+    !store8[@render + @j | 48 + @n]. @j + 1 -> @j.
+   ]
+  ]
+ ]
  0 -> @i. ?? @i < 5 [
   0 -> @n. ?? @a >= @d [ @a - @d -> @a. @n + 1 -> @n. ] !store8[@render + @j + @i | @n + 48].
   ? @i == 0 [ 1000 -> @d. ] ? @i == 1 [ 100 -> @d. ] ? @i == 2 [ 10 -> @d. ] ? @i == 3 [ 1 -> @d. ] @i + 1 -> @i.

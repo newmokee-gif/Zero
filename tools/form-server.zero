@@ -1,0 +1,300 @@
+# One explicit loopback listener records one application/x-www-form-urlencoded submission.
+# Data stays on this machine. The output is a standard Zero Ztext file.
+0 => @mem. 0 => @platform. 0 => @port. 0 => @portText. 0 => @portLength.
+0 => @listen. 0 => @peer. 0 => @dll. 0 => @started. 0 => @result.
+0 => @error. 0 => @message. 0 => @buffer. 0 => @used. 0 => @end.
+0 => @header. 0 => @expected. 0 => @method. 0 => @target. 0 => @targetEnd.
+0 => @query. 0 => @cursor. 0 => @line. 0 => @colon. 0 => @nameSize.
+0 => @value. 0 => @valueEnd. 0 => @gotHost. 0 => @gotType. 0 => @gotLength.
+0 => @length. 0 => @i. 0 => @j. 0 => @c. 0 => @v. 0 => @label.
+0 => @index. 0 => @match. 0 => @type. 0 => @form. 0 => @formSize.
+0 => @receipt. 0 => @out. 0 => @fields. 0 => @half. 0 => @from. 0 => @until.
+0 => @decoded. 0 => @count. 0 => @lead. 0 => @need. 0 => @min. 0 => @scalar.
+0 => @hex. 0 => @hash. 0 => @path. 0 => @temp. 0 => @fd. 0 => @own.
+0 => @now. 0 => @deadline. 0 => @socket. 0 => @limit.
+? :argcount[] != 2 [ "Usage: zero-form-server PORT NEW-RECEIPT.ztext\n" -> @message. 0 -> @j. ?? :load8[@message+@j] [ !put[:load8[@message+@j]]. @j+1 -> @j. ] !exit[64]. ]
+:argument[1] -> @portText. :argument[2] -> @path.
+?? :load8[@portText+@portLength] [ :load8[@portText+@portLength] -> @c.
+ ? (@c < 48)+(@c > 57)+(@portLength >= 5) [ !exit[64]. ]
+ @port*10+@c-48 -> @port. @portLength+1 -> @portLength.
+]
+? (@port == 0)+(@port > 65535)+(:load8[@portText] == 48) [ !exit[64]. ]
+0 -> @i. ?? :load8[@path+@i] [ @i+1 -> @i. ? @i > 4070 [ !exit[64]. ] ]
+? @i == 0 [ !exit[64]. ] :fileopen[@path|0] -> @fd. ? @fd != -1 [ :fileclose[@fd] -> @result. "Receipt already exists.\n" -> @message. 0 -> @j. ?? :load8[@message+@j] [ !put[:load8[@message+@j]]. @j+1 -> @j. ] !exit[73]. ]
+:hostalloc[131072] -> @mem. ? @mem == 0 [ !exit[71]. ]
+:host[] -> @platform. -1 -> @listen. -1 -> @peer. -1 -> @fd.
+@mem+2048 -> @buffer. @mem+32768 -> @receipt. @mem+98304 -> @decoded. @mem+110592 -> @temp.
+"0123456789abcdef" -> @hex.
+? @platform == 2 [
+ :hostlibrary["ws2_32.dll"] -> @dll. ? @dll == 0 [ 69 -> @error. ] ~ [
+  !store64[@mem+0|:hostsymbol[@dll|"WSAStartup"]]. ? :load64[@mem+0] == 0 [ 69 -> @error. ]
+  !store64[@mem+8|:hostsymbol[@dll|"socket"]]. ? :load64[@mem+8] == 0 [ 69 -> @error. ]
+  !store64[@mem+16|:hostsymbol[@dll|"ioctlsocket"]]. ? :load64[@mem+16] == 0 [ 69 -> @error. ]
+  !store64[@mem+24|:hostsymbol[@dll|"setsockopt"]]. ? :load64[@mem+24] == 0 [ 69 -> @error. ]
+  !store64[@mem+32|:hostsymbol[@dll|"bind"]]. ? :load64[@mem+32] == 0 [ 69 -> @error. ]
+  !store64[@mem+40|:hostsymbol[@dll|"listen"]]. ? :load64[@mem+40] == 0 [ 69 -> @error. ]
+  !store64[@mem+48|:hostsymbol[@dll|"WSAPoll"]]. ? :load64[@mem+48] == 0 [ 69 -> @error. ]
+  !store64[@mem+56|:hostsymbol[@dll|"accept"]]. ? :load64[@mem+56] == 0 [ 69 -> @error. ]
+  !store64[@mem+64|:hostsymbol[@dll|"recv"]]. ? :load64[@mem+64] == 0 [ 69 -> @error. ]
+  !store64[@mem+72|:hostsymbol[@dll|"send"]]. ? :load64[@mem+72] == 0 [ 69 -> @error. ]
+  !store64[@mem+80|:hostsymbol[@dll|"closesocket"]]. ? :load64[@mem+80] == 0 [ 69 -> @error. ]
+  !store64[@mem+88|:hostsymbol[@dll|"WSACleanup"]]. ? :load64[@mem+88] == 0 [ 69 -> @error. ]
+  !store64[@mem+96|:hostsymbol[:hostlibrary["kernel32.dll"]|"GetTickCount64"]]. ? :load64[@mem+96] == 0 [ 69 -> @error. ]
+  ? @error == 0 [ :hostcall12[:load64[@mem+0]|0x202|@mem+192|0|0|0|0|0|0|0|0|0|0] -> @result. ? @result [ 69 -> @error. ] ~ [ 1 -> @started. ] ]
+ ]
+]
+? @error == 0 [
+ !store16[@mem+640|2]. !store8[@mem+642|:shr[@port|8]]. !store8[@mem+643|@port].
+ !store32[@mem+644|0x0100007f]. !store64[@mem+648|0].
+ ? @platform == 1 [ :hostsyscall[41|2|0x80801|6|0|0|0] -> @listen. ] ~ [ :hostcall12[:load64[@mem+8]|2|1|6|0|0|0|0|0|0|0|0|0] -> @listen. ]
+ ? (@listen == -1)+((@platform == 1)*(@listen > 0x7fffffff)) [ -1 -> @listen. 69 -> @error. ]
+]
+? @error == 0 [
+ ? @platform == 1 [
+  # Let a freshly restarted teaching server reuse a completed TCP connection.
+  !store32[@mem+704|1]. :hostsyscall[54|@listen|1|2|@mem+704|4|0] -> @result.
+  ? @result == 0 [ :hostsyscall[49|@listen|@mem+640|16|0|0|0] -> @result. ]
+  ? @result == 0 [ :hostsyscall[50|@listen|1|0|0|0|0] -> @result. ]
+ ] ~ [
+  !store32[@mem+704|1]. :hostcall12[:load64[@mem+16]|@listen|0x8004667e|@mem+704|0|0|0|0|0|0|0|0|0] -> @result.
+  ? @result == 0 [ :hostcall12[:load64[@mem+24]|@listen|65535|0xfffffffb|@mem+704|4|0|0|0|0|0|0|0] -> @result. ]
+  ? @result == 0 [ :hostcall12[:load64[@mem+32]|@listen|@mem+640|16|0|0|0|0|0|0|0|0|0] -> @result. ]
+  ? @result == 0 [ :hostcall12[:load64[@mem+40]|@listen|1|0|0|0|0|0|0|0|0|0|0] -> @result. ]
+ ]
+ ? @result [ 69 -> @error. ]
+]
+? @error == 0 [
+ "Listening on 127.0.0.1:" -> @message. 0 -> @j. ?? :load8[@message+@j] [ !put[:load8[@message+@j]]. @j+1 -> @j. ] @portText -> @message. 0 -> @j. ?? :load8[@message+@j] [ !put[:load8[@message+@j]]. @j+1 -> @j. ] !put[10].
+ @listen -> @socket. 60000 -> @limit. ? @platform == 1 [
+   !store32[@mem+672|@socket]. !store16[@mem+676|1]. !store16[@mem+678|0].
+   :hostsyscall[7|@mem+672|1|@limit|0|0|0] -> @result.
+  ] ~ [
+   !store64[@mem+672|@socket]. !store16[@mem+680|256]. !store16[@mem+682|0].
+   :hostcall12[:load64[@mem+48]|@mem+672|1|@limit|0|0|0|0|0|0|0|0|0] -> @result.
+  ] ? @result != 1 [ 75 -> @error. ]
+ ? @error == 0 [
+  ? @platform == 1 [ :hostsyscall[288|@listen|0|0|0x80800|0|0] -> @peer. ] ~ [ :hostcall12[:load64[@mem+56]|@listen|0|0|0|0|0|0|0|0|0|0|0] -> @peer. ]
+  ? (@peer == -1)+((@platform == 1)*(@peer > 0x7fffffff)) [ -1 -> @peer. 69 -> @error. ]
+ ]
+]
+? @listen != -1 [ ? @platform == 1 [ :hostsyscall[3|@listen|0|0|0|0|0] -> @result. ] ~ [ :hostcall12[:load64[@mem+80]|@listen|0|0|0|0|0|0|0|0|0|0|0] -> @result. ] ]
+? @error == 0 [
+ ? @platform == 1 [
+   :hostsyscall[228|1|@mem+720|0|0|0|0] -> @result.
+   ? @result [ 69 -> @error. ] :load64[@mem+720]*1000+:shr[:load64[@mem+728]*1099512|40] -> @now.
+  ] ~ [ :hostcall12[:load64[@mem+96]|0|0|0|0|0|0|0|0|0|0|0|0] -> @now. ] @now+3000 -> @deadline. @peer -> @socket.
+]
+# First read headers (including the final CRLF), then read exactly the announced body.
+0 -> @index.
+?? (@index < 2)*(@error == 0) [
+ ?? (@error == 0)*(((@index == 0)*(@header == 0))+((@index == 1)*(@used < @expected))) [
+  ? @platform == 1 [
+   :hostsyscall[228|1|@mem+720|0|0|0|0] -> @result.
+   ? @result [ 69 -> @error. ] :load64[@mem+720]*1000+:shr[:load64[@mem+728]*1099512|40] -> @now.
+  ] ~ [ :hostcall12[:load64[@mem+96]|0|0|0|0|0|0|0|0|0|0|0|0] -> @now. ] ? @now >= @deadline [ 75 -> @error. ] ~ [ @deadline-@now -> @limit. ? @platform == 1 [
+   !store32[@mem+672|@socket]. !store16[@mem+676|1]. !store16[@mem+678|0].
+   :hostsyscall[7|@mem+672|1|@limit|0|0|0] -> @result.
+  ] ~ [
+   !store64[@mem+672|@socket]. !store16[@mem+680|256]. !store16[@mem+682|0].
+   :hostcall12[:load64[@mem+48]|@mem+672|1|@limit|0|0|0|0|0|0|0|0|0] -> @result.
+  ] ? @result != 1 [ 75 -> @error. ] ]
+  ? @error == 0 [
+   24576-@used -> @limit.
+   ? @platform == 1 [ :hostsyscall[45|@peer|@buffer+@used|@limit|0|0|0] -> @result. ] ~ [ :hostcall12[:load64[@mem+64]|@peer|@buffer+@used|@limit|0|0|0|0|0|0|0|0|0] -> @result. ]
+   ? (@result == 0)+(@result > @limit) [ 65 -> @error. ] ~ [
+    @used -> @i. ? @i >= 3 [ @i-3 -> @i. ] ~ [ 0 -> @i. ]
+    @used+@result -> @used.
+    ? @index == 0 [ ?? (@i+3 < @used)*(@header == 0) [
+     ? :load32[@buffer+@i] == 0x0a0d0a0d [ @i+4 -> @header. ] @i+1 -> @i.
+    ] ? (@header > 16384)+((@header == 0)*(@used >= 16384)) [ 65 -> @error. ] ]
+   ]
+  ]
+ ]
+ ? (@error == 0)*(@index == 0) [
+  ? :load32[@buffer] == 0x20544547 [ 1 -> @method. 4 -> @target. ] ~ [
+   ? (:load32[@buffer] == 0x54534f50)*(:load8[@buffer+4] == 32) [ 2 -> @method. 5 -> @target. ] ~ [ 65 -> @error. ]
+  ]
+  @target -> @targetEnd.
+  ?? (@targetEnd < @header)*(:load8[@buffer+@targetEnd] != 32)*(@error == 0) [
+   :load8[@buffer+@targetEnd] -> @c.
+   ? (@c <= 32)+(@c > 126)+(@c == 35)+(@c == 92) [ 65 -> @error. ]
+   ? (@c == 63)*(@query == 0) [ @targetEnd -> @query. ] @targetEnd+1 -> @targetEnd.
+  ]
+  ? (:load8[@buffer+@target] != 47)+(@targetEnd-@target > 10241)+(@targetEnd+11 > @header) [ 65 -> @error. ]
+  ? @error == 0 [
+   " HTTP/1.1\r\n" -> @label. 0 -> @j. ?? @j < 11 [ ? :load8[@buffer+@targetEnd+@j] != :load8[@label+@j] [ 65 -> @error. ] @j+1 -> @j. ]
+   @targetEnd+11 -> @cursor.
+  ]
+  ?? (@cursor+2 < @header)*(@error == 0) [
+   @cursor -> @line. 0 -> @colon.
+   ?? (@line+1 < @header)*(:load16[@buffer+@line] != 0x0a0d)*(@error == 0) [
+    :load8[@buffer+@line] -> @c.
+    ? (@c == 58)*(@colon == 0) [ @line -> @colon. ]
+    ? (@c < 32)*(@c != 9)+(@c >= 127) [ 65 -> @error. ]
+    ? (@colon == 0)*(((@c >= 65)*(@c <= 90)+(@c >= 97)*(@c <= 122)+(@c >= 48)*(@c <= 57)+(@c == 45)) == 0) [ 65 -> @error. ]
+    @line+1 -> @line.
+   ]
+   ? (@colon <= @cursor)+(@line+1 >= @header) [ 65 -> @error. ] ~ [
+    @colon-@cursor -> @nameSize. @colon+1 -> @value. @line -> @valueEnd.
+    ?? (@value < @valueEnd)*((:load8[@buffer+@value] == 32)+(:load8[@buffer+@value] == 9)) [ @value+1 -> @value. ]
+    ?? (@value < @valueEnd)*((:load8[@buffer+@valueEnd-1] == 32)+(:load8[@buffer+@valueEnd-1] == 9)) [ @valueEnd-1 -> @valueEnd. ]
+    0 -> @type. 1 -> @i. ?? @i <= 4 [
+     ? @i == 1 [ "host" -> @label. ] ? @i == 2 [ "content-length" -> @label. ]
+     ? @i == 3 [ "content-type" -> @label. ] ? @i == 4 [ "transfer-encoding" -> @label. ]
+     0 -> @j. 1 -> @match. ?? :load8[@label+@j] [
+      ? @j >= @nameSize [ 0 -> @match. ] ~ [
+       :load8[@buffer+@cursor+@j] -> @c. ? (@c >= 65)*(@c <= 90) [ @c+32 -> @c. ]
+       ? @c != :load8[@label+@j] [ 0 -> @match. ]
+      ] @j+1 -> @j.
+     ] ? @match*(@j == @nameSize) [ @i -> @type. ] @i+1 -> @i.
+    ]
+    ? @type == 1 [
+     @gotHost+1 -> @gotHost.
+     "127.0.0.1:" -> @label. ? @valueEnd-@value != 10+@portLength [ 65 -> @error. ] ~ [
+      0 -> @j. ?? @j < 10 [ ? :load8[@buffer+@value+@j] != :load8[@label+@j] [ 65 -> @error. ] @j+1 -> @j. ]
+      0 -> @j. ?? @j < @portLength [ ? :load8[@buffer+@value+10+@j] != :load8[@portText+@j] [ 65 -> @error. ] @j+1 -> @j. ]
+     ]
+    ]
+    ? @type == 2 [
+     @gotLength+1 -> @gotLength. ? (@value == @valueEnd)+(@valueEnd-@value > 5) [ 65 -> @error. ]
+     @value -> @j. ?? (@j < @valueEnd)*(@error == 0) [ :load8[@buffer+@j] -> @c.
+      ? (@c < 48)+(@c > 57) [ 65 -> @error. ] ~ [ @length*10+@c-48 -> @length. ] @j+1 -> @j.
+     ]
+    ]
+    ? @type == 3 [
+     @gotType+1 -> @gotType. "application/x-www-form-urlencoded" -> @label. 0 -> @j.
+     ?? (@value+@j < @valueEnd)*(:load8[@label+@j] != 0) [
+      :load8[@buffer+@value+@j] -> @c. ? (@c >= 65)*(@c <= 90) [ @c+32 -> @c. ]
+      ? @c != :load8[@label+@j] [ 65 -> @error. ] @j+1 -> @j.
+     ]
+     ? (@value+@j != @valueEnd)+(:load8[@label+@j] != 0) [ 65 -> @error. ]
+    ]
+    ? @type == 4 [ 65 -> @error. ]
+    @line+2 -> @cursor.
+   ]
+  ]
+  ? (@gotHost != 1)+(@gotLength > 1)+(@gotType > 1)+(@length > 8192)+((@method == 1)*(@length != 0))+((@method == 2)*((@gotType != 1)+(@gotLength != 1))) [ 65 -> @error. ]
+  @header+@length -> @expected.
+ ]
+ @index+1 -> @index.
+]
+? (@error == 0)*(@used != @expected) [ 65 -> @error. ]
+? @error == 0 [
+ ? @method == 2 [ @buffer+@header -> @form. @length -> @formSize. ] ~ [
+  @buffer+@targetEnd -> @form. ? @query [ @buffer+@query+1 -> @form. @targetEnd-@query-1 -> @formSize. ]
+ ]
+ ? @formSize > 8192 [ 65 -> @error. ]
+ 32 -> @out. "Zero web form receipt\nmethod " -> @label. 0 -> @j. ?? :load8[@label+@j] [ !store8[@receipt+@out|:load8[@label+@j]]. @out+1 -> @out. @j+1 -> @j. ]
+ ? @method == 1 [ "GET" -> @label. ] ~ [ "POST" -> @label. ] 0 -> @j. ?? :load8[@label+@j] [ !store8[@receipt+@out|:load8[@label+@j]]. @out+1 -> @out. @j+1 -> @j. ]
+ "\npath " -> @label. 0 -> @j. ?? :load8[@label+@j] [ !store8[@receipt+@out|:load8[@label+@j]]. @out+1 -> @out. @j+1 -> @j. ]
+ @target -> @j. ?? @j < @targetEnd [ !store8[@receipt+@out|:load8[@buffer+@j]]. @out+1 -> @out. @j+1 -> @j. ]
+ "\ndata " -> @label. 0 -> @j. ?? :load8[@label+@j] [ !store8[@receipt+@out|:load8[@label+@j]]. @out+1 -> @out. @j+1 -> @j. ]
+ 0 -> @j. ?? @j < @formSize [
+  :load8[@form+@j] -> @c. ? (@c < 33)+(@c > 126) [ 65 -> @error. ] !store8[@receipt+@out|@c]. @out+1 -> @out. @j+1 -> @j.
+ ]
+ !store8[@receipt+@out|10]. @out+1 -> @out. 0 -> @cursor.
+ ?? (@cursor < @formSize)*(@error == 0) [
+  @cursor -> @end. ?? (@end < @formSize)*(:load8[@form+@end] != 38) [ @end+1 -> @end. ]
+  ? @cursor != @end [
+   @fields+1 -> @fields. ? @fields > 128 [ 65 -> @error. ]
+   @cursor -> @colon. ?? (@colon < @end)*(:load8[@form+@colon] != 61) [ @colon+1 -> @colon. ]
+   "field " -> @label. 0 -> @j. ?? :load8[@label+@j] [ !store8[@receipt+@out|:load8[@label+@j]]. @out+1 -> @out. @j+1 -> @j. ] 0 -> @half.
+   ?? (@half < 2)*(@error == 0) [
+    ? @half == 0 [ @cursor -> @from. @colon -> @until. ] ~ [
+     @colon -> @from. ? @from < @end [ @from+1 -> @from. ] @end -> @until.
+     " = " -> @label. 0 -> @j. ?? :load8[@label+@j] [ !store8[@receipt+@out|:load8[@label+@j]]. @out+1 -> @out. @j+1 -> @j. ]
+    ]
+    0 -> @count. @from -> @i.
+    ?? (@i < @until)*(@error == 0) [
+     :load8[@form+@i] -> @c. @i+1 -> @i.
+     ? @c == 43 [ 32 -> @c. ] ~ [
+      ? @c == 37 [
+       ? @i+2 > @until [ 65 -> @error. ] ~ [
+        0 -> @v. 0 -> @j. ?? @j < 2 [
+         :load8[@form+@i] -> @c. @i+1 -> @i.
+         ? (@c >= 48)*(@c <= 57) [ @c-48 -> @c. ] ~ [
+          ? (@c >= 65)*(@c <= 70) [ @c-55 -> @c. ] ~ [
+           ? (@c >= 97)*(@c <= 102) [ @c-87 -> @c. ] ~ [ 65 -> @error. 0 -> @c. ]
+          ]
+         ] @v*16+@c -> @v. @j+1 -> @j.
+        ] @v -> @c.
+       ]
+      ]
+     ]
+     !store8[@decoded+@count|@c]. @count+1 -> @count.
+    ]
+    # Escape controls, backslashes and equals. Keep valid UTF-8 readable.
+    0 -> @i. ?? (@i < @count)*(@error == 0) [
+     :load8[@decoded+@i] -> @lead. 0 -> @need. 0 -> @min. @lead -> @scalar.
+     ? @lead >= 128 [
+      ? (@lead >= 194)*(@lead <= 223) [ 1 -> @need. 128 -> @min. :bitand[@lead|31] -> @scalar. ] ~ [
+       ? (@lead >= 224)*(@lead <= 239) [ 2 -> @need. 2048 -> @min. :bitand[@lead|15] -> @scalar. ] ~ [
+        ? (@lead >= 240)*(@lead <= 244) [ 3 -> @need. 65536 -> @min. :bitand[@lead|7] -> @scalar. ] ~ [ 65 -> @error. ]
+       ]
+      ]
+     ]
+     ? @i+@need >= @count [ 65 -> @error. ]
+     1 -> @j. ?? (@j <= @need)*(@error == 0) [
+      :load8[@decoded+@i+@j] -> @c. ? (@c < 128)+(@c > 191) [ 65 -> @error. ]
+      @scalar*64+:bitand[@c|63] -> @scalar. @j+1 -> @j.
+     ]
+     ? (@scalar < @min)+(@scalar > 1114111)+((@scalar >= 55296)*(@scalar <= 57343)) [ 65 -> @error. ]
+     0 -> @j. ?? (@j <= @need)*(@error == 0) [
+      :load8[@decoded+@i+@j] -> @c.
+      ? (@scalar < 32)+((@scalar >= 127)*(@scalar <= 159))+(@c == 92)+(@c == 61) [
+       !store8[@receipt+@out|92]. !store8[@receipt+@out+1|120].
+       !store8[@receipt+@out+2|:load8[@hex+:shr[@c|4]]]. !store8[@receipt+@out+3|:load8[@hex+:bitand[@c|15]]]. @out+4 -> @out.
+      ] ~ [ !store8[@receipt+@out|@c]. @out+1 -> @out. ]
+      @j+1 -> @j.
+     ] @i+1+@need -> @i.
+    ]
+    @half+1 -> @half.
+   ] !store8[@receipt+@out|10]. @out+1 -> @out.
+  ] @end+1 -> @cursor.
+ ]
+]
+? @error == 0 [
+ "ZTEXT001" -> @label. 0 -> @i. ?? @i < 8 [ !store8[@receipt+@i|:load8[@label+@i]]. @i+1 -> @i. ]
+ 2166136261 -> @hash. 32 -> @i. ?? @i < @out [ :bitand[:bitxor[@hash|:load8[@receipt+@i]]*16777619|0xffffffff] -> @hash. @i+1 -> @i. ]
+ 0 -> @i. ?? @i < 8 [
+  !store8[@receipt+8+@i|:load8[@hex+:bitand[:shr[@out-32|28-@i*4]|15]]].
+  !store8[@receipt+16+@i|:load8[@hex+:bitand[:shr[@hash|28-@i*4]|15]]].
+  !store8[@receipt+24+@i|48]. @i+1 -> @i.
+ ] !store8[@receipt+31|10].
+ # Stage the complete file beside its destination and publish without replacement.
+ 0 -> @i. ?? :load8[@path+@i] [ !store8[@temp+@i|:load8[@path+@i]]. @i+1 -> @i. ]
+ ".zform-" -> @label. 0 -> @j. ?? :load8[@label+@j] [ !store8[@temp+@i+@j|:load8[@label+@j]]. @j+1 -> @j. ]
+ @i+@j -> @i. !store8[@temp+@i+1|0]. 0 -> @j. ?? (@j < 16)*(@fd == -1) [
+  !store8[@temp+@i|:load8[@hex+@j]]. :fileopen[@temp|1] -> @fd. @j+1 -> @j.
+ ]
+ ? @fd == -1 [ 73 -> @error. ] ~ [
+  1 -> @own. 0 -> @i. ?? (@i < @out)*(@error == 0) [
+   :filewrite[@fd|@receipt+@i|@out-@i] -> @result. ? (@result == 0)+(@result > @out-@i) [ 74 -> @error. ] ~ [ @i+@result -> @i. ]
+  ] ? :filesync[@fd] != 0 [ 74 -> @error. ] ? :fileclose[@fd] != 0 [ 74 -> @error. ]
+  ? @error == 0 [ ? :filemove[@temp|@path] != 0 [ 73 -> @error. ] ~ [ 0 -> @own. ] ]
+ ] ? @own [ :filedelete[@temp] -> @result. ]
+]
+? @peer != -1 [
+ ? @error == 0 [ "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 9\r\nConnection: close\r\n\r\nReceived\n" -> @message. ] ~ [
+  ? @error == 65 [ "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" -> @message. ] ~ [
+   "HTTP/1.1 503 Receipt Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n" -> @message.
+  ]
+ ]
+ 0 -> @end. ?? :load8[@message+@end] [ @end+1 -> @end. ]
+ 0 -> @i. ?? @i < @end [
+  ? @platform == 1 [ :hostsyscall[44|@peer|@message+@i|@end-@i|16384|0|0] -> @result. ] ~ [ :hostcall12[:load64[@mem+72]|@peer|@message+@i|@end-@i|0|0|0|0|0|0|0|0|0] -> @result. ]
+  ? (@result == 0)+(@result > @end-@i) [ ? @error == 0 [ 74 -> @error. ] @end -> @i. ] ~ [ @i+@result -> @i. ]
+ ]
+ # Give a client that read the complete reply a short chance to close first.
+ # This permits immediate Windows restarts with exclusive ownership of the port.
+ !store64[@mem+672|@peer].
+ ? @platform == 1 [
+  !store16[@mem+676|1]. !store16[@mem+678|0]. :hostsyscall[7|@mem+672|1|200|0|0|0] -> @result.
+ ] ~ [
+  !store16[@mem+680|256]. !store16[@mem+682|0]. :hostcall12[:load64[@mem+48]|@mem+672|1|200|0|0|0|0|0|0|0|0|0] -> @result.
+ ]
+ ? @platform == 1 [ :hostsyscall[3|@peer|0|0|0|0|0] -> @result. ] ~ [ :hostcall12[:load64[@mem+80]|@peer|0|0|0|0|0|0|0|0|0|0|0] -> @result. ]
+]
+? @started [ :hostcall12[:load64[@mem+88]|0|0|0|0|0|0|0|0|0|0|0|0] -> @result. ]
+:hostfree[@mem|131072] -> @result.
+? @error [ "The form receipt was not confirmed.\n" -> @message. ] ~ [ "Saved form receipt.\n" -> @message. ] 0 -> @j. ?? :load8[@message+@j] [ !put[:load8[@message+@j]]. @j+1 -> @j. ] !exit[@error].

@@ -10,19 +10,20 @@ The official license text is also available in our own [LICENSE.ztext](LICENSE.z
 
 ## Download
 
-The 0.24 preview includes the system image, native Linux and Windows kits,
-guest programs and their corresponding source. [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.24.0-preview.1)
+The 0.25 preview includes the system image, native Linux and Windows kits,
+guest programs and their corresponding source. [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.25.0-preview.1)
 
 | Download | Purpose |
 | --- | --- |
-| `zero-os-0.24.zmedia` | Own system-media container, written with Zero Flash |
-| `zero-os-0.24.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
-| `zero-native-linux-x64-0.24.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
-| `zero-native-windows-x64-0.24.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
-| `zero-programs-0.24.zpack` | Guest compiler/reader applications and UEFI utilities |
-| `zero-source-0.24-preview.zpack` | Complete corresponding source, seed and own tests |
-| `terminal-volumes-1080p.zpix` | 1920×1080 capture of two guest terminals on different volumes |
-| `unicode-selection.zpix` | 800×600 capture of the native browser with a selected word |
+| `zero-os-0.25.zmedia` | Own system-media container, written with Zero Flash |
+| `zero-os-0.25.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
+| `zero-native-linux-x64-0.25.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
+| `zero-native-windows-x64-0.25.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
+| `zero-programs-0.25.zpack` | Guest compiler/reader applications and UEFI utilities |
+| `zero-source-0.25-preview.zpack` | Complete corresponding source, seed and own tests |
+| `missing-kernel-uefi-x64.zpix` | Early UEFI x64 screen from a VM with a deliberately missing kernel |
+| `web-form.zpix` | 800×600 capture of the filled native web form before submission |
+| `studio-columns-0.25.zpix` | 1280×800 capture of the fixed cell scale in Zero Studio |
 | `zero-archive` / `zero-archive.exe` | Standalone original unpacker for the `.zpack` downloads |
 | `zero-text` / `zero-text.exe` | Standalone original reader for `.ztext` documentation |
 
@@ -31,7 +32,7 @@ directory name in the current directory**, preserving its `lib` subdirectory:
 
 ```console
 chmod +x zero-archive
-./zero-archive read zero-native-linux-x64-0.24.zpack zero-tools
+./zero-archive read zero-native-linux-x64-0.25.zpack zero-tools
 cd zero-tools
 ./zero-text read README.ztext
 ./zero examples/hello.zero hello
@@ -43,7 +44,7 @@ cd zero-tools
 On Windows, use the corresponding `.exe` programs and Windows kit:
 
 ```console
-zero-archive.exe read zero-native-windows-x64-0.24.zpack zero-tools
+zero-archive.exe read zero-native-windows-x64-0.25.zpack zero-tools
 cd zero-tools
 zero-text.exe read README.ztext
 zero.exe examples/hello.zero hello.exe
@@ -254,11 +255,55 @@ compiler matched byte for byte for each host target. [Compiler verification](ver
 · [Ruler guide](tools/ruler.ztext)
 · [Image map guide](tools/image-map.ztext) · [Native FAT32 guide](tools/fat32-import.ztext)
 
+### Version 0.25
+
+**Submit a form to your own local server.** Run the first command in one
+terminal and the second in another. Use Tab to reach the name field, type a
+name, move to the checkbox and press Space. Move to Submit and press Enter.
+Open the new receipt with `zero-text read lesson.ztext` to see the two values.
+
+```console
+zero-form-server 18080 lesson.ztext
+zero-web browser/engine/form-demo.ztext
+```
+
+Both the Linux programs and the Windows programs under Wine completed this
+exchange in separate processes. Opening the page or editing the controls
+sends no request. GET and POST use UTF-8 form encoding. The supported
+destination is HTTP on `127.0.0.1` with an explicit port. [Form guide](browser/engine/FORMS.ztext)
+· [Server guide](tools/form-server.ztext) · [Filled form](distributions/web-form.zpix) · [Verification](verification/catalogue-forms-0.25.ztext)
+
+**In the guest**, an early boot failure can show the failing stage and
+expected file before the desktop starts. The example uses a test copy of
+the optical medium with the x64 kernel deliberately removed. Booting the
+intact read-only ISO also lets you enter `edit`, type a RAM draft, then
+press F6 to save explicitly to a writable volume such as `B:|draft.zero`.
+[Early boot checks](verification/catalogue-early-boot-0.25.ztext) · [UEFI screen](distributions/missing-kernel-uefi-x64.zpix)
+· [Draft and persistence checks](verification/catalogue-readonly-draft-0.25.ztext)
+
+The guest command `run B:|lesson-cycle.ezero` can load an ASCII Ezero source
+of up to 16,384 bytes from the root of a supported ext4 volume. Files larger
+than 4 KiB must occupy one contiguous, initialized extent. Ordinary
+guest editing and file updates retain a 400-byte limit. [Guest execution checks](verification/catalogue-run-16k-0.25.ztext)
+
+| Try it in the native kit | Result |
+| --- | --- |
+| `zero-record-layout show uefi-x64 examples/layout/queue.ztext` | Show the alignment, size and byte offsets of a record's fields. The `check` command compares them with an independent UEFI table. |
+| `zero-studio editor/host/columns.zero` | Press F8 for unwrapped source with a fixed numbered gutter. Use Ctrl+Left or Ctrl+Right to pan across a long line. |
+| `apps/book-club chain examples/catalogue/meeting.zbooks` | Find a three-reader book exchange where each person receives a requested title. |
+| `apps/lesson-cycle joint examples/catalogue/spring.zlesson 2 3` | In the spring example the cycles coincide on April 22, at the sixth held meeting. |
+| `apps/club-start 28 2 6 8` | Compare seven possible starting weekdays. In this example Tuesday has two conflicts and Monday has none. |
+
+Each native x64 kit contains 61 commands in 192 files, including 15 Ezero
+applications. Three additions are book-club, lesson-cycle and club-start.
+[Record-layout checks](verification/catalogue-record-layout-0.25.ztext) · [Studio evidence](verification/catalogue-column-view-0.25.ztext)
+· [Book exchange evidence](verification/catalogue-book-club-0.25.ztext) · [Lesson scheduling evidence](verification/catalogue-lesson-cycle-0.25.ztext)
+
 The fixed 28 November snapshot contains **85,148 entries in 86 documents**.
-**84 entries** have verified implementations and **85,064** await full
-acceptance. This preview adds fourteen verified entries. Browser items 1–5
+**103 entries** have verified implementations and **85,045** await full
+acceptance. This preview adds 19 verified entries. Browser items 1–6
 and 8 have passed their catalogue examples. [Catalogue ledger](IDEAS.ztext)
-· [Current verification](verification/catalogue-0.24.ztext) · [Release passport](verification/release-passport-0.24.ztext)
+· [Current verification](verification/catalogue-0.25.ztext) · [Release passport](verification/release-passport-0.25.ztext)
 
 The local browser covers a subset of HTML, CSS and JavaScript. Its original
 font draws ASCII, Russian Cyrillic and selected combining marks. Other base
@@ -281,7 +326,7 @@ zero-build PROJECT_DIRECTORY NEW_BUILD_DIRECTORY
 ```
 
 It uses the included original compiler seed and checks its self-hosted fixed
-point. The current build produces **112 artifacts in 116 stages**. It does not
+point. The current build produces **116 artifacts in 120 stages**. It does not
 invoke a foreign compiler, assembler, linker or shell. Read `tools/build.ztext`
 with `zero-text` for the raw compiler entry point and full build contracts.
 
@@ -291,14 +336,14 @@ checks exercise Linux x86-64 and Windows x64 through Wine. The compiler
 fixed point and full output set can be checked from the source package by
 rebuilding into another empty directory and comparing the files.
 
-The 0.24 ISO and the disk extracted from Zmedia each passed three cold boots
+The 0.25 ISO and the disk extracted from Zmedia each passed three cold boots
 per guest mode in QEMU, covering x86 BIOS, x86-64 BIOS, UEFI IA32 and UEFI
 X64. The suite checked the shell, compilers and files across restarts. Four
 additional QEMU boots used genuine VirtualBox BIOS firmware. This host lacks
 the kernel device and hardened launcher required to run VirtualBox itself.
-Physical hardware remains unverified. [Media tests](verification/media-0.24.ztext)
-· [VirtualBox firmware test](verification/virtualbox-0.24.ztext)
-· [Previous 0.23 firmware test](verification/virtualbox-0.23.ztext)
+Physical hardware remains unverified. [Media tests](verification/media-0.25.ztext)
+· [VirtualBox firmware test](verification/virtualbox-0.25.ztext)
+· [0.24 firmware test](verification/virtualbox-0.24.ztext) · [Previous 0.23 firmware test](verification/virtualbox-0.23.ztext)
 
 Development rules: [AGENTS.md](AGENTS.md). Detailed documentation uses the own
 `.ztext` format; use `zero-text read FILE.ztext`. The Markdown README and official

@@ -1,0 +1,254 @@
+# A meeting file is a sequence of decisions. Earlier editions stay readable.
+records :: path [
+  lines(read(path)) => raw
+  size(raw) => n
+  n == 0 => when [ [] => return ]
+  raw[n] == empty => when [ n - 1 => n ]
+  n > 321 => when [ [] => return ]
+  [] => r
+  1 => i
+  n => repeat [ r + [raw[i]] => r
+    i + 1 => i ]
+  r => return
+]
+
+number :: text | limit [
+  0 => i
+  (limit + 1) => repeat [
+    text == (empty + i) => when [ i => return ]
+    i + 1 => i
+  ]
+  100 => return
+]
+
+label :: t [
+  (size(t) == 0) + (size(t) > 48) => when [ 0 => return ]
+  lines(t + "\n") => fields
+  (size(fields) == 2) * (fields[1] == t) => return
+]
+
+wants :: requests | reader | title [
+  1 => i
+  requests => each r [
+    (r[1] == reader) * (r[2] == title) => when [ i => return ]
+    i + 1 => i
+  ]
+  0 => return
+]
+
+change :: table | at | row [
+  [] => out
+  1 => i
+  table => each r [
+    i == at => when [ size(row) => when [ out + [row] => out ] ] ~ [ out + [r] => out ]
+    i + 1 => i
+  ]
+  out => return
+]
+
+tail :: r | start [
+  [] => out
+  start => i
+  (size(r) + 1 - start) => repeat [ out + [r[i]] => out
+    i + 1 => i ]
+  out => return
+]
+
+replay :: r [
+  size(r) == 0 => when [ [] => return ]
+  r[1] != "ZBOOKS1" => when [ [] => return ]
+  [] => books
+  [] => requests
+  [] => history
+  2 => i
+  0 => events
+  64 => repeat [ i <= size(r) => when [
+    events + 1 => events
+    r[i] => op
+    i + 1 => i
+    op == "add" => when [
+      (i + 3 > size(r)) + (size(books) >= 24) => when [ [] => return ]
+      label(r[i]) * label(r[i + 1]) * label(r[i + 2]) == 0 => when [ [] => return ]
+      number(r[i + 3] | 99) => volume
+      (volume == 100) + ((r[i + 2] == "-") != (volume == 0)) => when [ [] => return ]
+      books + [[r[i] | r[i + 1] | r[i + 2] | volume | empty]] => books
+      i + 4 => i
+    ] ~ [
+      (op == "want") + (op == "unwant") => when [
+        i + 1 > size(r) => when [ [] => return ]
+        label(r[i]) * label(r[i + 1]) == 0 => when [ [] => return ]
+        wants(requests | r[i] | r[i + 1]) => at
+        op == "want" => when [
+          at + (size(requests) >= 32) => when [ [] => return ]
+          requests + [[r[i] | r[i + 1]]] => requests
+        ] ~ [
+          at == 0 => when [ [] => return ]
+          change(requests | at | []) => requests
+        ]
+        i + 2 => i
+      ] ~ [
+        i + 1 > size(r) => when [ [] => return ]
+        number(r[i] | 24) => at
+        (at == 0) + (at > size(books)) => when [ [] => return ]
+        books[at] => book
+        r[i + 1] => who
+        op == "offer" => when [
+          i + 2 > size(r) => when [ [] => return ]
+          r[i + 2] => next
+          (who != book[1]) + (book[5] != empty) + (label(next) == 0) + (who == next) => when [ [] => return ]
+          [who | book[2] | book[3] | book[4] | next] => book
+          i + 1 => i
+        ] ~ [
+          book[5] == empty => when [ [] => return ]
+          op == "accept" => when [
+            who != book[5] => when [ [] => return ]
+            history + [[at | book[1] | who]] => history
+            wants(requests | who | book[2]) => fulfilled
+            fulfilled => when [ change(requests | fulfilled | []) => requests ]
+            [who | book[2] | book[3] | book[4] | empty] => book
+          ] ~ [
+            (op != "cancel") + (who != book[1]) => when [ [] => return ]
+            [book[1] | book[2] | book[3] | book[4] | empty] => book
+          ]
+        ]
+        change(books | at | book) => books
+        i + 2 => i
+      ]
+    ]
+  ] ]
+  i <= size(r) => when [ [] => return ]
+  books => each b [ b[5] != empty => when [ events + 1 => events ] ]
+  events > 64 => when [ [] => return ]
+  [books | requests | history] => return
+]
+
+card :: id | b [
+  empty => series
+  b[4] => when [ (" | " + b[3] + " " + b[4]) => series ]
+  "available" => pending
+  b[5] != empty => when [ ("pending " + b[5]) => pending ]
+  ("#" + id + " | " + b[2] + " | " + b[1] + series + " | " + pending) => return
+]
+
+showBooks :: books | requests [
+  "Copies" => show
+  1 => i
+  books => each b [ card(i | b) => show
+    i + 1 => i ]
+  "Open requests" => show
+  requests => each r [ (r[1] + " | " + r[2]) => show ]
+]
+
+seriesBooks :: books | series [
+  0 => count
+  1 => n
+  99 => repeat [
+    1 => i
+    books => each b [
+      (b[3] == series) * (b[4] == n) * (b[5] == empty) => when [
+        card(i | b) => show
+        count + 1 => count
+      ]
+      i + 1 => i
+    ]
+    n + 1 => n
+  ]
+  count == 0 => when [ "No available volumes." => show ]
+]
+
+arrivals :: books | requests | reader | after [
+  number(after | size(books)) => cut
+  after == "start" => when [ 0 => cut ] ~ [
+    (cut == 0) + (cut == 100) => when [
+      "Use start or an existing copy number." => show
+      0 => return
+    ]
+  ]
+  label(reader) == 0 => when [ "Invalid reader." => show
+    0 => return ]
+  1 => i
+  0 => found
+  books => each b [
+    (i > cut) * (b[1] != reader) * (b[5] == empty) => when [
+      wants(requests | reader | b[2]) => when [
+        card(i | b) => show
+        1 => found
+      ]
+    ]
+    i + 1 => i
+  ]
+  found == 0 => when [ "No matching new copies." => show ]
+]
+
+leg :: id | fromBook | toBook [
+  ("#" + id + " " + fromBook[2] + " | " + fromBook[1] + " -> " + toBook[1]) => show
+]
+
+chain :: books | requests [
+  1 => ai
+  books => each a [
+    a[5] == empty => when [
+      1 => bi
+      books => each b [
+        (bi > ai) * (b[5] == empty) * (a[1] != b[1]) * (a[2] != b[2]) => when [
+          wants(requests | b[1] | a[2]) => when [
+            1 => ci
+            books => each c [
+              (ci > ai) * (c[5] == empty) * (c[1] != a[1]) * (c[1] != b[1]) * (c[2] != a[2]) * (c[2] != b[2]) => when [
+                wants(requests | c[1] | b[2]) * wants(requests | a[1] | c[2]) => when [
+                  leg(ai | a | b) => done
+                  leg(bi | b | c) => done
+                  leg(ci | c | a) => done
+                  1 => return
+                ]
+              ]
+              ci + 1 => ci
+            ]
+          ]
+        ]
+        bi + 1 => bi
+      ]
+    ]
+    ai + 1 => ai
+  ]
+  "No three-reader exchange." => show
+]
+
+run :: a [
+  size(a) => n
+  n >= 2 => when [
+    a[1] => op
+    (op == "new") * (n == 2) => when [ writefile(a[2] | "ZBOOKS1") => saved
+      "Meeting created." => show
+      1 => return ]
+    records(a[2]) => r
+    replay(r) => state
+    size(state) == 0 => when [ "Invalid ZBOOKS1 meeting." => show
+      0 => return ]
+    (op == "show") * (n == 2) => when [ showBooks(state[1] | state[2]) => return ]
+    (op == "arrivals") * (n == 4) => when [ arrivals(state[1] | state[2] | a[3] | a[4]) => return ]
+    (op == "series") * (n == 3) => when [ seriesBooks(state[1] | a[3]) => return ]
+    (op == "chain") * (n == 2) => when [ chain(state[1] | state[2]) => return ]
+    (op == "history") * (n == 3) => when [
+      number(a[3] | 24) => at
+      (at > 0) * (at <= size(state[1])) => when [
+        state[1] => books
+        card(at | books[at]) => show
+        state[3] => each h [ h[1] == at => when [ (h[2] + " -> " + h[3]) => show ] ]
+        1 => return
+      ]
+    ]
+    ((op == "add") * (n == 7)) + ((op == "offer") * (n == 6)) + (((op == "want") + (op == "unwant") + (op == "accept") + (op == "cancel")) * (n == 5)) => when [
+      r + [op] + tail(a | 4) => edit
+      size(replay(edit)) => when [ writefile(a[3] | join(edit | "\n")) => saved
+        "New meeting edition saved." => show
+        1 => return ]
+    ]
+  ]
+  "Invalid action, request or handoff. See book-club.ztext." => show
+]
+
+host() => when [ run(arguments()) => done ] ~ [
+  fileexists(books.in) => when [ run(records(books.in)) => done ] ~ [
+    "Put one book-club argument per line in books.in." => show ]
+]

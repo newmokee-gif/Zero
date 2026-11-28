@@ -390,7 +390,53 @@
     ]
 ]
 ? @status != 0 [
+    # During pre-exit failure boot services and ConOut are still available.
+    # Assemble ASCII at scratch+256 and CHAR16 at scratch+512. Both buffers
+    # are disjoint from the expected file path at scratch+80.
     "ZERO loader: failed before exit; stage=" -> @text.
+    0 -> @index.
+    ?? :load8[@text+@index] [ !store8[@fileInfo+@index|:load8[@text+@index]]. @index+1 -> @index. ]
+    @step -> @ch. ? @ch >= 10 [ !store8[@fileInfo+@index|49]. @index+1 -> @index. @ch-10 -> @ch. ]
+    !store8[@fileInfo+@index|48+@ch]. @index+1 -> @index.
+    "\r\nStage: " -> @text.
+    0 -> @ch. ?? :load8[@text+@ch] [ !store8[@fileInfo+@index|:load8[@text+@ch]]. @ch+1 -> @ch. @index+1 -> @index. ]
+    "disable firmware watchdog" -> @text.
+    ? @step == 1 [ "identify boot device" -> @text. ]
+    ? @step == 2 [ "find boot filesystem" -> @text. ]
+    ? @step == 3 [ "open boot volume" -> @text. ]
+    ? @step == 4 [ "open kernel" -> @text. ]
+    ? @step == 5 [ "inspect kernel" -> @text. ]
+    ? @step == 6 [ "allocate kernel memory" -> @text. ]
+    ? @step == 7 [ "read kernel" -> @text. ]
+    ? @step == 8 [ "close kernel" -> @text. ]
+    ? @step == 9 [ "allocate kernel stack" -> @text. ]
+    ? @step == 10 [ "allocate boot handoff" -> @text. ]
+    ? @step == 11 [ "open tools bundle" -> @text. ]
+    ? @step == 12 [ "inspect tools bundle" -> @text. ]
+    ? @step == 13 [ "allocate tools memory" -> @text. ]
+    ? @step == 14 [ "read or validate tools bundle" -> @text. ]
+    ? @step == 15 [ "close boot files" -> @text. ]
+    ? @step == 16 [ "allocate workspace" -> @text. ]
+    0 -> @ch. ?? :load8[@text+@ch] [ !store8[@fileInfo+@index|:load8[@text+@ch]]. @ch+1 -> @ch. @index+1 -> @index. ]
+    ? ((@step >= 4)*(@step <= 8))+((@step >= 11)*(@step <= 15)) [
+        "\r\nExpected path: " -> @text.
+        0 -> @ch. ?? :load8[@text+@ch] [ !store8[@fileInfo+@index|:load8[@text+@ch]]. @ch+1 -> @ch. @index+1 -> @index. ]
+        # Copy the exact path passed to EFI_FILE_PROTOCOL.Open.
+        0 -> @ch. ?? :load16[@path+@ch*2] [ !store8[@fileInfo+@index|:load16[@path+@ch*2]]. @ch+1 -> @ch. @index+1 -> @index. ]
+    ]
+    !store8[@fileInfo+@index|13]. !store8[@fileInfo+@index+1|10]. !store8[@fileInfo+@index+2|0].
+    :load64[@system+64] -> @protocol.
+    ? @protocol [
+        ? :load64[@protocol+8] [
+            0 -> @index. ?? :load8[@fileInfo+@index] [
+                !store16[@scratch+512+@index*2|:load8[@fileInfo+@index]]. @index+1 -> @index.
+            ]
+            !store16[@scratch+512+@index*2|0].
+            ? :load64[@protocol+48] [ :call[:load64[@protocol+48]|@protocol|0|0|0|0] -> @ch. ]
+            :call[:load64[@protocol+8]|@protocol|@scratch+512|0|0|0] -> @ch.
+        ]
+    ]
+    @fileInfo -> @text.
     0 -> @index.
     ?? (:load8[@text+@index] != 0) * @serial [
         0 -> @uart. 0 -> @wait.
@@ -402,25 +448,6 @@
             ? @wait > 1000000 [ 0 -> @serial. ]
         ]
         ? @serial [ !out8[0x3f8|:load8[@text+@index]]. ] @index+1 -> @index.
-    ]
-    # Format stages 0..16 in decimal and poll before every diagnostic byte.
-    0 -> @index.
-    ? @step >= 10 [ !store8[@path|49]. 1 -> @index. @step-10 -> @step. ]
-    !store8[@path+@index|48+@step].
-    !store8[@path+@index+1|13].
-    !store8[@path+@index+2|10].
-    !store8[@path+@index+3|0].
-    0 -> @index.
-    ?? (:load8[@path+@index] != 0) * @serial [
-        0 -> @uart. 0 -> @wait.
-        ?? (@uart < 32) * @serial [
-            :in8[0x3fd] -> @uart.
-            ? @uart >= 128 [ @uart-128 -> @uart. ]
-            ? @uart >= 64 [ @uart-64 -> @uart. ]
-            @wait+1 -> @wait.
-            ? @wait > 1000000 [ 0 -> @serial. ]
-        ]
-        ? @serial [ !out8[0x3f8|:load8[@path+@index]]. ] @index+1 -> @index.
     ]
     !halt.
 ]

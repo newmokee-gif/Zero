@@ -1702,7 +1702,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.24.0 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.25.0 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -3255,8 +3255,8 @@
 # Native, cooperative memory-stream applications; no host compilation.
 ? @current == 763 [
  0 -> @operation. 9 -> @state.
- "Source read failed. Use a nonempty ASCII .ezero file up to 8192 bytes on supported ext4.\r\n" -> @message.
- ? (:load64[@memory+24640] == 0) * (:load64[@memory+24632] > 0) * (:load64[@memory+24632] <= 8192) [
+ "Source read failed. Use a nonempty ASCII .ezero file up to 16384 bytes on supported ext4.\r\n" -> @message.
+ ? (:load64[@memory+24640] == 0) * (:load64[@memory+24632] > 0) * (:load64[@memory+24632] <= 16384) [
   @memory+32768 -> @arguments. 26 -> @operation.
  ]
 ]
@@ -4257,7 +4257,7 @@
       !store64[@memory+24584|:load64[@memory+26400]]. !store64[@memory+24592|:load64[@memory+26408]]. !store64[@memory+24648|766].
      ]
      ? @operation == 35 [
-      !store64[@memory+24616|@memory+32768]. !store64[@memory+24624|8193]. !store64[@memory+24648|762].
+      !store64[@memory+24616|@memory+32768]. !store64[@memory+24624|16385]. !store64[@memory+24648|762].
      ]
      !store64[@memory + 24656| :load64[@pointer]].
      !store64[@memory + 24664| :load64[@pointer + 8]].
@@ -4992,7 +4992,9 @@
  400 -> @c3. 1 -> @c1.
  ? (:load64[@memory+24576] == 2)*(:load64[@memory+24648] == 768) [ 4096 -> @c3. ]
  ? (:load64[@memory+24576] == 2) * (:load64[@memory+24648] == 762) [
-  8192 -> @c3. ? :load32[@pointer+4] > 4096 [ 2 -> @c1. ]
+  # The run request accepts one initialized logical-zero extent. For a
+  # nonempty source, the allocated block count must equal ceil(size / 4096).
+  16384 -> @c3. ? :load32[@pointer+4] [ :shr[:load32[@pointer+4]+4095|12] -> @c1. ]
  ]
  ? :load32[@pointer + 4] > @c3 [ 0 -> @valid. 8 -> @status. ]
  ? :load32[@pointer + 108] != 0 [ 0 -> @valid. ]
@@ -5044,7 +5046,13 @@
    ~ [
     ? @c0 [
      :load64[@memory + 24656] + @c0 * 8 -> @io_lba.
-     @memory + 57344 -> @io_buffer. @c1 * 8 -> @io_count. 0 -> @io_write. 209 -> @io_return. 90 -> @state.
+     @memory+57344 -> @io_buffer.
+     # The full ownership/range/bitmap check above is complete. For run,
+     # reuse the upper 16 KiB of FS scratch for I/O and the lower 16 KiB
+     # for the validated result. The final NUL may replace the first
+     # input byte only after the entire copy. There is no disk mutation.
+     ? :load64[@memory+24648] == 762 [ @memory+49152 -> @io_buffer. ]
+     @c1*8 -> @io_count. 0 -> @io_write. 209 -> @io_return. 90 -> @state.
     ] ~ [ !store8[:load64[@memory + 24616]| 0]. 299 -> @state. ]
    ]
   ] ~ [ 243 -> @state. ]

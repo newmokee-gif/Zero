@@ -1,0 +1,299 @@
+# Weekly classes. Calendar positions, meeting numbers and repeating phases start at 1.
+number :: token | low | high [
+    low => n
+    (high + 1 - low) => repeat [
+        token == (empty + n) => when [ n => return ]
+        n + 1 => n
+    ]
+    0 => return
+]
+
+rest :: n | divisor [
+    n < divisor => when [ n => return ]
+    rest(n | divisor + divisor) => small
+    small >= divisor => when [ small - divisor => return ]
+    small => return
+]
+
+monthDays :: y | m [
+    m == 2 => when [
+        (rest(y | 4) == 0) * ((rest(y | 100) != 0) + (rest(y | 400) == 0)) => when [ 29 => return ]
+        28 => return
+    ]
+    (m == 4) + (m == 6) + (m == 9) + (m == 11) => when [ 30 => return ]
+    31 => return
+]
+
+plusDays :: date | days [
+    date[1] => y
+    date[2] => m
+    date[3] + days => d
+    # Callers advance by at most 14 days, including across December.
+    monthDays(y | m) => limit
+    d > limit => when [ d - limit => d
+        m + 1 => m
+        m == 13 => when [ 1 => m
+            y + 1 => y ]
+    ]
+    [y | m | d] => return
+]
+
+two :: n [
+    n < 10 => when [ ("0" + n) => return ]
+    (empty + n) => return
+]
+
+stamp :: date [
+    (empty + date[1] + "-" + two(date[2]) + "-" + two(date[3])) => return
+]
+
+records :: path [
+    lines(read(path)) => raw
+    size(raw) => count
+    count == 0 => when [ [] => return ]
+    raw[count] == empty => when [ count - 1 => count ]
+    count > 56 => when [ [] => return ]
+    [] => result
+    1 => i
+    count => repeat [ result + [raw[i]] => result
+        i + 1 => i ]
+    result => return
+]
+
+events :: raw [
+    size(raw) < 5 => when [ [] => return ]
+    raw[1] != "ZLESSON1" => when [ [] => return ]
+    number(raw[2] | 1900 | 2199) => y
+    number(raw[3] | 1 | 12) => m
+    number(raw[4] | 1 | 31) => d
+    (y == 0) + (m == 0) + (d == 0) => when [ [] => return ]
+    d > monthDays(y | m) => when [ [] => return ]
+    [y | m | d] => date
+    [] => weeks
+    0 => held
+    5 => i
+    (size(raw) - 4) => repeat [
+        raw[i] => mark
+        (mark != "held") * (mark != "holiday") => when [ [] => return ]
+        mark == "held" => when [ held + 1 => held ]
+        weeks + [[date | mark | held]] => weeks
+        plusDays(date | 7) => date
+        i + 1 => i
+    ]
+    weeks => return
+]
+
+scale :: weeks [
+    "Calendar days and held meetings" => show
+    weeks => each w [
+        w[1] => date
+        "Days    " => upper
+        "Lesson  " => lower
+        1 => day
+        7 => repeat [
+            upper + stamp(date) + " " => upper
+            "    .      " => cell
+            day == 1 => when [
+                w[2] == "held" => when [ ("    #" + two(w[3]) + "    ") => cell ] ~ [
+                    "  holiday  " => cell ]
+            ]
+            lower + cell => lower
+            plusDays(date | 1) => date
+            day + 1 => day
+        ]
+        upper => show
+        lower => show
+    ]
+]
+
+cycles :: weeks | p | q [
+    1 => interval
+    (p * q) => repeat [
+        (rest(interval | p) == 0) * (rest(interval | q) == 0) => when [
+            ("Joint cycle every " + interval + " held lessons.") => show
+            weeks => each w [
+                (w[2] == "held") * (rest(w[3] | interval) == 0) => when [
+                    (stamp(w[1]) + " | lesson " + w[3]) => show ]
+            ]
+            1 => return
+        ]
+        interval + 1 => interval
+    ]
+]
+
+diverges :: weeks | period [
+    0 => active
+    0 => missed
+    0 => elapsed
+    weeks => each w [
+        w[2] == "held" => when [ 1 => active ]
+        active => when [
+            elapsed + 1 => elapsed
+            w[2] == "holiday" => when [ 1 => missed ] ~ [
+                rest(w[3] - 1 | period) + 1 => lessonPhase
+                rest(elapsed - 1 | period) + 1 => weekPhase
+                missed * (lessonPhase != weekPhase) => when [
+                    (stamp(w[1]) + " | lesson " + w[3] + " phase " + lessonPhase + " | elapsed week " + elapsed + " phase " + weekPhase) => show
+                    1 => return
+                ]
+            ]
+        ]
+    ]
+    "No divergence in the supplied weeks." => show
+]
+
+exceptions :: weeks | a | b [
+    1 => index
+    0 => matches
+    weeks => each w [
+        rest(index | a) == 0 => x
+        rest(index | b) == 0 => y
+        x != y => when [
+            "rule B only" => choice
+            x => when [ "rule A only" => choice ]
+            (stamp(w[1]) + " | week " + index + " | " + choice) => show
+            matches + 1 => matches
+        ]
+        index + 1 => index
+    ]
+    matches == 0 => when [ "No different exclusions." => show ]
+]
+
+shift :: weeks | index | days [
+    weeks[index] => chosen
+    chosen[2] != "holiday" => when [ "That week was held." => show
+        0 => return ]
+    "Week | original | move all | move just the missed lesson" => show
+    1 => i
+    weeks => each w [
+        stamp(w[1]) => original
+        stamp(plusDays(w[1] | days)) => moved
+        original => single
+        i == index => when [ moved => single ]
+        (empty + i + " | " + original + " | " + moved + " | " + single) => show
+        i + 1 => i
+    ]
+]
+
+puzzle :: weeks | period [
+    weeks[size(weeks)] => last
+    last[3] < period * 2 + 1 => when [ "Add at least two full cycles and one held lesson." => show
+        0 => return ]
+    "Infer the repeat rule and the missing mark. X marks a special lesson." => show
+    weeks => each w [ w[2] == "held" => when [
+        "." => glyph
+        rest(w[3] - 1 | period) == 0 => when [ "X" => glyph ]
+        w[3] == period + 1 => when [ "?" => glyph ]
+        (stamp(w[1]) + " | " + w[3] + " | " + glyph) => show
+    ] ]
+]
+
+models :: weeks | y | m [
+    [] => marks
+    0 => first
+    0 => last
+    weeks => each w [
+        w[1] => date
+        (date[1] == y) * (date[2] == m) => when [
+            first == 0 => when [ date[3] => first ]
+            date[3] => last
+            marks + [w[2] == "held"] => marks
+        ]
+    ]
+    (first == 0) + (first > 7) + (last + 7 <= monthDays(y | m)) => when [
+        "Provide every weekly slot of that month." => show
+        0 => return
+    ]
+    [] => patterns
+    1 => p
+    8 => repeat [
+        1 => phase
+        p => repeat [
+            1 => slot
+            1 => ok
+            marks => each mark [
+                (rest(slot - 1 | p) + 1 == phase) != mark => when [ 0 => ok ]
+                slot + 1 => slot
+            ]
+            ok => when [ patterns + [[p | phase]] => patterns ]
+            phase + 1 => phase
+        ]
+        p + 1 => p
+    ]
+    ("Compatible weekly rules: " + size(patterns)) => show
+    size(patterns) < 2 => when [ 0 => return ]
+    patterns[1] => a
+    patterns[2] => b
+    ("Rule A: period " + a[1] + ", phase " + a[2]) => show
+    ("Rule B: period " + b[1] + ", phase " + b[2]) => show
+    size(marks) => slot
+    [y | m | last] => date
+    56 => repeat [
+        plusDays(date | 7) => date
+        slot + 1 => slot
+        (rest(slot - 1 | a[1]) + 1 == a[2]) != (rest(slot - 1 | b[1]) + 1 == b[2]) => when [
+            ("Different predictions on " + stamp(date)) => show
+            1 => return
+        ]
+    ]
+]
+
+run :: args [
+    size(args) => n
+    n < 2 => when [ "Usage: lesson-cycle ACTION SCHOOL.zlesson [OPTIONS]. See lesson-cycle.ztext." => show
+        0 => return ]
+    args[1] => op
+    records(args[2]) => raw
+    events(raw) => weeks
+    size(weeks) == 0 => when [ "Invalid ZLESSON1 calendar." => show
+        0 => return ]
+    weeks[size(weeks)] => last
+    n == 2 => when [
+        op == "scale" => when [ scale(weeks) => return ]
+        op == "count" => when [ ("Held meetings: " + last[3]) => show
+            1 => return ]
+        op == "alternate" => when [
+            weeks => each w [ (w[2] == "held") * (rest(w[3] | 2) == 1) => when [
+                (stamp(w[1]) + " | lesson " + w[3]) => show ] ]
+            1 => return
+        ]
+    ]
+    (op == "record") * (n == 4) => when [
+        (size(weeks) == 52) + ((args[4] != "held") * (args[4] != "holiday")) => when [
+            "Use held or holiday in a calendar of fewer than 52 weeks." => show
+            0 => return ]
+        writefile(args[3] | join(raw + [args[4]] | "\n")) => saved
+        ("Saved weeks: " + (size(weeks) + 1) + " | held meetings: " + (last[3] + (args[4] == "held"))) => show
+        1 => return
+    ]
+    (op == "models") * (n == 4) => when [
+        number(args[3] | 1900 | 2200) => year
+        number(args[4] | 1 | 12) => month
+        year * month => when [ models(weeks | year | month) => return ]
+    ]
+    (op == "shift") * (n == 4) => when [
+        number(args[3] | 1 | size(weeks)) => index
+        number(args[4] | 1 | 14) => days
+        index * days => when [ shift(weeks | index | days) => return ]
+    ]
+    (n == 3) + (n == 4) => when [
+        number(args[3] | 1 | 12) => a
+        a => when [
+            (op == "diverge") * (n == 3) => when [ diverges(weeks | a) => return ]
+            (op == "puzzle") * (n == 3) => when [ puzzle(weeks | a) => return ]
+            n == 4 => when [
+                number(args[4] | 1 | 12) => b
+                b => when [
+                    op == "joint" => when [ cycles(weeks | a | b) => return ]
+                    op == "except" => when [ exceptions(weeks | a | b) => return ]
+                ]
+            ]
+        ]
+    ]
+    "Invalid action or arguments. See lesson-cycle.ztext." => show
+]
+
+host() => when [ run(arguments()) => done ] ~ [
+    fileexists(lessons.in) => when [ run(records(lessons.in)) => done ] ~ [
+        "Put one lesson-cycle argument per line in lessons.in." => show ]
+]
