@@ -12,6 +12,10 @@
 0 => @span. 0 => @size. 0 => @module. 0 => @tool. 0 => @label. 0 => @context.
 0 => @count. 0 => @entry. 0 => @part. 0 => @end. 0 => @from. 0 => @to. 0 => @hash.
 0 => @failedPath.
+# Optical comparison accumulates five disjoint byte classes per module.
+# Each record has a name and two sets of five 64-bit counters.
+:reserve[1320] => @totals. :reserve[288] => @owners. :reserve[82200] => @growthctx.
+0 => @growth. 0 => @side. 0 => @pool. 0 => @pos.
 # Own decimal output worker.
 :fork[@ctx+128|@ctx+256|81920] -> @status.
 ? @status == 1 [ ?? 1 [
@@ -51,9 +55,128 @@
  ] !store64[@args+136|@rc]. !store64[@args+144|@sz].
  !switch[@ctx+82176|@ctx].
 ] ]
-"Usage: zero-image-map PROJECT BUILD FIRST_BYTE LAST_BYTE\n" -> @message.
-? :argcount[] != 4 [ 64 -> @error. ]
-? @error == 0 [
+# Classify one compiled optical extent. The two inputs are never executed.
+# Arguments are the exact component bytes, physical length, optical component
+# number and matched project source. Results are code/data/format/padding.
+:fork[@growthctx+128|@growthctx+256|81920] -> @status.
+? @status == 1 [ ?? 1 [
+ :load64[@args+32] -> @source. :load64[@args+40] -> @memory.
+ :load64[@args+48] -> @size. :load64[@args+56] -> @local. :load64[@args+64] -> @cap.
+ 64 -> @kind. 0 -> @from. @size -> @to. 0 -> @count. 0 -> @span. 0 -> @used. 0 -> @error.
+ ? (@local == 12)+(@local == 20)+(@local == 22)+((@local >= 28)*(@local <= 31)) [ 32 -> @kind. ]
+ ? @local == 10 [
+  16 -> @kind. 512 -> @from. 2 -> @count. 505 -> @span.
+  ? @size <= @from [ 65 -> @error. ] ~ [
+   ? (:load32[@memory] != 0x7e00ea)+(:load8[@memory+4] != 0)+(:load16[@memory+510] != 0xaa55) [ 65 -> @error. ]
+   5 -> @i. ?? @i < 510 [ ? :load8[@memory+@i] [ 65 -> @error. ] @i+1 -> @i. ]
+  ]
+ ]
+ ? (@local == 19)+(@local == 20) [
+  328 -> @entry. 34404 -> @c. ? @kind == 32 [ 312 -> @entry. 332 -> @c. ]
+  512 -> @from. 524 -> @count.
+  ? @size < 1024 [ 65 -> @error. ] ~ [
+   ? (:load16[@memory] != 23117)+(:load32[@memory+60] != 64)+(:load32[@memory+64] != 17744)+(:load16[@memory+68] != @c)+(:load16[@memory+70] != 2)+(:load16[@memory+84] != @entry-88) [ 65 -> @error. ]
+   @memory+@entry -> @entry. :load32[@entry+8] -> @n.
+   :load32[@entry+16] -> @k. :load32[@entry+40+20] -> @j.
+   ? (:load64[@entry] != 0x747865742e)+(:load32[@entry+20] != 512)+(:load32[@entry+12] != 4096)+(@n == 0)+(@k != :bitand[@n+511|4294966784]) [ 65 -> @error. ]
+   ? (:load64[@entry+40] != 0x636f6c65722e)+(:load32[@entry+48] != 12)+(:load32[@entry+56] != 512)+(@j != @k+512)+(@j+512 != @size) [ 65 -> @error. ]
+   @from+@n -> @to.
+   ? @error == 0 [
+    ? (:load32[@memory+@j] != 4096)+(:load32[@memory+@j+4] != 12)+(:load32[@memory+@j+8] != 0) [ 65 -> @error. ]
+    @to -> @i. ?? @i < @j [ ? :load8[@memory+@i] [ 65 -> @error. ] @i+1 -> @i. ]
+    @j+12 -> @i. ?? @i < @size [ ? :load8[@memory+@i] [ 65 -> @error. ] @i+1 -> @i. ]
+    @size-@n-@count -> @span.
+   ]
+  ]
+ ]
+ ? (@local >= 24)*(@local <= 31) [
+  64 -> @from. 64 -> @count.
+  ? @size <= 64 [ 65 -> @error. ] ~ [
+   ? (:load64[@memory] != 0x315050414f52455a)+(:load64[@memory+8] != @kind)+(:load64[@memory+16] != @size)+(:load64[@memory+24] != 64)+(:load64[@memory+32] != 4198400)+(:load64[@memory+40] != 1)+(:load64[@memory+48] != 0)+(:load64[@memory+56] != 0) [ 65 -> @error. ]
+  ]
+ ]
+ # The current Zero targets always end in the emitted return or stop stub.
+ # A forged virtual text length must not absorb an aligned zero tail.
+ ? @error == 0 [
+  ? @to < @from+4 [ 65 -> @error. ] ~ [
+   ? (@local >= 24)*(@local <= 31) [
+    ? :load8[@memory+@to-1] != 195 [ 65 -> @error. ]
+   ] ~ [ ? :load32[@memory+@to-4] != 0xfcebf4fa [ 65 -> @error. ] ]
+  ]
+ ]
+ # A literal is emitted between the compiler's forward JMP and the address
+ # calculation referencing exactly its start. Both operands refer to the
+ # same span. Match the decoded source text and terminating byte in order.
+ 0 -> @pos. @from -> @i.
+ ?? (@i < @to)*(@error == 0) [
+  0 -> @n. @i+5 -> @base.
+  ? (@base < @to)*(:load8[@memory+@i] == 233) [
+   ? (@kind != 16)+((@i > @from)*(:load8[@memory+@i-1] == 102)) [
+    :load32[@memory+@i+1] -> @n.
+   ]
+  ]
+  0 -> @mode. @base+@n -> @end.
+  ? (@n >= 1)*(@n <= 4096)*(@end+6 <= @to) [
+   ? :load8[@memory+@end-1] == 0 [
+    ? @kind == 16 [
+     ? (:load16[@memory+@end] == 0xb866)*(:load32[@memory+@end+2] == @base+31744) [ 1 -> @mode. ]
+    ] ~ [
+     :bitand[0-@n-7|4294967295] -> @k.
+     ? (@kind == 64)*(@end+7 <= @to) [
+      ? (:load16[@memory+@end] == 0x8d48)*(:load8[@memory+@end+2] == 5)*(:load32[@memory+@end+3] == @k) [ 1 -> @mode. ]
+     ]
+     ? (@kind == 32)*(@end+13 <= @to) [
+      ? (:load64[@memory+@end] == 0x5800000000e8d231)*(:load8[@memory+@end+8] == 5)*(:load32[@memory+@end+9] == @k) [ 1 -> @mode. ]
+     ]
+    ]
+   ]
+  ]
+  ? @mode [ @end -> @i. ] ~ [ @i+1 -> @i. ]
+  # Once the machine scan ends, the same scanner also rules out remaining
+  # source literals. A comment is discarded only outside a literal.
+  ? @mode+(@i >= @to) [
+   0 -> @stage. 0 -> @k.
+   ?? (@pos < @cap)*(@stage == 0) [
+    :load8[@source+@pos] -> @c. @pos+1 -> @pos.
+    ? @k [
+     ? (@c == 10)+((@c == 13)*((@local == 11)+(@local == 12)+(@local == 21)+(@local == 22))) [ 0 -> @k. ]
+    ] ~ [
+     ? @c == 35 [ 1 -> @k. ] ? @c == 34 [ 1 -> @stage. ]
+    ]
+   ]
+   ? @stage != @mode [ 65 -> @error. ]
+   ? @mode*(@error == 0) [
+    @base -> @j. 0 -> @stage.
+    ?? (@pos < @cap)*(@stage == 0)*(@error == 0) [
+     :load8[@source+@pos] -> @c. @pos+1 -> @pos.
+     ? @c == 34 [ 1 -> @stage. ] ~ [
+      ? (@c < 32)+(@c >= 127) [ 65 -> @error. ]
+      ? @c == 92 [
+       ? @pos >= @cap [ 65 -> @error. ] ~ [
+        :load8[@source+@pos] -> @c. @pos+1 -> @pos.
+        ? (@c != 34)*(@c != 92)*(@c != 110)*(@c != 114)*(@c != 116) [ 65 -> @error. ]
+        ? @c == 110 [ 10 -> @c. ] ? @c == 114 [ 13 -> @c. ] ? @c == 116 [ 9 -> @c. ]
+       ]
+      ]
+      ? (@j >= @end-1)+(:load8[@memory+@j] != @c) [ 65 -> @error. ] @j+1 -> @j.
+     ]
+    ]
+    ? (@stage == 0)+(@j != @end-1) [ 65 -> @error. ] @used+@n -> @used.
+   ]
+  ]
+ ]
+ ? @used+@count+@span > @size [ 65 -> @error. ]
+ !store64[@args+72|@size-@used-@count-@span]. !store64[@args+80|@used].
+ !store64[@args+88|@count]. !store64[@args+96|@span]. !store64[@args+104|@error].
+ !switch[@growthctx+128|@growthctx].
+] ]
+"Usage: zero-image-map PROJECT BUILD FIRST_BYTE LAST_BYTE | --growth OLD_PROJECT OLD_BUILD NEW_PROJECT NEW_BUILD\n" -> @message.
+? :argcount[] == 5 [
+ :argument[1] -> @arg. "--growth" -> @label. 0 -> @i.
+ ?? :load8[@label+@i]*(:load8[@label+@i] == :load8[@arg+@i]) [ @i+1 -> @i. ]
+ ? :load8[@arg+@i] != :load8[@label+@i] [ 64 -> @error. ] ~ [ 1 -> @growth. ]
+] ~ [ ? :argcount[] != 4 [ 64 -> @error. ] ]
+? (@error == 0)*(@growth == 0) [
  :argument[1] -> @source. :argument[2] -> @build. 3 -> @part.
  ?? (@part <= 4)*(@error == 0) [
   :argument[@part] -> @arg. 0 -> @i. 0 -> @n.
@@ -65,12 +188,6 @@
 ]
 ? @error == 0 [
  :hostalloc[18890760] -> @memory. ? @memory == 0 [ 71 -> @error. "Cannot allocate image memory.\n" -> @message. ]
-]
-? @error == 0 [
- !store64[@args+96|@build]. !store64[@args+104|"zero.iso"]. !store64[@args+112|@memory].
- !store64[@args+120|18890752]. !store64[@args+128|1]. !switch[@ctx|@ctx+82176].
- :load64[@args+136] -> @error. ? :load64[@args+144] != 18890752 [ ? @error == 0 [ 65 -> @error. ] ]
- "Cannot read this Zero optical image at its exact size: zero.iso\n" -> @message.
 ]
  # system area
 !store64[@items+0|1]. !store64[@items+8|32768]. !store64[@items+16|"iso.zero"]. !store64[@items+24|"iso64.app"]. !store64[@items+32|27].
@@ -180,6 +297,46 @@
  # unallocated sectors
 !store64[@items+2800|1]. !store64[@items+2808|14465536]. !store64[@items+2816|"image.zero"]. !store64[@items+2824|"image64.app"]. !store64[@items+2832|26].
 !store64[@items+2840|"unallocated sectors"]. !store64[@items+2848|""]. !store64[@items+2856|"optical/FAT16"]. !store64[@items+2864|27]. !store64[@items+2872|0].
+? @growth*(@error == 0) [
+ :hostalloc[524296] -> @pool. ? @pool == 0 [ 71 -> @error. "Cannot allocate source workspace.\n" -> @message. ]
+]
+!store64[@totals+0|"iso.zero"].
+!store64[@totals+88|"bios.zero"].
+!store64[@totals+176|"kernel.zero"].
+!store64[@totals+264|"image.zero"].
+!store64[@totals+352|"loader.zero"].
+!store64[@totals+440|"loader32.zero"].
+!store64[@totals+528|"bundle.zero"].
+!store64[@totals+616|"compiler.zero"].
+!store64[@totals+704|"ezero/compiler.zero"].
+!store64[@totals+792|"ezero/pack.zero"].
+!store64[@totals+880|"browser/reader.zero"].
+!store64[@totals+968|"ezero/runtime-prefix.zero.part"].
+!store64[@totals+1056|"ezero/runtime.zero.part"].
+!store64[@totals+1144|"tools/build.zero"].
+!store64[@totals+1232|"Entire ISO"].
+# Resolve the optical item owners from the same producer names used in range mode.
+? @growth [
+ 0 -> @index. ?? (@index < 36)*(@error == 0) [
+  :load64[@items+@index*80+16] -> @module. 0 -> @k. 0 -> @rc.
+  ?? (@k < 14)*(@rc == 0) [
+   :load64[@totals+@k*88] -> @name. 0 -> @i.
+   ?? :load8[@module+@i]*(:load8[@module+@i] == :load8[@name+@i]) [ @i+1 -> @i. ]
+   ? :load8[@module+@i] == :load8[@name+@i] [ 1 -> @rc. !store64[@owners+@index*8|@k]. ]
+   @k+1 -> @k.
+  ] ? @rc == 0 [ 70 -> @error. "Unmapped optical producer.\n" -> @message. ]
+  @index+1 -> @index.
+ ]
+]
+0 -> @side.
+?? (@side <= @growth)*(@error == 0) [
+ ? @growth [ :argument[2+@side*2] -> @source. :argument[3+@side*2] -> @build. ]
+? @error == 0 [
+ !store64[@args+96|@build]. !store64[@args+104|"zero.iso"]. !store64[@args+112|@memory].
+ !store64[@args+120|18890752]. !store64[@args+128|1]. !switch[@ctx|@ctx+82176].
+ :load64[@args+136] -> @error. ? :load64[@args+144] != 18890752 [ ? @error == 0 [ 65 -> @error. ] ]
+ "Cannot read this Zero optical image at its exact size: zero.iso\n" -> @message.
+]
 # The second bundle has the same layout and inputs as the FAT copy. Physical
 # intervals are stored only after validating their metadata, inputs and padding.
 0 -> @index. 0 -> @cursor. 0 -> @count.
@@ -206,6 +363,28 @@
    @span -> @size.
   ]
   ? @error [ "Cannot match the image to this required build input: " -> @message. @name -> @failedPath. ]
+ ]
+ # Boundaries are shared with the ordinary map. Every slot is accounted for
+ # exactly once. A duplicate in the actual ISO counts as another physical copy.
+ ? @growth*(@error == 0) [
+  @totals+:load64[@owners+@local*8]*88+8+@side*40 -> @entry.
+  ? @kind == 3 [
+   !store64[@args+96|@source]. !store64[@args+104|@module]. !store64[@args+112|@pool].
+   !store64[@args+120|524288]. !store64[@args+128|1]. !switch[@ctx|@ctx+82176].
+   :load64[@args+136] -> @error.
+   ? @error == 0 [
+    !store64[@args+32|@pool]. !store64[@args+40|@memory+@cursor]. !store64[@args+48|@size].
+    !store64[@args+56|@local]. !store64[@args+64|:load64[@args+144]]. !switch[@growthctx|@growthctx+128].
+    :load64[@args+104] -> @error. !store64[@entry|:load64[@entry]+:load64[@args+72]].
+    !store64[@entry+8|:load64[@entry+8]+:load64[@args+80]]. !store64[@entry+24|:load64[@entry+24]+:load64[@args+88]].
+    !store64[@entry+32|:load64[@entry+32]+:load64[@args+96]].
+   ]
+   ? @error [ "Cannot match supported executable layout and literal data to source: " -> @message. @module -> @failedPath. ]
+  ]
+  ? @kind == 4 [ !store64[@entry+16|:load64[@entry+16]+@size]. ]
+  ? (@kind == 2)+(@kind == 5) [ !store64[@entry+24|:load64[@entry+24]+@size]. ]
+  ? @kind == 1 [ !store64[@entry+32|:load64[@entry+32]+@size]. ]
+  @totals+13*88+8+@side*40+32 -> @entry. !store64[@entry|:load64[@entry]+@span-@size].
  ]
  # Recreate every byte of the directory in ZRBNDL01 from the measured
  # input files. The browser payloads have directory indices 7 and 8.
@@ -254,7 +433,36 @@
  ] @end -> @cursor. @index+1 -> @index.
 ]
 ? (@error == 0)*(@cursor != 18890752) [ 70 -> @error. "Incomplete optical layout.\n" -> @message. ]
-? @error == 0 [
+ @side+1 -> @side.
+]
+? @growth*(@error == 0) [
+ # Reconcile each snapshot to the physical file before printing any result.
+ 0 -> @side. ?? @side < 2 [
+  0 -> @span. 0 -> @kind. ?? @kind < 5 [
+   0 -> @size. 0 -> @index. ?? @index < 14 [
+    @size+:load64[@totals+@index*88+8+@side*40+@kind*8] -> @size. @index+1 -> @index.
+   ] !store64[@totals+14*88+8+@side*40+@kind*8|@size]. @span+@size -> @span. @kind+1 -> @kind.
+  ] ? @span != 18890752 [ 70 -> @error. "Optical class totals do not cover the image.\n" -> @message. ] @side+1 -> @side.
+ ]
+]
+? @growth*(@error == 0) [
+ "Module | Class | Old bytes | New bytes | Delta\n" -> @arg. 0 -> @i. ?? :load8[@arg+@i] [ !put[:load8[@arg+@i]]. @i+1 -> @i. ]
+ 0 -> @index. ?? @index < 15 [
+  0 -> @kind. ?? @kind < 5 [
+   :load64[@totals+@index*88] -> @arg. 0 -> @i. ?? :load8[@arg+@i] [ !put[:load8[@arg+@i]]. @i+1 -> @i. ]
+   " | code | " -> @arg. ? @kind == 1 [ " | data | " -> @arg. ]
+   ? @kind == 2 [ " | resources | " -> @arg. ] ? @kind == 3 [ " | format | " -> @arg. ]
+   ? @kind == 4 [ " | padding | " -> @arg. ]
+   0 -> @i. ?? :load8[@arg+@i] [ !put[:load8[@arg+@i]]. @i+1 -> @i. ]
+   @totals+@index*88+8+@kind*8 -> @entry. :load64[@entry] -> @from. :load64[@entry+40] -> @to.
+   !store64[@args|@from]. !switch[@ctx|@ctx+128]. !put[32]. !put[124]. !put[32].
+   !store64[@args|@to]. !switch[@ctx|@ctx+128]. !put[32]. !put[124]. !put[32].
+   @to-@from -> @n. ? @to < @from [ @from-@to -> @n. !put[45]. ] ? @to > @from [ !put[43]. ]
+   !store64[@args|@n]. !switch[@ctx|@ctx+128]. !put[10]. @kind+1 -> @kind.
+  ] @index+1 -> @index.
+ ]
+]
+? (@error == 0)*(@growth == 0) [
  0 -> @index. ?? @index < @count [
   @rows+@index*64 -> @entry. :load64[@entry] -> @from. :load64[@entry+8] -> @to.
   ? (@from <= @last)*(@to >= @first) [
@@ -269,7 +477,8 @@
    ] !put[10].
   ] @index+1 -> @index.
  ]
-] ~ [
+]
+? @error [
  0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
  ? @failedPath [ 0 -> @i. ?? :load8[@failedPath+@i] [ !put[:load8[@failedPath+@i]]. @i+1 -> @i. ] !put[10]. ]
 ]

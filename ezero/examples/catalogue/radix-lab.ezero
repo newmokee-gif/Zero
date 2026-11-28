@@ -1,0 +1,247 @@
+# A tabletop number lab. Quantities are decimal inputs; place 1 holds single tokens.
+number :: token | high [
+    0 => n
+    (high + 1) => repeat [
+        token == (empty + n) => when [n => return]
+        n + 1 => n
+    ]
+    high + 1 => return
+]
+
+divide :: n | d [
+    n < d => when [[0 | n] => return]
+    divide(n | d + d) => upper
+    upper[1] * 2 => q
+    upper[2] >= d => when [[q + 1 | upper[2] - d] => return]
+    [q | upper[2]] => return
+]
+
+baseOf :: s [
+    number(s | 10) => b
+    (b < 2) + (b > 10) => when [0 => return]
+    b => return
+]
+
+stack :: filled | width [
+    "[" => row
+    filled => repeat [row + "o" => row]
+    (width - filled) => repeat [row + "." => row]
+    row + "]" => return
+]
+
+portions :: n | b [
+    # Least significant digit first. Zero has one written digit.
+    divide(n | b) => step
+    step[1] == 0 => when [[step[2]] => return]
+    [step[2]] + portions(step[1] | b) => return
+]
+
+spelling :: digits [
+    empty => result
+    digits => each d [(empty + d) + result => result]
+    result => return
+]
+
+includes :: digits | target [
+    digits => each d [d == target => when [1 => return]]
+    0 => return
+]
+
+exact :: digits | wanted [
+    digits => each d [includes(wanted | d) == 0 => when [0 => return]]
+    wanted => each d [includes(digits | d) == 0 => when [0 => return]]
+    1 => return
+]
+
+carry :: b | count [
+    count => pile
+    1 => place
+    9 => repeat [
+        divide(pile | b) => step
+        ("Place " + place + ": " + pile + " tokens -> " + step[1] + " carried, " + step[2] + " left " + stack(step[2] | b)) => show
+        step[1] == 0 => when [
+            ("Written in base " + b + ": " + spelling(portions(count | b))) => show
+            1 => return
+        ]
+        step[1] => pile
+        place + 1 => place
+    ]
+]
+
+stacks :: n [
+    ("Same quantity: " + n + " tokens") => show
+    "Stacks of 3 | Stacks of 5" => show
+    n => left
+    n => right
+    10 => repeat [
+        left => l
+        right => r
+        l > 3 => when [3 => l]
+        r > 5 => when [5 => r]
+        (left + right > 0) => when [(stack(l | 3) + "       " + stack(r | 5)) => show]
+        left - l => left
+        right - r => right
+    ]
+    divide(n | 3) => a
+    divide(n | 5) => b
+    ("Full/left: " + a[1] + "/" + a[2] + " | " + b[1] + "/" + b[2]) => show
+]
+
+infer :: name | guess [
+    0 => b
+    name == "kite" => when [3 => b]
+    name == "shell" => when [5 => b]
+    name == "leaf" => when [7 => b]
+    b == 0 => when ["Choose kite, shell or leaf." => show
+        0 => return]
+    "The ones wheel began empty. One token was added on every move." => show
+    ("Three consecutive carries occurred on moves " + b + ", " + (b * 2) + ", " + (b * 3) + ".") => show
+    guess == empty => when ["Which base produced those carries? Add your guess." => show
+        1 => return]
+    baseOf(guess) => g
+    g == 0 => when ["Guess a base from 2 to 10." => show
+        0 => return]
+    g == b => when [("Correct. The gap between carries is " + b + " tokens.") => show] ~ [
+        ("Try again. Base " + g + " would first carry on move " + g + ".") => show
+    ]
+]
+
+smallest :: a [
+    baseOf(a[2]) => left
+    baseOf(a[3]) => right
+    (left == 0) + (right == 0) + (left == right) => when ["Use two different bases from 2 to 10." => show
+        0 => return]
+    [] => wanted
+    4 => i
+    (size(a) - 3) => repeat [
+        number(a[i] | 9) => d
+        (d >= left) + (d >= right) + includes(wanted | d) => when ["Each distinct digit must fit both bases." => show
+            0 => return]
+        wanted + [d] => wanted
+        i + 1 => i
+    ]
+    0 => n
+    256 => repeat [
+        portions(n | left) => p
+        exact(p | wanted) => when [
+            portions(n | right) => q
+            exact(q | wanted) => when [
+                ("Smallest quantity: " + n + ". Base " + left + " = " + spelling(p) + "; base " + right + " = " + spelling(q) + ".") => show
+                1 => return
+            ]
+        ]
+        n + 1 => n
+    ]
+    "No quantity from 0 through 255 uses exactly that digit set in both bases." => show
+]
+
+wheels :: a [
+    number(a[2] | 255) => moves
+    moves > 255 => when ["Use 0 to 255 turns." => show
+        0 => return]
+    [] => bases
+    3 => i
+    (size(a) - 2) => repeat [
+        baseOf(a[i]) => b
+        b == 0 => when ["Each wheel base must be 2 to 10." => show
+            0 => return]
+        bases + [b] => bases
+        i + 1 => i
+    ]
+    ("Turn the first wheel " + moves + " steps from all zeros.") => show
+    1 => place
+    0 => contacts
+    bases => each b [
+        divide(moves | b) => step
+        ("Wheel " + place + " (base " + b + "): " + moves + " moves, digit " + step[2] + ", " + step[1] + " wraps.") => show
+        contacts + moves => contacts
+        step[1] => moves
+        place + 1 => place
+    ]
+    ("Total wheel moves: " + contacts + "; carries beyond the last wheel: " + moves + ".") => show
+]
+
+expand :: n | d | b [
+    [] => seen
+    [] => digits
+    n => rem
+    (d + 1) => repeat [
+        rem == 0 => when [
+            ("Base " + b + ": 0." + join(digits | empty) + " ends because the remainder is 0.") => show
+            1 => return
+        ]
+        1 => j
+        seen => each prior [
+            prior == rem => when [
+                empty => start
+                empty => cycle
+                1 => k
+                digits => each item [
+                    k < j => when [start + item => start] ~ [cycle + item => cycle]
+                    k + 1 => k
+                ]
+                ("Base " + b + ": 0." + start + "(" + cycle + ") repeats because remainder " + rem + " returned at digit " + j + ".") => show
+                1 => return
+            ]
+            j + 1 => j
+        ]
+        seen + [rem] => seen
+        divide(rem * b | d) => step
+        digits + [empty + step[1]] => digits
+        step[2] => rem
+    ]
+]
+
+lab :: a [
+    size(a) => n
+    n > 0 => when [
+        a[1] => mode
+        (mode == "carry") * (n == 3) => when [
+            baseOf(a[2]) => b
+            number(a[3] | 255) => q
+            b * (q <= 255) => when [carry(b | q) => return]
+            "Use carry BASE(2..10) TOKENS(0..255)." => show
+            0 => return
+        ]
+        (mode == "stacks") * (n == 2) => when [
+            number(a[2] | 30) => q
+            q <= 30 => when [stacks(q) => return]
+            "Use 0 to 30 tokens." => show
+            0 => return
+        ]
+        (mode == "infer") * ((n == 2) + (n == 3)) => when [
+            n == 2 => when [infer(a[2] | empty) => return]
+            infer(a[2] | a[3]) => return
+        ]
+        (mode == "smallest") * (n >= 4) * (n <= 13) => when [smallest(a) => return]
+        (mode == "wheels") * (n >= 4) * (n <= 6) => when [wheels(a) => return]
+        (mode == "fraction") * (n == 5) => when [
+            number(a[2] | 20) => top
+            number(a[3] | 20) => den
+            baseOf(a[4]) => p
+            baseOf(a[5]) => q
+            (den > 0) * (den <= 20) * (top > 0) * (top < den) * p * q * (p != q) => when [
+                ("Fraction " + top + "/" + den + "; parentheses mark the repeating digits.") => show
+                expand(top | den | p) => rendered
+                expand(top | den | q) => return
+            ]
+            "Use a proper positive fraction with denominator at most 20 and two different bases." => show
+            0 => return
+        ]
+    ]
+    "Radix lab. Try carry 3 14, stacks 14, infer kite, smallest 2 3 0 1, wheels 19 3 5, or fraction 1 3 3 10." => show
+]
+fromDisk :: path [
+    fileexists(path) == 0 => when [[] => return]
+    lines(read(path)) => raw
+    size(raw) => count
+    count > 0 => when [raw[count] == empty => when [count - 1 => count]]
+    [] => args
+    1 => index
+    count => repeat [
+        args + [raw[index]] => args
+        index + 1 => index
+    ]
+    args => return
+]
+host() => when [lab(arguments()) => done] ~ [lab(fromDisk(radix.in)) => done]

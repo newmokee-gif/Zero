@@ -1,0 +1,156 @@
+# ZDECK1 stores permanent numbers in the actual review order.
+# Learning cards form a FIFO before the FIFO of known cards.
+field :: text | limit [
+  (size(text) == 0) + (size(text) > limit) => when [ 0 => return ]
+  lines(text + "\n") => parts
+  (size(parts) == 2) * (parts[1] == text) => return
+]
+
+records :: path [
+  lines(read(path)) => raw
+  size(raw) => n
+  n == 0 => when [ [] => return ]
+  raw[n] == empty => when [ n - 1 => n ]
+  n > 259 => when [ [] => return ]
+  [] => rows
+  1 => i
+  n => repeat [ rows + [raw[i]] => rows
+    i + 1 => i ]
+  rows => return
+]
+
+number :: token [
+  1 => i
+  64 => repeat [
+    token == (empty + i) => when [ i => return ]
+    i + 1 => i
+  ]
+  0 => return
+]
+
+decode :: rows [
+  size(rows) < 3 => when [ [] => return ]
+  (rows[1] != "ZDECK1") + (field(rows[2] | 80) == 0) => when [ [] => return ]
+  rows[3] => phase
+  (phase != "hidden") * (phase != "revealed") => when [ [] => return ]
+  [] => cards
+  0 => known
+  0 => maxId
+  4 => i
+  64 => repeat [ i <= size(rows) => when [
+    i + 3 > size(rows) => when [ [] => return ]
+    number(rows[i]) => id
+    id == 0 => when [ [] => return ]
+    cards => each c [ c[1] == id => when [ [] => return ] ]
+    id > maxId => when [ id => maxId ]
+    rows[i + 1] => status
+    status == "Know" => when [ 1 => known ] ~ [
+      known + ((status != "New") * (status != "Again")) => when [ [] => return ]
+    ]
+    field(rows[i + 2] | 180) * field(rows[i + 3] | 180) == 0 => when [ [] => return ]
+    cards + [[id | status | rows[i + 2] | rows[i + 3]]] => cards
+    i + 4 => i
+  ] ]
+  (i <= size(rows)) + (maxId != size(cards)) => when [ [] => return ]
+  (phase == "revealed") * (maxId == 0) => when [ [] => return ]
+  [rows[2] | phase | cards] => return
+]
+
+storeDeck :: dest | title | phase | cards [
+  ["ZDECK1" | title | phase] => rows
+  cards => each c [ rows + [empty + c[1] | c[2] | c[3] | c[4]] => rows ]
+  writefile(dest | join(rows | "\n")) => written
+]
+
+enqueue :: cards | card | first [
+  [] => result
+  0 => inserted
+  1 => i
+  cards => each c [
+    i >= first => when [
+      (inserted == 0) * (card[2] != "Know") * (c[2] == "Know") => when [
+        result + [card] => result
+        1 => inserted
+      ]
+      result + [c] => result
+    ]
+    i + 1 => i
+  ]
+  inserted == 0 => when [ result + [card] => result ]
+  result => return
+]
+
+face :: title | c | showBack [
+  (title + " | #" + c[1] + " | " + c[2]) => show
+  ("Front: " + c[3]) => show
+  showBack => when [ ("Back: " + c[4]) => show ]
+]
+
+study :: args [
+  size(args) => n
+  n < 2 => when [ "See flashcards.ztext for commands." => show
+    0 => return ]
+  args[1] => action
+  action == "new" => when [
+    n == 3 => when [ field(args[3] | 80) => when [
+      storeDeck(args[2] | args[3] | "hidden" | []) => done
+      "Deck created." => show
+      1 => return ] ]
+    "Supply a deck name of 1 to 80 characters." => show
+    0 => return
+  ]
+  decode(records(args[2])) => deck
+  size(deck) == 0 => when [ "Invalid ZDECK1 deck." => show
+    0 => return ]
+  deck[1] => title
+  deck[2] => phase
+  deck[3] => cards
+  (action == "add") * (n == 5) => when [
+    phase == "revealed" => when [ "Grade the revealed card before adding another." => show
+      0 => return ]
+    size(cards) >= 64 => when [ "Deck is full." => show
+      0 => return ]
+    field(args[4] | 180) * field(args[5] | 180) == 0 => when [ "Invalid card text." => show
+      0 => return ]
+    size(cards) + 1 => id
+    enqueue(cards | [id | "New" | args[4] | args[5]] | 1) => next
+    storeDeck(args[3] | title | phase | next) => done
+    ("Added #" + id + ".") => show
+    1 => return
+  ]
+  (action == "order") * (n == 2) => when [
+    (title + " | " + size(cards) + " cards") => show
+    cards => each c [ ("#" + c[1] + " | " + c[2] + " | " + c[3]) => show ]
+    1 => return
+  ]
+  size(cards) == 0 => when [ "Deck is empty." => show
+    0 => return ]
+  cards[1] => current
+  ((action == "front") + (action == "view")) * (n == 2) => when [
+    face(title | current | (action == "view") * (phase == "revealed")) => return
+  ]
+  (action == "reveal") * (n == 3) => when [
+    phase == "revealed" => when [ "Already revealed. Use view or grade the card." => show
+      0 => return ]
+    storeDeck(args[3] | title | "revealed" | cards) => done
+    face(title | current | 1) => return
+  ]
+  ((action == "Again") + (action == "again") + (action == "Know") + (action == "know")) * (n == 3) => when [
+    phase != "revealed" => when [ "Reveal the current card before grading it." => show
+      0 => return ]
+    "Know" => mark
+    (action == "again") + (action == "Again") => when [ "Again" => mark ]
+    enqueue(cards | [current[1] | mark | current[3] | current[4]] | 2) => next
+    storeDeck(args[3] | title | "hidden" | next) => done
+    ("#" + current[1] + " graded " + mark + ".") => show
+    next[1] => coming
+    ("Next: #" + coming[1] + " | " + coming[3]) => show
+    1 => return
+  ]
+  "Invalid flashcards command. See flashcards.ztext." => show
+]
+
+host() => when [ study(arguments()) => done ] ~ [
+  fileexists(cards.in) => when [ study(records(cards.in)) => done ] ~ [
+    "Put one flashcards argument per line in cards.in." => show ]
+]

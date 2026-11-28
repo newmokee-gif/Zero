@@ -1,0 +1,234 @@
+# A finite cabinet of objects with named binary traits and unknown answers.
+dataLines :: file [
+    lines(read(file)) => src
+    size(src) => n
+    n => when [ src[n] == empty => when [ n - 1 => n ] ]
+    n > 55 => when [ [] => return ]
+    [] => out
+    1 => i
+    n => repeat [ out + [src[i]] => out
+        i + 1 => i ]
+    out => return
+]
+
+indexOf :: word | names [
+    1 => pos
+    names => each name [ name == word => when [ pos => return ]
+        pos + 1 => pos ]
+    0 => return
+]
+
+nameOk :: name | names [
+    ((size(name) > 0) * (size(name) <= 20) * (indexOf(name | names) == 0)) => return
+]
+
+loadCase :: path [
+    dataLines(path) => s
+    size(s) < 5 => when [ [] => return ]
+    s[1] != "ZCLUES1" => when [ [] => return ]
+    indexOf(s[2] | ["1" | "2" | "3" | "4" | "5"]) => width
+    (width == 0) + (size(s) < (3 + 2 * width)) => when [ [] => return ]
+    [] => names
+    3 => at
+    width => repeat [
+        nameOk(s[at] | names) == 0 => when [ [] => return ]
+        names + [s[at]] => names
+        at + 1 => at
+    ]
+    [] => items
+    [] => labels
+    8 => repeat [ at <= size(s) => when [
+        at + width > size(s) => when [ [] => return ]
+        s[at] => label
+        nameOk(label | labels) == 0 => when [ [] => return ]
+        labels + [label] => labels
+        [] => flags
+        width => repeat [
+            at + 1 => at
+            indexOf(s[at] | [N | Y]) => bit
+            bit == 0 => when [ [] => return ]
+            flags + [bit] => flags
+        ]
+        items + [flags] => items
+        at + 1 => at
+    ] ]
+    at <= size(s) => when [ [] => return ]
+    [names | labels | items] => return
+]
+
+readClues :: args | first | last | width [
+    [] => out
+    first => at
+    last + 1 < first => when [ [] => return ]
+    last + 1 - first => repeat [
+        [] => clue
+        1 => k
+        width => repeat [
+            1 => bit
+            [no | yes | "?"] => each prefix [
+                args[at] == (prefix + k) => when [ [k | bit | args[at]] => clue ]
+                bit + 1 => bit
+            ]
+            k + 1 => k
+        ]
+        size(clue) == 0 => when [ [] => return ]
+        out + [clue] => out
+        at + 1 => at
+    ]
+    [out] => return
+]
+
+candidates :: bank | clues | omit [
+    [] => ids
+    1 => id
+    bank[3] => each row [
+        1 => ok
+        1 => at
+        clues => each c [
+            (at != omit) * (c[2] < 3) => when [ row[c[1]] != c[2] => when [ 0 => ok ] ]
+            at + 1 => at
+        ]
+        ok => when [ ids + [id] => ids ]
+        id + 1 => id
+    ]
+    ids => return
+]
+
+setText :: bank | ids [
+    size(ids) == 0 => when [ "none" => return ]
+    [] => names
+    ids => each i [ names + [bank[2][i]] => names ]
+    join(names | ", ") => return
+]
+
+verdict :: ids [
+    size(ids) == 0 => when [ "Contradictory clues" => return ]
+    size(ids) == 1 => when [ "One solution" => return ]
+    "More evidence needed" => return
+]
+
+trace :: bank | clues [
+    [] => seen
+    candidates(bank | seen | 0) => ids
+    ("Start | " + setText(bank | ids)) => show
+    clues => each clue [
+        seen + [clue] => seen
+        candidates(bank | seen | 0) => ids
+        (clue[3] + " | " + setText(bank | ids)) => show
+    ]
+    verdict(ids) => show
+]
+
+branch :: bank | ids | k | bit [
+    [] => out
+    ids => each id [ bank[3][id][k] == bit => when [ out + [id] => out ] ]
+    out => return
+]
+
+questions :: bank | ids | act [
+    0 => best
+    [] => winners
+    1 => k
+    bank[1] => each trait [
+        branch(bank | ids | k | 2) => yesSet
+        branch(bank | ids | k | 1) => noSet
+        size(yesSet) => score
+        size(noSet) < score => when [ size(noSet) => score ]
+        act == "clarify" => when [
+            size(ids) > 1 => when [
+                size(yesSet) == 1 => when [ ("yes" + k + " | " + setText(bank | yesSet)) => show ]
+                size(noSet) == 1 => when [ ("no" + k + " | " + setText(bank | noSet)) => show ]
+            ]
+        ] ~ [
+            (trait + " | yes leaves " + size(yesSet) + ", no leaves " + size(noSet)) => show
+            score > best => when [ score => best
+                [] => winners ]
+            (score == best) * (score > 0) => when [ winners + [trait] => winners ]
+        ]
+        k + 1 => k
+    ]
+    act != "clarify" => when [
+        size(winners) => when [ ("Best guaranteed elimination: " + best + " | " + join(winners | ", ")) => show ] ~ [ "No separating question." => show ]
+    ]
+]
+
+lookup :: name | sources [
+    indexOf(name | sources) => hit
+    hit => when [ hit => return ]
+    1 => i
+    sources => each ignored [ (empty + i) == name => when [ i => return ]
+        i + 1 => i ]
+    0 => return
+]
+
+lesson :: args [
+    size(args) < 2 => when [ "See clue-desk.ztext for actions." => show
+        0 => return ]
+    loadCase(args[2]) => bank
+    size(bank) == 0 => when [ "Invalid ZCLUES1 cabinet." => show
+        0 => return ]
+    args[1] => op
+    size(args) => n
+    size(bank[1]) => width
+    op == "hide" => when [
+        n == 4 => when [
+            lookup(args[3] | bank[2]) => id
+            lookup(args[4] | bank[1]) => mask
+            id * mask => when [
+                1 => k
+                [] => visible
+                bank[1] => each trait [
+                    "?" => answer
+                    k != mask => when [ bank[3][id][k] => b
+                        [no | yes][b] => answer
+                        visible + [[k | b | answer + k]] => visible ]
+                    (trait + " | " + answer) => show
+                    k + 1 => k
+                ]
+                candidates(bank | visible | 0) => remain
+                ("Candidates | " + setText(bank | remain)) => show
+                questions(bank | remain | "ask") => return
+            ]
+        ]
+        "Invalid object or hidden trait." => show
+        0 => return
+    ]
+    3 => start
+    op == "revoke" => when [ 4 => start ]
+    0 => skip
+    n >= start - 1 => when [
+        n + 1 - start > 8 => when [ "Use up to eight clues." => show
+            0 => return ]
+        readClues(args | start | n | width) => parsed
+        size(parsed) => when [
+            parsed[1] => clues
+            candidates(bank | clues | 0) => ids
+            op == "trace" => when [ trace(bank | clues) => return ]
+            (op == "ask") + (op == "clarify") => when [ questions(bank | ids | op) => return ]
+            op == "revoke" => when [
+                indexOf(args[3] | ["1" | "2" | "3" | "4" | "5" | "6" | "7" | "8"]) => skip
+                (skip > 0) * (skip <= size(clues)) => when [
+                    ("Before | " + setText(bank | ids)) => show
+                    candidates(bank | clues | skip) => restored
+                    ("After | " + setText(bank | restored)) => show
+                    verdict(restored) => show
+                    1 => return
+                ]
+            ]
+            op == "redundant" => when [
+                1 => i
+                clues => each clue [
+                    candidates(bank | clues | i) => restored
+                    size(restored) == size(ids) => when [ ("Clue " + i + " | " + clue[3]) => show ]
+                    i + 1 => i
+                ]
+                1 => return
+            ]
+        ]
+    ]
+    "Invalid action or arguments." => show
+]
+host() => when [ lesson(arguments()) => done ] ~ [
+    fileexists(clue.in) => when [ lesson(dataLines(clue.in)) => done ] ~ [
+        "Put one argument per line in clue.in." => show ]
+]

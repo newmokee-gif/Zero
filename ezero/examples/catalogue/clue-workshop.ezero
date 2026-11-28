@@ -1,0 +1,257 @@
+# A finite cabinet of objects with named binary traits and unknown answers.
+dataLines :: file [
+    lines(read(file)) => src
+    size(src) => n
+    n => when [ src[n] == empty => when [ n - 1 => n ] ]
+    n > 55 => when [ [] => return ]
+    [] => out
+    1 => i
+    n => repeat [ out + [src[i]] => out
+        i + 1 => i ]
+    out => return
+]
+
+indexOf :: word | names [
+    1 => pos
+    names => each name [ name == word => when [ pos => return ]
+        pos + 1 => pos ]
+    0 => return
+]
+
+nameOk :: name | names [
+    ((size(name) > 0) * (size(name) <= 20) * (indexOf(name | names) == 0)) => return
+]
+
+loadCase :: path [
+    dataLines(path) => s
+    size(s) < 5 => when [ [] => return ]
+    s[1] != "ZCLUES1" => when [ [] => return ]
+    indexOf(s[2] | ["1" | "2" | "3" | "4" | "5"]) => width
+    (width == 0) + (size(s) < (3 + 2 * width)) => when [ [] => return ]
+    [] => names
+    3 => at
+    width => repeat [
+        nameOk(s[at] | names) == 0 => when [ [] => return ]
+        names + [s[at]] => names
+        at + 1 => at
+    ]
+    [] => items
+    [] => labels
+    8 => repeat [ at <= size(s) => when [
+        at + width > size(s) => when [ [] => return ]
+        s[at] => label
+        nameOk(label | labels) == 0 => when [ [] => return ]
+        labels + [label] => labels
+        [] => flags
+        width => repeat [
+            at + 1 => at
+            indexOf(s[at] | [N | Y]) => bit
+            bit == 0 => when [ [] => return ]
+            flags + [bit] => flags
+        ]
+        items + [flags] => items
+        at + 1 => at
+    ] ]
+    at <= size(s) => when [ [] => return ]
+    [names | labels | items] => return
+]
+
+readClues :: args | first | last | width [
+    [] => out
+    first => at
+    last + 1 < first => when [ [] => return ]
+    last + 1 - first => repeat [
+        [] => clue
+        1 => k
+        width => repeat [
+            1 => bit
+            [no | yes | "?"] => each prefix [
+                args[at] == (prefix + k) => when [ [k | bit | args[at]] => clue ]
+                bit + 1 => bit
+            ]
+            k + 1 => k
+        ]
+        size(clue) == 0 => when [ [] => return ]
+        out + [clue] => out
+        at + 1 => at
+    ]
+    [out] => return
+]
+
+candidates :: bank | clues | omit [
+    [] => ids
+    1 => id
+    bank[3] => each row [
+        1 => ok
+        1 => at
+        clues => each c [
+            (at != omit) * (c[2] < 3) => when [ row[c[1]] != c[2] => when [ 0 => ok ] ]
+            at + 1 => at
+        ]
+        ok => when [ ids + [id] => ids ]
+        id + 1 => id
+    ]
+    ids => return
+]
+
+setText :: bank | ids [
+    size(ids) == 0 => when [ "none" => return ]
+    [] => names
+    ids => each i [ names + [bank[2][i]] => names ]
+    join(names | ", ") => return
+]
+
+branch :: bank | ids | k | bit [
+    [] => out
+    ids => each id [ bank[3][id][k] == bit => when [ out + [id] => out ] ]
+    out => return
+]
+
+lookup :: name | sources [
+    indexOf(name | sources) => hit
+    hit => when [ hit => return ]
+    1 => i
+    sources => each ignored [ (empty + i) == name => when [ i => return ]
+        i + 1 => i ]
+    0 => return
+]
+
+phr :: clues [
+    [] => parts
+    clues => each c [ parts + [c[3]] => parts ]
+    join(parts | " ") => return
+]
+
+shortest :: bank | id | ids | k | recipe [
+    size(ids) == 1 => when [ [recipe] => return ]
+    k > size(bank[1]) => when [ [] => return ]
+    bank[3][id][k] => bit
+    branch(bank | ids | k | bit) => smaller
+    shortest(bank | id | ids | k + 1 | recipe) => first
+    size(smaller) == size(ids) => when [ first => return ]
+    [no | yes][bit] + k => word
+    shortest(bank | id | smaller | k + 1 | recipe + [[k | bit | word]]) => other
+    size(first) == 0 => when [ other => return ]
+    size(other) => when [ size(other[1]) < size(first[1]) => when [ other => return ] ]
+    first => return
+]
+
+makeTask :: bank | mode | id [
+    candidates(bank | [] | 0) => ids
+    bank[3][id] => row
+    mode == "negative" => when [
+        1 => a
+        row => each av [
+            av == 2 => when [
+                branch(bank | ids | a | 2) => pos
+                1 => b
+                row => each bv [
+                    bv == 1 => when [
+                        branch(bank | ids | b | 1) => neg
+                        size(pos) > size(neg) => when [
+                            branch(bank | pos | b | 1) => both
+                            size(both) == 1 => when [
+                                ("Puzzle | yes" + a + " and no" + b) => show
+                                ("Positive alone | " + setText(bank | pos)) => show
+                                ("Negative alone | " + setText(bank | neg)) => show
+                                ("Together | " + setText(bank | both)) => show
+                                1 => return
+                            ]
+                        ]
+                    ]
+                    b + 1 => b
+                ]
+            ]
+            a + 1 => a
+        ]
+        "No decisive negative pair for this object." => show
+        0 => return
+    ]
+    mode == "challenge" => when [
+        ("Target | " + bank[2][id]) => show
+        ("Options | " + setText(bank | ids)) => show
+        ("Traits | " + join(bank[1] | ", ")) => show
+        "Find the fewest true traits that distinguish this object." => show
+        1 => return
+    ]
+    shortest(bank | id | ids | 1 | []) => result
+    size(result) => when [
+        ("Minimum traits: " + size(result[1]) + " | " + phr(result[1])) => show
+    ] ~ [ "This object has an indistinguishable partner." => show ]
+]
+
+strip :: bank | clues [
+    empty => chart
+    [] => seen
+    clues => each clue [
+        seen + [clue] => seen
+        candidates(bank | seen | 0) => ids
+        [] => numbers
+        ids => each id [ numbers + [empty + id] => numbers ]
+        join(numbers | ",") => listing
+        size(ids) == 0 => when [ "none" => listing ]
+        chart + clue[3] + " -> " + listing + "\n" => chart
+    ]
+    chart => return
+]
+
+routePage :: bank | args [
+    size(args) < 8 => when [ 0 => return ]
+    0 => sep
+    4 => pos
+    (size(args) - 3) => repeat [
+        (sep == 0) * (args[pos] == "then") => when [ pos => sep ]
+        pos + 1 => pos
+    ]
+    (sep < 6) + (sep >= size(args)) => when [ 0 => return ]
+    readClues(args | 4 | sep - 1 | size(bank[1])) => aa
+    readClues(args | sep + 1 | size(args) | size(bank[1])) => bb
+    (size(aa) * size(bb)) == 0 => when [ 0 => return ]
+    aa[1] => a
+    bb[1] => b
+    (size(a) != size(b)) + (size(a) > 6) + (phr(a) == phr(b)) => when [ 0 => return ]
+    a => each x [
+        0 => left
+        0 => right
+        a => each y [ y[3] == x[3] => when [ left + 1 => left ] ]
+        b => each y [ y[3] == x[3] => when [ right + 1 => right ] ]
+        left != right => when [ 0 => return ]
+    ]
+    "Cabinet key\n" => page
+    1 => i
+    bank[2] => each name [ page + i + " " + name + "\n" => page
+        i + 1 => i ]
+    page + "Student A\n" + strip(bank | a) + "Student B\n" + strip(bank | b) => page
+    size(page) > 400 => when [ 0 => return ]
+    writefile(args[3] | page) => saved
+    "Two routes saved." => show
+    1 => return
+]
+
+lesson :: args [
+    size(args) < 2 => when [ "See clue-desk.ztext for actions." => show
+        0 => return ]
+    loadCase(args[2]) => bank
+    size(bank) == 0 => when [ "Invalid ZCLUES1 cabinet." => show
+        0 => return ]
+    args[1] => op
+    size(args) => n
+    size(bank[1]) => width
+    op == "routes" => when [
+        routePage(bank | args) == 0 => when [ "Use two different orders of the same clues fitting one page." => show ]
+        1 => return
+    ]
+    (op == "negative") + (op == "challenge") + (op == "minimal") => when [
+        n == 3 => when [
+            lookup(args[3] | bank[2]) => id
+            id => when [ makeTask(bank | op | id) => return ]
+        ]
+        "Unknown target." => show
+        0 => return
+    ]
+    "Invalid action or arguments." => show
+]
+host() => when [ lesson(arguments()) => done ] ~ [
+    fileexists(study.in) => when [ lesson(dataLines(study.in)) => done ] ~ [
+        "Put one argument per line in study.in." => show ]
+]

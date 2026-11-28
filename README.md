@@ -10,19 +10,19 @@ The official license text is also available in our own [LICENSE.ztext](LICENSE.z
 
 ## Download
 
-The 0.26 preview includes the system image, native Linux and Windows kits,
-guest programs and their corresponding source. [What changed in 0.26](#version-026) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.26.0-preview.1)
+The 0.27 preview includes the system image, native Linux and Windows kits,
+guest programs and their corresponding source. [What changed in 0.27](#version-027) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.27.0-preview.1)
 
 | Download | Purpose |
 | --- | --- |
-| `zero-os-0.26.zmedia` | Own system-media container, written with Zero Flash |
-| `zero-os-0.26.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
-| `zero-native-linux-x64-0.26.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
-| `zero-native-windows-x64-0.26.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
-| `zero-programs-0.26.zpack` | 32 guest programs, sources, sample data and utilities in total |
-| `zero-source-0.26-preview.zpack` | Complete corresponding source, seed and own tests |
-| `web-tabs.zpix` | 1920×1080 capture of two different local chapters open in Zero Web |
-| `studio-rectangles.zpix` | Native Studio screenshot of a column-group edit |
+| `zero-os-0.27.zmedia` | Own system-media container, written with Zero Flash |
+| `zero-os-0.27.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
+| `zero-native-linux-x64-0.27.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
+| `zero-native-windows-x64-0.27.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
+| `zero-programs-0.27.zpack` | 42 guest programs, sources, sample data and utilities in total |
+| `zero-source-0.27-preview.zpack` | Complete corresponding source, seed and own tests |
+| `web-bookmark.zpix` | 1920×1080 capture of the passage found in an edited article |
+| `radix-digits.zpix` | 1920×1080 capture of a place-value exercise on the guest desktop |
 | `zero-archive` / `zero-archive.exe` | Standalone original unpacker for the `.zpack` downloads |
 | `zero-text` / `zero-text.exe` | Standalone original reader for `.ztext` documentation |
 
@@ -31,7 +31,7 @@ directory name in the current directory**, preserving its `lib` subdirectory:
 
 ```console
 chmod +x zero-archive
-./zero-archive read zero-native-linux-x64-0.26.zpack zero-tools
+./zero-archive read zero-native-linux-x64-0.27.zpack zero-tools
 cd zero-tools
 ./zero-text read README.ztext
 ./zero examples/hello.zero hello
@@ -43,7 +43,7 @@ cd zero-tools
 On Windows, use the corresponding `.exe` programs and Windows kit:
 
 ```console
-zero-archive.exe read zero-native-windows-x64-0.26.zpack zero-tools
+zero-archive.exe read zero-native-windows-x64-0.27.zpack zero-tools
 cd zero-tools
 zero-text.exe read README.ztext
 zero.exe examples/hello.zero hello.exe
@@ -340,11 +340,49 @@ Each x64 kit contains 67 commands in 218 files, including 20 Ezero
 applications. [Studio capture](distributions/studio-rectangles.zpix) · [Studio checks](verification/catalogue-column-edits-0.26.ztext) · [Dice lab checks](verification/catalogue-dice-0.26.ztext)
 · [Book desk guide](ezero/examples/catalogue/book-desk.ztext) · [Book exchange checks](verification/catalogue-book-desk-0.26.ztext)
 
+Version 0.26 brought the catalogue to 124 verified entries. [0.26 verification](verification/catalogue-0.26.ztext) · [0.26 release passport](verification/release-passport-0.26.ztext)
+
+### Version 0.27
+
+**Return to a passage after editing an article.** Drag over words in one
+paragraph of a local article and press Ctrl+D. Zero Web saves a new
+`.zpmark` file beside it. Close the browser and run
+`zero-web --bookmark ARTICLE.zpmark` with the name of that saved file.
+The native browser highlights the words even after an earlier paragraph
+moves them. Surrounding text distinguishes repeated phrases. If two
+places fit equally well, the browser reports the ambiguity.
+[Two-edition exercise](browser/engine/BOOKMARKS.ztext) · [1920×1080 capture](distributions/web-bookmark.zpix) · [Window checks](verification/catalogue-bookmark-0.27.ztext)
+
+**Wired networking in the guest.** The PCnet driver renewed its DHCP
+lease, removed the address after expiry, and regained a lease when the
+server returned. A second test changed a DNS A record between requests.
+The guest reused its cached answer while valid and obtained the new
+address after expiry. The tests used isolated QEMU Ethernet services on
+BIOS x86, BIOS x86-64, UEFI IA32 and UEFI X64.
+[DHCP checks](verification/catalogue-dhcp-0.27.ztext) · [DNS checks](verification/catalogue-dns-0.27.ztext)
+
+| Try it in the native kit | Result |
+| --- | --- |
+| `apps/flashcards front examples/catalogue/harbor.zdeck` | Show one side of a study card. Reveal the answer and grade it to determine its place in the saved queue. |
+| `apps/clue-desk trace examples/catalogue/cabinet.zclues yes1 no3` | Follow which candidates survive each answer. The workshop can compare two pupils' paths through the same clues. |
+| `apps/radix-lab carry 3 14` | Trade fourteen objects into base-three places. The result is one nine, one three and two singles. |
+| `zero-image-map --growth OLD_PROJECT OLD_BUILD NEW_PROJECT NEW_BUILD` | Compare code, data, resources, optical layout and remaining capacity between two builds. |
+
+The native kits contain 72 commands in 238 files per platform,
+including 25 Ezero applications. The guest programs archive contains 42
+entries. [Study cards](ezero/examples/catalogue/flashcards.ztext) · [Clue desk](ezero/examples/catalogue/clue-desk.ztext) · [Place values](ezero/examples/catalogue/radix-lab.ztext) · [Guest capture](distributions/radix-digits.zpix)
+
+**Rebuild after a change.** Run `zero-build PROJECT first --state first-state`
+to create a reusable build record. Use the printed SHA-256-named
+`.zstate` file in `zero-build PROJECT second --reuse PATH`. Both output
+directories must be new. In the tested desktop-color edit, the builder reran four stages and reused
+116. The UEFI ABI check still ran. Compact frame accesses saved 4,638 bytes in
+the tested x86 kernel. [Build state guide](tools/build-state.ztext) · [Rebuild checks](verification/catalogue-incremental-0.27.ztext) · [Image measurements](verification/catalogue-image-growth-0.27.ztext) · [Compiler checks](verification/codegen-0.27.ztext)
+
 The fixed 28 November snapshot contains **85,148 entries in 86 documents**.
-**124 entries** have verified implementations and **85,024** await full
-acceptance. This preview adds 21 verified entries. The first eight browser
-items have passed their catalogue examples. [Catalogue ledger](IDEAS.ztext)
-· [Current verification](verification/catalogue-0.26.ztext) · [Release passport](verification/release-passport-0.26.ztext)
+**150 entries** have verified implementations and **84,998** await
+full acceptance. This release adds 26 entries.
+[Catalogue ledger](IDEAS.ztext) · [Current verification](verification/catalogue-0.27.ztext) · [Release passport](verification/release-passport-0.27.ztext)
 
 The local browser covers a subset of HTML, CSS and JavaScript. Its original
 font draws ASCII, Russian Cyrillic and selected combining marks. Other base
@@ -377,13 +415,13 @@ checks exercise Linux x86-64 and Windows x64 through Wine. The compiler
 fixed point and full output set can be checked from the source package by
 rebuilding into another empty directory and comparing the files.
 
-The 0.26 ISO and the disk extracted from Zmedia each passed three cold boots
+The 0.27 ISO and the disk extracted from Zmedia each passed three cold boots
 per guest mode in QEMU, covering x86 BIOS, x86-64 BIOS, UEFI IA32 and UEFI
 X64. The suite checked the shell, compilers and files across restarts. Four
 additional QEMU boots used genuine VirtualBox BIOS firmware. This host lacks
 the kernel device and hardened launcher required to run VirtualBox itself.
-Physical hardware remains unverified. [Media tests](verification/media-0.26.ztext)
-· [VirtualBox firmware test](verification/virtualbox-0.26.ztext)
+Physical hardware remains unverified. [Media tests](verification/media-0.27.ztext)
+· [VirtualBox firmware test](verification/virtualbox-0.27.ztext) · [0.26 firmware test](verification/virtualbox-0.26.ztext)
 · [0.25 firmware test](verification/virtualbox-0.25.ztext) · [0.24 firmware test](verification/virtualbox-0.24.ztext) · [Previous 0.23 firmware test](verification/virtualbox-0.23.ztext)
 
 Development rules: [AGENTS.md](AGENTS.md). Detailed documentation uses the own

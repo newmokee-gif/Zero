@@ -1,5 +1,5 @@
 # Native original Zero project builder. No shell, process launcher or foreign tool.
-# Arguments: PROJECT_DIRECTORY NEW_OUTPUT_DIRECTORY [KERNEL_SOURCE] [--abi-baseline PREVIOUS_BUILD/uefi-abi.ztext].
+# Arguments: PROJECT_DIRECTORY NEW_OUTPUT_DIRECTORY [KERNEL_SOURCE] [--abi-baseline FILE] [--state NEW_STATE_DIRECTORY] [--reuse PREVIOUS.zstate].
 0 => @work.
 0 => @root.
 0 => @directory.
@@ -49,41 +49,39 @@
 0 => @kind.
 0 => @seedbytes.
 0 => @compact.
-0 => @checksum.
-0 => @complete.
+0 => @checksum. 0 => @oldState. 0 => @newState.
+0 => @record. 0 => @cursor. 0 => @hit. :reserve[83008] => @cache.
 0 => @detail.
 0 => @kernelpath.
 0 => @abiPhase. 0 => @abiBase. 0 => @abiSize. 0 => @flag. 0 => @option.
 
-"Usage: zero-build PROJECT_DIRECTORY NEW_OUTPUT_DIRECTORY [KERNEL_SOURCE] [--abi-baseline PREVIOUS_BUILD/uefi-abi.ztext]\nThe destination must not exist. The builder runs only original Zero code.\n" -> @message.
-? (:argcount[] < 2)+(:argcount[] > 5) [ 64 -> @error. ]
+"Usage: zero-build PROJECT_DIRECTORY NEW_OUTPUT_DIRECTORY [KERNEL_SOURCE] [--abi-baseline FILE] [--state NEW_STATE_DIRECTORY] [--reuse PREVIOUS.zstate]\nThe destination must not exist. The builder runs only original Zero code.\n" -> @message.
+? (:argcount[] < 2)+(:argcount[] > 9) [ 64 -> @error. ]
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @root. :argument[2] -> @directory.
- # The baseline switch follows the optional kernel. Existing positional
- # invocations retain their source and output interpretation.
- ? :argcount[] >= 3 [
-  "--abi-baseline" -> @flag. :argument[3] -> @option. 0 -> @i.
-  ?? :load8[@flag+@i]*(:load8[@option+@i] == :load8[@flag+@i]) [ @i+1 -> @i. ]
-  ? :load8[@option+@i] == :load8[@flag+@i] [
-   ? :argcount[] == 4 [ :argument[4] -> @abiBase. ] ~ [ 64 -> @error. ]
-  ] ~ [
-   @option -> @kernelpath.
-   ? :argcount[] >= 4 [
-    :argument[4] -> @option. 0 -> @i.
-    ?? :load8[@flag+@i]*(:load8[@option+@i] == :load8[@flag+@i]) [ @i+1 -> @i. ]
-    ? (:load8[@option+@i] == :load8[@flag+@i])*(:argcount[] == 5) [ :argument[5] -> @abiBase. ] ~ [ 64 -> @error. ]
-   ]
+ # One optional positional kernel remains first. Named options can follow in
+ # any order. Their paths are captured here before creating the output.
+ 3 -> @count. ?? (@count <= :argcount[])*(@error == 0) [
+  :argument[@count] -> @option. 0 -> @kind. 1 -> @j.
+  ?? @j <= 3 [
+   "--abi-baseline" -> @flag. ? @j == 2 [ "--state" -> @flag. ] ? @j == 3 [ "--reuse" -> @flag. ]
+   0 -> @i. ?? :load8[@flag+@i]*(:load8[@option+@i] == :load8[@flag+@i]) [ @i+1 -> @i. ]
+   ? :load8[@option+@i] == :load8[@flag+@i] [ @j -> @kind. ] @j+1 -> @j.
   ]
- ]
- ? @abiBase [
-  0 -> @i. ?? (:load8[@abiBase+@i] != 0)*(@i < 4095) [ @i+1 -> @i. ]
-  ? (@i == 0)+(@i >= 4095) [ 64 -> @error. ]
- ]
- ? @kernelpath [
-   0 -> @i.
-  ?? (:load8[@kernelpath+@i] != 0)*(@i < 4095) [ @i+1 -> @i. ]
-  ? (@i == 0)+(@i >= 4095) [ 64 -> @error. ]
+  ? @kind [
+   ? @count >= :argcount[] [ 64 -> @error. ] ~ [
+    @count+1 -> @count. :argument[@count] -> @option.
+    ? @kind == 1 [ ? @abiBase [ 64 -> @error. ] @option -> @abiBase. ]
+    ? @kind == 2 [ ? :load64[@cache+8] [ 64 -> @error. ] !store64[@cache+8|@option]. ]
+    ? @kind == 3 [ ? :load64[@cache] [ 64 -> @error. ] !store64[@cache|@option]. ]
+   ]
+  ] ~ [
+   ? (@count == 3)*((:load8[@option] != 45)+(:load8[@option+1] != 45)) [ @option -> @kernelpath. ] ~ [ 64 -> @error. ]
+  ]
+  0 -> @i. ?? (:load8[@option+@i] != 0)*(@i < 4095) [ @i+1 -> @i. ]
+  ? (@i == 0)+(@i >= 4095)+((@kind == 2)*(@i > 3799)) [ 64 -> @error. ]
+  @count+1 -> @count.
  ]
  ?? (:load8[@root+@rootlen] != 0)*(@rootlen < 3800) [ @rootlen+1 -> @rootlen. ]
  ?? (:load8[@directory+@dirlen] != 0)*(@dirlen < 3800) [ @dirlen+1 -> @dirlen. ]
@@ -99,18 +97,142 @@
  ? @status != 0 [ "Output directory already exists or cannot be created. Nothing was replaced.\n" -> @message. 73 -> @error. ] ~ [ 1 -> @dircreated. ]
 ]
 
+# The state file has a 32-byte envelope and 256 fixed 80-byte slot descriptors.
+# Each populated slot points to exact program bytes, input bytes and output
+# bytes, in order. The 128 MiB bound also limits allocations on hostile input.
+? (@error == 0)*(:load64[@cache+8] != 0) [
+ :makedir[:load64[@cache+8]] -> @status.
+ ? @status != 0 [ "State directory already exists or cannot be created.\n" -> @message. 73 -> @error. ] ~ [
+  !store64[@cache+40|1]. :hostalloc[134217736] -> @newState.
+  ? @newState == 0 [ "Cannot allocate new build state.\n" -> @message. 71 -> @error. ] ~ [
+   !store64[@newState|0x313045544154535a]. !store64[@newState+8|256]. !store64[@newState+16|20512].
+   !store64[@cache+24|20512].
+  ]
+ ]
+]
+? (@error == 0)*(:load64[@cache] != 0) [
+ :load64[@cache] -> @file. @file -> @detail. @file -> @flag. 0 -> @i.
+ ?? :load8[@file+@i] [
+  ? (:load8[@file+@i] == 47)+(:load8[@file+@i] == 92) [ @file+@i+1 -> @flag. ] @i+1 -> @i.
+ ]
+ !store64[@cache+48|@flag].
+ ? @file+@i-@flag != 71 [ "Expected a SHA-256-named .zstate file: " -> @message. 65 -> @error. ] ~ [
+  0 -> @i. ?? @i < 64 [
+   :load8[@flag+@i] -> @c.
+   ? ((@c < 48)+(@c > 57))*((@c < 97)+(@c > 102)) [ 65 -> @error. ] @i+1 -> @i.
+  ]
+  ".zstate" -> @option. 0 -> @i. ?? @i < 7 [
+   ? :load8[@flag+64+@i] != :load8[@option+@i] [ 65 -> @error. ] @i+1 -> @i.
+  ]
+  ? @error [ "Invalid build-state file name: " -> @message. ]
+ ]
+ ? @error == 0 [
+  :fileopen[@file|0] -> @handle.
+  ? @handle == -1 [ 66 -> @error. "Cannot open previous build state: " -> @message. ]
+ ]
+ ? @error == 0 [
+  :filesize[@handle] -> @size.
+  ? (@size < 32)+(@size > 134348832) [ 65 -> @error. "Invalid previous build-state size: " -> @message. ] ~ [
+   :hostalloc[@size+8] -> @oldState. ? @oldState == 0 [ 71 -> @error. "Cannot allocate previous build state: " -> @message. ]
+  ]
+ ]
+ ? @error == 0 [
+  !store64[@cache+16|@size]. 0 -> @count.
+  ?? (@count < @size)*(@error == 0) [
+   :fileread[@handle|@oldState+@count|@size-@count] -> @n.
+   ? (@n == 0)+(@n > @size-@count) [ 74 -> @error. ] ~ [ @count+@n -> @count. ]
+  ]
+  ? @error == 0 [ ? (:fileread[@handle|@cache+128|1] != 0)+(:filesize[@handle] != @size) [ 74 -> @error. ] ]
+  ? @error [ "Incomplete or unstable previous build state: " -> @message. ]
+ ]
+ ? @handle != -1 [
+  :fileclose[@handle] -> @status. -1 -> @handle.
+  ? (@status != 0)*(@error == 0) [ 74 -> @error. "Cannot close previous build state: " -> @message. ]
+ ]
+]
+# Private state packing. Split expanded bytes into 4 KiB pages; a repeated
+# page is represented by a backward page number. Hash buckets only narrow the
+# search: every reused page must match exactly. Literal pages are lossless.
+? (@error == 0)*((@oldState != 0)+(@newState != 0)) [
+:fork[@cache+352|@cache+512|81920] -> @status.
+? @status == 1 [ ?? 1 [
+ :load64[@cache+232] -> @kind. :load64[@cache+240] -> @input. :load64[@cache+248] -> @inputbytes.
+ 0 -> @output. 0 -> @outputbytes. 0 -> @error. 0 -> @size. 0 -> @work.
+ ? @kind == 1 [
+  @inputbytes+:shr[@inputbytes+4095|12]*4+32 -> @size.
+  :hostalloc[@size+8] -> @output. :hostalloc[524288] -> @work.
+  ? (@output == 0)+(@work == 0) [ 71 -> @error. ] ~ [
+   !store64[@output|0x31304b434150535a]. !store64[@output+8|@inputbytes].
+   !store64[@output+16|:shr[@inputbytes+4095|12]]. 32 -> @outputbytes. 0 -> @count.
+   ?? @count*4096 < @inputbytes [
+    @input+@count*4096 -> @source. 4096 -> @copybytes.
+    ? @copybytes > @inputbytes-@count*4096 [ @inputbytes-@count*4096 -> @copybytes. ]
+    0 -> @record.
+    ? @copybytes == 4096 [
+     # Use a bounded chain. On a collision storm, store a literal.
+     2166136261 -> @checksum. 0 -> @j.
+     ?? @j < 4096 [ :bitand[:bitxor[@checksum|:load32[@source+@j]]*16777619|4294967295] -> @checksum. @j+128 -> @j. ]
+     :bitand[:bitxor[@checksum|:shr[@checksum|16]]|65535]*4 -> @cursor. :load32[@work+@cursor] -> @record.
+     0 -> @j. 0 -> @hit. ?? (@record != 0)*(@hit == 0)*(@j < 32) [
+      @input+(@record-1)*4096 -> @target. 0 -> @i.
+      ?? (@i < 4096)*(:load64[@source+@i] == :load64[@target+@i]) [ @i+8 -> @i. ]
+      ? @i == 4096 [ 1 -> @hit. ] ~ [ :load32[@work+262144+(@record-1)*4] -> @record. ] @j+1 -> @j.
+     ]
+     ? @hit == 0 [
+      0 -> @record. !store32[@work+262144+@count*4|:load32[@work+@cursor]]. !store32[@work+@cursor|@count+1].
+     ]
+    ]
+    !store32[@output+@outputbytes|@record]. @outputbytes+4 -> @outputbytes.
+    ? @record == 0 [ @source -> @copyfrom. @output+@outputbytes -> @copyto. 0 -> @i. ?? @i+8 <= @copybytes [ !store64[@copyto+@i|:load64[@copyfrom+@i]]. @i+8 -> @i. ]
+    ?? @i < @copybytes [ !store8[@copyto+@i|:load8[@copyfrom+@i]]. @i+1 -> @i. ]
+     @outputbytes+@copybytes -> @outputbytes.
+    ] @count+1 -> @count.
+   ]
+   !store64[@output+24|@outputbytes].
+  ]
+ ] ~ [
+  ? (@inputbytes < 32)+(:load64[@input] != 0x31304b434150535a)+(:load64[@input+24] != @inputbytes) [ 65 -> @error. ] ~ [
+   :load64[@input+8] -> @size.
+   ? (@size < 20512)+(@size > 134217728)+(:load64[@input+16] != :shr[@size+4095|12]) [ 65 -> @error. ] ~ [
+    :hostalloc[@size+8] -> @output. ? @output == 0 [ 71 -> @error. ]
+   ]
+  ]
+  32 -> @cursor. 0 -> @count.
+  ?? (@outputbytes < @size)*(@error == 0) [
+   ? @inputbytes-@cursor < 4 [ 65 -> @error. ] ~ [
+    :load32[@input+@cursor] -> @record. @cursor+4 -> @cursor. 4096 -> @copybytes.
+    ? @copybytes > @size-@outputbytes [ @size-@outputbytes -> @copybytes. ]
+    ? @record == 0 [
+     ? @copybytes > @inputbytes-@cursor [ 65 -> @error. ] ~ [ @input+@cursor -> @copyfrom. @cursor+@copybytes -> @cursor. ]
+    ] ~ [
+     ? (@record > @count)+(@copybytes != 4096) [ 65 -> @error. ] ~ [ @output+(@record-1)*4096 -> @copyfrom. ]
+    ]
+    ? @error == 0 [ @output+@outputbytes -> @copyto. 0 -> @i. ?? @i+8 <= @copybytes [ !store64[@copyto+@i|:load64[@copyfrom+@i]]. @i+8 -> @i. ]
+    ?? @i < @copybytes [ !store8[@copyto+@i|:load8[@copyfrom+@i]]. @i+1 -> @i. ] @outputbytes+@copybytes -> @outputbytes. @count+1 -> @count. ]
+   ]
+  ]
+  ? (@error == 0)*(@cursor != @inputbytes) [ 65 -> @error. ]
+ ]
+ ? @work [ :hostfree[@work|524288] -> @n. ]
+ ? @error*(@output != 0) [ :hostfree[@output|@size+8] -> @n. 0 -> @output. ]
+ !store64[@cache+448|@output]. !store64[@cache+456|@outputbytes]. !store64[@cache+464|@error]. !store64[@cache+472|@size+8].
+ !switch[@cache+352|@cache+256].
+] ]
+]
+
 # Stage0 reads the owned compiler seed. Stages1/2 establish its app fixed point.
 # Each subsequent compile runs that own compiler inside this native process.
 ?? (@stage < 122)*(@error == 0) [
- @stage -> @step.
+ 0 -> @hit. @stage -> @step.
  ? @stage >= 24 [ @stage-2 -> @step. ]
  ? @stage == 22 [ 47 -> @step. ]
  ? @stage == 23 [ 48 -> @step. ]
- ? @stage >= 49 [ @stage -> @step. ]
+ ? @stage >= 49 [ 0 -> @hit. @stage -> @step. ]
  # Run a preflight within stage #7, before reading either dependent loader.
  # It uses the checked second-generation compiler without inserting or
  # renumbering any of the public optical build stages.
  ? (@stage == 6)*(@abiPhase < 3) [ 10001+@abiPhase -> @step. ]
+ ? (@stage == 1)*(:load64[@cache+32] == 0)*((@oldState != 0)+(@newState != 0)) [ 9999 -> @step. ]
  0 -> @file. 0 -> @name. "--host" -> @target.
  @source -> @buffer. 524288 -> @capacity.
  @work+9437184 -> @code. @work+19922944 -> @output.
@@ -255,6 +377,10 @@
   65568 -> @capacity. "uefi-abi.ztext" -> @name.
  ]
 
+ ? @step == 9999 [
+  "tools/build-digest.zero" -> @file. "--app64" -> @target. @work+7340032 -> @code.
+  @work+63963136 -> @output. 262144 -> @limit. 65 -> @minimum. 0 -> @publish.
+ ]
  # Bounded exact file read. A source must not grow or shrink during the read.
  ? @file [
   0 -> @i.
@@ -352,7 +478,68 @@
   ]
   @name -> @detail.
  ]
- ? (((@step > 0)*(@step < 20))+((@step >= 22)*(@step < 10002)))*(@error == 0) [
+ # The source data and runnable generator are the actual bytes passed to the
+ # next call. Compare them in addition to target, bounds and argument count.
+ ? (((@step > 0)*(@step < 20))+((@step >= 22)*(@step < 10002)))*(@step != 9999)*((@oldState != 0)+(@newState != 0))*(@error == 0) [
+  @step -> @kind. ? @step == 10001 [ 255 -> @kind. ]
+  32+@kind*80 -> @cursor. !store64[@cache+72|@cursor].
+  @name -> @flag. ? @step == 23 [ "FAT16 image" -> @flag. ] ? @step == 10001 [ "UEFI ABI checker" -> @flag. ]
+  !store64[@cache+80|@flag].
+  @file -> @option. ? @step == 22 [ "guest compiler bundle" -> @option. ]
+  ? @step == 23 [ "FAT16 payloads" -> @option. ] ? @step == 24 [ "optical payloads" -> @option. ]
+  !store64[@cache+88|@option].
+  "no prior stage" -> @message. 0 -> @detail.
+  ? @oldState [
+   @oldState+@cursor -> @record. :load64[@record] -> @cursor.
+   ? @cursor [
+    1 -> @hit. "target or build options changed" -> @message.
+    ? (:load64[@record+32] != @limit)+(:load64[@record+40] != @minimum)+(:load64[@record+48] != (1+(((@step < 20)+((@step >= 25)*(@step < 10002))) != 0))) [ 0 -> @hit. ]
+    0 -> @i. ?? :load8[@target+@i]*(@i < 15) [
+     ? :load8[@target+@i] != :load8[@record+56+@i] [ 0 -> @hit. ] @i+1 -> @i.
+    ] ? (:load8[@record+56+@i] != 0)+(:load8[@target+@i] != 0) [ 0 -> @hit. ]
+    ? @hit [
+     "producing tool changed" -> @message.
+     @code -> @copyfrom. @oldState+@cursor -> @copyto. :load64[@code+16] -> @copybytes.
+     ? :load64[@record+8] != @copybytes [ 0 -> @hit. ] ~ [ 0 -> @i. ?? (@i+8 <= @copybytes)*(:load64[@copyfrom+@i] == :load64[@copyto+@i]) [ @i+8 -> @i. ]
+     ?? (@i < @copybytes)*(:load8[@copyfrom+@i] == :load8[@copyto+@i]) [ @i+1 -> @i. ]
+     ? @i != @copybytes [ 0 -> @hit. ] ]
+    ]
+    ? @hit [
+     "input changed: " -> @message. :load64[@cache+88] -> @detail.
+     @input -> @copyfrom. @oldState+@cursor+:bitand[:load64[@record+8]+4095|-4096] -> @copyto. @inputbytes -> @copybytes.
+     ? :load64[@record+16] != @copybytes [ 0 -> @hit. ] ~ [
+      0 -> @i. ?? (@i+8 <= @copybytes)*(:load64[@copyfrom+@i] == :load64[@copyto+@i]) [ @i+8 -> @i. ]
+      ?? (@i < @copybytes)*(:load8[@copyfrom+@i] == :load8[@copyto+@i]) [ @i+1 -> @i. ]
+      ? @i != @copybytes [ 0 -> @hit. ]
+      # Identify the first changed component of the actual in-memory image input.
+      ? (@hit == 0)*(@step == 23) [
+       "BOOTX64.EFI" -> @detail. ? @i >= 65536 [ "BOOTIA32.EFI" -> @detail. ]
+       ? @i >= 131072 [ "kernel.bin" -> @detail. ] ? @i >= 606208 [ "kernel32.bin" -> @detail. ]
+       ? @i >= 1114112 [ "tools.bin" -> @detail. ]
+      ]
+      ? (@hit == 0)*(@step == 24) [
+       "bios.bin" -> @detail. ? @i >= 16384 [ "kernel.bin" -> @detail. ]
+       ? @i >= 491520 [ "kernel32.bin" -> @detail. ] ? @i >= 999424 [ "FAT16 image" -> @detail. ]
+       ? @i >= 17776640 [ "tools.bin" -> @detail. ]
+      ]
+     ]
+    ]
+    ? @hit [
+     :load64[@record+24] -> @outputbytes.
+     ? (@outputbytes < @minimum)+(@outputbytes > @limit) [ 0 -> @hit. "cached output outside current bound" -> @message. 0 -> @detail. ] ~ [
+      @oldState+@cursor+:bitand[:load64[@record+8]+4095|-4096]+:bitand[@inputbytes+4095|-4096] -> @copyfrom. @output -> @copyto. @outputbytes -> @copybytes. 0 -> @i. ?? @i+8 <= @copybytes [ !store64[@copyto+@i|:load64[@copyfrom+@i]]. @i+8 -> @i. ]
+      ?? @i < @copybytes [ !store8[@copyto+@i|:load8[@copyfrom+@i]]. @i+1 -> @i. ]
+     ]
+    ]
+   ]
+  ]
+  ? @hit [ :write["Reuse "|6] -> @j. :load64[@cache+80] -> @copyfrom. 0 -> @copybytes. ?? :load8[@copyfrom+@copybytes] [ @copybytes+1 -> @copybytes. ] :write[@copyfrom|@copybytes] -> @j. :write[" | exact tool, input and options\n"|33] -> @j. ] ~ [
+   :write["Run "|4] -> @j. :load64[@cache+80] -> @copyfrom. 0 -> @copybytes. ?? :load8[@copyfrom+@copybytes] [ @copybytes+1 -> @copybytes. ] :write[@copyfrom|@copybytes] -> @j. :write[" | "|3] -> @j. @message -> @copyfrom. 0 -> @copybytes. ?? :load8[@copyfrom+@copybytes] [ @copybytes+1 -> @copybytes. ] :write[@copyfrom|@copybytes] -> @j. ? @detail [ @detail -> @copyfrom. 0 -> @copybytes. ?? :load8[@copyfrom+@copybytes] [ @copybytes+1 -> @copybytes. ] :write[@copyfrom|@copybytes] -> @j. ] !put[10].
+  ]
+  @path -> @detail.
+ ]
+ ? (@step == 9999)*(@error == 0) [ :write["Run state verifier | compile with the selected project bootstrap\n"|65] -> @j. ]
+ ? (((@step > 0)*(@step < 20))+((@step >= 22)*(@step < 10002)))*(@hit == 0)*(@error == 0) [
   0 -> @i. ?? @i < 192 [ !store64[@context+@i|0]. @i+8 -> @i. ]
   !store64[@context|1]. !store64[@context+8|@work+7340032].
   !store64[@context+168|@work+1048576]. !store64[@context+176|6291456].
@@ -366,7 +553,7 @@
    "Own compiler or image builder rejected input, or exceeded its bound: " -> @message. 65 -> @error.
   ]
  ]
- ? ((@step <= 2)+((@step >= 11)*(@step <= 13))+(@step == 10001))*(@error == 0) [
+ ? ((@step <= 2)+((@step >= 11)*(@step <= 13))+(@step == 10001)+(@step == 9999))*(@error == 0) [
   ? (@outputbytes <= 64)+(:load64[@output] != 0x315050414f52455a)+(:load64[@output+8] != 64)+(:load64[@output+16] != @outputbytes)+(:load64[@output+24] != 64)+(:load64[@output+32] != 4198400)+(:load64[@output+40] != 1)+(:load64[@output+48] != 0)+(:load64[@output+56] != 0) [
    "Invalid own application image; execution refused.\n" -> @message. 0 -> @detail. 65 -> @error.
   ]
@@ -383,8 +570,60 @@
   ? @error [ "Own compiler app stages differ; build refused.\n" -> @message. 0 -> @detail. ]
  ]
 
+ ? (@step == 9999)*(@error == 0) [
+  !store64[@cache+32|1]. 0 -> @detail.
+  ? @oldState [
+   @oldState -> @input. :load64[@cache+16] -> @inputbytes.
+   # Hash only the supplied private memory snapshot. No cached application
+   # instructions have been executed before the selected digest is verified.
+   0 -> @i. ?? @i < 192 [ !store64[@context+@i|0]. @i+8 -> @i. ]
+   !store64[@context|1]. !store64[@context+8|@work+7340032].
+   !store64[@context+168|@work+1048576]. !store64[@context+176|6291456].
+   !store64[@context+16|@input]. !store64[@context+24|@inputbytes].
+   !store64[@context+40|@cache+128]. !store64[@context+48|32].
+   !store64[@context+64|1]. !store64[@context+72|"build-state-digest"].
+   :call[@work+63963136+64|@context|0|0|0|0] -> @status.
+   ? (@status != 0)+(:load64[@context+88] != 0)+(:load64[@context+56] != 32)+(:load64[@context+32] != @inputbytes) [
+    65 -> @error. "Build-state digest could not be completed.\n" -> @message.
+   ] ~ [
+    "0123456789abcdef" -> @option. 0 -> @i.
+    ?? @i < 32 [
+     :load8[@cache+128+@i] -> @c.
+     !store8[@cache+160+@i*2|:load8[@option+:shr[@c|4]]].
+     !store8[@cache+161+@i*2|:load8[@option+:bitand[@c|15]]]. @i+1 -> @i.
+    ] !store8[@cache+224|0].
+   ]
+   ? @error == 0 [
+    :load64[@cache+48] -> @flag. 0 -> @i. ?? (@i < 64)*(@error == 0) [
+     ? :load8[@flag+@i] != :load8[@cache+160+@i] [ "Build-state SHA-256 does not match its selected name.\n" -> @message. 65 -> @error. ] @i+1 -> @i.
+    ]
+   ]
+   ? @error == 0 [
+    !store64[@cache+232|2]. !store64[@cache+240|@oldState]. !store64[@cache+248|@inputbytes]. !switch[@cache+256|@cache+352].
+    :load64[@cache+464] -> @error. ? @error [ "Invalid or unreadable build-state page dictionary.\n" -> @message. ] ~ [
+     :hostfree[@oldState|@inputbytes+8] -> @n. :load64[@cache+448] -> @oldState. :load64[@cache+456] -> @inputbytes.
+     !store64[@cache+16|@inputbytes].
+    ]
+   ]
+   ? @error == 0 [
+    ? (:load64[@oldState] != 0x313045544154535a)+(:load64[@oldState+8] != 256)+(:load64[@oldState+16] != 20512)+(:load64[@oldState+24] != @inputbytes) [ 65 -> @error. ]
+    0 -> @kind. ?? (@kind < 256)*(@error == 0) [
+     @oldState+32+@kind*80 -> @record. :load64[@record] -> @cursor.
+     ? @cursor [
+      :load64[@record+8] -> @i. :load64[@record+16] -> @j. :load64[@record+24] -> @n.
+      ? (@cursor < 20512)+(@cursor > @inputbytes)+(@i < 65)+(@i > 1048576)+(@j > 20971520)+(@n == 0)+(@n > 20971520) [ 65 -> @error. ] ~ [
+       ? :bitand[@i+4095|-4096]+:bitand[@j+4095|-4096]+@n > @inputbytes-@cursor [ 65 -> @error. ]
+      ]
+     ]
+     @kind+1 -> @kind.
+    ]
+    ? @error [ "Invalid build-state envelope or entry bounds.\n" -> @message. ]
+   ]
+  ]
+ ]
  ? (@step == 10002)*(@error == 0) [ @sourcebytes -> @abiSize. ]
  ? (@step == 10003)*(@error == 0) [
+  ? (@oldState != 0)+(@newState != 0) [ :write["Run UEFI ABI preflight | check previous and current driver contracts\n"|69] -> @j. ]
   # Both contiguous native documents survive until the checker returns.
   # It receives a fresh transient arena and a bounded diagnostic channel.
   0 -> @i. ?? @i < 192 [ !store64[@context+@i|0]. @i+8 -> @i. ]
@@ -404,6 +643,25 @@
   ? (@status != 0)+(:load64[@context+88] != 0)+(:load64[@context+32] != @abiSize+@sourcebytes)+(@n == 0) [ 65 -> @error. ]
   ? @error [ "UEFI ABI preflight refused the dependent loaders.\n" -> @message. 0 -> @detail. ] ~ [
    @buffer -> @output. @sourcebytes -> @outputbytes.
+  ]
+ ]
+ # Each new state is independently complete, even if a particular result
+ # was restored. The surrounding artifact publication remains exclusive.
+ ? (((@step > 0)*(@step < 20))+((@step >= 22)*(@step < 10002)))*(@step != 9999)*(@newState != 0)*(@error == 0) [
+  :bitand[:load64[@cache+24]+4095|-4096] -> @cursor. @newState+:load64[@cache+72] -> @record.
+  @cursor+:bitand[:load64[@code+16]+4095|-4096]+:bitand[@inputbytes+4095|-4096]+@outputbytes -> @n.
+  ? @n > 134217728 [ "Incremental state exceeds 128 MiB.\n" -> @message. 0 -> @detail. 65 -> @error. ] ~ [
+   !store64[@record|@cursor]. !store64[@record+8|:load64[@code+16]]. !store64[@record+16|@inputbytes]. !store64[@record+24|@outputbytes].
+   !store64[@record+32|@limit]. !store64[@record+40|@minimum]. !store64[@record+48|(1+(((@step < 20)+((@step >= 25)*(@step < 10002))) != 0))].
+   0 -> @i. ?? :load8[@target+@i]*(@i < 15) [ !store8[@record+56+@i|:load8[@target+@i]]. @i+1 -> @i. ]
+   ? :load8[@target+@i] [ "Build target cannot fit state descriptor.\n" -> @message. 65 -> @error. 0 -> @detail. ] ~ [
+    !store64[@cache+24|@n]. @newState+@cursor -> @copyto. @code -> @copyfrom. :load64[@code+16] -> @copybytes. 0 -> @i. ?? @i+8 <= @copybytes [ !store64[@copyto+@i|:load64[@copyfrom+@i]]. @i+8 -> @i. ]
+    ?? @i < @copybytes [ !store8[@copyto+@i|:load8[@copyfrom+@i]]. @i+1 -> @i. ]
+    @copyto+:bitand[@copybytes+4095|-4096] -> @copyto. @input -> @copyfrom. @inputbytes -> @copybytes. 0 -> @i. ?? @i+8 <= @copybytes [ !store64[@copyto+@i|:load64[@copyfrom+@i]]. @i+8 -> @i. ]
+    ?? @i < @copybytes [ !store8[@copyto+@i|:load8[@copyfrom+@i]]. @i+1 -> @i. ]
+    @copyto+:bitand[@copybytes+4095|-4096] -> @copyto. @output -> @copyfrom. @outputbytes -> @copybytes. 0 -> @i. ?? @i+8 <= @copybytes [ !store64[@copyto+@i|:load64[@copyfrom+@i]]. @i+8 -> @i. ]
+    ?? @i < @copybytes [ !store8[@copyto+@i|:load8[@copyfrom+@i]]. @i+1 -> @i. ]
+   ]
   ]
  ]
  # Publish each completed artifact exclusively. Failed writes remove only their
@@ -431,12 +689,71 @@
    ? @status != 0 [ "Failed build artifact could not be removed: " -> @message. ]
   ]
   ? @error == 0 [
-   "Built " -> @message. 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+   "Built " -> @message. ? @hit [ "Restored " -> @message. ] 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
    0 -> @i. ?? :load8[@name+@i] [ !put[:load8[@name+@i]]. @i+1 -> @i. ] !put[10].
   ]
  ]
- ? (@stage == 6)*(@abiPhase < 3) [ @abiPhase+1 -> @abiPhase. ] ~ [ @stage+1 -> @stage. ]
+ ? @step != 9999 [ ? (@stage == 6)*(@abiPhase < 3) [ @abiPhase+1 -> @abiPhase. ] ~ [ @stage+1 -> @stage. ] ]
 ]
+? (@error == 0)*(@newState != 0) [
+ :load64[@cache+24] -> @inputbytes. !store64[@newState+24|@inputbytes]. @newState -> @input.
+ !store64[@cache+232|1]. !store64[@cache+240|@input]. !store64[@cache+248|@inputbytes]. !switch[@cache+256|@cache+352].
+ :load64[@cache+464] -> @error. ? @error [ "Cannot pack the new build-state pages.\n" -> @message. ] ~ [
+  :load64[@cache+448] -> @input. :load64[@cache+456] -> @inputbytes.
+  # Hash only the supplied private memory snapshot. No cached application
+  # instructions have been executed before the selected digest is verified.
+  0 -> @i. ?? @i < 192 [ !store64[@context+@i|0]. @i+8 -> @i. ]
+  !store64[@context|1]. !store64[@context+8|@work+7340032].
+  !store64[@context+168|@work+1048576]. !store64[@context+176|6291456].
+  !store64[@context+16|@input]. !store64[@context+24|@inputbytes].
+  !store64[@context+40|@cache+128]. !store64[@context+48|32].
+  !store64[@context+64|1]. !store64[@context+72|"build-state-digest"].
+  :call[@work+63963136+64|@context|0|0|0|0] -> @status.
+  ? (@status != 0)+(:load64[@context+88] != 0)+(:load64[@context+56] != 32)+(:load64[@context+32] != @inputbytes) [
+   65 -> @error. "Build-state digest could not be completed.\n" -> @message.
+  ] ~ [
+   "0123456789abcdef" -> @option. 0 -> @i.
+   ?? @i < 32 [
+    :load8[@cache+128+@i] -> @c.
+    !store8[@cache+160+@i*2|:load8[@option+:shr[@c|4]]].
+    !store8[@cache+161+@i*2|:load8[@option+:bitand[@c|15]]]. @i+1 -> @i.
+   ] !store8[@cache+224|0].
+  ]
+ ]
+ ? @error == 0 [
+  # Reserve a new file in this build's exclusively acquired state directory.
+  # Publish its content-addressed name only after the complete file was synced.
+  :load64[@cache+8] -> @file. 0 -> @i.
+  ?? :load8[@file+@i] [ !store8[@path+@i|:load8[@file+@i]]. @i+1 -> @i. ]
+  !store8[@path+@i|47]. @i+1 -> @i. @i -> @j.
+  "saving" -> @flag. @path+@j -> @copyto. 0 -> @i.
+  ?? :load8[@flag+@i] [ !store8[@copyto+@i|:load8[@flag+@i]]. @i+1 -> @i. ] !store8[@copyto+@i|0].
+  !store64[@cache+96|@j]. @path -> @detail. 0 -> @created.
+  :fileopen[@path|1] -> @handle. ? @handle == -1 [ "Cannot create new state: " -> @message. 73 -> @error. ] ~ [ 1 -> @created. ]
+  0 -> @count. ?? (@count < @inputbytes)*(@error == 0) [
+   :filewrite[@handle|@input+@count|@inputbytes-@count] -> @n.
+   ? (@n == 0)+(@n > @inputbytes-@count) [ 74 -> @error. "Cannot write new state: " -> @message. ] ~ [ @count+@n -> @count. ]
+  ]
+  ? @handle != -1 [
+   ? @error == 0 [ ? :filesync[@handle] != 0 [ 74 -> @error. "Cannot sync new state: " -> @message. ] ]
+   :fileclose[@handle] -> @n. -1 -> @handle. ? (@n != 0)*(@error == 0) [ 74 -> @error. "Cannot close new state: " -> @message. ]
+  ]
+  ? @error == 0 [
+   @work+12288 -> @option. :load64[@cache+96] -> @j. 0 -> @i. ?? @i < @j [ !store8[@option+@i|:load8[@path+@i]]. @i+1 -> @i. ]
+   0 -> @i. ?? @i < 64 [ !store8[@option+@j+@i|:load8[@cache+160+@i]]. @i+1 -> @i. ]
+   ".zstate" -> @flag. 0 -> @i. ?? @i <= 7 [ !store8[@option+@j+64+@i|:load8[@flag+@i]]. @i+1 -> @i. ]
+   :filemove[@path|@option] -> @n.
+   ? @n != 0 [ "Cannot publish new state exclusively: " -> @message. 73 -> @error. ] ~ [
+    :write["Saved build state "|18] -> @j. @option -> @copyfrom. 0 -> @copybytes. ?? :load8[@copyfrom+@copybytes] [ @copybytes+1 -> @copybytes. ] :write[@copyfrom|@copybytes] -> @j. !put[10]. !store64[@cache+40|0].
+   ]
+  ]
+  ? @error*@created [ :filedelete[@path] -> @n. ]
+ ]
+ ? :load64[@cache+448] [ :hostfree[:load64[@cache+448]|:load64[@cache+472]] -> @n. ]
+]
+? @error*:load64[@cache+40] [ :dirempty[:load64[@cache+8]] -> @n. ]
+? @oldState [ :hostfree[@oldState|:load64[@cache+16]+8] -> @n. ]
+? @newState [ :hostfree[@newState|134217736] -> @n. ]
 ? @error == 0 [ "Build complete: own compiler fixed point, BIOS/UEFI ISO, Zmedia and Zero Web preview tools.\n" -> @message. 0 -> @detail. ]
 ? @error [
  "Build incomplete. Completed artifacts in the new directory are preserved.\n" -> @file.

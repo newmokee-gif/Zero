@@ -53,6 +53,7 @@
     ? (@k == 0) + (@k > 32) [ 0 -> @valid. !store64[@work + 408|5]. ]
     0 -> @word_index. 0 -> @done.
     ?? (@word_index < @k) * @valid * (@done == 0) [
+     @text -> @wanted.
      0 -> @ready. 0 -> @i.
      ?? (@ready == 0) * @valid * (@i < 128) [
       ? @text >= @free_file [ 0 -> @valid. ] ~ [
@@ -77,6 +78,28 @@
        ? (:load16[@text] == 0x0100) * (:load16[@text + 2] == 0x0100) * (@j == 4) [
         :load32[@text + 10] -> @c0.
         ? (@c0 != 0) * (@c0 != 0xffffffff) [
+         # Cache only a single direct A/IN answer whose owner is the exact
+         # question name, compressed to offset 12 or written without compression.
+         # Alias chains and ANY additional answer records use ordinary resolution.
+         ? @k == 1 [
+          0 -> @c1.
+          ? (@text - @wanted == 2) * (:load16[@wanted] == 0x0cc0) [ 1 -> @c1. ]
+          ? @text - @wanted == :load64[@work + 632] - 4 [
+           0 -> @i.
+           ?? (@i < @text - @wanted) * (:load8[@wanted + @i] == :load8[@name + 12 + @i]) [ @i + 1 -> @i. ]
+           ? @i == @text - @wanted [ 1 -> @c1. ]
+          ]
+          ? @c1 [
+           :load8[@text + 4] * 16777216 + :load8[@text + 5] * 65536 + :load8[@text + 6] * 256 + :load8[@text + 7] -> @c2.
+           ? @c2 >= 2147483648 [ 0 -> @c2. ] ? @c2 > 86400 [ 86400 -> @c2. ]
+           @work + 23552 -> @temporary.
+           !store64[@temporary|@current + @c2 * 10]. !store64[@temporary + 8|@c0].
+           :load64[@work + 632] -> @c1. !store64[@temporary + 16|@c1].
+           0 -> @i. ?? @i < @c1 [
+            !store8[@temporary + 24 + @i|:load8[@work + 22000 + @i]]. @i + 1 -> @i.
+           ]
+          ]
+         ]
          !store64[@work + 424|@c0]. !store64[@work + 464|3].
          !store64[@work + 448|0]. !store64[@work + 456|0]. 1 -> @done.
         ]
