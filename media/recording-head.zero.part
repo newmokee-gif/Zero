@@ -1,0 +1,46 @@
+# Indexed frame-recording support for zero-media. The disk-image entry points follow this block.
+0 => @action. 0 => @blue. 0 => @declaredLines. 0 => @edition.
+0 => @frameoffset. 0 => @frames. 0 => @green. 0 => @hash.
+0 => @height. 0 => @imagefile. 0 => @lineCount. 0 => @movieHeight.
+0 => @movieWidth. 0 => @payload. 0 => @pixels. 0 => @position.
+0 => @previousByte. 0 => @raster. 0 => @rate. 0 => @recordfile.
+0 => @red. 0 => @run. 0 => @targetfile. 0 => @wanted.
+0 => @width.
+# Recording workspace: list at 131072, index at 1179712, encoded input frames at 3276864,
+# decoded RGB at 36831296. The scanner uses zi/zj for the line bounds, zk for a byte,
+# zp/zq for UTF-8 continuations, zr for list length, zs for a digest, zt for path length,
+# zu/zv for list cursor/end, zw for the manifest directory length.
+# The recording descriptor holds worker arguments, the cumulative number of
+# bytes returned by positioned reads, and two non-overlapping coroutine frames.
+? :argcount[] >= 1 [
+ :argument[1] -> @option. 1 -> @phase.
+ ?? @phase <= 3 [
+  "record" -> @literal. ? @phase == 2 [ "frame" -> @literal. ] ? @phase == 3 [ "recording-info" -> @literal. ]
+  0 -> @i. ?? (:load8[@literal+@i] != 0)*(:load8[@literal+@i] == :load8[@option+@i]) [ @i+1 -> @i. ]
+  ? (:load8[@literal+@i] == 0)*(:load8[@option+@i] == 0) [ @phase -> @action. ]
+  @phase+1 -> @phase.
+ ]
+]
+? @action [
+ ? (:host[] != 1)*(:host[] != 2) [ !exit[69]. ]
+ ? ((@action <= 2)*(:argcount[] != 4))+((@action == 3)*(:argcount[] != 2)) [
+  "Usage: zero-media record FPS FRAMES.ztext NEW.zmedia | frame FILE.zmedia NUMBER NEW.zpix | recording-info FILE.zmedia\n" -> @literal.
+  0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ] !exit[64].
+ ]
+ :hostalloc[67108864] -> @zm. ? @zm == 0 [ !exit[70]. ]
+ !store64[@zm+80|(@zm+36831296)].
+ ? :host[] == 2 [
+  :hostlibrary["kernel32.dll"] -> @value. ? @value == 0 [ !exit[69]. ]
+  :hostsymbol[@value|"SetFilePointerEx"] -> @status. ? @status == 0 [ !exit[69]. ] !store64[@zm+88|@status].
+ ]
+ :fork[@zm+224|@zm+4096|81920] -> @status.
+ ? @status == 1 [
+  ?? 1 [
+   :load64[@zm] -> @handle. :load64[@zm+8] -> @input. :load64[@zm+16] -> @size. :load64[@zm+24] -> @j. :load64[@zm+32] -> @phase.
+   0 -> @error. 0 -> @count.
+   ? @phase == 1 [
+    2166136261 -> @hash. 0 -> @i.
+    ?? @i < @size [ :bitand[:bitxor[@hash|:load8[@input+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i. ] !store64[@zm+56|@hash].
+   ]
+   ? @phase == 2 [
+    0 -> @mode. :load64[@zm+80] -> @output.

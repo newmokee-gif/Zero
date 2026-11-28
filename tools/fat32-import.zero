@@ -11,8 +11,50 @@
 0 => @pointer. 0 => @clusterbase. 0 => @enddir. 0 => @ready. 0 => @attr.
 0 => @reserved. 0 => @sectors. 0 => @pathlen. 0 => @valid.
 0 => @match. 0 => @count. 0 => @result. 0 => @character.
+# Report the BPB claim independently of the complete image's observed file length.
+# Ordinary import keeps its original exact-name, new-destination calling convention.
+? :argcount[] == 2 [
+ :argument[1] -> @request. "capacity" -> @text. 0 -> @i.
+ ?? :load8[@text+@i]*(:load8[@request+@i] == :load8[@text+@i]) [ @i+1 -> @i. ]
+ ? (:load8[@text+@i] == 0)*(:load8[@request+@i] == 0) [
+  :fileopen[:argument[2]|0] -> @fd. 0 -> @error.
+  ? @fd == -1 [ 66 -> @error. "Cannot open the source image for reading.\n" -> @message. ] ~ [
+   :reserve[640] -> @work. :filesize[@fd] -> @size. 0 -> @bytes.
+   ?? (@bytes < 512)*(@error == 0) [
+    :fileread[@fd|@work+@bytes|512-@bytes] -> @j.
+    ? (@j == 0)+(@j > 512-@bytes) [ 65 -> @error. "Incomplete FAT32 boot sector.\n" -> @message. ] ~ [ @bytes+@j -> @bytes. ]
+   ]
+   ? (:filesize[@fd] != @size)+(:fileclose[@fd] != 0) [ 74 -> @error. "Source changed or could not be closed.\n" -> @message. ]
+  ]
+  ? @error == 0 [
+   :load8[@work+13] -> @spc. :load32[@work+32] -> @sectors.
+   ? ((:load8[@work] != 233)*(:load8[@work] != 235))+(:load16[@work+510] != 43605)+(:load16[@work+11] != 512)+(:load16[@work+14] == 0)+(:load8[@work+16] < 1)+(:load8[@work+16] > 2)+(:load16[@work+17] != 0)+(:load16[@work+19] != 0)+(:load16[@work+22] != 0)+(:load32[@work+28] != 0)+(:load32[@work+36] == 0)+(:load16[@work+42] != 0)+(:load32[@work+44] < 2)+(@spc == 0)+(@spc > 128)+:bitand[@spc|@spc-1] [
+    65 -> @error. "Expected a whole FAT32 volume with 512-byte sectors.\n" -> @message.
+   ]
+  ]
+  ? @error == 0 [
+   1 -> @stage. ?? @stage <= 2 [
+    "FAT32 declared bytes: " -> @text. @sectors*512 -> @result.
+    ? @stage == 2 [ "Observed image bytes: " -> @text. @size -> @result. ]
+    0 -> @i. ?? :load8[@text+@i] [ !put[:load8[@text+@i]]. @i+1 -> @i. ]
+    20 -> @count. 0 -> @valid.
+    ?? @count [
+     1 -> @k. 1 -> @j. ?? @j < @count [ @k*10 -> @k. @j+1 -> @j. ]
+     0 -> @j. ?? @result >= @k [ @result-@k -> @result. @j+1 -> @j. ]
+     ? @j+@valid+(@count == 1) [ !put[@j+48]. 1 -> @valid. ]
+     @count-1 -> @count.
+    ]
+    !put[10].
+    @stage+1 -> @stage.
+   ]
+   "Capacity matches.\n" -> @message.
+   ? @sectors*512 != @size [ "Capacity mismatch.\n" -> @message. 65 -> @error. ]
+  ]
+  0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[@error].
+ ]
+]
 ? :argcount[] != 3 [
- "Usage: zero-fat32-import VOLUME-IMAGE EXACT-LONG-NAME OUTPUT-DIRECTORY\n" -> @message.
+ "Usage: zero-fat32-import VOLUME-IMAGE EXACT-LONG-NAME OUTPUT-DIRECTORY | capacity WHOLE-VOLUME-IMAGE\n" -> @message.
  ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[64].
 ]
 :reserve[23040] -> @work. @work -> @text. @work+640 -> @file.

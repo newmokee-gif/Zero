@@ -1,0 +1,102 @@
+# Classify each observed press against its inclusive square target. Screen Y
+# grows downwards. The two overrun values measure pixels outside the square.
+axis :: target | press | radius [
+    press < target => when [
+        target - press => delta
+        delta > radius => when [ [1 | delta - radius] => return ]
+    ] ~ [
+        press - target => delta
+        delta > radius => when [ [3 | delta - radius] => return ]
+    ]
+    [2 | 0] => return
+]
+
+tally :: buckets | bucket | horizontal | vertical [
+    [] => updated
+    1 => i
+    buckets => each entry [
+        i == bucket => when [
+            entry[2] > horizontal => when [ entry[2] => horizontal ]
+            entry[3] > vertical => when [ entry[3] => vertical ]
+            [entry[1] + 1 | horizontal | vertical] => entry
+        ]
+        updated + [entry] => updated
+        i + 1 => i
+    ]
+    updated => return
+]
+
+report :: records [
+    size(records) => length
+    length => when [ records[length] == empty => when [ length - 1 => length ] ]
+    (length < 6) + (length > 258) => when [ [] => return ]
+    records[1] != "ZPOINTER1" => when [ [] => return ]
+    decimal32(records[2] | 33) => radius
+    radius > 32 => when [ [] => return ]
+    [] => buckets
+    9 => repeat [ buckets + [[0 | 0 | 0]] => buckets ]
+    3 => at
+    0 => samples
+    64 => repeat [
+        at <= length => when [
+            at + 3 > length => when [ [] => return ]
+            [] => point
+            4 => repeat [
+                decimal32(records[at] | 0) => value
+                (value == 0) + (value > 65535) => when [ [] => return ]
+                point + [value] => point
+                at + 1 => at
+            ]
+            axis(point[1] | point[3] | radius) => h
+            axis(point[2] | point[4] | radius) => v
+            (v[1] - 1) * 3 + h[1] => index
+            tally(buckets | index | h[2] | v[2]) => buckets
+            samples + 1 => samples
+        ]
+    ]
+    [NW | N | NE | W | Hit | E | SW | S | SE] => labels
+    buckets[5][1] => hits
+    [Pointer report | ("Samples " + samples + " | Hits " + hits + " | Misses " + (samples - hits)) | "Direction | Count | Max overrun X/Y px"] => result
+    1 => i
+    buckets => each entry [
+        i != 5 => when [
+            result + [(labels[i] + " | " + entry[1] + " | " + entry[2] + "/" + entry[3])] => result
+        ]
+        i + 1 => i
+    ]
+    result => return
+]
+
+run :: args [
+    (size(args) < 1) + (size(args) > 2) => when [
+        "Use pointer-report INPUT [NEW_REPORT]." => show
+        0 => return
+    ]
+    fileexists(args[1]) == 0 => when [ "No readable hit log." => show
+        0 => return ]
+    readfile(args[1]) => input
+    report(lines(input)) => rows
+    size(rows) == 0 => when [ "Invalid hit log. Check radius, complete samples and one-based coordinates." => show
+        0 => return ]
+    join(rows | "\n") => page
+    size(args) == 2 => when [
+        fileexists(args[2]) => when [ "Choose a fresh report name. Existing data was kept." => show
+            0 => return ]
+        writefile(args[2] | page) => written
+    ]
+    page => show
+]
+
+host() => when [ run(arguments()) => done ] ~ [
+    [bench.zhits] => args
+    fileexists(hits.in) => when [
+        lines(read(hits.in)) => raw
+        size(raw) => n
+        n => when [ raw[n] == empty => when [ n - 1 => n ] ]
+        [] => args
+        1 => i
+        n => repeat [ args + [raw[i]] => args
+            i + 1 => i ]
+    ]
+    run(args) => done
+]

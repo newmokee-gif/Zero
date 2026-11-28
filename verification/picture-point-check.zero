@@ -1,0 +1,64 @@
+# Reference for the ZPIX0001 point inspector. Build the tiny file directly
+# from the published layout. Its centre is the fifth four-byte run.
+0 => @op. 0 => @word. 0 => @i. 0 => @j. 0 => @slot.
+0 => @source. 0 => @bytes. 0 => @report. 0 => @size.
+0 => @red. 0 => @green. 0 => @blue. 0 => @value. 0 => @code.
+0 => @hash. 0 => @handle. 0 => @status. 0 => @total.
+:argument[1] -> @op. "sample" -> @word.
+? :argcount[] == 2 [ "check" -> @word. ]
+? (:argcount[] < 1)+(:argcount[] > 2) [ 64 -> @code. ]
+? @code == 0 [
+ 0 -> @i. ?? :load8[@word+@i]*(:load8[@op+@i] == :load8[@word+@i]) [ @i+1 -> @i. ]
+ ? :load8[@word+@i]+:load8[@op+@i] [ 64 -> @code. ]
+]
+? @code == 64 [
+ "Usage: picture-point-check sample | check REPORT\n" -> @word.
+ 0 -> @i. ?? :load8[@word+@i] [ !put[:load8[@word+@i]]. @i+1 -> @i. ]
+ !exit[64].
+]
+:hostalloc[4096] -> @bytes. ? @bytes == 0 [ !exit[71]. ]
+? :argcount[] == 1 [
+ 0 -> @i. ?? @i < 100 [ !store8[@bytes+@i|0]. @i+1 -> @i. ]
+ "ZPIX0001" -> @word. 0 -> @i. ?? @i < 8 [ !store8[@bytes+@i|:load8[@word+@i]]. @i+1 -> @i. ]
+ !store32[@bytes+8|3]. !store32[@bytes+12|3]. !store32[@bytes+16|3]. !store32[@bytes+20|1].
+ !store64[@bytes+24|9]. !store64[@bytes+32|36]. !store64[@bytes+48|100].
+ 2166136261 -> @hash. 1 -> @i.
+ ?? @i <= 9 [
+  ? @i == 1 [ 24 -> @red. 54 -> @green. 75 -> @blue. ]
+  ? @i == 2 [ 22 -> @red. 14 -> @green. 12 -> @blue. ]
+  ? @i == 3 [ 48 -> @red. 28 -> @green. 56 -> @blue. ]
+  ? @i == 4 [ 103 -> @red. 146 -> @green. 11 -> @blue. ]
+  ? @i == 5 [ 27 -> @red. 188 -> @green. 207 -> @blue. ]
+  ? @i == 6 [ 173 -> @red. 85 -> @green. 109 -> @blue. ]
+  ? @i == 7 [ 172 -> @red. 61 -> @green. 11 -> @blue. ]
+  ? @i == 8 [ 25 -> @red. 73 -> @green. 65 -> @blue. ]
+  ? @i == 9 [ 113 -> @red. 61 -> @green. 71 -> @blue. ]
+  @bytes+64+(@i-1)*4 -> @slot. !store8[@slot|1].
+  !store8[@slot+1|@red]. !store8[@slot+2|@green]. !store8[@slot+3|@blue].
+  1 -> @j. ?? @j <= 3 [
+   :bitand[:bitxor[@hash|:load8[@slot+@j]]*16777619|4294967295] -> @hash. @j+1 -> @j.
+  ]
+  @i+1 -> @i.
+ ]
+ !store32[@bytes+40|@hash]. 0 -> @i. ?? @i < 100 [ !put[:load8[@bytes+@i]]. @i+1 -> @i. ]
+] ~ [
+ "Point (2, 2) in ZPIX0001\nRun length at byte 81 = 1\nRed at byte 82 = 27\nGreen at byte 83 = 188\nBlue at byte 84 = 207\nAlpha = 255 (fully opaque). ZPIX0001 stores RGB only.\n" -> @report.
+ 0 -> @size. ?? :load8[@report+@size] [ @size+1 -> @size. ]
+ :argument[2] -> @source. :fileopen[@source|0] -> @handle.
+ ? @handle == -1 [ 66 -> @code. ] ~ [
+  ? :filesize[@handle] != @size [ 65 -> @code. ]
+  0 -> @total. ?? (@total < @size)*(@code == 0) [
+   :fileread[@handle|@bytes+@total|@size-@total] -> @value.
+   ? (@value == 0)+(@value > @size-@total) [ 65 -> @code. ] ~ [ @total+@value -> @total. ]
+  ]
+  ? @code == 0 [
+   ? :fileread[@handle|@bytes+@total|1] != 0 [ 65 -> @code. ]
+   0 -> @i. ?? @i < @size [ ? :load8[@bytes+@i] != :load8[@report+@i] [ 65 -> @code. ] @i+1 -> @i. ]
+  ]
+  ? :fileclose[@handle] != 0 [ 74 -> @code. ]
+ ]
+ "Point report differs from the centre reference.\n" -> @word.
+ ? @code == 0 [ "Matched centre run, three channel byte positions and implicit alpha.\n" -> @word. ]
+ 0 -> @i. ?? :load8[@word+@i] [ !put[:load8[@word+@i]]. @i+1 -> @i. ]
+]
+:hostfree[@bytes|4096] -> @status. !exit[@code].

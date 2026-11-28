@@ -1,6 +1,7 @@
 # Zero native text container. No external codec or process is used.
-# ZTEXT001 + eight lower hex length + eight lower hex FNV1a32 + seven zeros + LF.
+# Both editions have a 32-byte header. Edition 2 records the logical line count.
 0 => @mode.
+1 => @edition. 0 => @lineCount. 0 => @declaredLines. 0 => @previousByte.
 0 => @testing.
 0 => @testcase.
 1 => @testlimit.
@@ -33,23 +34,24 @@
 0 => @message.
 -1 => @handle.
 :reserve[16] => @coordinates.
-0 => @rowA. 0 => @colA. 0 => @rowB. 0 => @colB.
 0 => @top. 0 => @bottom. 0 => @left. 0 => @right. 0 => @width. 0 => @height.
 0 => @row. 0 => @column. 0 => @third. 0 => @ending. 0 => @marked.
 0 => @cells. 0 => @needed. 0 => @found. 0 => @idx. 0 => @r. 0 => @s.
 0 => @out. 0 => @used. 0 => @rowsOut. 0 => @colsOut.
 0 => @lineStart. 0 => @lineEnd. 0 => @fieldStart. 0 => @fieldEnd. 0 => @anchor. 0 => @pass.
-"Usage: zero-text make INPUT NEW | read FILE | verify FILE | selftest\n       zero-text rotate-cw|rotate-ccw|diagonal INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text thirds INPUT NEW\n       zero-text number-column|align-comma|fill-down INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text trim-after INPUT ROW1 COL ROW2 NEW\n" -> @message.
+"Usage: zero-text make INPUT NEW | read FILE | verify FILE | selftest\n       zero-text upgrade INPUT NEW | legacy INPUT NEW | lines FILE | sample 1|2 NEW\n       zero-text rotate-cw|rotate-ccw|diagonal INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text thirds INPUT NEW\n       zero-text number-column|align-comma|fill-down INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text trim-after INPUT ROW1 COL ROW2 NEW\n" -> @message.
 ? (:argcount[] < 1)+(:argcount[] > 7) [ 64 -> @error. ]
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @option. 1 -> @phase.
- ?? @phase <= 12 [
+ ?? @phase <= 16 [
   "make" -> @literal. ? @phase == 2 [ "read" -> @literal. ] ? @phase == 3 [ "verify" -> @literal. ] ? @phase == 4 [ "selftest" -> @literal. ]
   ? @phase == 5 [ "rotate-cw" -> @literal. ] ? @phase == 6 [ "rotate-ccw" -> @literal. ]
   ? @phase == 7 [ "diagonal" -> @literal. ] ? @phase == 8 [ "thirds" -> @literal. ]
   ? @phase == 9 [ "number-column" -> @literal. ] ? @phase == 10 [ "align-comma" -> @literal. ]
   ? @phase == 11 [ "fill-down" -> @literal. ] ? @phase == 12 [ "trim-after" -> @literal. ]
+  ? @phase == 13 [ "upgrade" -> @literal. ] ? @phase == 14 [ "legacy" -> @literal. ]
+  ? @phase == 15 [ "lines" -> @literal. ] ? @phase == 16 [ "sample" -> @literal. ]
   0 -> @i. 1 -> @same.
   ?? :load8[@literal+@i]*@same [
    ? :load8[@option+@i] != :load8[@literal+@i] [ 0 -> @same. ] ~ [ @i+1 -> @i. ]
@@ -60,9 +62,16 @@
  ? (@mode == 0)+((@mode == 1)*(:argcount[] != 3))+((@mode > 1)*(@mode < 4)*(:argcount[] != 2))+((@mode == 4)*(:argcount[] != 1)) [ 64 -> @error. ]
  ? ((@mode >= 5)*(@mode <= 7)*(:argcount[] != 7))+((@mode == 8)*(:argcount[] != 3)) [ 64 -> @error. ]
  ? ((@mode >= 9)*(@mode <= 11)*(:argcount[] != 7))+((@mode == 12)*(:argcount[] != 6)) [ 64 -> @error. ]
+ ? (((@mode == 13)+(@mode == 14)+(@mode == 16))*(:argcount[] != 3))+((@mode == 15)*(:argcount[] != 2)) [ 64 -> @error. ]
  ? (@mode != 4)*(@error == 0) [ :argument[2] -> @source. ]
- ? ((@mode == 1)+(@mode >= 5))*(@error == 0) [ :argument[:argcount[]] -> @destination. ]
- ? (@mode >= 5)*(@mode != 8)*(@error == 0) [
+ ? ((@mode == 1)+((@mode >= 5)*(@mode <= 14))+(@mode == 16))*(@error == 0) [ :argument[:argcount[]] -> @destination. ]
+ ? (@mode == 16)*(@error == 0) [
+  :load8[@source] -> @n.
+  ? (@n != 49)*(@n != 50) [ 64 -> @error. ] ~ [
+   ? :load8[@source+1] != 0 [ 64 -> @error. ] ~ [ @n-48 -> @edition. ]
+  ]
+ ]
+ ? ((@mode >= 5)*(@mode <= 12))*(@mode != 8)*(@error == 0) [
   0 -> @phase. 4 -> @n. ? @mode == 12 [ 3 -> @n. ]
   ?? (@phase < @n)*(@error == 0) [
    :argument[@phase+3] -> @option. 0 -> @i. 0 -> @value.
@@ -76,17 +85,17 @@
    !store32[@coordinates+@phase*4|@value]. @phase+1 -> @phase.
   ]
  ]
- ? @mode == 4 [ 1 -> @testing. 51 -> @testlimit. ]
+ ? @mode == 4 [ 1 -> @testing. 63 -> @testlimit. ]
 ]
 ? @error == 0 [
- :hostalloc[2101248] -> @work. @work -> @buffer.
+ :hostalloc[2101320] -> @work. @work -> @buffer.
  ? @work == 0 [ "Cannot allocate text memory.\n" -> @message. 70 -> @error. ]
 ]
-? (@error == 0)*(@testing == 0) [
+? (@error == 0)*(@testing == 0)*(@mode != 16) [
  :fileopen[@source|0] -> @handle.
  ? @handle == -1 [ "Cannot open text input.\n" -> @message. 66 -> @error. ]
 ]
-? (@error == 0)*(@testing == 0) [
+? (@error == 0)*(@testing == 0)*(@mode != 16) [
  :filesize[@handle] -> @size. 1048608 -> @length.
  ? @mode == 1 [ @buffer+32 -> @buffer. 1048576 -> @length. ]
  ? @size > @length [ "Text input exceeds one MiB payload limit.\n" -> @message. 65 -> @error. ]
@@ -95,7 +104,7 @@
   ? (@n == 0)+(@n > @size-@count) [ "Cannot read complete text input.\n" -> @message. 74 -> @error. ] ~ [ @count+@n -> @count. ]
  ]
  ? @error == 0 [
-  ? :fileread[@handle|@work+2101240|1] != 0 [ "Text input changed while reading.\n" -> @message. 74 -> @error. ]
+  ? :fileread[@handle|@work+2101312|1] != 0 [ "Text input changed while reading.\n" -> @message. 74 -> @error. ]
  ]
 ]
 ? @handle != -1 [
@@ -157,6 +166,14 @@
  ? @testcase == 48 [ 1 -> @length. !store8[@payload|191]. ]
  ? @testcase == 49 [ 2 -> @length. !store8[@payload|194]. !store8[@payload+1|128]. ]
  ? @testcase == 50 [ 2 -> @length. !store8[@payload|223]. !store8[@payload+1|191]. ]
+ # New-edition controls use independently specified lengths and logical lines.
+ ? @testcase == 52 [ 0 -> @length. ]
+ ? @testcase == 53 [ 2 -> @length. !store8[@payload|13]. !store8[@payload+1|10]. ]
+ ? @testcase == 54 [ 3 -> @length. !store8[@payload|13]. !store8[@payload+1|13]. !store8[@payload+2|65]. ]
+ ? @testcase == 55 [ 2 -> @length. !store8[@payload|10]. !store8[@payload+1|10]. ]
+ ? @testcase == 56 [ 3 -> @length. !store8[@payload|65]. !store8[@payload+1|13]. !store8[@payload+2|66]. ]
+ ? @testcase == 57 [ 2 -> @length. !store8[@payload|194]. !store8[@payload+1|162]. ]
+ ? @testcase >= 58 [ 65 -> @expectederror. ]
  2166136261 -> @hash. 0 -> @i.
  ?? @i < @length [ :bitand[:bitxor[@hash|:load8[@payload+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i. ]
  @length+32 -> @size. "ZTEXT001" -> @literal. 0 -> @i.
@@ -167,6 +184,17 @@
   ?? @i < 8 [ :bitand[:shr[@value|(7-@i)*4]|15] -> @n. !store8[@buffer+8+@phase*8+@i|:load8[@literal+@n]]. @i+1 -> @i. ] @phase+1 -> @phase.
  ]
  24 -> @i. ?? @i < 31 [ !store8[@buffer+@i|48]. @i+1 -> @i. ] !store8[@buffer+31|10].
+ ? @testcase >= 51 [
+  !store8[@buffer+7|50]. !store8[@buffer+30|49].
+  ? @testcase == 52 [ !store8[@buffer+30|48]. ]
+  ? @testcase == 54 [ !store8[@buffer+30|51]. ]
+  ? (@testcase == 55)+(@testcase == 56) [ !store8[@buffer+30|50]. ]
+  ? @testcase == 58 [ !store8[@buffer+30|48]. ]
+  ? @testcase == 59 [ !store8[@buffer+30|50]. ]
+  ? @testcase == 60 [ !store8[@buffer+30|65]. ]
+  ? @testcase == 61 [ !store8[@buffer+7|51]. ]
+  ? @testcase == 62 [ !store8[@buffer+31|13]. ]
+ ]
  ? @testcase == 26 [ !store8[@buffer|88]. ]
  ? @testcase == 27 [ !store8[@buffer+15|65]. ]
  ? @testcase == 28 [ !store8[@buffer+15|103]. ]
@@ -182,12 +210,12 @@
  ? @testcase == 38 [ 0 -> @size. ]
 ]
 @buffer -> @payload. @size -> @length.
-? (@error == 0)*(@mode != 1) [
- "Invalid ZTEXT001 header or exact length.\n" -> @message.
+? (@error == 0)*((@mode != 1)*(@mode != 16)) [
+ "Invalid Ztext header or exact length.\n" -> @message.
  ? @size < 32 [ 65 -> @error. ]
  ? @error == 0 [
-  "ZTEXT001" -> @literal. 0 -> @i.
-  ?? @i < 8 [ ? :load8[@buffer+@i] != :load8[@literal+@i] [ 65 -> @error. ] @i+1 -> @i. ]
+  1 -> @edition. :load64[@buffer] -> @value.
+  ? @value == 0x323030545845545a [ 2 -> @edition. ] ~ [ ? @value != 0x313030545845545a [ 65 -> @error. ] ]
   0 -> @phase.
   ?? @phase < 2 [
    0 -> @value. 0 -> @i.
@@ -201,14 +229,22 @@
    ? @phase == 0 [ @value -> @length. ] ~ [ @value -> @wanted. ]
    @phase+1 -> @phase.
   ]
-  24 -> @i. ?? @i < 31 [ ? :load8[@buffer+@i] != 48 [ 65 -> @error. ] @i+1 -> @i. ]
+  0 -> @declaredLines. 24 -> @i.
+  ?? @i < 31 [
+   :load8[@buffer+@i] -> @c.
+   ? (@c >= 48)*(@c <= 57) [ @c-48 -> @next. ] ~ [
+    ? (@c >= 97)*(@c <= 102) [ @c-87 -> @next. ] ~ [ 65 -> @error. ]
+   ]
+   @declaredLines*16+@next -> @declaredLines. @i+1 -> @i.
+  ]
+  ? (@edition == 1)*@declaredLines [ 65 -> @error. ]
   ? (:load8[@buffer+31] != 10)+(@length != @size-32)+(@length > 1048576) [ 65 -> @error. ]
   @buffer+32 -> @payload.
  ]
 ]
 # Validate every UTF-8 scalar and checksum before revealing any payload byte.
 ? @error == 0 [
- 2166136261 -> @hash. 0 -> @i.
+ 2166136261 -> @hash. 0 -> @i. 0 -> @lineCount. 0 -> @previousByte.
  "Invalid UTF-8 scalar or forbidden NUL in text payload.\n" -> @message.
  ?? (@i < @length)*(@error == 0) [
   :load8[@payload+@i] -> @c. 0 -> @extra.
@@ -229,13 +265,17 @@
   ?? (@j <= @extra)*(@error == 0) [
    :load8[@payload+@i+@j] -> @next.
    ? @j [ ? (@next < 128)+(@next > 191) [ 65 -> @error. ] ]
+   ? (@next == 13)+((@next == 10)*(@previousByte != 13)) [ @lineCount+1 -> @lineCount. ]
+   @next -> @previousByte.
    :bitand[:bitxor[@hash|@next]*16777619|4294967295] -> @hash.
    @j+1 -> @j.
   ]
   @i+@extra+1 -> @i.
  ]
- ? (@error == 0)*(@mode != 1) [
-  ? @hash != @wanted [ "ZTEXT001 checksum does not match payload.\n" -> @message. 65 -> @error. ]
+ ? @length*(@previousByte != 10)*(@previousByte != 13) [ @lineCount+1 -> @lineCount. ]
+ ? (@error == 0)*((@mode != 1)*(@mode != 16)) [
+  ? @hash != @wanted [ "Ztext checksum does not match payload.\n" -> @message. 65 -> @error. ]
+  ? (@edition == 2)*(@lineCount != @declaredLines) [ "Ztext line count mismatch.\n" -> @message. 65 -> @error. ]
  ]
 ]
 ? @testing [
@@ -250,7 +290,7 @@
 @testcase+1 -> @testcase.
 ]
 ? @testing [
- "Text decoder checks: 51 total; " -> @literal. 0 -> @i.
+ "Text decoder checks: 63 total; " -> @literal. 0 -> @i.
  ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
  @failures -> @n. 0 -> @j. ?? @n >= 10 [ @n-10 -> @n. @j+1 -> @j. ]
  ? @j [ !put[48+@j]. ] !put[48+@n].
@@ -259,14 +299,14 @@
 ]
 # Grid operations work on the canonical decoded payload. An index entry is the
 # byte position of one selected scalar. A ragged row may omit unselected cells.
-? (@error == 0)*(@mode >= 5) [
+? (@error == 0)*((@mode >= 5)*(@mode <= 12)) [
  @work+1048608 -> @out.
  ? @mode != 8 [
-  :load32[@coordinates] -> @rowA. :load32[@coordinates+4] -> @colA.
-  :load32[@coordinates+8] -> @rowB. :load32[@coordinates+12] -> @colB.
-  ? @mode == 12 [ @colA -> @colB. ]
-  @rowA -> @top. @rowB -> @bottom. ? @rowA > @rowB [ @rowB -> @top. @rowA -> @bottom. ]
-  @colA -> @left. @colB -> @right. ? @colA > @colB [ @colB -> @left. @colA -> @right. ]
+  :load32[@coordinates] -> @top. :load32[@coordinates+8] -> @bottom.
+  ? @top > @bottom [ @top -> @i. @bottom -> @top. @i -> @bottom. ]
+  :load32[@coordinates+4] -> @left. :load32[@coordinates+12] -> @right.
+  ? @mode == 12 [ @left -> @right. ]
+  ? @left > @right [ @left -> @i. @right -> @left. @i -> @right. ]
   @right-@left+1 -> @width. @bottom-@top+1 -> @height.
  ]
  ? @mode <= 7 [
@@ -301,7 +341,7 @@
     1 -> @same. @r*@width+@s -> @idx.
     ? @mode == 7 [
      @r -> @idx. @r -> @j.
-     ? (@rowA <= @rowB) != (@colA <= @colB) [ @width-1-@r -> @j. ]
+     ? (:load32[@coordinates+0] <= :load32[@coordinates+8]) != (:load32[@coordinates+4] <= :load32[@coordinates+12]) [ @width-1-@r -> @j. ]
      @s == @j -> @same.
     ]
     ? @same [ !store32[@cells+@idx*4|@i]. @found+1 -> @found. ]
@@ -326,7 +366,7 @@
    ?? (@s < @colsOut)*(@error == 0) [
     ? @mode == 5 [ (@height-1-@s)*@width+@r -> @idx. ] ~ [
      ? @mode == 6 [ @s*@width+@width-1-@r -> @idx. ] ~ [
-      @s -> @idx. ? @rowA > @rowB [ @height-1-@s -> @idx. ]
+      @s -> @idx. ? :load32[@coordinates] > :load32[@coordinates+8] [ @height-1-@s -> @idx. ]
      ]
     ]
     :load32[@cells+@idx*4] -> @i. :load8[@payload+@i] -> @c. 1 -> @n.
@@ -439,16 +479,20 @@
   ]
  ]
  ? @error == 0 [
-  @used -> @length. @work+32 -> @payload. 2166136261 -> @hash. 0 -> @i.
+  @used -> @length. @work+32 -> @payload. 2166136261 -> @hash. 0 -> @i. 0 -> @lineCount. 0 -> @previousByte.
   ?? @i < @length [
    :load8[@out+@i] -> @c. !store8[@payload+@i|@c].
+   ? (@c == 13)+((@c == 10)*(@previousByte != 13)) [ @lineCount+1 -> @lineCount. ]
+   @c -> @previousByte.
    :bitand[:bitxor[@hash|@c]*16777619|4294967295] -> @hash. @i+1 -> @i.
   ]
+  ? @length*(@previousByte != 10)*(@previousByte != 13) [ @lineCount+1 -> @lineCount. ]
  ]
 ]
-? (@error == 0)*((@mode == 1)+(@mode >= 5)) [
+? (@error == 0)*((@mode == 1)+((@mode >= 5)*(@mode <= 14))+(@mode == 16)) [
  @work -> @buffer. @length+32 -> @size.
- "ZTEXT001" -> @literal. 0 -> @i.
+ ? @mode == 13 [ 2 -> @edition. ] ? @mode == 14 [ 1 -> @edition. ]
+ "ZTEXT001" -> @literal. ? @edition == 2 [ "ZTEXT002" -> @literal. ] 0 -> @i.
  ?? @i < 8 [ !store8[@buffer+@i|:load8[@literal+@i]]. @i+1 -> @i. ]
  "0123456789abcdef" -> @literal. 0 -> @phase.
  ?? @phase < 2 [
@@ -459,8 +503,29 @@
   ] @phase+1 -> @phase.
  ]
  24 -> @i. ?? @i < 31 [ !store8[@buffer+@i|48]. @i+1 -> @i. ] !store8[@buffer+31|10].
- :fileopen[@destination|1] -> @handle.
- ? @handle == -1 [ "Cannot create text output; existing files are preserved.\n" -> @message. 73 -> @error. ] ~ [ 1 -> @created. ]
+ ? @edition == 2 [
+  0 -> @i. ?? @i < 7 [
+   :bitand[:shr[@lineCount|(6-@i)*4]|15] -> @n.
+   !store8[@buffer+24+@i|:load8[@literal+@n]]. @i+1 -> @i.
+  ]
+ ]
+ # Stage beside the destination. Publish only after the flushed contents pass read-back.
+ # After grid processing out is the staging path, colsOut its prefix length and pass its candidate number.
+ @work+2097216 -> @out. 0 -> @colsOut. 0 -> @pass.
+ ?? (@colsOut < 4096)*(:load8[@destination+@colsOut] != 0) [ @colsOut+1 -> @colsOut. ]
+ ? (@colsOut == 0)+(@colsOut > 4000) [ 73 -> @error. ]
+ ? @error == 0 [
+  0 -> @i. ?? @i < @colsOut [ !store8[@out+@i|:load8[@destination+@i]]. @i+1 -> @i. ]
+  ".ztext-part-" -> @literal. 0 -> @i. ?? @i < 12 [ !store8[@out+@colsOut+@i|:load8[@literal+@i]]. @i+1 -> @i. ]
+  !store8[@out+@colsOut+14|0]. "0123456789abcdef" -> @literal.
+  ?? (@pass < 256)*(@handle == -1) [
+   !store8[@out+@colsOut+12|:load8[@literal+:shr[@pass|4]]].
+   !store8[@out+@colsOut+13|:load8[@literal+:bitand[@pass|15]]].
+   :fileopen[@out|1] -> @handle. @pass+1 -> @pass.
+  ]
+  ? @handle == -1 [ 73 -> @error. ] ~ [ 1 -> @created. ]
+ ]
+ ? @error [ "Cannot create text output in this directory.\n" -> @message. ]
  0 -> @count.
  ?? (@count < @size)*(@error == 0) [
   :filewrite[@handle|@buffer+@count|@size-@count] -> @n.
@@ -473,7 +538,7 @@
  ]
  # Read back the entire exclusive output, including header and exact EOF.
  ? @error == 0 [
-  :fileopen[@destination|0] -> @handle.
+  :fileopen[@out|0] -> @handle.
   ? @handle == -1 [ "Cannot reopen text output for verification.\n" -> @message. 74 -> @error. ]
  ]
  ? @error == 0 [
@@ -484,7 +549,7 @@
    ? (@n == 0)+(@n > @size-@count) [ "Cannot verify complete text output.\n" -> @message. 74 -> @error. ] ~ [ @count+@n -> @count. ]
   ]
   ? @error == 0 [
-   ? :fileread[@handle|@work+2101240|1] != 0 [ "Written text output has trailing data.\n" -> @message. 74 -> @error. ]
+   ? :fileread[@handle|@work+2101312|1] != 0 [ "Written text output has trailing data.\n" -> @message. 74 -> @error. ]
    0 -> @i. ?? (@i < @size)*(@error == 0) [
     ? :load8[@work+@i] != :load8[@work+1048608+@i] [ "Written text output differs from input.\n" -> @message. 74 -> @error. ] @i+1 -> @i.
    ]
@@ -494,13 +559,25 @@
   :fileclose[@handle] -> @status. -1 -> @handle.
   ? (@status != 0)*(@error == 0) [ "Cannot close verified text output.\n" -> @message. 74 -> @error. ]
  ]
+ ? @error == 0 [
+  ? :filemove[@out|@destination] != 0 [ 73 -> @error. "Cannot publish to the new name. Existing files are preserved.\n" -> @message. ] ~ [ 0 -> @created. ]
+ ]
+]
+? (@error == 0)*(@mode == 15) [
+ 1 -> @n. 0 -> @i. ?? @i < 7 [ !store32[@work+@i*4|@n]. @n*10 -> @n. @i+1 -> @i. ]
+ @lineCount -> @value. 0 -> @same.
+ ?? @i [
+  @i-1 -> @i. :load32[@work+@i*4] -> @n. 0 -> @j.
+  ?? @value >= @n [ @value-@n -> @value. @j+1 -> @j. ]
+  ? @same+@j+(@i == 0) [ !put[48+@j]. 1 -> @same. ]
+ ] !put[10].
 ]
 ? (@error == 0)*(@mode == 2) [
  0 -> @i. ?? @i < @length [ !put[:load8[@payload+@i]]. @i+1 -> @i. ]
 ]
 ? @created*@error [
- ? :filedelete[@destination] != 0 [ "Incomplete text output could not be removed.\n" -> @message. ]
+ ? :filedelete[@out] != 0 [ "Incomplete text output could not be removed.\n" -> @message. ]
 ]
 ? @error [ 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] ]
-? @work [ :hostfree[@work|2101248] -> @status. ]
+? @work [ :hostfree[@work|2101320] -> @status. ]
 !exit[@error].

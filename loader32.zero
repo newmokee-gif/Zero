@@ -51,7 +51,7 @@
 0 => @frameBuffer.
 0 => @frameBytes.
 0 => @screenValid.
-:reserve[128] => @usb.
+:reserve[152] => @usb.
 0 => @usbIndex.
 0 => @usbStatus.
 0 => @usbHandle.
@@ -469,7 +469,7 @@
 # @usb fields: 0 PCI GUID, 16 Block I/O GUID, 32 device-path GUID, 48 count, 56 handles,
 # 64 interface output, 72 PCI class, 80 chosen Block I/O, 88 media id, 96 bytes,
 # 104 allocation output, 112 selected handle, 120 conservative enumeration error.
-0 -> @index. ?? @index < 128 [ !store64[@usb+@index|0]. @index+8 -> @index. ]
+0 -> @index. ?? @index < 152 [ !store64[@usb+@index|0]. @index+8 -> @index. ]
 !store64[@usb|0x4ca568b84cf5b200]. !store64[@usb+8|0x9a02503f3eb2ec9e].
 !store64[@usb+16|0x11d26459964e5b21]. !store64[@usb+24|0x3b7269c9a000398e].
 !store64[@usb+32|0x11d26d3f09576e91]. !store64[@usb+40|0x3b7269c9a000398e].
@@ -532,17 +532,23 @@
    ? @usbStatus [ 0 -> @usbValid. !store64[@usb+120|1]. ] ~ [
     # Whole-device FAT32 BPB with a deliberate padded ZEROFAT label; no access to partition payloads.
     ? (:load16[@map+510] != 0xaa55)+(:load16[@map+11] != 512)+(:load16[@map+17] != 0)+(:load16[@map+19] != 0)+(:load16[@map+22] != 0) [ 0 -> @usbValid. ]
-    ? (:load32[@map+28] != 0)+(:load32[@map+32] != @usbSize)+(:load32[@map+36] == 0)+(:load32[@map+44] < 2)+(:load8[@map+66] != 41) [ 0 -> @usbValid. ]
+    ? (:load32[@map+28] != 0)+(:load32[@map+36] == 0)+(:load32[@map+44] < 2)+(:load8[@map+66] != 41) [ 0 -> @usbValid. ]
     ? (:load8[@map+16] < 1)+(:load8[@map+16] > 2)+(:load16[@map+14] == 0)+(:load16[@map+42] != 0) [ 0 -> @usbValid. ]
     :load8[@map+13] -> @width. ? (@width == 0)+(@width > 128)+(:bitand[@width|@width-1] != 0) [ 0 -> @usbValid. ]
+    "ZEROFAT    FAT32   " -> @text. 0 -> @index.
+    ?? @index < 19 [ ? :load8[@map+71+@index] != :load8[@text+@index] [ 0 -> @usbValid. ] @index+1 -> @index. ]
+    # Keep the BPB measurement even if the advertised sector count disagrees
+    # with the physical EFI Block I/O last block. No snapshot is taken on disagreement.
+    ? @usbValid [
+     !store64[@usb+128|:load64[@usb+128]+1]. !store64[@usb+136|:load32[@map+32]]. !store64[@usb+144|@usbSize].
+     ? :load64[@usb+136] != @usbSize [ 0 -> @usbValid. ]
+    ]
     :load16[@map+14]+:load8[@map+16]*:load32[@map+36] -> @height.
     ? @height >= @usbSize [ 0 -> @usbValid. ] ~ [
      0 -> @index. ?? (@index < 8)*(@width > 1) [ :shr[@width|1] -> @width. @index+1 -> @index. ]
      :shr[@usbSize-@height|@index] -> @height.
      ? (@height < 65525)+(:load32[@map+44] > @height+1)+(:load32[@map+36]*128 < @height+2) [ 0 -> @usbValid. ]
     ]
-    "ZEROFAT    FAT32   " -> @text. 0 -> @index.
-    ?? @index < 19 [ ? :load8[@map+71+@index] != :load8[@text+@index] [ 0 -> @usbValid. ] @index+1 -> @index. ]
    ]
   ]
   ? @usbValid [
@@ -554,6 +560,11 @@
  ]
 ] ~ [ !store64[@usb+120|1]. ]
 ? :load64[@usb+56] [ :call[:load32[@services+48]|:load64[@usb+56]|0|0|0|0] -> @usbStatus. ]
+!store64[@handoff+192|0]. !store64[@handoff+200|0]. !store64[@handoff+208|0].
+? (:load64[@usb+128] == 1)*(:load64[@usb+120] == 0) [
+ !store64[@handoff+200|:load64[@usb+136]]. !store64[@handoff+208|:load64[@usb+144]].
+ !store64[@handoff+192|0x315041435441465a].
+]
 "ZERO USB: no labelled FAT32 snapshot\r\n" -> @text.
 ? @usbMatches > 1 [ "ZERO USB: ambiguous labelled disks, snapshot omitted\r\n" -> @text. ]
 ? :load64[@usb+120] [ "ZERO USB: discovery incomplete, snapshot omitted\r\n" -> @text. ]

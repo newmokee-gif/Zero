@@ -10,25 +10,26 @@ The official license text is also available in our own [LICENSE.ztext](LICENSE.z
 
 ## Download
 
-The 0.34 preview includes the system image, native Linux and Windows kits,
-guest programs and their corresponding source. [What changed in 0.34](#version-034) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.34.0-preview.1)
+The 0.35 preview includes the system image, native Linux and Windows kits,
+guest programs and their corresponding source. [What changed in 0.35](#version-035) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.35.0-preview.1)
 
 | Download | Purpose |
 | --- | --- |
-| `zero-os-0.34.zmedia` | Own system-media container, written with Zero Flash |
-| `zero-os-0.34.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
-| `zero-native-linux-x64-0.34.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
-| `zero-native-windows-x64-0.34.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
-| `zero-programs-0.34.zpack` | 94 entries including guest programs, sources, sample data and utilities |
-| `zero-source-0.34-preview.zpack` | Complete corresponding source, seed and own tests |
-| `pointer-weights.zpix` | The guest settings panel comparing three weights on three textures |
-| `pointer-hotspot.zpix` | Two clicks compared across a change in arrow shape |
-| `download-resume.zpix` | A native browser continuing from a committed block and verifying the result |
-| `table-exchange.zpix` | CSV import, export and value verification |
-| `format-cards.zpix` | The native format card and its installed sample |
-| `frame-difference.zpix` | The 800 by 600 RGB difference after a click |
-| `terminal-volume.zpix` | Guest shell verification on an isolated disk |
-| `native-kits.zpix` | Native commands running from the extracted kit |
+| `zero-os-0.35.zmedia` | Own system-media container, written with Zero Flash |
+| `zero-os-0.35.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
+| `zero-native-linux-x64-0.35.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
+| `zero-native-windows-x64-0.35.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
+| `zero-programs-0.35.zpack` | 103 entries including guest programs, sources, sample data and utilities |
+| `zero-source-0.35-preview.zpack` | Complete corresponding source, seed and own tests |
+| `pointer-tip.zpix` | The Zero OS tip comparison in physical pixels |
+| `pointer-click.zpix` | The marker centre and the actual last button position |
+| `pointer-gesture.zpix` | Physical and logical movement across two scales |
+| `pointer-report.zpix` | The directional report for real measured clicks |
+| `picture-point.zpix` | The exact RGB record and byte offsets for a selected pixel |
+| `text-migration.zpix` | An old Ztext file converted, read and restored |
+| `recording-index.zpix` | An indexed seek to a marked Zpix frame |
+| `fat-capacity.zpix` | FAT32 claimed and observed sector counts |
+| `native-kits.zpix` | Original tools running from an extracted native kit |
 | `zero-archive` / `zero-archive.exe` | Standalone original unpacker for the `.zpack` downloads |
 | `zero-text` / `zero-text.exe` | Standalone original reader for `.ztext` documentation |
 
@@ -37,7 +38,7 @@ directory name in the current directory**, preserving its `lib` subdirectory:
 
 ```console
 chmod +x zero-archive
-./zero-archive read zero-native-linux-x64-0.34.zpack zero-tools
+./zero-archive read zero-native-linux-x64-0.35.zpack zero-tools
 cd zero-tools
 ./zero-text read README.ztext
 ./zero examples/hello.zero hello
@@ -49,7 +50,7 @@ cd zero-tools
 On Windows, use the corresponding `.exe` programs and Windows kit:
 
 ```console
-zero-archive.exe read zero-native-windows-x64-0.34.zpack zero-tools
+zero-archive.exe read zero-native-windows-x64-0.35.zpack zero-tools
 cd zero-tools
 zero-text.exe read README.ztext
 zero.exe examples/hello.zero hello.exe
@@ -549,6 +550,18 @@ The fixed Drive catalogue contains 85,148 proposals in 86 documents. 234 have ve
 
 The fixed Drive catalogue contains 85,148 proposals in 86 documents. 241 have verified implementations, including 7 added in 0.34. 84,907 await full confirmation. Each native x64 kit has 320 files and 89 commands, including 38 compiled Ezero applications. The guest archive has 94 entries. [Catalogue](IDEAS.ztext) · [Evidence](verification/catalogue-0.34.ztext) · [Release passport](verification/release-passport-0.34.ztext)
 
+### Version 0.35
+
+**Measure pointer accuracy.** At the guest terminal enter `settings pointerlab`. The Tip page measures a physical hotspot offset. The Grip page shows the coordinates of every press on the canvas and lets you drag a five-by-five marker right to the edge. The Gesture page records the original positions for movement at 100% and 200%. [Controls](mouse/LAB.ztext) · [Tip measurement](distributions/pointer-tip.zpix) · [Marker and last click](distributions/pointer-click.zpix)
+
+**Find which way a click missed.** The Ezero command `pointer-report examples/catalogue/grip.zhits` shows eight actual presses on the guest marker. Two hit the target and six missed. The report groups misses into eight directions and gives the greatest horizontal and vertical overruns in pixels. You can print the page through the guest terminal. Ezero now includes `decimal32(text | fallback)` for reading portable decimal fields. The guest can run UTF-8 Ezero sources from a supported ext4 volume. [Measured input and usage](ezero/examples/catalogue/pointer-report.ztext) · [Report](distributions/pointer-report.zpix)
+
+**Read older documents and recordings.** `zero-text upgrade OLD NEW` creates a new Ztext V2 document, checks its length and text checksum, and stores its logical line count. `zero-text legacy INPUT NEW` recreates V1. An indexed frame recording can be opened with `zero-media recording-info FILE` or `zero-media frame FILE NUMBER NEW.zpix`. Direct seeking reads the selected index record and frame payload. [Ztext guide](tools/text.ztext) · [Recording guide](media/recording.ztext)
+
+**Inspect files and removable volumes.** `zero-picture point FILE.zpix X Y` gives the selected pixel’s physical byte positions, RGB values and the opacity rule for ZPIX0001. The UEFI guest command `fatfiles capacity` compares a FAT32 volume’s declared size with the capacity reported by its block device. The matching native image command is `zero-fat32-import capacity IMAGE`. [Pixel inspector](tools/picture.ztext) · [Capacity evidence](verification/catalogue-fat-capacity-0.35.ztext)
+
+The fixed Drive catalogue contains 85,148 proposals in 86 documents. 253 have verified implementations, including 12 added in 0.35. 84,895 await full confirmation. Each native x64 kit has 333 files and 90 commands, including 39 compiled Ezero applications. The guest archive has 103 entries. [Catalogue](IDEAS.ztext) · [Evidence](verification/catalogue-0.35.ztext) · [Release passport](verification/release-passport-0.35.ztext)
+
 The local browser covers a subset of HTML, CSS and JavaScript. Its original
 font draws ASCII, Russian Cyrillic and selected combining marks. Other base
 characters use a fallback glyph while retaining their UTF-8 when selected.
@@ -580,13 +593,13 @@ checks exercise Linux x86-64 and Windows x64 through Wine. The compiler
 fixed point and full output set can be checked from the source package by
 rebuilding into another empty directory and comparing the files.
 
-The 0.34 ISO and the disk extracted from Zmedia each passed three cold boots
+The 0.35 ISO and the disk extracted from Zmedia each passed three cold boots
 per guest mode in QEMU, covering x86 BIOS, x86-64 BIOS, UEFI IA32 and UEFI
 X64. The suite checked the shell, compilers and files across restarts. Four
 additional QEMU boots used genuine VirtualBox BIOS firmware. This host lacks
 the kernel device and hardened launcher required to run VirtualBox itself.
-Physical hardware remains unverified. [Media tests](verification/media-0.34.ztext)
-· [VirtualBox firmware test](verification/virtualbox-0.34.ztext) · [0.33 firmware test](verification/virtualbox-0.33.ztext) · [0.32 firmware test](verification/virtualbox-0.32.ztext) · [0.31 firmware test](verification/virtualbox-0.31.ztext) · [0.30 firmware test](verification/virtualbox-0.30.ztext) · [0.29 firmware test](verification/virtualbox-0.29.ztext) · [0.28 firmware test](verification/virtualbox-0.28.ztext) · [0.27 firmware test](verification/virtualbox-0.27.ztext) · [0.26 firmware test](verification/virtualbox-0.26.ztext)
+Physical hardware remains unverified. [Media tests](verification/media-0.35.ztext)
+· [VirtualBox firmware test](verification/virtualbox-0.35.ztext) · [0.34 firmware test](verification/virtualbox-0.34.ztext) · [0.33 firmware test](verification/virtualbox-0.33.ztext) · [0.32 firmware test](verification/virtualbox-0.32.ztext) · [0.31 firmware test](verification/virtualbox-0.31.ztext) · [0.30 firmware test](verification/virtualbox-0.30.ztext) · [0.29 firmware test](verification/virtualbox-0.29.ztext) · [0.28 firmware test](verification/virtualbox-0.28.ztext) · [0.27 firmware test](verification/virtualbox-0.27.ztext) · [0.26 firmware test](verification/virtualbox-0.26.ztext)
 · [0.25 firmware test](verification/virtualbox-0.25.ztext) · [0.24 firmware test](verification/virtualbox-0.24.ztext) · [Previous 0.23 firmware test](verification/virtualbox-0.23.ztext)
 
 Development rules: [AGENTS.md](AGENTS.md). Detailed documentation uses the own

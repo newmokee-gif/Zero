@@ -1,0 +1,84 @@
+ZTEXT001000013421a8fda620000000
+Zero compiler output capacity, 0.35
+2026-11-28
+
+The Zero compiler emits up to 655360 bytes, including target headers. Its
+real-mode limit remains 16384. Native Linux and Windows compiler launchers
+pass a 655360-byte output window. The guest terminal and Studio still use
+their independent 524288-byte application buffers.
+
+Memory contract, offsets in bytes from the compiler arena
+Source 0                    capacity 524288
+Tokens 524304               capacity 240000 records
+Output 3404320               capacity 655360, exclusive end 4059680
+Compiler stack 4059696       starts 16 bytes after maximum output
+Symbols 4092480              Templates 4094528
+Decoded templates 4100672    Scratch 4133440
+Metadata 4138136             Reserve size 4183136
+The 4194304-byte arena retains 11168 unreserved bytes. Stack and subsequent
+regions moved together by 65536. No source address, token limit or boot
+interface changed.
+
+Reproduce the raw IA32 bounds
+Build verification/compiler-capacity-fixture.zero with zero --host on Linux
+or zero --windows for Windows. Run the fixture with one of the labels below
+and direct stdout to a fresh file. Compile that source with zero --raw32.
+         label   input bytes   exit   emitted bytes
+      previous         15012      0          589824
+         exact         16400      0          655360
+          over         16400      1               0
+  source-exact        524288      0              66
+   source-over        524289      1               0
+exact/over alter one literal, which emits one extra machine-code byte on IA32.
+The compact input fits the Linux/Windows file-to-file compiler input bound.
+Those launchers emitted 655360 bytes for exact, refused over with an absent
+output path, and left a pre-existing destination byte-for-byte unchanged.
+The historical 589824-byte output matched the 0.34 compiler. It rejected exact.
+Machine code of exact, SHA-256
+c2219cd10996ddf09c73c7010f53fb6eb20de4446cdaaeb164a1052ed2106f0c
+
+Reproducible native builds, Linux and Windows x64
+The 0.34 executables compiled compiler.zero. The resulting compiler rebuilt
+itself with identical bytes on Linux and on Windows x64 PE under Wine.
+ELF 127068 bytes    b1a9826db81933c8352b3fd717789cd2048eb7a2c7b6fbf3ec9f5e957079d94f
+PE  133120 bytes    2a869afb99fcc06fe4e15c228bd2179c05984753debc9024d8aa0f9bfe90d7eb
+The production zero-build used the existing Zero seed and reproduced both
+compiler application stages, each 128420 bytes, with the same SHA-256
+5acb8e119c9c6de095492bca9fcccfd3f893bbf157880dbfa8bda1b88f2b76e2
+Two complete builds with the new tools and the 0.34 guest produced 127
+identical files. Against the original 0.34 build 117 files matched. The ten
+different outputs were four compiler apps, two compiler executables, two
+native launchers, the guest tools bundle and the ISO. The previous guest
+program compiled identically on both hosts for IA32 and x64. A second small
+program matched the previous compiler in all nine command-line target modes.
+The production UEFI ABI check compared 48 previous and 48 current exports.
+
+Headroom measured with the 0.34 guest
+Kernel source was 467584 bytes on disk and 400053 bytes after build
+compaction. This leaves 56704 and 124235 bytes in the respective views of
+the compiler source limit. Existing x64/IA32 binaries were 501621/587684
+bytes, leaving 153739/67676 output bytes. Future guest sizes vary with code.
+
+Boot and last-byte checks
+Within an unreachable Zero branch, repetitions of !switch, !store64 and
+assignments extend the real guest without changing startup behavior. The
+ordinary builder compiled and packaged one such source with an exact 655360-
+byte IA32 guest and a 553275-byte x64 guest. The old compiler refused this
+IA32 source. For an independent symmetric test the Zero compiler generated a
+second x64 guest of exactly 655360 bytes. The original image.zero and
+iso.zero composers combined the two exact-limit binaries. The same composers
+first reproduced the complete ordinary build byte-for-byte.
+Each binary occupies 655360 bytes in its own 2097152-byte boot slot, leaving
+1441792 bytes. QEMU with SeaBIOS and OVMF booted both exact-limit binaries on
+x86-32 (long mode and PAE disabled) and x86-64. Each VM reached the shell,
+executed Zero that printed Z35 and Ezero that evaluated 9 + 11 to 20.
+For each guest a paused VM memory snapshot matched the entire binary at the
+page-aligned location containing the active CPU's instruction pointer. After
+resuming, a guest Zero program read and compared all eight trailing bytes.
+Only after all matched, the running guest printed END. The QA image includes
+test padding and is separate from the user release.
+
+QA media and guest SHA-256
+Both-limit image: 7ed0a084c346f790c16bee5e61d62dfcfeeee92fccf4ddb4d143d1bca1ee7b96
+IA32 kernel: d2cdb2dde598592462269434567701aa0135712cca3345c42d7d20e62245d746
+x64 kernel: 5f13d3640280b4a0e061ef598de0316840916d3c127401b277998abac506c514

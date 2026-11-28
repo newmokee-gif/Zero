@@ -8,7 +8,406 @@
 0 => @output. 0 => @outputsize. 0 => @status. 0 => @created. 0 => @error.
 0 => @message. 0 => @scratch. 0 => @value. 0 => @power. 0 => @digit.
 -1 => @handle.
-"Usage: zero-media make RAW NEW.zmedia | verify FILE | info FILE | extract FILE NEW_RAW\n" -> @message.
+# Indexed frame-recording support for zero-media. The disk-image entry points follow this block.
+0 => @action. 0 => @blue. 0 => @declaredLines. 0 => @edition.
+0 => @frameoffset. 0 => @frames. 0 => @green. 0 => @hash.
+0 => @height. 0 => @imagefile. 0 => @lineCount. 0 => @movieHeight.
+0 => @movieWidth. 0 => @payload. 0 => @pixels. 0 => @position.
+0 => @previousByte. 0 => @raster. 0 => @rate. 0 => @recordfile.
+0 => @red. 0 => @run. 0 => @targetfile. 0 => @wanted.
+0 => @width.
+# Recording workspace: list at 131072, index at 1179712, encoded input frames at 3276864,
+# decoded RGB at 36831296. The scanner uses zi/zj for the line bounds, zk for a byte,
+# zp/zq for UTF-8 continuations, zr for list length, zs for a digest, zt for path length,
+# zu/zv for list cursor/end, zw for the manifest directory length.
+# The recording descriptor holds worker arguments, the cumulative number of
+# bytes returned by positioned reads, and two non-overlapping coroutine frames.
+? :argcount[] >= 1 [
+ :argument[1] -> @option. 1 -> @phase.
+ ?? @phase <= 3 [
+  "record" -> @literal. ? @phase == 2 [ "frame" -> @literal. ] ? @phase == 3 [ "recording-info" -> @literal. ]
+  0 -> @i. ?? (:load8[@literal+@i] != 0)*(:load8[@literal+@i] == :load8[@option+@i]) [ @i+1 -> @i. ]
+  ? (:load8[@literal+@i] == 0)*(:load8[@option+@i] == 0) [ @phase -> @action. ]
+  @phase+1 -> @phase.
+ ]
+]
+? @action [
+ ? (:host[] != 1)*(:host[] != 2) [ !exit[69]. ]
+ ? ((@action <= 2)*(:argcount[] != 4))+((@action == 3)*(:argcount[] != 2)) [
+  "Usage: zero-media record FPS FRAMES.ztext NEW.zmedia | frame FILE.zmedia NUMBER NEW.zpix | recording-info FILE.zmedia\n" -> @literal.
+  0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ] !exit[64].
+ ]
+ :hostalloc[67108864] -> @zm. ? @zm == 0 [ !exit[70]. ]
+ !store64[@zm+80|(@zm+36831296)].
+ ? :host[] == 2 [
+  :hostlibrary["kernel32.dll"] -> @value. ? @value == 0 [ !exit[69]. ]
+  :hostsymbol[@value|"SetFilePointerEx"] -> @status. ? @status == 0 [ !exit[69]. ] !store64[@zm+88|@status].
+ ]
+ :fork[@zm+224|@zm+4096|81920] -> @status.
+ ? @status == 1 [
+  ?? 1 [
+   :load64[@zm] -> @handle. :load64[@zm+8] -> @input. :load64[@zm+16] -> @size. :load64[@zm+24] -> @j. :load64[@zm+32] -> @phase.
+   0 -> @error. 0 -> @count.
+   ? @phase == 1 [
+    2166136261 -> @hash. 0 -> @i.
+    ?? @i < @size [ :bitand[:bitxor[@hash|:load8[@input+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i. ] !store64[@zm+56|@hash].
+   ]
+   ? @phase == 2 [
+    0 -> @mode. :load64[@zm+80] -> @output.
+# Memory-only ZPIX0001 decoder, shared by the native picture command.
+# Caller supplies @mode != 1, @error = 0, @input and @size <= 33554432,
+# and @output with at least 24883264 writable bytes. No host/file API is used.
+# Input and output memory ranges must be disjoint; the caller owns both ranges.
+# Success: @error = 0; @width/@height/@pixels are valid, RGB at @output+64.
+# Failure: @error = 65; no decoded bytes may be consumed.
+# Verify every field and every record before any destination is opened.
+? (@mode != 1)*(@error == 0) [
+ "Invalid ZPIX0001 header, dimensions, reserved fields or exact length.\n" -> @message.
+ ? (@size < 68)+(@size > 33554432) [ 65 -> @error. ]
+ ? @error == 0 [
+  "ZPIX0001" -> @literal. 0 -> @i. ?? @i < 8 [ ? :load8[@input+@i] != :load8[@literal+@i] [ 65 -> @error. ] @i+1 -> @i. ]
+  :load32[@input+8] -> @width. :load32[@input+12] -> @height.
+  ? (@width == 0)+(@height == 0)+(@width > 3840)+(@height > 2160) [ 65 -> @error. ]
+  ? (:load32[@input+16] != 3)+(:load32[@input+20] != 1)+(:load32[@input+44] != 0)+(:load64[@input+56] != 0) [ 65 -> @error. ]
+  # Explicit upper words keep bounded header semantics on 32-bit Zero targets.
+  ? (:load32[@input+28] != 0)+(:load32[@input+36] != 0)+(:load32[@input+52] != 0)+(:load32[@input+60] != 0) [ 65 -> @error. ]
+  @width*@height -> @pixels. :load64[@input+32] -> @payload. :load32[@input+40] -> @wanted.
+  ? (:load64[@input+24] != @pixels)+(:load64[@input+48] != @size)+(@payload != @size-64)+(:bitand[@payload|3] != 0) [ 65 -> @error. ]
+ ]
+ ? @error == 0 [
+  "Invalid ZPIX0001 run length, decoded length or RGB checksum.\n" -> @message.
+  64 -> @position. 0 -> @count. 2166136261 -> @hash.
+  ?? (@position < @size)*(@error == 0) [
+   :load8[@input+@position] -> @run.
+   ? (@run == 0)+(@run > @pixels-@count) [ 65 -> @error. ]
+   ? @error == 0 [
+    :load8[@input+@position+1] -> @red. :load8[@input+@position+2] -> @green. :load8[@input+@position+3] -> @blue.
+    0 -> @i.
+    ?? @i < @run [
+     @output+64+(@count+@i)*3 -> @raster.
+     !store8[@raster|@red]. !store8[@raster+1|@green]. !store8[@raster+2|@blue].
+     :bitand[:bitxor[@hash|@red]*16777619|4294967295] -> @hash.
+     :bitand[:bitxor[@hash|@green]*16777619|4294967295] -> @hash.
+     :bitand[:bitxor[@hash|@blue]*16777619|4294967295] -> @hash.
+     @i+1 -> @i.
+    ]
+    @count+@run -> @count. @position+4 -> @position.
+   ]
+  ]
+  ? (@count != @pixels)+(@hash != @wanted) [ 65 -> @error. ]
+ ]
+]
+    !store64[@zm+64|@width]. !store64[@zm+72|@height].
+   ]
+   # An ordinary sequential read/write retries a short transfer. Random access
+   # uses one explicit offset on Linux or a private seekable handle on Windows.
+   ? (@phase >= 3)*(@phase <= 5) [
+    ? (@phase == 5)*(:host[] == 2) [
+     :hostcall12[:load64[@zm+88]|@handle|@j|0|0|0|0|0|0|0|0|0|0] -> @status. ? @status == 0 [ 74 -> @error. ]
+    ]
+    ?? (@count < @size)*(@error == 0) [
+     @size-@count -> @n.
+     ? @phase == 4 [ :filewrite[@handle|@input+@count|@n] -> @status. ] ~ [
+      ? (@phase == 5)*(:host[] == 1) [ :hostsyscall[17|@handle|@input+@count|@n|@j+@count|0|0] -> @status. ] ~ [ :fileread[@handle|@input+@count|@n] -> @status. ]
+     ]
+     ? (@phase == 5)*(:host[] == 1)*(@status == -4) [ 0 -> @status. ] ~ [
+      ? (@status == 0)+(@status > @n) [ 74 -> @error. ] ~ [
+       @count+@status -> @count. ? @phase == 5 [ !store64[@zm+96|:load64[@zm+96]+@status]. ]
+      ]
+     ]
+    ]
+   ]
+   ? @phase == 6 [
+    10 -> @j. 0 -> @n.
+    ?? @j [
+     1 -> @power. 1 -> @i. ?? @i < @j [ @power*10 -> @power. @i+1 -> @i. ]
+     0 -> @digit. ?? @input >= @power [ @input-@power -> @input. @digit+1 -> @digit. ]
+     ? @digit [ 1 -> @n. ] ? @n+(@j == 1) [ !put[48+@digit]. ] @j-1 -> @j.
+    ]
+   ]
+   !store64[@zm+48|@error]. !switch[@zm+224|@zm+128].
+  ]
+ ]
+ # Parse only strict, one-based decimal values; frame numbers start at one.
+ -1 -> @recordfile. -1 -> @imagefile. -1 -> @targetfile.
+ ? @action <= 2 [
+  :argument[2] -> @option. ? @action == 2 [ :argument[3] -> @option. ]
+  0 -> @i. 0 -> @value. 0 -> @error.
+  ?? (:load8[@option+@i] != 0)*(@error == 0) [
+   :load8[@option+@i] -> @digit. ? (@i >= 5)+(@digit < 48)+(@digit > 57) [ 64 -> @error. ] ~ [ @value*10+@digit-48 -> @value. ] @i+1 -> @i.
+  ]
+  ? (@value == 0)+(@value > 65536)+((@action == 1)*(@value > 240)) [ 64 -> @error. ]
+  ? @error [ "Frame numbers start at one; the recording rate is 1 through 240 frames per second.\n" -> @message. ]
+  @value -> @same. ? @action == 1 [ @value -> @rate. ] :argument[4] -> @dest.
+ ]
+ ? (@error == 0)*(@action == 1) [
+  # All listed paths resolve against the manifest directory. The manifest is
+  # validated before opening the output. LF and CRLF separate nonempty paths.
+  :argument[3] -> @source. :fileopen[@source|0] -> @recordfile.
+  ? @recordfile == -1 [ 66 -> @error. "Cannot open the Ztext frame list.\n" -> @message. ]
+  ? @error == 0 [
+   :filesize[@recordfile] -> @size. ? (@size < 33)+(@size > 1048608) [ 65 -> @error. "Invalid Ztext frame-list length.\n" -> @message. ]
+  ]
+  ? @error == 0 [
+   (@zm+131072) -> @buffer. 0 -> @mode.
+   !store64[@zm|@recordfile]. !store64[@zm+8|(@zm+131072)]. !store64[@zm+16|@size]. !store64[@zm+24|0]. !store64[@zm+32|3].
+   !switch[@zm+128|@zm+224]. :load64[@zm+48] -> @error.
+   ? :filesize[@recordfile] != @size [ 74 -> @error. ]
+ # The Zero text reader validates the complete ZTEXT001 envelope and UTF-8 here.
+ @buffer -> @payload. @size -> @zr.
+ ? (@error == 0)*((@mode != 1)*(@mode != 16)) [
+  "Invalid Ztext header or exact length.\n" -> @message.
+  ? @size < 32 [ 65 -> @error. ]
+  ? @error == 0 [
+   1 -> @edition. :load64[@buffer] -> @value.
+   ? @value == 0x323030545845545a [ 2 -> @edition. ] ~ [ ? @value != 0x313030545845545a [ 65 -> @error. ] ]
+   0 -> @phase.
+   ?? @phase < 2 [
+    0 -> @value. 0 -> @i.
+    ?? @i < 8 [
+     :load8[@buffer+8+@phase*8+@i] -> @zk. 0 -> @zq.
+     ? (@zk >= 48)*(@zk <= 57) [ @zk-48 -> @zq. ] ~ [
+      ? (@zk >= 97)*(@zk <= 102) [ @zk-87 -> @zq. ] ~ [ 65 -> @error. ]
+     ]
+     @value*16+@zq -> @value. @i+1 -> @i.
+    ]
+    ? @phase == 0 [ @value -> @zr. ] ~ [ @value -> @wanted. ]
+    @phase+1 -> @phase.
+   ]
+   0 -> @declaredLines. 24 -> @i.
+   ?? @i < 31 [
+    :load8[@buffer+@i] -> @zk.
+    ? (@zk >= 48)*(@zk <= 57) [ @zk-48 -> @zq. ] ~ [
+     ? (@zk >= 97)*(@zk <= 102) [ @zk-87 -> @zq. ] ~ [ 65 -> @error. ]
+    ]
+    @declaredLines*16+@zq -> @declaredLines. @i+1 -> @i.
+   ]
+   ? (@edition == 1)*@declaredLines [ 65 -> @error. ]
+   ? (:load8[@buffer+31] != 10)+(@zr != @size-32)+(@zr > 1048576) [ 65 -> @error. ]
+   @buffer+32 -> @payload.
+  ]
+ ]
+ # Validate every UTF-8 scalar and checksum before revealing any payload byte.
+ ? @error == 0 [
+  2166136261 -> @hash. 0 -> @i. 0 -> @lineCount. 0 -> @previousByte.
+  "Invalid UTF-8 scalar or forbidden NUL in text payload.\n" -> @message.
+  ?? (@i < @zr)*(@error == 0) [
+   :load8[@payload+@i] -> @zk. 0 -> @zp.
+   ? @zk == 0 [ 65 -> @error. ]
+   ? @zk >= 128 [
+    ? (@zk >= 194)*(@zk <= 223) [ 1 -> @zp. ] ~ [
+     ? (@zk >= 224)*(@zk <= 239) [ 2 -> @zp. ] ~ [
+      ? (@zk >= 240)*(@zk <= 244) [ 3 -> @zp. ] ~ [ 65 -> @error. ]
+     ]
+    ]
+   ]
+   ? @zp >= @zr-@i [ 65 -> @error. ]
+   ? (@error == 0)*(@zp != 0) [
+    :load8[@payload+@i+1] -> @zq.
+    ? ((@zk == 224)*(@zq < 160))+((@zk == 237)*(@zq > 159))+((@zk == 240)*(@zq < 144))+((@zk == 244)*(@zq > 143)) [ 65 -> @error. ]
+   ]
+   0 -> @j.
+   ?? (@j <= @zp)*(@error == 0) [
+    :load8[@payload+@i+@j] -> @zq.
+    ? @j [ ? (@zq < 128)+(@zq > 191) [ 65 -> @error. ] ]
+    ? (@zq == 13)+((@zq == 10)*(@previousByte != 13)) [ @lineCount+1 -> @lineCount. ]
+    @zq -> @previousByte.
+    :bitand[:bitxor[@hash|@zq]*16777619|4294967295] -> @hash.
+    @j+1 -> @j.
+   ]
+   @i+@zp+1 -> @i.
+  ]
+  ? @zr*(@previousByte != 10)*(@previousByte != 13) [ @lineCount+1 -> @lineCount. ]
+  ? (@error == 0)*((@mode != 1)*(@mode != 16)) [
+   ? @hash != @wanted [ "Ztext checksum does not match payload.\n" -> @message. 65 -> @error. ]
+   ? (@edition == 2)*(@lineCount != @declaredLines) [ "Ztext line count mismatch.\n" -> @message. 65 -> @error. ]
+  ]
+ ]
+  ]
+  ? @recordfile != -1 [ ? :fileclose[@recordfile] != 0 [ 74 -> @error. ] -1 -> @recordfile. ]
+  ? @error == 0 [
+   @size -> @zv. 32 -> @zu. 0 -> @i. 0 -> @zw.
+   ?? :load8[@source+@i] [
+    :load8[@source+@i] -> @zk. ? (@zk == 47)+((:host[] == 2)*(@zk == 92)) [ @i+1 -> @zw. ] @i+1 -> @i.
+   ]
+   ? @zw >= 4095 [ 65 -> @error. ] ~ [ 0 -> @i. ?? @i < @zw [ !store8[(@zm+96000)+@i|:load8[@source+@i]]. @i+1 -> @i. ] ]
+  ]
+ ]
+ ? (@error == 0)*(@action >= 2) [
+  :argument[2] -> @source. :fileopen[@source|0] -> @recordfile.
+  ? @recordfile == -1 [ 66 -> @error. "Cannot open the indexed recording.\n" -> @message. ]
+  ? @error == 0 [
+   :filesize[@recordfile] -> @capacity. ? (@capacity < 172)+(@capacity > 8589934592) [ 65 -> @error. "Invalid recording size.\n" -> @message. ]
+  ]
+  ? @error == 0 [
+   !store64[@zm|@recordfile]. !store64[@zm+8|(@zm+90000)]. !store64[@zm+16|8]. !store64[@zm+24|0]. !store64[@zm+32|5].
+   !switch[@zm+128|@zm+224]. :load64[@zm+48] -> @error.
+  ]
+  ? @error == 0 [
+   !store64[@zm|@recordfile]. !store64[@zm+8|(@zm+90016)]. !store64[@zm+16|64]. !store64[@zm+24|@capacity-64]. !store64[@zm+32|5].
+   !switch[@zm+128|@zm+224]. :load64[@zm+48] -> @error.
+  ]
+  ? @error == 0 [
+   "Invalid indexed recording header, footer or index bounds.\n" -> @message.
+   !store64[@zm+8|(@zm+90016)]. !store64[@zm+16|56]. !store64[@zm+32|1].
+   !switch[@zm+128|@zm+224]. :load64[@zm+56] -> @zs.
+   ? (:load64[(@zm+90000)] != 0x3152414944454d5a)+(:load64[(@zm+90016)] != 0x3158444944454d5a)+(:load32[(@zm+90016)+56] != @zs)+(:load32[(@zm+90016)+60] != 0) [ 65 -> @error. ]
+   :load32[(@zm+90016)+8] -> @frames. :load32[(@zm+90016)+12] -> @rate. :load32[(@zm+90016)+16] -> @movieWidth. :load32[(@zm+90016)+20] -> @movieHeight. :load64[(@zm+90016)+24] -> @outputsize.
+   ? (@frames == 0)+(@frames > 65536)+(@rate == 0)+(@rate > 240)+(@movieWidth == 0)+(@movieWidth > 3840)+(@movieHeight == 0)+(@movieHeight > 2160) [ 65 -> @error. ]
+   ? (:load64[(@zm+90016)+32] != @capacity)+(:load64[(@zm+90016)+40] != 0)+(:load64[(@zm+90016)+48] != 0)+(@outputsize < 76)+(@outputsize != @capacity-64-@frames*32) [ 65 -> @error. ]
+   ? (@action == 2)*(@same > @frames) [ 65 -> @error. "Frame number is outside the recording.\n" -> @message. ]
+  ]
+  ? (@error == 0)*(@action == 2) [
+   # Read the single requested index entry, not an index prefix or the payload of earlier frames.
+   !store64[@zm|@recordfile]. !store64[@zm+8|(@zm+90112)]. !store64[@zm+16|32]. !store64[@zm+24|@outputsize+(@same-1)*32]. !store64[@zm+32|5].
+   !switch[@zm+128|@zm+224]. :load64[@zm+48] -> @error.
+   ? @error == 0 [
+    !store64[@zm+8|(@zm+90112)]. !store64[@zm+16|28]. !store64[@zm+32|1].
+    !switch[@zm+128|@zm+224]. :load64[@zm+56] -> @zs.
+    :load64[(@zm+90112)+8] -> @frameoffset. :load64[(@zm+90112)+16] -> @memory.
+    ? (:load32[(@zm+90112)] != @same)+(:load32[(@zm+90112)+4] != 0)+(:load32[(@zm+90112)+28] != @zs)+(@memory < 68)+(@memory > 33177664)+(@frameoffset < 8)+(@frameoffset > @outputsize) [ 65 -> @error. ]
+    ? @memory > @outputsize-@frameoffset [ 65 -> @error. ]
+   ]
+   ? @error == 0 [
+    !store64[@zm|@recordfile]. !store64[@zm+8|(@zm+3276864)]. !store64[@zm+16|@memory]. !store64[@zm+24|@frameoffset]. !store64[@zm+32|5].
+    !switch[@zm+128|@zm+224]. :load64[@zm+48] -> @error.
+   ]
+   ? @error == 0 [
+    !store64[@zm+8|(@zm+3276864)]. !store64[@zm+16|@memory]. !store64[@zm+32|1].
+    !switch[@zm+128|@zm+224]. :load64[@zm+56] -> @zs.
+    ? @zs != :load32[(@zm+90112)+24] [ 65 -> @error. ]
+   ]
+   ? @error == 0 [
+    !store64[@zm+8|(@zm+3276864)]. !store64[@zm+16|@memory]. !store64[@zm+32|2].
+    !switch[@zm+128|@zm+224]. :load64[@zm+48] -> @error.
+    ? (:load64[@zm+64] != @movieWidth)+(:load64[@zm+72] != @movieHeight) [ 65 -> @error. ]
+   ]
+   ? @error [ "The requested frame entry or its Zpix payload failed verification.\n" -> @message. ]
+  ]
+  ? @recordfile != -1 [
+   ? :filesize[@recordfile] != @capacity [ 74 -> @error. ]
+   ? :fileclose[@recordfile] != 0 [ 74 -> @error. ] -1 -> @recordfile.
+  ]
+ ]
+ # Stage only at a fresh sibling path. A validated and closed output is
+ # installed with a no-replace rename. Existing destinations survive retries.
+ ? (@error == 0)*(@action <= 2) [
+  0 -> @zt. ?? (:load8[@dest+@zt] != 0)*(@zt < 4095) [ @zt+1 -> @zt. ]
+  ? (@zt == 0)+(@zt > 4084) [ 73 -> @error. ] ~ [
+   0 -> @i. ?? @i < @zt [ !store8[(@zm+91000)+@i|:load8[@dest+@i]]. @i+1 -> @i. ]
+   ".zr-part-" -> @literal. 0 -> @i. ?? @i < 9 [ !store8[(@zm+91000)+@zt+@i|:load8[@literal+@i]]. @i+1 -> @i. ]
+   !store8[(@zm+91000)+@zt+11|0]. 0 -> @i. "0123456789abcdef" -> @literal.
+   ?? (@targetfile == -1)*(@i < 256) [
+    !store8[(@zm+91000)+@zt+9|:load8[@literal+:shr[@i|4]]]. !store8[(@zm+91000)+@zt+10|:load8[@literal+:bitand[@i|15]]].
+    :fileopen[(@zm+91000)|1] -> @targetfile. @i+1 -> @i.
+   ]
+   ? @targetfile == -1 [ 73 -> @error. ] ~ [ 1 -> @created. ]
+  ]
+  ? @error [ "Cannot create the staging file.\n" -> @message. ]
+ ]
+ ? (@action == 2)*(@error == 0) [
+  !store64[@zm|@targetfile]. !store64[@zm+8|(@zm+3276864)]. !store64[@zm+16|@memory]. !store64[@zm+24|0]. !store64[@zm+32|4].
+  !switch[@zm+128|@zm+224]. :load64[@zm+48] -> @error.
+ ]
+ ? (@action == 1)*(@error == 0) [
+  !store64[(@zm+90000)|0x3152414944454d5a].
+  !store64[@zm|@targetfile]. !store64[@zm+8|(@zm+90000)]. !store64[@zm+16|8]. !store64[@zm+24|0]. !store64[@zm+32|4].
+  !switch[@zm+128|@zm+224]. :load64[@zm+48] -> @error.
+  8 -> @frameoffset. 0 -> @frames.
+  ?? (@zu < @zv)*(@error == 0) [
+   # Only portable relative paths appear in the list. Each may name a frame more than once.
+   @zu -> @zi. ?? (@zu < @zv)*(:load8[(@zm+131072)+@zu] != 10) [ @zu+1 -> @zu. ] @zu -> @zj.
+   ? @zu < @zv [ @zu+1 -> @zu. ]
+   ? @zj > @zi [ ? :load8[(@zm+131072)+@zj-1] == 13 [ @zj-1 -> @zj. ] ]
+   ? (@zj == @zi)+(@zj-@zi+@zw > 4095)+(@frames >= 65536)+(:load8[(@zm+131072)+@zi] == 47) [ 65 -> @error. ]
+   0 -> @i. ?? (@i < @zj-@zi)*(@error == 0) [
+    :load8[(@zm+131072)+@zi+@i] -> @zk. ? (@zk < 32)+(@zk == 92)+(@zk == 58) [ 65 -> @error. ] ~ [ !store8[(@zm+96000)+@zw+@i|@zk]. ] @i+1 -> @i.
+   ]
+   ? @error == 0 [
+    !store8[(@zm+96000)+@zw+@i|0]. :fileopen[(@zm+96000)|0] -> @imagefile.
+    ? @imagefile == -1 [ 66 -> @error. ] ~ [
+     :filesize[@imagefile] -> @memory. ? (@memory < 68)+(@memory > 33177664)+(@frameoffset+@memory+(@frames+1)*32+64 > 8589934592) [ 65 -> @error. ]
+    ]
+   ]
+   ? @error == 0 [
+    !store64[@zm|@imagefile]. !store64[@zm+8|(@zm+3276864)]. !store64[@zm+16|@memory]. !store64[@zm+24|0]. !store64[@zm+32|3].
+    !switch[@zm+128|@zm+224]. :load64[@zm+48] -> @error.
+    ? :filesize[@imagefile] != @memory [ 74 -> @error. ]
+   ]
+   ? @imagefile != -1 [ ? :fileclose[@imagefile] != 0 [ 74 -> @error. ] -1 -> @imagefile. ]
+   ? @error == 0 [
+    !store64[@zm+8|(@zm+3276864)]. !store64[@zm+16|@memory]. !store64[@zm+32|2].
+    !switch[@zm+128|@zm+224]. :load64[@zm+48] -> @error.
+    ? @frames == 0 [ :load64[@zm+64] -> @movieWidth. :load64[@zm+72] -> @movieHeight. ]
+    ? (:load64[@zm+64] != @movieWidth)+(:load64[@zm+72] != @movieHeight) [ 65 -> @error. ]
+   ]
+   ? @error == 0 [
+    (@zm+1179712)+@frames*32 -> @scratch. @frames+1 -> @frames.
+    !store32[@scratch|@frames]. !store32[@scratch+4|0]. !store64[@scratch+8|@frameoffset]. !store64[@scratch+16|@memory].
+    !store64[@zm+8|(@zm+3276864)]. !store64[@zm+16|@memory]. !store64[@zm+32|1].
+    !switch[@zm+128|@zm+224]. :load64[@zm+56] -> @zs.
+    !store32[@scratch+24|@zs].
+    !store64[@zm+8|@scratch]. !store64[@zm+16|28]. !store64[@zm+32|1].
+    !switch[@zm+128|@zm+224]. :load64[@zm+56] -> @zs.
+    !store32[@scratch+28|@zs].
+    !store64[@zm|@targetfile]. !store64[@zm+8|(@zm+3276864)]. !store64[@zm+16|@memory]. !store64[@zm+24|0]. !store64[@zm+32|4].
+    !switch[@zm+128|@zm+224]. :load64[@zm+48] -> @error.
+    @frameoffset+@memory -> @frameoffset.
+   ]
+  ]
+  ? @error == 0 [
+   @frameoffset -> @outputsize. @outputsize+@frames*32+64 -> @capacity.
+   !store64[(@zm+90016)|0x3158444944454d5a]. !store32[(@zm+90016)+8|@frames]. !store32[(@zm+90016)+12|@rate].
+   !store32[(@zm+90016)+16|@movieWidth]. !store32[(@zm+90016)+20|@movieHeight]. !store64[(@zm+90016)+24|@outputsize]. !store64[(@zm+90016)+32|@capacity].
+   !store64[(@zm+90016)+40|0]. !store64[(@zm+90016)+48|0]. !store32[(@zm+90016)+60|0].
+   !store64[@zm+8|(@zm+90016)]. !store64[@zm+16|56]. !store64[@zm+32|1].
+   !switch[@zm+128|@zm+224]. :load64[@zm+56] -> @zs.
+   !store32[(@zm+90016)+56|@zs].
+   !store64[@zm|@targetfile]. !store64[@zm+8|(@zm+1179712)]. !store64[@zm+16|@frames*32]. !store64[@zm+24|0]. !store64[@zm+32|4].
+   !switch[@zm+128|@zm+224]. :load64[@zm+48] -> @error.
+  ]
+  ? @error == 0 [
+   !store64[@zm|@targetfile]. !store64[@zm+8|(@zm+90016)]. !store64[@zm+16|64]. !store64[@zm+24|0]. !store64[@zm+32|4].
+   !switch[@zm+128|@zm+224]. :load64[@zm+48] -> @error.
+  ]
+  ? @error [ "Cannot record the frame list: check the paths, frame dimensions, contents and supported limits.\n" -> @message. ]
+ ]
+ ? @targetfile != -1 [
+  ? @error == 0 [ ? :filesync[@targetfile] != 0 [ 74 -> @error. ] ]
+  ? :fileclose[@targetfile] != 0 [ 74 -> @error. ] -1 -> @targetfile.
+  ? @error == 0 [ ? :filemove[(@zm+91000)|@dest] != 0 [ 73 -> @error. "Cannot publish output; choose a free destination name.\n" -> @message. ] ~ [ 0 -> @created. ] ]
+ ]
+ ? @created [ :filedelete[(@zm+91000)] -> @status. ? @status != 0 [ 74 -> @error. "Cannot remove incomplete staging output.\n" -> @message. ] ]
+ ? @error [ ? @message == 0 [ "Recording operation failed.\n" -> @message. ] 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] ] ~ [
+  ? @action == 2 [
+   "Frame" -> @literal. 0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
+   !put[32].
+   !store64[@zm+8|@same]. !store64[@zm+32|6]. !switch[@zm+128|@zm+224].
+   "; recording bytes read:" -> @literal. 0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
+   !put[32].
+   !store64[@zm+8|:load64[@zm+96]]. !store64[@zm+32|6]. !switch[@zm+128|@zm+224].
+   "; recording bytes:" -> @literal. 0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
+   !put[32].
+   !store64[@zm+8|@capacity]. !store64[@zm+32|6]. !switch[@zm+128|@zm+224].
+   !put[10].
+  ] ~ [
+   "Recording frames:" -> @literal. 0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
+   !put[32].
+   !store64[@zm+8|@frames]. !store64[@zm+32|6]. !switch[@zm+128|@zm+224].
+   "; frames per second:" -> @literal. 0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
+   !put[32].
+   !store64[@zm+8|@rate]. !store64[@zm+32|6]. !switch[@zm+128|@zm+224].
+   "; dimensions:" -> @literal. 0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
+   !put[32].
+   !store64[@zm+8|@movieWidth]. !store64[@zm+32|6]. !switch[@zm+128|@zm+224].
+   !put[120].
+   !store64[@zm+8|@movieHeight]. !store64[@zm+32|6]. !switch[@zm+128|@zm+224].
+   !put[10].
+  ]
+ ]
+ :hostfree[@zm|67108864] -> @status. !exit[@error].
+]
+"Usage: zero-media make RAW NEW.zmedia | verify FILE | info FILE | extract FILE NEW_RAW | record FPS FRAMES.ztext NEW.zmedia | frame FILE NUMBER NEW.zpix | recording-info FILE\n" -> @message.
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? (:argcount[] < 2)+(:argcount[] > 3) [ 64 -> @error. ]
 ? @error == 0 [

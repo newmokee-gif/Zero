@@ -324,6 +324,7 @@
 # Only this worker owns framebuffer/VGA output while the window pool exists.
 # The renderer owns its own 64 KiB arena. Publish its cursor backing once.
 !store64[@console+2656|:reserve[6144]].
+!store64[@console+2888|:reserve[12288]].
 -1 -> @status. -1 -> @timeout. -1 -> @line. !store64[@console + 2384 | 2].
 ?? 1 [
 # Worker outer-loop start: preserve the overlay during genuinely idle frames.
@@ -539,6 +540,12 @@
       ? @ready == 3 [ "1-3 PREVIEW  ENTER KEEP  ESC CANCEL" -> @message. ]
       ? @ready == 4 [ "POINTER TEST" -> @message. ]
      ]
+     ? (@io_ok == 1)*(:load64[@console+2472] == 8) [
+      ? @ready == 0 [ "ZERO / POINTER LAB" -> @message. ]
+      ? @ready == 2 [ "PS/2" -> @message. ]
+      ? @ready == 3 [ "1 TIP   2 GRIP   3 GESTURE   ESC CLOSE" -> @message. ]
+      ? @ready == 4 [ "POINTER LAB" -> @message. ]
+     ]
      ? (@ready == 4)*:load64[@console+136] [
       "ONE-HAND KEYS: READY" -> @message.
       ? :load64[@console+144] [ "SHIFT: NEXT KEY" -> @message. ]
@@ -639,7 +646,7 @@
         ? @word_index > @active_bank [ @io_lba + @io_count + 16 -> @io_lba. ]
        ]
        ]
-       ? (@io_ok == 1)*(:load64[@console+2472] == 7) [
+       ? (@io_ok == 1)*((:load64[@console+2472] == 7)+(:load64[@console+2472] == 8)) [
         ? @io_count > 404 [ @io_lba+:shr[@io_count-404|1] -> @io_lba. 404 -> @io_count. ]
         ? @io_write > 302 [ @io_buffer+:shr[@io_write-302|1] -> @io_buffer. 302 -> @io_write. ]
        ]
@@ -751,6 +758,10 @@
       "1425360" -> @message. @k -> @j. ?? @j >= 7 [ @j-7 -> @j. ]
       (:load8[@message+@j]-48)*4096+3840 -> @text.
      ]
+     ? (@io_ok == 1)*(:load64[@console+2472] == 8) [
+      "POINTER LAB" -> @message. 0 -> @i.
+      ?? @i < 12 [ !store8[@console+2336+@i|:load8[@message+@i]]. @i+1 -> @i. ]
+     ]
      ? @io_ok >= 2 [
       "ZERO BROWSER" -> @message. ? @io_ok == 3 [ "ZERO STUDIO " -> @message. ]
       ? @io_ok == 4 [ "ZERO PICTURE" -> @message. ]
@@ -840,6 +851,54 @@
         !store64[@console+2872|@command_status]. !store64[@console+2880|@current].
        ]
       ]
+? (@io_ok == 1)*(:load64[@console+2472] == 8)*(@io_count >= 366)*(@io_write >= 260)*(@valid == 0) [
+ :load64[@console+2888] -> @c5. 0 -> @j.
+ ?? (@j < 56)*(@valid == 0) [
+  ? :load64[@console+2088] != @current [ 1 -> @valid. ] ~ [
+   0 -> @i. ?? @i < 320 [
+    0x1c2937 -> @checksum.
+    ? (:bitand[@i|15] == 0)+(:bitand[@j|15] == 0) [ 0x283e4d -> @checksum. ]
+    ? (@i == 0)+(@i == 319)+(@j == 0)+(@j == 55) [ 0x52717c -> @checksum. ]
+    ? :load64[@c5] == 2 [
+     ? (@i+2-:load64[@c5+112] < 5)*(@j+2-:load64[@c5+120] < 5) [
+      0xffcb7b -> @checksum. ? (@i == :load64[@c5+112])*(@j == :load64[@c5+120]) [ 0x31404b -> @checksum. ]
+     ]
+    ]
+    ? :load64[@c5] == 3 [
+     ? (@i-44 < 9)*(@j-24 < 9) [ 0x75ddb8 -> @checksum. ]
+     ? (@i-204 < 9)*(@j-24 < 9) [ 0xceabff -> @checksum. ]
+    ]
+    ? @free_file == 0 [ :bitand[@checksum|255]*65536+:bitand[@checksum|65280]+:shr[@checksum|16] -> @checksum. ]
+    @file+((@io_buffer+116+@j)*@slot+@io_lba+32+@i)*@command_status*4 -> @temporary.
+    !store32[@temporary|@checksum].
+    ? @command_status == 2 [
+     !store32[@temporary+4|@checksum]. !store64[@temporary+@slot*4|@checksum+@checksum*4294967296].
+    ] @i+1 -> @i.
+   ]
+   !switch[@console+608|@console+512].
+  ] @j+1 -> @j.
+ ]
+ ? (@valid == 0)*(:load64[@console+2088] == @current) [
+  !store64[@c5+8|(@io_lba+32)*@command_status]. !store64[@c5+16|(@io_buffer+116)*@command_status].
+  !store64[@c5+24|@command_status]. !store64[@c5+32|@current].
+  # Each dot is an unrounded physical input sample. Project only at scanout.
+  ? :load64[@c5] == 3 [
+   0 -> @k. ?? @k < 3 [
+    @c5+3072+@k*2048 -> @c3. @k -> @c4.
+    :load64[@c5+192+@k*8] -> @j. 0x75ddb8 -> @checksum.
+    ? @k == 1 [ 0xceabff -> @checksum. ]
+    ? @k == 2 [ :load64[@c5+184]-1 -> @c4. :load64[@c5+248]*:load64[@c5+160] -> @j. 0xffedc5 -> @checksum. ]
+    ? @free_file == 0 [ :bitand[@checksum|255]*65536+:bitand[@checksum|65280]+:shr[@checksum|16] -> @checksum. ]
+    0 -> @i. ?? @i < @j [
+     :shr[:load64[@c3+@i*16]*@command_status|@c4] -> @c1. :shr[:load64[@c3+@i*16+8]*@command_status|@c4] -> @c2.
+     ? (@c1 < 320*@command_status)*(@c2 < 56*@command_status) [
+      !store32[@file+(:load64[@c5+16]+@c2)*:load64[@console+32]*4+(:load64[@c5+8]+@c1)*4|@checksum].
+     ] @i+1 -> @i.
+    ] @k+1 -> @k.
+   ]
+  ]
+ ]
+]
       # A verified RGB thumbnail is private to this active modal. Keep its
       # integer magnification inside the same bounds as the owning window.
       ? (@io_ok == 4)*(@valid == 0) [
@@ -991,6 +1050,22 @@
  !store64[@console + 2592|:load64[@console + 2552]].
  !store64[@console + 2600|:load64[@console + 2560]].
  !store64[@console+2664|:load64[@console+2192] == 2].
+# On this canvas, C can offset only the displayed arrow. Device and click
+# coordinates remain physical and unchanged. Leave every other surface alone.
+? (:load64[@console+2472] == 8)*(:load64[@console+2416] == 1) [
+ :load64[@console+2888] -> @c5.
+ ? (:load64[@c5] == 1)*(:load64[@c5+32] == @current)*(:load64[@c5+24] != 0) [
+  :load64[@console+2552]-:load64[@c5+8] -> @i. :load64[@console+2560]-:load64[@c5+16] -> @j.
+  ? (@i < 320*:load64[@c5+24])*(@j < 56*:load64[@c5+24]) [
+   ? :load64[@c5+40] == 1 [
+    !store64[@console+2592|:load64[@console+2592]+4]. !store64[@console+2600|:load64[@console+2600]+3].
+   ]
+   ? :load64[@c5+40] == 2 [
+    !store64[@console+2592|:load64[@console+2592]-2]. !store64[@console+2600|:load64[@console+2600]+2].
+   ]
+  ]
+ ]
+]
  # Preserve the old mask until restore has copied every formerly painted cell.
  !store64[@console+2648|:load64[@console+2792+:load64[@console+2776]*8]].
  1 -> @k.
@@ -1024,6 +1099,31 @@
   @j+1 -> @j.
  ]
  @i+1 -> @i.
+]
+# The first visible changed cell is measured from live scanout and the
+# pre-draw saved framebuffer word, independently of the selected bias.
+? (:load64[@console+2472] == 8)*(:load64[@console+2416] == 1) [
+ :load64[@console+2888] -> @c5.
+ ? :load64[@c5+48] == 1 [
+  3 -> @c4.
+  ? (:load64[@c5+72] == :load64[@console+2552])*(:load64[@c5+80] == :load64[@console+2560]) [
+   :load64[@console+2664] -> @c0. 1+@c0 -> @c1. 0 -> @i.
+   ?? (@i < 24*@c1)*(@c4 == 3) [
+    0 -> @j. ?? (@j < 16*@c1)*(@c4 == 3) [
+     ? :load8[:load64[@console+2648]+:shr[@i|@c0]*16+:shr[@j|@c0]] != 48 [
+      :load64[@console+8]+((:load64[@console+2600]+@i)*:load64[@console+32]+:load64[@console+2592]+@j)*4 -> @c2.
+      :load64[@console+2656]+(@i*32+@j)*4 -> @c3.
+      ? :load32[@c2] != :load32[@c3] [
+       !store64[@c5+56|:load64[@console+2592]+@j-:load64[@c5+72]].
+       !store64[@c5+64|:load64[@console+2600]+@i-:load64[@c5+80]]. 2 -> @c4.
+      ]
+     ]
+     @j+1 -> @j.
+    ] @i+1 -> @i.
+   ]
+  ]
+  !store64[@c5+48|@c4]. !store64[:load64[@console+2408]+72|1].
+ ]
 ]
  !store64[@console + 2608|:load64[@console + 2576]].
  !store64[@console + 2584|1].
@@ -2105,7 +2205,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.34.0 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.35.0 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -2434,6 +2534,16 @@
     !store64[@console + 2640|:load64[@console + 2560]].
     !store64[@console + 2624|:load64[@console + 2624] + 1].
    ]
+# Queue complete PS/2 positions before any canvas scaling. c2 is the prior buttons.
+? (:load64[@console+2472] == 8)*(:load64[@console+2416] == 1) [
+ :load64[@console+2888] -> @c4.
+ ? (:load64[@c4+88]-:load64[@c4+96]) < 64 [
+  @c4+512+:bitand[:load64[@c4+88]|63]*32 -> @c5.
+  !store64[@c5|:load64[@console+2552]]. !store64[@c5+8|:load64[@console+2560]].
+  !store64[@c5+16|:load64[@console+2568]]. !store64[@c5+24|@c2].
+  !store64[@c4+88|:load64[@c4+88]+1].
+ ] ~ [ !store64[@c4+104|1]. ]
+]
   ]
  ]
 ]
@@ -2689,6 +2799,122 @@
  ]
 ]
 ] ~ [
+:load64[@console+2408] -> @c0.
+? :load64[@console+2472] == 8 [
+# c0 is the active settings session. c5 is the persistent lab state.
+:load64[@console+2888] -> @c5.
+? (@character == 27)+(@character == 8) [
+ !store64[@console+2472|0]. !store64[@c0+16|0]. !store64[@c5+40|0].
+ !store64[@console+2576|:load64[@console+2576]+1].
+] ~ [
+ ? (@character >= 49)*(@character <= 51) [
+  !store64[@c5|@character-48]. !store64[@c5+40|0]. !store64[@c5+48|0].
+  !store64[@c5+128|0]. !store64[@c5+160|0]. !store64[@c5+96|:load64[@c5+88]].
+  !store64[@console+2576|:load64[@console+2576]+1]. !store64[@c0+72|1].
+ ]
+ ? :load64[@c5] == 1 [
+  ? (@character == 67)+(@character == 99) [
+   :load64[@c5+40]+1 -> @i. ? @i == 3 [ 0 -> @i. ]
+   !store64[@c5+40|@i]. !store64[@c5+48|0].
+   !store64[@console+2576|:load64[@console+2576]+1]. !store64[@c0+72|1].
+  ]
+  ? @character == 32 [
+   :load64[@console+2552] -> @i. :load64[@console+2560] -> @j. :load64[@c5+24] -> @k.
+   !store64[@c5+48|3].
+   ? (@k != 0)*(:load64[@c5+32] == :load64[@console+2088])*(@i-:load64[@c5+8] < 320*@k)*(@j-:load64[@c5+16] < 56*@k) [
+    !store64[@c5+72|@i]. !store64[@c5+80|@j]. !store64[@c5+48|1].
+   ]
+   !store64[@console+2576|:load64[@console+2576]+1]. !store64[@c0+72|1].
+  ]
+ ]
+ ? ((@character == 82)+(@character == 114))*(:load64[@c5] == 2) [
+  !store64[@c5+112|317]. !store64[@c5+120|53]. !store64[@c5+128|0]. !store64[@c5+152|0]. !store64[@c5+288|0].
+  !store64[@c0+72|1].
+ ]
+ ? :load64[@c5] == 3 [
+  ? ((@character == 71)+(@character == 103))*(:load64[@console+2200] == 2) [
+   !store64[@console+2192|3-:load64[@console+2192]]. !store64[@console+2088|:load64[@console+2088]+1].
+  ]
+  ? (@character == 82)+(@character == 114) [
+   !store64[@c5+160|0]. !store64[@c5+192|0]. !store64[@c5+200|0]. !store64[@c5+208|0].
+   !store64[@c5+264|0]. !store64[@c0+72|1].
+  ]
+ ]
+ ? :load64[@c5+280] != :load64[@console+2192] [
+  !store64[@c5+280|:load64[@console+2192]]. !store64[@c5+160|0]. !store64[@c5+128|0].
+  !store64[@c5+96|:load64[@c5+88]]. !store64[@c0+72|1].
+ ]
+ ? :load64[@c5+104] [
+  !store64[@c5+160|0]. !store64[@c5+128|0]. !store64[@c5+96|:load64[@c5+88]].
+  !store64[@c5+104|0]. !store64[@c5+264|3]. !store64[@c0+72|1].
+ ]
+ ?? :load64[@c5+96] < :load64[@c5+88] [
+  @c5+512+:bitand[:load64[@c5+96]|63]*32 -> @c4.
+  !store64[@c5+96|:load64[@c5+96]+1]. :load64[@c5+24] -> @k.
+  ? (@k == :load64[@console+2192])*(@k > 0)*(:load64[@c5+32] == :load64[@console+2088]) [
+   :load64[@c4]-:load64[@c5+8] -> @c1. :load64[@c4+8]-:load64[@c5+16] -> @c2.
+   (@c1 < 320*@k)*(@c2 < 56*@k) -> @c3.
+   :shr[@c1|@k-1] -> @i. :shr[@c2|@k-1] -> @j.
+   :bitand[:load64[@c4+16]|1] -> @ready. :bitand[:load64[@c4+24]|1] -> @done.
+   ? :load64[@c5] == 2 [
+    ? @ready*(@done == 0) [
+     !store64[@c5+152|3]. !store64[@c5+288|2].
+     ? @c3 [
+      !store64[@c5+288|1]. !store64[@c5+296|@i+1]. !store64[@c5+304|@j+1].
+     ]
+     ? @c3*(@i+2-:load64[@c5+112] < 5)*(@j+2-:load64[@c5+120] < 5) [
+      !store64[@c5+128|1]. !store64[@c5+136|@i-:load64[@c5+112]].
+      !store64[@c5+144|@j-:load64[@c5+120]]. !store64[@c5+152|1].
+     ]
+     !store64[@c0+72|1].
+    ]
+    ? :load64[@c5+128] [
+     # Preserve the actual press point within the handle, even outside the canvas.
+     @i-:load64[@c5+136] -> @i. @j-:load64[@c5+144] -> @j.
+     ? (@c1 > 0x7fffffff)+(@i > 0x7fffffff)+(@i < 2) [ 2 -> @i. ]
+     ? (@c2 > 0x7fffffff)+(@j > 0x7fffffff)+(@j < 2) [ 2 -> @j. ]
+     ? @i > 317 [ 317 -> @i. ] ? @j > 53 [ 53 -> @j. ]
+     !store64[@c5+112|@i]. !store64[@c5+120|@j]. !store64[@c0+72|1].
+     ? @ready == 0 [ !store64[@c5+128|0]. !store64[@c5+152|2]. ]
+    ]
+   ]
+   ? :load64[@c5] == 3 [
+    ? @ready*(@done == 0) [
+     !store64[@c5+264|1]. !store64[@c5+160|0].
+     ? @c3*(@i-44 < 9)*(@j-24 < 9) [
+      !store64[@c5+160|1]. !store64[@c5+168|@c1]. !store64[@c5+176|@c2].
+      !store64[@c5+184|@k]. !store64[@c5+248|0]. !store64[@c5+264|0].
+     ]
+     !store64[@c0+72|1].
+    ]
+    ? :load64[@c5+160] [
+     :load64[@c5+248] -> @temporary.
+     ? (@temporary >= 128)+(@c3 == 0) [
+      !store64[@c5+160|0]. !store64[@c5+264|2]. ? @temporary >= 128 [ !store64[@c5+264|3]. ]
+     ] ~ [
+      !store64[@c5+7168+@temporary*16|@c1]. !store64[@c5+7176+@temporary*16|@c2].
+      !store64[@c5+248|@temporary+1].
+      ? @ready == 0 [
+       !store64[@c5+160|0]. !store64[@c5+264|2].
+       ? (@i-204 < 9)*(@j-24 < 9) [
+        # Only a complete matching gesture can replace the previous stroke at this scale.
+        !store64[@c5+264|0]. !store64[@c5+192+(@k-1)*8|@temporary+1].
+        ? :bitand[:load64[@c5+208]|@k] == 0 [ !store64[@c5+208|:load64[@c5+208]+@k]. ]
+        !store64[@c5+216+(@k-1)*16|@c1-:load64[@c5+168]].
+        !store64[@c5+224+(@k-1)*16|@c2-:load64[@c5+176]].
+        0 -> @i. ?? @i < (@temporary+1)*16 [
+         !store64[@c5+3072+(@k-1)*2048+@i|:load64[@c5+7168+@i]]. @i+8 -> @i.
+        ]
+       ]
+      ]
+     ]
+     !store64[@c0+72|1].
+    ]
+   ]
+  ]
+ ]
+]
+] ~ [
 # Requested style drives the live arrow. Enter accepts it for this boot.
 :load64[@console+2408] -> @c0.
 ? (:load64[@console+2472] == 6)*((@character == 80)+(@character == 112))*:load64[@console+2520] [
@@ -2765,6 +2991,7 @@
  ? (@character != 0)+((@c4 != 1)*(@c4 != 6)*(:load64[@console+2488] != :shr[:load64[@console+440]|3])) [
   !store64[@c0+72|1]. !store64[@console+2488|:shr[:load64[@console+440]|3]].
  ]
+]
 ]
 ]
 ]
@@ -2972,6 +3199,62 @@
   ]
  ]
 ]
+? :load64[@console+2472] == 8 [
+ :load64[@console+2888] -> @c4.
+ ? @i == 1 [ "POINTER LAB   1 Tip  2 Grip  3 Gesture" -> @c3. ]
+ ? @i == 2 [
+  "Space: measure tip     C: shift drawing" -> @c3.
+  ? :load64[@c4] == 2 [ "Drag the edge handle. R resets it." -> @c3. ]
+  ? :load64[@c4] == 3 [ "Drag A to B. G switches canvas zoom." -> @c3. ]
+ ]
+ ? @i == 3 [
+  "Tip  /  Place the arrow inside the grid" -> @c3.
+  ? :load64[@c4] == 2 [
+   "Grip /  5 x 5 amber square at the edge" -> @c3.
+   ? :load64[@c4+288] == 1 [ "Last click X:       Y:" -> @c3. ]
+   ? :load64[@c4+288] == 2 [ "Last click outside the canvas." -> @c3. ]
+  ]
+  ? :load64[@c4] == 3 [ "A is mint. B is violet. Hold left to draw" -> @c3. ]
+ ]
+ ? @i == 8 [
+  "Physical tip minus input hotspot" -> @c3.
+  ? :load64[@c4] == 2 [ "Handle centre (canvas pixels, from 1)" -> @c3. ]
+  ? :load64[@c4] == 3 [ "Gesture delta: zoom 2 minus zoom 1" -> @c3. ]
+ ]
+ ? @i == 9 [
+  "Move onto the canvas, then press Space." -> @c3.
+  ? :load64[@c4] == 1 [
+   ? :load64[@c4+48] == 1 [ "Sampling." -> @c3. ]
+   ? :load64[@c4+48] == 2 [ "X:       Y:" -> @c3. ]
+   ? :load64[@c4+48] == 3 [ "Move onto the canvas and try again." -> @c3. ]
+  ]
+  ? :load64[@c4] == 2 [ "X:       Y:" -> @c3. ]
+  ? :load64[@c4] == 3 [
+   "Record the same gesture at both zooms." -> @c3.
+   ? :load64[@c4+208] == 1 [ "100% saved. Repeat the gesture at 200%." -> @c3. ]
+   ? :load64[@c4+208] == 2 [ "200% saved. Repeat the gesture at 100%." -> @c3. ]
+   ? :load64[@c4+208] == 3 [ "X:         Y:" -> @c3. ]
+  ]
+ ]
+ ? @i == 10 [
+  "Drawing offset: normal" -> @c3.
+  ? :load64[@c4+40] == 1 [ "Drawing offset: right 4 / down 3" -> @c3. ]
+  ? :load64[@c4+40] == 2 [ "Drawing offset: left 2 / down 2" -> @c3. ]
+  ? :load64[@c4] == 2 [
+   "Handle ready" -> @c3.
+   ? :load64[@c4+152] == 1 [ "Captured" -> @c3. ]
+   ? :load64[@c4+152] == 2 [ "Released" -> @c3. ]
+   ? :load64[@c4+152] == 3 [ "Outside the handle" -> @c3. ]
+  ]
+  ? :load64[@c4] == 3 [
+   "Zoom 1   G: change   R: clear" -> @c3.
+   ? :load64[@c4+280] == 2 [ "Zoom 2   G: change   R: clear" -> @c3. ]
+   ? :load64[@c4+264] == 1 [ "The stroke must begin in target A." -> @c3. ]
+   ? :load64[@c4+264] == 2 [ "End the stroke in target B, then retry." -> @c3. ]
+   ? :load64[@c4+264] == 3 [ "Stroke too long. Repeat the gesture." -> @c3. ]
+  ]
+ ]
+]
    0 -> @j.
    ?? (@j < 41) * (:load8[@c3 + @j] != 0) [ !store8[@c5 + @j| :load8[@c3 + @j]]. @j + 1 -> @j. ]
 ? :load64[@console+2472] [
@@ -2996,6 +3279,34 @@
    !store8[@c5+@j|48+@temporary]. @j+1 -> @j.
    ? @k < 3 [ !store8[@c5+@j|46]. @j+1 -> @j. ]
    @k+1 -> @k.
+  ]
+ ]
+]
+# The gesture result uses half a logical pixel as its unit until formatted.
+? (:load64[@console+2472] == 8)*((@i == 9)+(@i == 3)) [
+ 0 -> @character.
+ :load64[@console+2888] -> @c4.
+ ? (@i == 3)*(:load64[@c4] == 2)*(:load64[@c4+288] == 1) [ 1 -> @character. ]
+ ? @character+((@i == 9)*(((:load64[@c4] == 1)*(:load64[@c4+48] == 2))+(:load64[@c4] == 2)+((:load64[@c4] == 3)*(:load64[@c4+208] == 3)))) [
+  0 -> @ready. ?? @ready < 2 [
+   3+@ready*9 -> @j. :load64[@c4+56+@ready*8] -> @temporary.
+   ? :load64[@c4] == 2 [ :load64[@c4+112+@ready*8]+1 -> @temporary. ]
+   ? :load64[@c4] == 3 [
+    3+@ready*11 -> @j. :load64[@c4+232+@ready*8]-:load64[@c4+216+@ready*8]*2 -> @temporary.
+   ]
+   ? @character [ :load64[@c4+296+@ready*8] -> @temporary. 14+@ready*9 -> @j. ]
+   ? @character == 0 [
+   ? @temporary > 0x7fffffff [ !store8[@c5+@j|45]. 0-@temporary -> @temporary. ] ~ [ !store8[@c5+@j|43]. ]
+   @j+1 -> @j.
+   ] 0 -> @done.
+   ? :load64[@c4] == 3 [ :bitand[@temporary|1] -> @done. :shr[@temporary|1] -> @temporary. ]
+   0 -> @k. ?? @temporary >= 100 [ @temporary-100 -> @temporary. @k+1 -> @k. ]
+   ? @k [ !store8[@c5+@j|48+@k]. @j+1 -> @j. ]
+   0 -> @status. ?? @temporary >= 10 [ @temporary-10 -> @temporary. @status+1 -> @status. ]
+   ? @k+@status [ !store8[@c5+@j|48+@status]. @j+1 -> @j. ]
+   !store8[@c5+@j|48+@temporary].
+   ? :load64[@c4] == 3 [ !store8[@c5+@j+1|46]. !store8[@c5+@j+2|48+5*@done]. ]
+   @ready+1 -> @ready.
   ]
  ]
 ]
@@ -3913,14 +4224,20 @@
   ? @operation == 42 [ !store64[@console+3056|2046]. 7 -> @operation. ]
 # BEGIN NET COMMANDS
 # Native network and modal WiFi commands. Filesystems are not modified.
+? (@operation == 45)*(:load32[@arguments] == 0x6e696f70)*(:load32[@arguments+4] == 0x6c726574)*(:load16[@arguments+8] == 0x6261)*(:load8[@arguments+10] == 0) [
+ @arguments+10 -> @arguments. 57 -> @operation.
+ ? (:load64[@console] != 2)+(:load64[@console+2520] == 0)+(:load64[@console+2888] == 0) [
+  0 -> @operation. "Pointer lab needs a framebuffer and a PS/2 pointer.\r\n" -> @message.
+ ]
+]
 ? (@operation == 45)*(:load64[@arguments] == 0x7265746e696f70) [
  @arguments+7 -> @arguments. 56 -> @operation.
  ? (:load64[@console] != 2)+(:load64[@console+2520] == 0) [
   0 -> @operation. "Pointer settings need a framebuffer and a PS/2 pointer.\r\n" -> @message.
  ]
 ]
-? (@operation == 56)+(@operation == 22)+((@operation >= 27)*(@operation <= 30))+(@operation == 45) [
- ? :load8[@arguments] [ "Use apps, system, storage, network or wifi without arguments.\r\n" -> @message. ? @operation == 45 [ "Use settings without arguments. For pointer weights use settings pointer.\r\n" -> @message. ] ] ~ [
+? (@operation == 57)+(@operation == 56)+(@operation == 22)+((@operation >= 27)*(@operation <= 30))+(@operation == 45) [
+ ? :load8[@arguments] [ "Use apps, system, storage, network or wifi without arguments.\r\n" -> @message. ? @operation == 45 [ "Use settings, settings pointer or settings pointerlab.\r\n" -> @message. ] ] ~ [
   ? (:load64[@console + 2408] != 0) * (:load64[@console + 2048] != 0) [
    !store64[@console + 2416|1].
    !store64[@console + 2424|:load64[@console + 2064]].
@@ -3944,6 +4261,12 @@
  ? @operation == 56 [ !store64[@console+2472|7]. !store64[@console+2784|:load64[@console+2776]].
  !store64[@console+2816|:load64[@console+2624]]. !store64[@console+2824|0].
  !store64[@console+2872|0]. !store64[@c0+72|1]. ]
+ ? @operation == 57 [
+:load64[@console+2888] -> @c5. 0 -> @i.
+?? @i < 320 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+!store64[@c5|1]. !store64[@c5+112|317]. !store64[@c5+120|53].
+!store64[@console+2472|8]. !store64[@console+2088|:load64[@console+2088]+1]. !store64[@c0+72|1].
+ ]
 ]
   ] ~ [ "WiFi interface unavailable: no safe session memory.\r\n" -> @message. ]
  ]
@@ -4288,7 +4611,7 @@
    ]
   ]
   ? @operation == 1 [
-   "help | info | devices | disks | tasks | windows | clear\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\nwifi - wireless connection interface\r\nsettings [pointer] - display settings and pointer weights\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nprint [B:|]NAME - LPT1\r\nfatfiles / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
+   "help | info | devices | disks | tasks | windows | clear\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\nwifi - wireless connection interface\r\nsettings [pointer|pointerlab] - display, pointer weights and input tests\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nprint [B:|]NAME - LPT1\r\nfatfiles [capacity] / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
   ]
   ? @operation == 2 [
    "x86-64 monolithic kernel, entirely Zero.\r\n3 cooperative native threads; private stacks.\r\nTerminal sessions share one command engine.\r\n32-bit pixel colors; animated status indicators.\r\nATA volumes: ZeroFS, ext4, NTFS, Btrfs.\r\nBounded file profiles; roots A:| through Z:|.\r\nSingle CPU; automatic PCnet IPv4 networking.\r\n" -> @message.
@@ -6610,9 +6933,11 @@
 ]
 ? @current == 209 [
  @io_ok -> @valid. 0 -> @i.
+ # Only the Ezero source reader may pass high bytes to the UTF-8 lexer.
+ # Shell text and every control-byte rule keep their existing profile.
  ?? (@i < :load64[@memory + 25712])*(:load64[@memory+24648] != 768) [
   :load8[@io_buffer + @i] -> @character.
-  ? ((@character < 32) + (@character > 126)) * (@character != 9) * (@character != 10) * (@character != 13) [ 0 -> @valid. ]
+  ? ((@character < 32) + (@character == 127) + ((@character >= 128)*(:load64[@memory+24648] != 762))) * (@character != 9) * (@character != 10) * (@character != 13) [ 0 -> @valid. ]
   @i + 1 -> @i.
  ]
  ? @valid [
@@ -9053,6 +9378,44 @@
   ]
  ]
 ]
+# With no source selected, capacity is only a measurement of the first USB
+# sector. It never supplies bytes to the importer or authorizes a FAT write.
+? (@current == 770)*(@operation == 39) [
+ @arguments -> @name. "capacity" -> @text. 0 -> @i.
+ ?? :load8[@text+@i]*(:load8[@name+@i] == :load8[@text+@i]) [ @i+1 -> @i. ]
+ ? (:load8[@text+@i] == 0)*(:load8[@name+@i] == 0) [
+  9 -> @state. "No unique labelled USB FAT32 capacity observation.\r\n" -> @message.
+  ? @boot_information [
+   ? (:load64[@boot_information+96] == 2)*(:load64[@boot_information+192] == 0x315041435441465a) [
+    :load64[@boot_information+200] -> @c3. :load64[@boot_information+208] -> @c4.
+    ? (@c3 <= 4294967295)*(@c4 >= 65536)*(@c4 <= 131072) [
+     0 -> @text_length. 1 -> @c5.
+     ?? @c5 <= 3 [
+      "FAT32 declared sectors: " -> @text. @c3 -> @c0.
+      ? @c5 == 2 [ "USB observed sectors: " -> @text. @c4 -> @c0. ]
+      ? @c5 == 3 [
+       "Capacity matches (512 bytes per sector)." -> @text.
+       ? @c3 != @c4 [ "Capacity mismatch (512 bytes per sector)." -> @text. ]
+      ]
+      0 -> @i. ?? :load8[@text+@i] [ !store8[@listing+@text_length|:load8[@text+@i]]. @text_length+1 -> @text_length. @i+1 -> @i. ]
+      ? @c5 < 3 [
+       10 -> @c1. 0 -> @ready.
+       ?? @c1 [
+        1 -> @c2. 1 -> @j. ?? @j < @c1 [ @c2*10 -> @c2. @j+1 -> @j. ]
+        0 -> @j. ?? @c0 >= @c2 [ @c0-@c2 -> @c0. @j+1 -> @j. ]
+        ? @j+@ready+(@c1 == 1) [ !store8[@listing+@text_length|@j+48]. @text_length+1 -> @text_length. 1 -> @ready. ]
+        @c1-1 -> @c1.
+       ]
+      ]
+      !store8[@listing+@text_length|13]. !store8[@listing+@text_length+1|10]. @text_length+2 -> @text_length.
+      @c5+1 -> @c5.
+     ]
+     !store8[@listing+@text_length|0]. @listing -> @message.
+    ]
+   ]
+  ]
+ ]
+]
 ? @current == 771 [
  @memory+26400 -> @validate_ptr. :load64[@validate_ptr] -> @free_file.
  1 -> @valid. 9 -> @state. "Invalid FAT32 geometry or directory chain. Nothing copied.\r\n" -> @message.
@@ -9573,35 +9936,42 @@
   ? @i >= 6 [
    ? (:load32[@wanted+@i-6] == 0x65747a2e)*(:load16[@wanted+@i-2] == 0x7478) [ 1 -> @ready. ]
   ]
-  ? @text_length >= 8 [ ? :load64[@text] == 0x313030545845545a [ 1 -> @ready. ] ]
+  ? @text_length >= 8 [ ? (:load64[@text] == 0x313030545845545a)+(:load64[@text] == 0x323030545845545a) [ 1 -> @ready. ] ]
   ? @ready [
    "Invalid Ztext header or payload length.\r\n" -> @message. 9 -> @state. 1 -> @valid.
    ? (@text_length < 32)+(@text_length > 400) [ 0 -> @valid. ]
    ? @valid [
-    ? (:load64[@text] != 0x313030545845545a)+(:load64[@text+24] != 0x0a30303030303030) [ 0 -> @valid. ]
+    :load64[@text] -> @c4. 0 -> @c2.
+    ? ((@c4 != 0x313030545845545a)*(@c4 != 0x323030545845545a))+(:load8[@text+31] != 10) [ 0 -> @valid. ]
     8 -> @i. 0 -> @j. 0 -> @c0.
-    ?? (@i < 24)*@valid [
+    ?? (@i < 31)*@valid [
      :load8[@text+@i] -> @character. 0 -> @ready.
      ? (@character >= 48)*(@character <= 57) [ @character-48 -> @character. 1 -> @ready. ] ~ [
       ? (@character >= 97)*(@character <= 102) [ @character-87 -> @character. 1 -> @ready. ]
      ]
      ? @ready == 0 [ 0 -> @valid. ]
-     @j*16+@character -> @j. ? @i == 15 [ @j -> @c0. 0 -> @j. ] @i+1 -> @i.
+     @j*16+@character -> @j. ? @i == 15 [ @j -> @c0. 0 -> @j. ]
+     ? @i == 23 [ @j -> @c1. 0 -> @j. ] @i+1 -> @i.
     ]
-    @j -> @c1. ? @c0 != @text_length-32 [ 0 -> @valid. ]
+    @j -> @c2. ? (@c0 != @text_length-32)+((@c4 == 0x313030545845545a)*(@c2 != 0)) [ 0 -> @valid. ]
    ]
    ? @valid [
-    2166136261 -> @checksum. 0 -> @i. 1 -> @ready.
+    2166136261 -> @checksum. 0 -> @i. 1 -> @ready. 0 -> @c3. 0 -> @j.
     ?? @i < @c0 [
      :load8[@text+32+@i] -> @character.
+     ? (@character == 13)+((@character == 10)*(@j != 13)) [ @c3+1 -> @c3. ]
+     @character -> @j.
      :bitand[:bitxor[@checksum|@character]*16777619|4294967295] -> @checksum.
      ? ((@character < 32)*(@character != 9)*(@character != 10)*(@character != 13))+(@character > 126) [ 0 -> @ready. ]
      @i+1 -> @i.
     ]
     "Ztext checksum mismatch; payload not displayed.\r\n" -> @message.
+    ? @c0*(@j != 10)*(@j != 13) [ @c3+1 -> @c3. ]
+    ? (@c4 == 0x323030545845545a)*(@c3 != @c2) [ "Ztext line count mismatch.\r\n" -> @message. ] ~ [
     ? @checksum == @c1 [
      "Ztext payload requires characters unsupported by this terminal.\r\n" -> @message.
      ? @ready [ @text+32 -> @message. @c0 -> @text_length. 12 -> @state. ]
+    ]
     ]
    ]
   ]
@@ -9814,7 +10184,7 @@
    :load64[@c5+64] -> @temporary.
    ? (@temporary == 0)+(@temporary > 512)+(@temporary > :load64[@c4+8]-:load64[@c4+16]) [ 1 -> @valid. ] ~ [
     !store64[@c4+24|0]. !store64[@c4+32|@temporary].
-    ? (:load64[@c4+16] == 0)*(@temporary >= 8)*(:load64[@c5+17408] == 0x313030545845545a) [ 3 -> @valid. ]
+    ? (:load64[@c4+16] == 0)*(@temporary >= 8)*((:load64[@c5+17408] == 0x313030545845545a)+(:load64[@c5+17408] == 0x323030545845545a)) [ 3 -> @valid. ]
    ]
   ]
   ? @valid == 0 [

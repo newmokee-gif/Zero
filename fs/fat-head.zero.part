@@ -69,6 +69,44 @@
   ]
  ]
 ]
+# With no source selected, capacity is only a measurement of the first USB
+# sector. It never supplies bytes to the importer or authorizes a FAT write.
+? (@current == 770)*(@operation == 39) [
+ @arguments -> @name. "capacity" -> @text. 0 -> @i.
+ ?? :load8[@text+@i]*(:load8[@name+@i] == :load8[@text+@i]) [ @i+1 -> @i. ]
+ ? (:load8[@text+@i] == 0)*(:load8[@name+@i] == 0) [
+  9 -> @state. "No unique labelled USB FAT32 capacity observation.\r\n" -> @message.
+  ? @boot_information [
+   ? (:load64[@boot_information+96] == 2)*(:load64[@boot_information+192] == 0x315041435441465a) [
+    :load64[@boot_information+200] -> @c3. :load64[@boot_information+208] -> @c4.
+    ? (@c3 <= 4294967295)*(@c4 >= 65536)*(@c4 <= 131072) [
+     0 -> @text_length. 1 -> @c5.
+     ?? @c5 <= 3 [
+      "FAT32 declared sectors: " -> @text. @c3 -> @c0.
+      ? @c5 == 2 [ "USB observed sectors: " -> @text. @c4 -> @c0. ]
+      ? @c5 == 3 [
+       "Capacity matches (512 bytes per sector)." -> @text.
+       ? @c3 != @c4 [ "Capacity mismatch (512 bytes per sector)." -> @text. ]
+      ]
+      0 -> @i. ?? :load8[@text+@i] [ !store8[@listing+@text_length|:load8[@text+@i]]. @text_length+1 -> @text_length. @i+1 -> @i. ]
+      ? @c5 < 3 [
+       10 -> @c1. 0 -> @ready.
+       ?? @c1 [
+        1 -> @c2. 1 -> @j. ?? @j < @c1 [ @c2*10 -> @c2. @j+1 -> @j. ]
+        0 -> @j. ?? @c0 >= @c2 [ @c0-@c2 -> @c0. @j+1 -> @j. ]
+        ? @j+@ready+(@c1 == 1) [ !store8[@listing+@text_length|@j+48]. @text_length+1 -> @text_length. 1 -> @ready. ]
+        @c1-1 -> @c1.
+       ]
+      ]
+      !store8[@listing+@text_length|13]. !store8[@listing+@text_length+1|10]. @text_length+2 -> @text_length.
+      @c5+1 -> @c5.
+     ]
+     !store8[@listing+@text_length|0]. @listing -> @message.
+    ]
+   ]
+  ]
+ ]
+]
 ? @current == 771 [
  @memory+26400 -> @validate_ptr. :load64[@validate_ptr] -> @free_file.
  1 -> @valid. 9 -> @state. "Invalid FAT32 geometry or directory chain. Nothing copied.\r\n" -> @message.
