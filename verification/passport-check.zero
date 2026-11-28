@@ -1,0 +1,145 @@
+# Check the release's row schema and the exact physical line in each own Ztext receipt.
+# Compile: zero --host < verification/passport-check.zero > passport-check
+# Run: passport-check VERSION PASSPORT.ztext RECEIPT_DIRECTORY
+0 => @mem. 0 => @passport. 0 => @receipt. 0 => @fields. 0 => @path.
+0 => @main. 0 => @reader. 0 => @state. 0 => @source. 0 => @data. 0 => @bytes.
+0 => @fd. 0 => @got. 0 => @n. 0 => @k. 0 => @v. 0 => @digit. 0 => @h.
+0 => @phase. 0 => @p. 0 => @q. 0 => @start. 0 => @pos. 0 => @end.
+0 => @row. 0 => @col. 0 => @i. 0 => @j. 0 => @char. 0 => @expected.
+0 => @version. 0 => @folder. 0 => @folderlen. 0 => @limit. 0 => @name.
+0 => @year. 0 => @month. 0 => @day. 0 => @maxday. 0 => @line. 0 => @target.
+0 => @place. 0 => @pad. 0 => @continuations. 0 => @low. 0 => @high.
+? :argcount[] != 3 [
+ "Usage: passport-check VERSION PASSPORT.ztext RECEIPT_DIRECTORY\n" -> @p.
+ ?? :load8[@p] [ !put[:load8[@p]]. @p+1 -> @p. ] !exit[64].
+]
+:hostalloc[2621440] -> @mem. ? @mem == 0 [ !exit[71]. ]
+@mem -> @passport. @mem+1052672 -> @receipt. @mem+2105344 -> @fields.
+@fields+256 -> @path. @path+4096 -> @main. @main+128 -> @reader.
+# The input and receipt share the same ZTEXT001 envelope check, before looking at fields.
+:fork[@reader|@main+32768|262144] -> @state.
+? @state == 1 [
+ ?? 1 [
+  :load64[@main+520] -> @source. :load64[@main+528] -> @data.
+  :fileopen[@source|0] -> @fd. ? @fd == -1 [ !exit[66]. ]
+  :filesize[@fd] -> @bytes. ? (@bytes < 32)+(@bytes > 1048608) [ !exit[65]. ]
+  0 -> @got. ?? @got < @bytes [
+   @bytes-@got -> @n. ? @n > 65536 [ 65536 -> @n. ]
+   :fileread[@fd|@data+@got|@n] -> @k. ? (@k == 0)+(@k > @n) [ !exit[74]. ]
+   @got+@k -> @got.
+  ]
+  ? (:fileread[@fd|@data+@bytes|1] != 0)+(:filesize[@fd] != @bytes) [ !exit[74]. ]
+  ? :fileclose[@fd] != 0 [ !exit[74]. ]
+  "ZTEXT001" -> @p. 0 -> @k. ?? @k < 8 [ ? :load8[@data+@k] != :load8[@p+@k] [ !exit[65]. ] @k+1 -> @k. ]
+  0 -> @phase. ?? @phase < 2 [
+   0 -> @v. 0 -> @k. ?? @k < 8 [
+    :load8[@data+8+@phase*8+@k] -> @digit.
+    ? (@digit >= 48)*(@digit <= 57) [ @digit-48 -> @digit. ] ~ [
+     ? (@digit < 97)+(@digit > 102) [ !exit[65]. ] @digit-87 -> @digit.
+    ] @v*16+@digit -> @v. @k+1 -> @k.
+   ]
+   ? @phase == 0 [ ? @v != @bytes-32 [ !exit[65]. ] ] ~ [
+    2166136261 -> @h. 0 -> @continuations. 32 -> @k. ?? @k < @bytes [
+     :load8[@data+@k] -> @digit. ? @digit == 0 [ !exit[65]. ]
+     ? @continuations [
+      ? (@digit < @low)+(@digit > @high) [ !exit[65]. ]
+      @continuations-1 -> @continuations. 128 -> @low. 191 -> @high.
+     ] ~ [ ? @digit >= 128 [
+      ? (@digit < 194)+(@digit > 244) [ !exit[65]. ]
+      1+(@digit >= 224)+(@digit >= 240) -> @continuations. 128 -> @low. 191 -> @high.
+      ? @digit == 224 [ 160 -> @low. ] ? @digit == 237 [ 159 -> @high. ]
+      ? @digit == 240 [ 144 -> @low. ] ? @digit == 244 [ 143 -> @high. ]
+     ] ]
+     :bitand[:bitxor[@h|@digit]*16777619|4294967295] -> @h. @k+1 -> @k.
+    ] ? (@v != @h)+@continuations [ !exit[65]. ]
+   ] @phase+1 -> @phase.
+  ]
+  24 -> @k. ?? @k < 31 [ ? :load8[@data+@k] != 48 [ !exit[65]. ] @k+1 -> @k. ]
+  ? :load8[@data+31] != 10 [ !exit[65]. ] !store8[@data+@bytes|0].
+  !store64[@main+512|@bytes]. !switch[@reader|@main].
+ ]
+]
+:argument[1] -> @version. :argument[2] -> @source. :argument[3] -> @folder.
+?? (:load8[@folder+@folderlen] != 0)*(@folderlen < 3800) [
+ !store8[@path+@folderlen|:load8[@folder+@folderlen]]. @folderlen+1 -> @folderlen.
+]
+? (@folderlen == 0)+(@folderlen >= 3800)+(:load8[@version] == 0) [ !exit[64]. ]
+!store8[@path+@folderlen|47]. @passport -> @data. !store64[@main+520|@source]. !store64[@main+528|@data]. !switch[@main|@reader].
+:load64[@main+512] -> @end. 32 -> @pos.
+"Version\tClaim\tScenario\tResult\tEnvironment\tFirmware\tArchitecture\tMachine\tUTC date\tReceipt\tLine\tEvidence" -> @expected.
+0 -> @i. ?? :load8[@expected+@i] [
+ ? :load8[@passport+@pos] != :load8[@expected+@i] [ !exit[65]. ] @pos+1 -> @pos. @i+1 -> @i.
+]
+? :load8[@passport+@pos] != 10 [ !exit[65]. ] @pos+1 -> @pos.
+?? @pos < @end [
+ 0 -> @col. 1 -> @start. ?? @start [
+  @pos -> @i. ?? (@pos < @end)*(:load8[@passport+@pos] != 9)*(:load8[@passport+@pos] != 10) [
+   ? :load8[@passport+@pos] < 32 [ !exit[65]. ] @pos+1 -> @pos.
+  ]
+  ? (@pos == @i)+(@col >= 12)+(@pos >= @end) [ !exit[65]. ]
+  @passport+@i -> @p. ? (:load8[@p] == 32)+(:load8[@passport+@pos-1] == 32) [ !exit[65]. ]
+  !store64[@fields+@col*8|@p]. :load8[@passport+@pos] -> @char. !store8[@passport+@pos|0].
+  @col+1 -> @col. @pos+1 -> @pos. ? @char == 10 [ 0 -> @start. ]
+ ]
+ ? @col != 12 [ !exit[65]. ]
+ :load64[@fields] -> @p. 0 -> @i. ?? (:load8[@p+@i] != 0)*(:load8[@p+@i] == :load8[@version+@i]) [ @i+1 -> @i. ]
+ ? :load8[@p+@i] != :load8[@version+@i] [ !exit[65]. ]
+ # Result begins with a recorded outcome and a space, followed by the observed behavior.
+ :load64[@fields+24] -> @p. 0 -> @j. 0 -> @n. ?? @j < 3 [
+  "PASS " -> @q. ? @j == 1 [ "FAIL " -> @q. ] ? @j == 2 [ "UNAVAILABLE " -> @q. ]
+  0 -> @i. ?? (:load8[@q+@i] != 0)*(:load8[@q+@i] == :load8[@p+@i]) [ @i+1 -> @i. ]
+  ? (:load8[@q+@i] == 0)*(:load8[@p+@i] != 0) [ 1 -> @n. ] @j+1 -> @j.
+ ]
+ ? @n == 0 [ !exit[65]. ]
+ # Firmware is explicit for every row. Firmware tests must identify the architecture and machine.
+ :load64[@fields+40] -> @p. 0 -> @j. 0 -> @n. ?? @j < 3 [
+  "host" -> @q. ? @j == 1 [ "BIOS" -> @q. ] ? @j == 2 [ "UEFI" -> @q. ]
+  0 -> @i. ?? (:load8[@q+@i] != 0)*(:load8[@q+@i] == :load8[@p+@i]) [ @i+1 -> @i. ]
+  ? (:load8[@q+@i] == 0)*(:load8[@p+@i] == 0) [ @j+1 -> @n. ] @j+1 -> @j.
+ ]
+ ? @n == 0 [ !exit[65]. ]
+ 1 -> @i. ?? @i <= 7 [
+  :load64[@fields+@i*8] -> @p. ? (:load8[@p] == 45)*(:load8[@p+1] == 0) [ !exit[65]. ] @i+1 -> @i.
+ ]
+ :load64[@fields+64] -> @p. 0 -> @year. 0 -> @month. 0 -> @day. 0 -> @i.
+ ?? @i < 10 [
+  :load8[@p+@i] -> @char. ? (@i == 4)+(@i == 7) [ ? @char != 45 [ !exit[65]. ] ] ~ [
+   ? (@char < 48)+(@char > 57) [ !exit[65]. ]
+   ? @i < 4 [ @year*10+@char-48 -> @year. ] ~ [ ? @i < 7 [ @month*10+@char-48 -> @month. ] ~ [ @day*10+@char-48 -> @day. ] ]
+  ] @i+1 -> @i.
+ ]
+ ? (:load8[@p+10] != 0)+(@year == 0)+(@month < 1)+(@month > 12) [ !exit[65]. ]
+ 31 -> @maxday. ? (@month == 4)+(@month == 6)+(@month == 9)+(@month == 11) [ 30 -> @maxday. ]
+ ? @month == 2 [
+  28 -> @maxday.
+  @year -> @j. ?? @j >= 400 [ @j-400 -> @j. ]
+  ? (:bitand[@year|3] == 0)*(@j != 100)*(@j != 200)*(@j != 300) [ 29 -> @maxday. ]
+ ] ? (@day < 1)+(@day > @maxday) [ !exit[65]. ]
+ # Receipt names are safe flat .ztext basenames, portable between a release download and verification/.
+ :load64[@fields+72] -> @name. 0 -> @i. ?? :load8[@name+@i] [
+  :load8[@name+@i] -> @char.
+  ? ((@char >= 65)*(@char <= 90)+(@char >= 97)*(@char <= 122)+(@char >= 48)*(@char <= 57)+(@char == 45)+(@char == 95)+(@char == 46)) == 0 [ !exit[65]. ]
+  ? @i >= 200 [ !exit[65]. ] !store8[@path+@folderlen+1+@i|@char]. @i+1 -> @i.
+ ]
+ ? (:load8[@name] == 46)+(@i <= 6) [ !exit[65]. ] ".ztext" -> @q. 0 -> @j.
+ ?? @j < 6 [ ? :load8[@name+@i-6+@j] != :load8[@q+@j] [ !exit[65]. ] @j+1 -> @j. ]
+ !store8[@path+@folderlen+1+@i|0].
+ :load64[@fields+80] -> @p. 0 -> @target. 0 -> @i.
+ ?? :load8[@p+@i] [
+  :load8[@p+@i] -> @char. ? (@char < 48)+(@char > 57)+(@i >= 7) [ !exit[65]. ]
+  @target*10+@char-48 -> @target. @i+1 -> @i.
+ ] ? (@target < 2)+(:load8[@p] == 48) [ !exit[65]. ]
+ @receipt -> @data. @path -> @source. !store64[@main+520|@source]. !store64[@main+528|@data]. !switch[@main|@reader]. :load64[@main+512] -> @limit.
+ 32 -> @j. 2 -> @line.
+ ?? (@line < @target)*(@j < @limit) [ ? :load8[@receipt+@j] == 10 [ @line+1 -> @line. ] @j+1 -> @j. ]
+ ? (@line != @target)+(@j >= @limit) [ !exit[65]. ]
+ :load64[@fields+88] -> @q. 0 -> @i. ?? (:load8[@q+@i] != 0)*(:load8[@q+@i] == :load8[@receipt+@j+@i]) [ @i+1 -> @i. ]
+ ? (:load8[@q+@i] != 0)+((@j+@i != @limit)*(:load8[@receipt+@j+@i] != 10)) [ !exit[65]. ]
+ @row+1 -> @row.
+]
+? @row == 0 [ !exit[65]. ]
+"Verified passport rows: " -> @p. ?? :load8[@p] [ !put[:load8[@p]]. @p+1 -> @p. ]
+1000000 -> @place. ?? @place [
+ 0 -> @digit. ?? @row >= @place [ @row-@place -> @row. @digit+1 -> @digit. ] ? @digit+@pad+(@place == 1) [ !put[48+@digit]. 1 -> @pad. ] 0 -> @j. 1 -> @k. ?? @k < @place [ @k -> @j. @k*10 -> @k. ] @j -> @place.
+]
+!put[10]. !exit[0].

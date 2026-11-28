@@ -1,0 +1,267 @@
+# A cell holds its address, source token, ordered references and biased value.
+number :: t | limit [
+    size(t) > 4 => when [ 3000000 => return ]
+    0 => n
+    (limit + 1) => repeat [
+        t == (empty + n) => when [ 1000000 + n => return ]
+        t == ("-" + n) => when [ 1000000 - n => return ]
+        n + 1 => n
+    ]
+    3000000 => return
+]
+
+pos :: table | key [
+    1 => i
+    table => each row [ row[1] == key => when [ i => return ]
+        i + 1 => i ]
+    0 => return
+]
+
+columns :: [ ["A" | "B" | "C" | "D" | "E" | "F"] => return ]
+
+address :: key [
+    columns() => each col [
+        1 => i
+        6 => repeat [ key == (col + i) => when [ 1 => return ]
+            i + 1 => i ]
+    ]
+    0 => return
+]
+
+tail :: list | begin [
+    [] => out
+    begin => i
+    (size(list) + 1 - begin) => repeat [ out + [list[i]] => out
+        i + 1 => i ]
+    out => return
+]
+
+records :: path [
+    lines(read(path)) => list
+    size(list) => n
+    n == 0 => when [ [] => return ]
+    list[n] == empty => when [ n - 1 => n ]
+    n > 397 => when [ [] => return ]
+    [] => out
+    1 => i
+    n => repeat [ out + [list[i]] => out
+        i + 1 => i ]
+    out => return
+]
+
+parse :: r | kind [
+    size(r) == 0 => when [ [] => return ]
+    r[1] != kind => when [ [] => return ]
+    [] => cells
+    2 => i
+    36 => repeat [ i <= size(r) => when [
+        i + 1 > size(r) => when [ [] => return ]
+        r[i] => name
+        r[i + 1] => token
+        (address(name) == 0) + (pos(cells | name) > 0) => when [ [] => return ]
+        i + 2 => i
+        [] => refs
+        0 => value
+        token == "sum" => when [
+            (kind != "ZSHEET1") + (i > size(r)) => when [ [] => return ]
+            number(r[i] | 8) => length
+            (length <= 1000000) + (length > 1000008) => when [ [] => return ]
+            length - 1000000 => length
+            i + length > size(r) => when [ [] => return ]
+            length => repeat [
+                i + 1 => i
+                address(r[i]) == 0 => when [ [] => return ]
+                refs + [r[i]] => refs
+            ]
+            i + 1 => i
+        ] ~ [
+            number(token | 999) => value
+            value == 3000000 => when [ [] => return ]
+        ]
+        cells + [[name | token | refs | value]] => cells
+    ] ]
+    i <= size(r) => when [ [] => return ]
+    [cells] => return
+]
+
+encode :: cells | kind [
+    [kind] => linesOut
+    cells => each c [
+        linesOut + [c[1] | c[2]] => linesOut
+        c[2] == "sum" => when [ linesOut + [empty + size(c[3])] + c[3] => linesOut ]
+    ]
+    join(linesOut | "\n") => return
+]
+
+replace :: cells | next [
+    [] => out
+    cells => each c [
+        c[1] == next[1] => when [ next => c ]
+        out + [c] => out
+    ]
+    pos(cells | next[1]) == 0 => when [ out + [next] => out ]
+    out => return
+]
+
+dependencies :: cells | name [
+    [] => found
+    [name] => queue
+    1 => i
+    37 => repeat [ i <= size(queue) => when [
+        pos(cells | queue[i]) => at
+        at => when [
+            cells[at] => c
+            c[3] => each ref [
+                pos(found | ref) == 0 => when [
+                    found + [[ref]] => found
+                    queue + [ref] => queue
+                ]
+            ]
+        ]
+        i + 1 => i
+    ] ]
+    found => return
+]
+
+resolve :: cells | known | cell [
+    1000000 => total
+    0 => base
+    0 => pending
+    0 => bad
+    cell[3] => each ref [
+        pos(cells | ref) == 0 => when [ 2000002 => return ]
+        pos(known | ref) => at
+        at => when [
+            known[at] => row
+            row[2] > 2000000 => when [ 1 => bad ] ~ [
+                total + row[2] => total
+                base + 1000000 => base
+            ]
+        ] ~ [ 1 => pending ]
+    ]
+    bad => when [ 2000004 => return ]
+    pending => when [ 2000001 => return ]
+    (total < base) + (total > (base + 2000000)) => when [ 2000005 => return ]
+    total - base => return
+]
+
+calculate :: cells [
+    [] => known
+    cells => each c [
+        c[2] == "sum" => when [
+            pos(dependencies(cells | c[1]) | c[1]) => when [
+                known + [[c[1] | 2000003]] => known
+            ]
+        ] ~ [ known + [[c[1] | c[4]]] => known ]
+    ]
+    size(cells) => repeat [ size(known) < size(cells) => when [
+        cells => each c [
+            pos(known | c[1]) == 0 => when [
+                resolve(cells | known | c) => v
+                v != 2000001 => when [ known + [[c[1] | v]] => known ]
+            ]
+        ]
+    ] ]
+    known => return
+]
+
+display :: v [
+    v == 2000002 => when [ "#REF" => return ]
+    v == 2000003 => when [ "#CYCLE" => return ]
+    v == 2000004 => when [ "#DEPEND" => return ]
+    v == 2000005 => when [ "#RANGE" => return ]
+    v < 1000000 => when [ ("-" + (1000000 - v)) => return ]
+    (empty + (v - 1000000)) => return
+]
+
+render :: cells [
+    calculate(cells) => values
+    size(cells) == 0 => when [ "Empty sheet." => show ]
+    1 => n
+    6 => repeat [
+        [] => parts
+        columns() => each col [
+            col + n => key
+            pos(values | key) => at
+            at => when [ values[at] => row
+                parts + [key + "=" + display(row[2])] => parts ]
+        ]
+        size(parts) => when [ ("Row " + n + " | " + join(parts | " | ")) => show ]
+        n + 1 => n
+    ]
+]
+
+applyCase :: cells | items [
+    size(items) == 0 => when [ [] => return ]
+    items => each c [
+        pos(cells | c[1]) => at
+        at == 0 => when [ [] => return ]
+        cells[at] => original
+        original[2] == "sum" => when [ [] => return ]
+        replace(cells | c) => cells
+    ]
+    [cells] => return
+]
+
+run :: a [
+    size(a) => n
+    n < 2 => when [ "sheet new|show|set|deps|case|compare (see sheet.ztext)" => show
+        0 => return ]
+    a[1] => op
+    (op == "new") * (n == 2) => when [ writefile(a[2] | "ZSHEET1") => saved
+        "Empty sheet." => show
+        1 => return ]
+    parse(records(a[2]) | "ZSHEET1") => wrapped
+    size(wrapped) == 0 => when [ "Invalid ZSHEET1 sheet." => show
+        0 => return ]
+    wrapped[1] => cells
+    (op == "show") * (n == 2) => when [ render(cells) => return ]
+    (op == "set") * (n >= 5) => when [
+        ["ZSHEET1" | a[4] | a[5]] => r
+        a[5] == "sum" => when [ r + [empty + (n - 5)] + tail(a | 6) => r ] ~ [
+            n != 5 => when [ [] => r ]
+        ]
+        parse(r | "ZSHEET1") => patch
+        size(patch) => when [ patch[1] => items
+            replace(cells | items[1]) => out
+            writefile(a[3] | encode(out | "ZSHEET1")) => saved
+            render(out) => return ]
+    ]
+    (op == "deps") * (n == 3) => when [
+        pos(cells | a[3]) => when [
+            [] => names
+            dependencies(cells | a[3]) => each row [ names + [row[1]] => names ]
+            ("Dependencies of " + a[3] + " | " + join(names | " ")) => show
+            1 => return ]
+    ]
+    (op == "case") * (n >= 5) => when [
+        parse(["ZCASE1"] + tail(a | 4) | "ZCASE1") => w
+        size(w) => when [ applyCase(cells | w[1]) => test
+            size(test) => when [
+                writefile(a[3] | encode(w[1] | "ZCASE1")) => saved
+                render(test[1]) => return ] ]
+    ]
+    (op == "compare") * (n >= 5) => when [
+        pos(cells | a[3]) => when [
+            [] => output
+            tail(a | 4) => each path [
+                parse(records(path) | "ZCASE1") => w
+                size(w) == 0 => when [ "Invalid ZCASE1 scenario." => show
+                    0 => return ]
+                applyCase(cells | w[1]) => sheet
+                size(sheet) == 0 => when [ "Invalid scenario inputs." => show
+                    0 => return ]
+                calculate(sheet[1]) => known
+                known[pos(known | a[3])] => v
+                output + [path + " | " + a[3] + "=" + display(v[2])] => output
+            ]
+            join(output | "\n") => show
+            1 => return ]
+    ]
+    "Invalid command, address, value or arguments." => show
+]
+
+host() => when [ run(arguments()) => done ] ~ [
+    fileexists(sheet.in) => when [ run(records(sheet.in)) => done ] ~ [
+        "Put one sheet argument per line in sheet.in on the current drive." => show ]
+]

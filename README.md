@@ -10,18 +10,18 @@ The official license text is also available in our own [LICENSE.ztext](LICENSE.z
 
 ## Download
 
-Use the [release page](https://github.com/newmokee-gif/Zero/releases/tag/v0.22.0-preview.1)
+Use the [release page](https://github.com/newmokee-gif/Zero/releases/tag/v0.23.0-preview.1)
 for the system image, native Linux/Windows kits, guest programs and complete
 corresponding source. The release is a preview, not a production-ready system.
 
 | Download | Purpose |
 | --- | --- |
-| `zero-os-0.22.zmedia` | Own system-media container, written with Zero Flash |
-| `zero-os-0.22.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
-| `zero-native-linux-x64-0.22.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
-| `zero-native-windows-x64-0.22.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
-| `zero-programs-0.22.zpack` | Guest compiler/reader applications and UEFI utilities |
-| `zero-source-0.22-preview.zpack` | Complete corresponding source, seed and own tests |
+| `zero-os-0.23.zmedia` | Own system-media container, written with Zero Flash |
+| `zero-os-0.23.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
+| `zero-native-linux-x64-0.23.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
+| `zero-native-windows-x64-0.23.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
+| `zero-programs-0.23.zpack` | Guest compiler/reader applications and UEFI utilities |
+| `zero-source-0.23-preview.zpack` | Complete corresponding source, seed and own tests |
 | `zero-archive` / `zero-archive.exe` | Standalone original unpacker for the `.zpack` downloads |
 | `zero-text` / `zero-text.exe` | Standalone original reader for `.ztext` documentation |
 
@@ -30,7 +30,7 @@ directory name in the current directory**, preserving its `lib` subdirectory:
 
 ```console
 chmod +x zero-archive
-./zero-archive read zero-native-linux-x64-0.22.zpack zero-tools
+./zero-archive read zero-native-linux-x64-0.23.zpack zero-tools
 cd zero-tools
 ./zero-text read README.ztext
 ./zero examples/hello.zero hello
@@ -42,7 +42,7 @@ cd zero-tools
 On Windows, use the corresponding `.exe` programs and Windows kit:
 
 ```console
-zero-archive.exe read zero-native-windows-x64-0.22.zpack zero-tools
+zero-archive.exe read zero-native-windows-x64-0.23.zpack zero-tools
 cd zero-tools
 zero-text.exe read README.ztext
 zero.exe examples/hello.zero hello.exe
@@ -187,16 +187,43 @@ store department. The [package price comparison](ezero/examples/catalogue/price-
 ranks offers by the exact price per kilogram and shows ties. Both are Ezero
 programs for the guest, Linux and Windows.
 
-The fixed 28 November snapshot has **85,148 entries in 86 documents**.
-**55 entries** have verified implementations, with **85,093** still open.
-The first browser group has verified results for entries 1, 2, 3 and 8.
-The local guide and Back navigation work in the native viewer. Responsive
-two-column to one-column layout is still open. [Catalogue ledger](IDEAS.ztext)
-· [Current verification](verification/catalogue-0.22.ztext)
-· [Browser navigation checks](verification/catalogue-navigation-0.22.ztext)
+### Version 0.23
+
+In the guest, `create dir B:|books|notes` creates the missing components of
+a branch on the supported writable ext4 profile. Repeating the command for
+an existing branch preserves its contents. Up to eight components of 1 to
+31 ASCII characters are supported. If writing is interrupted, the volume
+can require an offline ext4 repair. The tested recovery used external
+`e2fsck`. [Guest acceptance checks](verification/catalogue-mkdir-0.23.ztext)
+
+| Try it | Result |
+| --- | --- |
+| `zero-web browser/engine/responsive-demo.ztext` | Resize the window. Two cards become a single column and the wrapped link remains clickable |
+| `zero-export-paths examples/export-list.ztext "D:\|Saved" 35 utf16` | Preview which selected names exceed the target's full path length |
+| `zero-archive verify FILE.zpack` | For damaged file contents, show the archived member name before extracting |
+| `zero-text number-column`, `align-comma`, `fill-down`, `trim-after` | Number selected rows, align decimal commas, fill cells down or trim trailing spaces beyond a chosen column |
+
+The [Ezero spreadsheet](ezero/examples/catalogue/sheet.ztext) recalculates
+integer formulas, marks cycles in the affected cells and compares two
+saved parameter scenarios. The [photo exhibition](ezero/examples/catalogue/photo-show.ztext)
+gives each print a permanent display number. Questions stay attached to the
+number after removal. A print marked for exchange becomes available when
+the exhibition closes. Both programs run on Zero OS, Linux and Windows.
+
+The browser was exercised in actual Linux windows and with the Windows PE
+under Wine. The full frames were captured from both hosts and their RGB
+bytes matched. [1920×1080 Zpix](distributions/zero-web-0.23-1080p.zpix)
+· [421×481 Zpix](distributions/zero-web-0.23-narrow.zpix)
+· [Layout checks](verification/catalogue-layout-0.23.ztext)
+
+The fixed 28 November snapshot contains **85,148 entries in 86 documents**.
+**70 entries** have verified implementations and **85,078** await full
+acceptance. Entries 1–4 and 8 in the browser section have passed their
+catalogue examples. [Catalogue ledger](IDEAS.ztext)
+· [Current verification](verification/catalogue-0.23.ztext) · [Release passport](verification/release-passport-0.23.ztext)
 
 This is **not** a complete Chromium rewrite or an all-sites browser. The new
-engine has no URL fetching, TLS/HTTPS, complete HTML5/ECMAScript, flex/grid,
+engine has no URL fetching, TLS/HTTPS, complete HTML5/ECMAScript, full CSS Flexbox or Grid,
 external scripts/styles or multimedia. It uses an ASCII bitmap font. Website
 server-side Python does not require a Python interpreter in the browser; no
 Python implementation or runtime is shipped in this project.
@@ -215,7 +242,7 @@ zero-build PROJECT_DIRECTORY NEW_BUILD_DIRECTORY
 ```
 
 It uses the included original compiler seed and checks its self-hosted fixed
-point. The current build produces **104 artifacts in 108 stages**. It does not
+point. The current build produces **106 artifacts in 110 stages**. It does not
 invoke a foreign compiler, assembler, linker or shell. Read `tools/build.ztext`
 with `zero-text` for the raw compiler entry point and full build contracts.
 
@@ -225,11 +252,11 @@ checks exercise Linux x86-64 and Windows x64 through Wine. The compiler
 fixed point and full output set can be checked from the source package by
 rebuilding into another empty directory and comparing the files.
 
-The release ISO and the disk extracted from Zmedia each passed two cold boots
+The release ISO and the disk extracted from Zmedia each passed three cold boots
 in QEMU for x86 and x64 BIOS, UEFI IA32 and UEFI x64. Four additional QEMU
 starts used genuine VirtualBox BIOS firmware. Native VirtualBox is unverified
 for this release. The host still lacks its kernel device and hardened launcher.
-The [VirtualBox report](verification/virtualbox-0.22.ztext) records the firmware
+The [VirtualBox report](verification/virtualbox-0.23.ztext) records the firmware
 tests and identifies the earlier native attempts. Wine and QEMU were external
 test tools. Physical hardware was outside this run. The public source archive
 excludes private data disks and personal correspondence.

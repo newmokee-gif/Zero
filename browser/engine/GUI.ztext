@@ -1,4 +1,4 @@
-ZTEXT00100001f5589d814320000000
+ZTEXT001000021a09d7799840000000
 ZERO WEB NATIVE VIEWER - EXPERIMENTAL PROFILE
 
 The viewer is original Zero code. It reuses and adapts our own Zero Studio
@@ -20,15 +20,19 @@ buffer. Keyboard events use the native queue. Wheel input uses Raw Input;
 legacy wheel messages are not counted twice. Native synchronous close is
 recognized with IsWindow, including close handled inside PeekMessage.
 
-Both use a fixed 800x600 client canvas, a native pointer cursor, and the same
-original raster buffer. X11 publishes fixed minimum and maximum size hints.
+Both open at 800 by 600 and use the same original rasterizer. X11 receives
+ConfigureNotify. Win32 reads GetClientRect after native message dispatch.
+Each size change updates layout, hit testing, maximum scroll and drawing.
+X11 normal hints range from 160 by 120 to 4096 by 2160. The renderer accepts
+an area up to 4096 by 2160. Larger native client surfaces use a capped
+drawing area. If a window is minimized, its last nonempty layout survives.
 The document renderer is responsible for text, colors and all page pixels.
 
 Controls
 
-Up/Down and mouse wheel scroll by 40 pixels. PageUp/PageDown scroll by 520.
+Up/Down and mouse wheel scroll by 40 pixels. PageUp/PageDown scroll by the client height minus 80 (at least one pixel).
 Home goes to the start, End to the last full viewport. Scrolling clamps to
-0..max(content_height-600,0). Esc and the native close control close the
+0..max(content_height-client_height,0). Esc and the native close control close the
 viewer. Press and release on a local anchor to read another chapter. Backspace
 restores the previous view. The current viewer has no address bar, tab manager
 or editable page controls. It is a native page-preview frontend, not a complete modern
@@ -44,13 +48,14 @@ Worker frames have their own saved values. The caller owns a valid zeroed
 
 Descriptor fields are little-endian u64 values:
   web+16: error; a nonzero renderer error is preserved.
-  web+40,48: viewport width800 and height600.
+  web+40,48: current viewport width and height.
   web+72: mode1 opens a native window; mode0 skips the entire GUI block.
   web+80: current scroll offset in pixels.
   web+88: content height in pixels.
   web+1024: caller continuation context.
   web+1664: initialized renderer continuation context.
-  web+2097152: 800*600*4 bytes of native BGRX raster data.
+  web+2097152: initial 800*600*4 bytes of BGRX raster. The GUI may
+    allocate a larger raster; its address and byte capacity are at +288/+296.
 
 A successful scroll resumes the existing renderer and presents its pixels.
 A renderer failure closes the window without presenting a new failed frame.
@@ -62,7 +67,7 @@ window procedure, native function pointer, file path or command.
 Startup/presentation failures set descriptor error74 unless an earlier error
 is already present. Allocation failure exits71. Missing required Win32 DLL,
 API symbol or window creation exits20/21/22, respectively. The caller must
-supply the valid arena and fixed raster contract; this is not a general
+supply the valid arena and bounded raster contract; this is not a general
 pointer validation or process-isolation boundary.
 
 Primary pointer activation
@@ -143,3 +148,5 @@ same link. Nested spans, wrapped text and block padding use the renderer's
 own hit regions. A failed candidate leaves the active view and history intact
 and prints a diagnostic to the launching terminal. Navigation never executes
 a document as a host program. Headless commands only process their input.
+
+Open responsive-demo.ztext with guide-chapter.ztext in the same directory. Resize the window, follow the link in the second card and press Backspace.

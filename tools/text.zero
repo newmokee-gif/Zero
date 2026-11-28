@@ -38,15 +38,18 @@
 0 => @row. 0 => @column. 0 => @third. 0 => @ending. 0 => @marked.
 0 => @cells. 0 => @needed. 0 => @found. 0 => @idx. 0 => @r. 0 => @s.
 0 => @out. 0 => @used. 0 => @rowsOut. 0 => @colsOut.
-"Usage: zero-text make INPUT NEW | read FILE | verify FILE | selftest\n       zero-text rotate-cw|rotate-ccw|diagonal INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text thirds INPUT NEW\n" -> @message.
+0 => @lineStart. 0 => @lineEnd. 0 => @fieldStart. 0 => @fieldEnd. 0 => @anchor. 0 => @pass.
+"Usage: zero-text make INPUT NEW | read FILE | verify FILE | selftest\n       zero-text rotate-cw|rotate-ccw|diagonal INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text thirds INPUT NEW\n       zero-text number-column|align-comma|fill-down INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text trim-after INPUT ROW1 COL ROW2 NEW\n" -> @message.
 ? (:argcount[] < 1)+(:argcount[] > 7) [ 64 -> @error. ]
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @option. 1 -> @phase.
- ?? @phase <= 8 [
+ ?? @phase <= 12 [
   "make" -> @literal. ? @phase == 2 [ "read" -> @literal. ] ? @phase == 3 [ "verify" -> @literal. ] ? @phase == 4 [ "selftest" -> @literal. ]
   ? @phase == 5 [ "rotate-cw" -> @literal. ] ? @phase == 6 [ "rotate-ccw" -> @literal. ]
   ? @phase == 7 [ "diagonal" -> @literal. ] ? @phase == 8 [ "thirds" -> @literal. ]
+  ? @phase == 9 [ "number-column" -> @literal. ] ? @phase == 10 [ "align-comma" -> @literal. ]
+  ? @phase == 11 [ "fill-down" -> @literal. ] ? @phase == 12 [ "trim-after" -> @literal. ]
   0 -> @i. 1 -> @same.
   ?? :load8[@literal+@i]*@same [
    ? :load8[@option+@i] != :load8[@literal+@i] [ 0 -> @same. ] ~ [ @i+1 -> @i. ]
@@ -56,11 +59,12 @@
  ]
  ? (@mode == 0)+((@mode == 1)*(:argcount[] != 3))+((@mode > 1)*(@mode < 4)*(:argcount[] != 2))+((@mode == 4)*(:argcount[] != 1)) [ 64 -> @error. ]
  ? ((@mode >= 5)*(@mode <= 7)*(:argcount[] != 7))+((@mode == 8)*(:argcount[] != 3)) [ 64 -> @error. ]
+ ? ((@mode >= 9)*(@mode <= 11)*(:argcount[] != 7))+((@mode == 12)*(:argcount[] != 6)) [ 64 -> @error. ]
  ? (@mode != 4)*(@error == 0) [ :argument[2] -> @source. ]
  ? ((@mode == 1)+(@mode >= 5))*(@error == 0) [ :argument[:argcount[]] -> @destination. ]
- ? (@mode >= 5)*(@mode <= 7)*(@error == 0) [
-  0 -> @phase.
-  ?? (@phase < 4)*(@error == 0) [
+ ? (@mode >= 5)*(@mode != 8)*(@error == 0) [
+  0 -> @phase. 4 -> @n. ? @mode == 12 [ 3 -> @n. ]
+  ?? (@phase < @n)*(@error == 0) [
    :argument[@phase+3] -> @option. 0 -> @i. 0 -> @value.
    ?? :load8[@option+@i]*(@error == 0) [
     :load8[@option+@i] -> @c.
@@ -257,12 +261,15 @@
 # byte position of one selected scalar. A ragged row may omit unselected cells.
 ? (@error == 0)*(@mode >= 5) [
  @work+1048608 -> @out.
- ? @mode <= 7 [
+ ? @mode != 8 [
   :load32[@coordinates] -> @rowA. :load32[@coordinates+4] -> @colA.
   :load32[@coordinates+8] -> @rowB. :load32[@coordinates+12] -> @colB.
+  ? @mode == 12 [ @colA -> @colB. ]
   @rowA -> @top. @rowB -> @bottom. ? @rowA > @rowB [ @rowB -> @top. @rowA -> @bottom. ]
   @colA -> @left. @colB -> @right. ? @colA > @colB [ @colB -> @left. @colA -> @right. ]
   @right-@left+1 -> @width. @bottom-@top+1 -> @height.
+ ]
+ ? @mode <= 7 [
   @height*@width -> @needed.
   ? @mode == 7 [
    ? @width != @height [ "A diagonal needs equal row and column distances.\n" -> @message. 65 -> @error. ]
@@ -275,7 +282,7 @@
   ]
  ]
  1 -> @row. 1 -> @column. 3 -> @third. 0 -> @i.
- ?? (@i < @length)*(@error == 0) [
+ ?? (@mode <= 8)*(@i < @length)*(@error == 0) [
   :load8[@payload+@i] -> @c. 1 -> @n.
   ? @c >= 194 [ @n+1 -> @n. ] ? @c >= 224 [ @n+1 -> @n. ] ? @c >= 240 [ @n+1 -> @n. ]
   # For line termination CRLF occupies one boundary and retains both original bytes.
@@ -333,6 +340,104 @@
   ]
  ]
  ? @cells [ :hostfree[@cells|@needed*4] -> @status. ]
+ # Each row contributes its untouched prefix, replacement, untouched suffix and
+ # original terminator. Decimal alignment first measures the longest integral part.
+ ? @mode >= 9 [
+  2 -> @pass. ? @mode == 10 [ 1 -> @pass. ]
+  !store64[@coordinates|0]. !store64[@coordinates+8|0].
+  !store8[@coordinates+15|48]. 15 -> @colsOut.
+  ?? (@pass <= 2)*(@error == 0) [
+   0 -> @lineStart. 1 -> @row.
+   ?? (@lineStart < @length)*(@error == 0) [
+    @lineStart -> @lineEnd. 1 -> @column.
+    @length+1 -> @fieldStart. @length+1 -> @fieldEnd.
+    (@row >= @top)*(@row <= @bottom) -> @marked.
+    ?? (@lineEnd < @length)*(:load8[@payload+@lineEnd] != 13)*(:load8[@payload+@lineEnd] != 10) [
+     :load8[@payload+@lineEnd] -> @c.
+     ? @column == @left [ @lineEnd -> @fieldStart. ]
+     @lineEnd+1+(@c >= 194)+(@c >= 224)+(@c >= 240) -> @lineEnd.
+     ? @column == @right [ @lineEnd -> @fieldEnd. ]
+     @column+1 -> @column.
+    ]
+    @lineEnd -> @ending.
+    ? @ending < @length [
+     @ending+1 -> @ending.
+     ? (:load8[@payload+@lineEnd] == 13)*(@ending < @length) [
+      ? :load8[@payload+@ending] == 10 [ @ending+1 -> @ending. ]
+     ]
+    ]
+    0 -> @r. 0 -> @s. 0 -> @count. @payload -> @literal.
+    ? @marked [
+     ? @mode == 12 [
+      # Preserve every byte through the anchor column, even a space at the anchor.
+      ? @fieldEnd > @lineEnd [ @lineEnd -> @fieldEnd. ]
+      @lineEnd -> @fieldStart.
+      ?? (@fieldStart > @fieldEnd)*(:load8[@payload+@fieldStart-1] == 32) [
+       @fieldStart-1 -> @fieldStart.
+      ]
+      @lineEnd -> @fieldEnd.
+     ] ~ [
+      ? @fieldEnd > @lineEnd [ "The selected field is outside its row.\n" -> @message. 65 -> @error. ]
+     ]
+     ? (@mode == 9)*(@error == 0) [
+      # Increment a right-aligned decimal counter in the consumed coordinate buffer.
+      15 -> @j.
+      ?? :load8[@coordinates+@j] == 57 [ !store8[@coordinates+@j|48]. @j-1 -> @j. ]
+      ? @j < @colsOut [ @j -> @colsOut. !store8[@coordinates+@j|48]. ]
+      !store8[@coordinates+@j|:load8[@coordinates+@j]+1].
+      @coordinates+@colsOut -> @literal. 16-@colsOut -> @count.
+      ? @count > @width [ "A row number does not fit the selected field.\n" -> @message. 65 -> @error. ] ~ [
+       @width-@count -> @r.
+      ]
+     ]
+     ? (@mode == 11)*(@error == 0) [
+      ? @row == @top [ @fieldStart -> @idx. @fieldEnd-@fieldStart -> @needed. ]
+      @payload+@idx -> @literal. @needed -> @count.
+     ]
+     ? (@mode == 10)*(@error == 0) [
+      @fieldStart -> @i. @fieldEnd -> @j.
+      ?? (@i < @j)*(:load8[@payload+@i] == 32) [ @i+1 -> @i. ]
+      ?? (@j > @i)*(:load8[@payload+@j-1] == 32) [ @j-1 -> @j. ]
+      @payload+@i -> @literal. @j-@i -> @count.
+      ? @count [
+       @i -> @n. :load8[@payload+@n] -> @c.
+       ? (@c == 43)+(@c == 45) [ @n+1 -> @n. ]
+       @n -> @next.
+       ?? (@n < @j)*(:load8[@payload+@n] >= 48)*(:load8[@payload+@n] <= 57) [ @n+1 -> @n. ]
+       ? @n == @next [ 65 -> @error. ]
+       @n-@i -> @value.
+       ? @n < @j [
+        ? :load8[@payload+@n] != 44 [ 65 -> @error. ]
+        @n+1 -> @n. @n -> @next.
+        ?? (@n < @j)*(:load8[@payload+@n] >= 48)*(:load8[@payload+@n] <= 57) [ @n+1 -> @n. ]
+        ? (@n == @next)+(@n != @j) [ 65 -> @error. ]
+       ]
+       ? @error [ "Expected a signed or unsigned decimal with a comma or an integer.\n" -> @message. ]
+       ? @pass == 1 [ ? @value > @anchor [ @value -> @anchor. ] ] ~ [
+        @anchor-@value -> @r.
+        ? @r+@count > @width [ "Aligned decimals do not fit the selected field.\n" -> @message. 65 -> @error. ] ~ [
+         @width-@r-@count -> @s.
+        ]
+       ]
+      ] ~ [ @width -> @s. ]
+     ]
+    ] ~ [ @lineStart -> @fieldStart. @lineStart -> @fieldEnd. ]
+    ? (@pass == 2)*(@error == 0) [
+     @fieldStart-@lineStart+@r+@count+@s+@ending-@fieldEnd -> @n.
+     ? @n > 1048576-@used [ "Edited document exceeds one MiB.\n" -> @message. 65 -> @error. ] ~ [
+      @lineStart -> @i. ?? @i < @fieldStart [ !store8[@out+@used|:load8[@payload+@i]]. @used+1 -> @used. @i+1 -> @i. ]
+      ?? @r [ !store8[@out+@used|32]. @used+1 -> @used. @r-1 -> @r. ]
+      0 -> @i. ?? @i < @count [ !store8[@out+@used|:load8[@literal+@i]]. @used+1 -> @used. @i+1 -> @i. ]
+      ?? @s [ !store8[@out+@used|32]. @used+1 -> @used. @s-1 -> @s. ]
+      @fieldEnd -> @i. ?? @i < @ending [ !store8[@out+@used|:load8[@payload+@i]]. @used+1 -> @used. @i+1 -> @i. ]
+     ]
+    ]
+    @ending -> @lineStart. @row+1 -> @row.
+   ]
+   ? (@row <= @bottom)*(@error == 0) [ "The selected row is outside the document.\n" -> @message. 65 -> @error. ]
+   @pass+1 -> @pass.
+  ]
+ ]
  ? @error == 0 [
   @used -> @length. @work+32 -> @payload. 2166136261 -> @hash. 0 -> @i.
   ?? @i < @length [

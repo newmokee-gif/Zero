@@ -642,6 +642,9 @@
  # When both literal halves are zero, the preceding XOR has already cleared
  # EAX and set flags. Sign-extension clears EDX and preserves those flags.
  !store64[@templates + 1952 | "99"]. !store64[@templates + 1960 | 1].
+ # Direct frame-relative IA32 loads and stores. The first operand is EAX.
+ !store64[@templates + 1968 | "8b45"]. !store64[@templates + 1976 | 2].
+ !store64[@templates + 1984 | "8945"]. !store64[@templates + 1992 | 2].
 ]
 
 @templates + 2048 -> @templates.
@@ -1756,6 +1759,16 @@
  ? @op == 99 [
   ? @tt != 0 [ !exit[1]. ] ? @ed != 0 [ !exit[1]. ] ? @bd != 0 [ !exit[1]. ]
   ? (@mode < 2) + (@mode == 7) + (@mode == 8) + (@mode == 9) [ 45 -> @e0. ] ~ [ 40 -> @e0. ]
+ ]
+ # For slots 1..16 both frame displacements fit signed bytes (-128..-4).
+ # Replace LEA + two indirect moves with two direct frame-relative moves.
+ # After the first opcode, the four emitted bytes are the low displacement,
+ # the matching move opcode and EDX ModR/M, then the high displacement.
+ ? (@mode == 4) * (@e0 == 118) * ((@suffix == 49) + (@suffix == 50)) [
+  ? @suffix == 49 [ 123 -> @e0. 0x558b00 -> @y. ] ~ [ 124 -> @e0. 0x558900 -> @y. ]
+  :bitand[@imm|255] -> @imm.
+  @imm + @y + (@imm + 4) * 0x1000000 -> @imm.
+  4 -> @width. -1 -> @suffix.
  ]
  # Emit up to four prefixes, a little-endian immediate, suffix, and high word.
  0 -> @idx.

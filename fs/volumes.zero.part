@@ -102,6 +102,26 @@
     ? @operation == 5 [
      ? :load8[@name] [ 0 -> @valid. ]
     ]
+    ? @operation == 38 [
+     # Validate all source components before dispatch. Entries retain pointers
+     # into this terminal's stable line until completion of the request.
+     @name -> @text. 0 -> @k. 0 -> @ready.
+     ?? (@ready == 0)*@valid [
+      0 -> @j. ?? (:load8[@text+@j] != 0)*(:load8[@text+@j] != 124)*(@j < 32) [
+       :load8[@text+@j] -> @character.
+       ? (((@character >= 65)*(@character <= 90))+((@character >= 97)*(@character <= 122))+((@character >= 48)*(@character <= 57))+(@character == 46)+(@character == 45)+(@character == 95)) == 0 [ 0 -> @valid. ]
+       @j+1 -> @j.
+      ]
+      ? (@k >= 8)+(@j == 0)+(@j > 31)+((@j == 1)*(:load8[@text] == 46))+((@j == 2)*(:load16[@text] == 0x2e2e)) [ 0 -> @valid. ]
+      ? @valid [
+       @memory+26400+@k*32 -> @c0. !store64[@c0|@text]. !store64[@c0+8|@j].
+       @k+1 -> @k. @text+@j -> @text.
+       ? :load8[@text] [ @text+1 -> @text. ] ~ [ 1 -> @ready. ]
+      ]
+     ]
+     !store64[@memory+26224|@k].
+     ? :load8[@pointer+17] != 1 [ 0 -> @valid. ]
+    ]
     ? (@operation == 35) * (:load8[@pointer + 17] != 1) [ 0 -> @valid. ]
     ? @valid [
      ? :load8[@pointer + 17] == 4 [
@@ -112,6 +132,7 @@
     ] ~ [
      "watch accepts only a volume root.\r\n" -> @message.
      ? @c5 == 255 [ "Search size supports ZeroFS and ext4; modified dates require ext4. Recursive directories require ext4.\r\n" -> @message. ]
+     ? @operation == 38 [ "Use create dir [B:|]NAME[|NAME...] on ext4, 1..8 components.\r\n" -> @message. ]
      ? @operation == 35 [ "Run requires an ext4 volume.\r\n" -> @message. ]
     ]
    ]
@@ -130,6 +151,7 @@
     1 -> @temporary.
     ? (@operation == 7) + (@operation == 35) [ 2 -> @temporary. ]
     ? @operation == 10 [ 3 -> @temporary. ]
+    ? @operation == 38 [ 6 -> @temporary. ]
     ? @operation == 6 [ 4 -> @temporary. ]
     ? @operation == 8 [ 5 -> @temporary. ]
     ? (@temporary >= 3) * :load8[@pointer + 19] [
@@ -143,6 +165,9 @@
      !store64[@memory + 24648| 140].
      ? (@operation == 5) * :bitand[:load64[@memory+24728]|3] [ !store64[@memory+24648|764]. ]
      ? (@operation == 5) * (:load64[@memory+24752] > 1) [ !store64[@memory+24648|765]. ]
+     ? @operation == 38 [
+      !store64[@memory+24584|:load64[@memory+26400]]. !store64[@memory+24592|:load64[@memory+26408]]. !store64[@memory+24648|766].
+     ]
      ? @operation == 35 [
       !store64[@memory+24616|@memory+32768]. !store64[@memory+24624|8193]. !store64[@memory+24648|762].
      ]
@@ -216,7 +241,7 @@
   ? @j == 0 [ "No supported ATA volumes. Optical media are not writable volumes.\r\n" -> @message. ]
  ]
  # Both shell reads update the same volume health and write-inhibit flags.
- ? (@current == 140) + (@current == 762) + (@current == 764) + (@current == 765) [
+ ? (@current == 140) + (@current == 762) + (@current == 764) + (@current == 765) + (@current == 766) [
   9 -> @state.
   :load64[@memory + 24640] -> @status.
   @memory + 24832 + :load64[@memory + 24696] * 24 -> @pointer.
@@ -225,6 +250,7 @@
   "Filesystem returned an invalid result.\r\n" -> @message.
   ? @status == 0 [
    "Disk operation completed and flushed.\r\n" -> @message.
+   ? @current == 766 [ "Directory path is ready.\r\n" -> @message. ]
    ? @current == 762 [ 0 -> @message. 763 -> @state. ] ~ [
     ? :load64[@memory + 24576] <= 2 [
      :load64[@memory + 24632] -> @j. 1 -> @valid.

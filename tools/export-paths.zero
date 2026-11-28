@@ -1,0 +1,190 @@
+# Read a Ztext export manifest. Measure destination paths before exporting.
+:reserve[4096] => @verifyBuffer. :reserve[82176] => @ctx. :reserve[96] => @args.
+0 => @source. 0 => @prefix. 0 => @prefixBytes. 0 => @prefixUnits.
+0 => @units. 0 => @max. 0 => @utf16. 0 => @delim. 0 => @join.
+0 => @part. 0 => @side. 0 => @pass. 0 => @pos. 0 => @start. 0 => @end. 0 => @boundary.
+0 => @component. 0 => @label. 0 => @count. 0 => @over. 0 => @line. 0 => @lp.
+0 => @arg. 0 => @op. 0 => @i. 0 => @j. 0 => @n. 0 => @byte.
+0 => @buffer. 0 => @total. 0 => @payload. 0 => @size. 0 => @length.
+0 => @hash. 0 => @declaredHash. 0 => @field. 0 => @value. 0 => @extra.
+0 => @next. 0 => @status. 0 => @error. 0 => @message. -1 => @handle.
+0 => @worker. 0 => @pow. 0 => @digit. 0 => @number.
+# Small shared decimal formatter. Inputs are bounded to seven digits.
+:fork[@ctx+128|@ctx+256|81920] -> @worker.
+? @worker == 1 [ ?? 1 [
+ :load64[@args] -> @number. 1 -> @pow. 0 -> @j.
+ ?? (@pow <= @number)+(@pow == 1) [ !store64[@args+8+@j*8|@pow]. @pow*10 -> @pow. @j+1 -> @j. ]
+ ?? @j [ @j-1 -> @j. :load64[@args+8+@j*8] -> @pow. 0 -> @digit.
+  ?? @number >= @pow [ @number-@pow -> @number. @digit+1 -> @digit. ] !put[48+@digit].
+ ] !switch[@ctx+128|@ctx].
+] ]
+"Usage: zero-export-paths MANIFEST.ztext TARGET_FOLDER LIMIT utf8|utf16\n" -> @message.
+? :argcount[] != 4 [ 64 -> @error. ]
+? @error == 0 [
+ :argument[1] -> @source. :argument[2] -> @prefix. :argument[3] -> @arg.
+ 0 -> @i. ?? :load8[@arg+@i]*(@error == 0) [ :load8[@arg+@i] -> @byte.
+  ? (@byte < 48)+(@byte > 57) [ 64 -> @error. ] ~ [
+   @max*10+@byte-48 -> @max. ? @max > 2097152 [ 64 -> @error. ]
+  ] @i+1 -> @i.
+ ] ? @max == 0 [ 64 -> @error. ]
+ :argument[4] -> @arg. 0 -> @side. 0 -> @status.
+ ?? @side < 2 [
+  "utf8" -> @op. ? @side [ "utf16" -> @op. ] 0 -> @i.
+  ?? :load8[@op+@i]*(:load8[@arg+@i] == :load8[@op+@i]) [ @i+1 -> @i. ]
+  ? :load8[@arg+@i] == :load8[@op+@i] [ @side -> @utf16. 1 -> @status. ] @side+1 -> @side.
+ ] ? @status == 0 [ 64 -> @error. ]
+]
+? @error == 0 [
+ :fileopen[@source|0] -> @handle.
+ ? @handle == -1 [ "Cannot open the input.\n" -> @message. 66 -> @error. ]
+]
+? @error == 0 [
+ :filesize[@handle] -> @size.
+ ? @size == -1 [ "Cannot measure the input.\n" -> @message. 74 -> @error. ] ~ [
+  ? (@size < 32)+(@size > 1048608) [ "Invalid Ztext file size.\n" -> @message. 65 -> @error. ]
+ ]
+]
+? @error == 0 [
+ :hostalloc[@size+8] -> @buffer.
+ ? @buffer == 0 [ "Cannot allocate manifest memory.\n" -> @message. 71 -> @error. ] ~ [
+  @buffer+32 -> @payload.  @size-32 -> @length.
+ ]
+]
+? @error == 0 [
+ "Incomplete or unstable input.\n" -> @message.
+ 0 -> @i.
+ ?? (@i < @size)*(@error == 0) [
+  :fileread[@handle|@buffer+@i|@size-@i] -> @n.
+  ? (@n == 0)+(@n > @size-@i) [ 74 -> @error. ] ~ [ @i+@n -> @i. ]
+ ]
+ ? @error == 0 [
+  ? (:fileread[@handle|@verifyBuffer|1] != 0)+(:filesize[@handle] != @size) [ 74 -> @error. ]
+ ]
+]
+? @handle != -1 [
+ :fileclose[@handle] -> @status. -1 -> @handle.
+ ? (@status != 0)*(@error == 0) [ "Cannot close input.\n" -> @message. 74 -> @error. ]
+]
+? @error == 0 [
+ "Invalid Ztext header, length or hexadecimal field.\n" -> @message.
+ ? (:load64[@buffer] != 0x313030545845545a)+(:load64[@buffer+24] != 0x0a30303030303030) [ 65 -> @error. ]
+ 0 -> @field.
+ ?? (@field < 2)*(@error == 0) [
+  0 -> @i. 0 -> @value.
+  ?? @i < 8 [
+   :load8[@buffer+8+@field*8+@i] -> @byte.
+   ? (@byte >= 48)*(@byte <= 57) [ @byte-48 -> @n. ] ~ [
+    ? (@byte >= 97)*(@byte <= 102) [ @byte-87 -> @n. ] ~ [ 65 -> @error. 0 -> @n. ]
+   ]
+   @value*16+@n -> @value. @i+1 -> @i.
+  ]
+  ? @field == 0 [ ? @value != @length [ 65 -> @error. ] ] ~ [ @value -> @declaredHash. ]
+  @field+1 -> @field.
+ ]
+]
+? @error == 0 [
+ @length -> @total. 0 -> @i.
+ ?? :load8[@prefix+@i]*(@error == 0) [ @i+1 -> @i. ? @i > 4095 [ 64 -> @error. ] ]
+ @i -> @prefixBytes. ? @i == 0 [ 64 -> @error. ]
+ ? @error [ "A target prefix must have 1 to 4095 UTF-8 bytes.\n" -> @message. ]
+]
+0 -> @side. ?? (@side < 2)*(@error == 0) [
+ ? @side [ @prefix -> @payload. @prefixBytes -> @length. ]
+# Ztext requires a valid scalar sequence, no NUL and its declared payload hash.
+? @error == 0 [
+ "Invalid UTF-8 or NUL in the input.\n" -> @message.
+ 2166136261 -> @hash. 0 -> @i.
+ ?? (@i < @length)*(@error == 0) [
+  :load8[@payload+@i] -> @byte. 0 -> @extra.
+  ? @byte == 0 [ 65 -> @error. ]
+  ? @byte >= 128 [
+   ? (@byte >= 194)*(@byte <= 223) [ 1 -> @extra. ] ~ [
+    ? (@byte >= 224)*(@byte <= 239) [ 2 -> @extra. ] ~ [
+     ? (@byte >= 240)*(@byte <= 244) [ 3 -> @extra. ] ~ [ 65 -> @error. ]
+    ]
+   ]
+  ]
+  ? @extra >= @length-@i [ 65 -> @error. ]
+  ? @extra*(@error == 0) [
+   :load8[@payload+@i+1] -> @next.
+   ? ((@byte == 224)*(@next < 160))+((@byte == 237)*(@next > 159))+((@byte == 240)*(@next < 144))+((@byte == 244)*(@next > 143)) [ 65 -> @error. ]
+  ]
+  0 -> @j.
+  ?? (@j <= @extra)*(@error == 0) [
+   :load8[@payload+@i+@j] -> @next.
+   ? @j [ ? (@next < 128)+(@next > 191) [ 65 -> @error. ] ]
+   :bitand[:bitxor[@hash|@next]*16777619|4294967295] -> @hash.
+   @j+1 -> @j.
+  ]
+  ? @side [
+   ? (@byte < 32)+(@byte == 127)+((@byte == 194)*(:load8[@payload+@i+1] < 160)) [ 65 -> @error. ]
+   @prefixUnits+1+(@extra == 3) -> @prefixUnits.
+  ] @i+@extra+1 -> @i.
+ ]
+ ? (@side == 0)*(@error == 0)*(@hash != @declaredHash) [ "Ztext checksum mismatch.\n" -> @message. 65 -> @error. ]
+]
+ @side+1 -> @side.
+]
+? @error == 0 [
+ ? @utf16 == 0 [ @prefixBytes -> @prefixUnits. ]
+ 47 -> @delim. 0 -> @i. ?? @i < @prefixBytes [
+  :load8[@prefix+@i] -> @byte. ? (@byte == 47)+(@byte == 92)+(@byte == 124) [ @byte -> @delim. ]
+  @i+1 -> @i.
+ ]
+ :load8[@prefix+@prefixBytes-1] -> @byte. (@byte != @delim) -> @join.
+ # A drive-letter prefix by itself would be ambiguous. Require an explicit root.
+ ? (@prefixBytes == 2)*(@byte == 58) [ 64 -> @error. "Include a separator after the drive letter.\n" -> @message. ]
+ @buffer+32 -> @payload. :hostalloc[@prefixBytes+@total+16] -> @line.
+ ? @line == 0 [ 71 -> @error. "Cannot allocate the path report.\n" -> @message. ]
+]
+# Validate every row before printing the first finding.
+0 -> @pass. ?? (@pass < 2)*(@error == 0) [
+ 0 -> @pos. 0 -> @count. 0 -> @over.
+ ?? (@pos < @total)*(@error == 0) [
+  @pos -> @start. ?? (@pos < @total)*(:load8[@payload+@pos] != 10) [ @pos+1 -> @pos. ]
+  @pos -> @end. ? (@end > @start)*(:load8[@payload+@end-1] == 13) [ @end-1 -> @end. ]
+  ? @pos < @total [ @pos+1 -> @pos. ]
+  ? (@end >= @start+2)*(:load8[@payload+@start] == 120)*(:load8[@payload+@start+1] == 124) [ @start+2 -> @start. ]
+  @count+1 -> @count.
+  ? (@count > 4096)+(@start == @end) [ 65 -> @error. ]
+  @prefixUnits+@join -> @units. @start -> @i. @start -> @component.
+  ?? (@i <= @end)*(@error == 0) [
+   0 -> @byte. ? @i < @end [ :load8[@payload+@i] -> @byte. ]
+   ? (@i == @end)+(@byte == 47) [
+    @i-@component -> @boundary.
+    ? (@boundary == 0)+((@boundary == 1)*(:load8[@payload+@component] == 46))+((@boundary == 2)*(:load8[@payload+@component] == 46)*(:load8[@payload+@component+1] == 46)) [ 65 -> @error. ]
+    @i+1 -> @component.
+   ] ~ [
+    ? (@byte < 32)+(@byte == 34)+(@byte == 42)+(@byte == 58)+(@byte == 60)+(@byte == 62)+(@byte == 63)+(@byte == 92)+(@byte == 124)+(@byte == 127)+((@byte == 194)*(:load8[@payload+@i+1] < 160)) [ 65 -> @error. ]
+   ]
+   ? @i < @end [
+    ? @utf16 [ ? (@byte < 128)+(@byte >= 192) [ @units+1+(@byte >= 240) -> @units. ] ] ~ [ @units+1 -> @units. ]
+   ] @i+1 -> @i.
+  ]
+  ? @error [ "Invalid manifest row. Use relative file paths with slash-separated components.\n" -> @message. ]
+  ? (@error == 0)*(@units > @max) [
+   @over+1 -> @over. ? @pass [
+    !store64[@args|@units]. !switch[@ctx|@ctx+128]. !put[32].
+    0 -> @lp. ?? @lp < @prefixBytes [ !store8[@line+@lp|:load8[@prefix+@lp]]. @lp+1 -> @lp. ]
+    ? @join [ !store8[@line+@lp|@delim]. @lp+1 -> @lp. ]
+    @start -> @i. ?? @i < @end [ :load8[@payload+@i] -> @byte. ? @byte == 47 [ @delim -> @byte. ]
+     !store8[@line+@lp|@byte]. @lp+1 -> @lp. @i+1 -> @i. ]
+    !store8[@line+@lp|10]. @lp+1 -> @lp. 0 -> @i.
+    ?? @i < @lp [ :write[@line+@i|@lp-@i] -> @n. ? (@n == 0)+(@n > @lp-@i) [ !exit[74]. ] @i+@n -> @i. ]
+   ]
+  ]
+ ] @pass+1 -> @pass.
+]
+? @error == 0 [
+ 0 -> @part. ?? @part < 3 [
+  "Paths checked: " -> @label. @count -> @value.
+  ? @part == 1 [ "Over limit: " -> @label. @over -> @value. ]
+  ? @part == 2 [ "Limit: " -> @label. @max -> @value. ]
+  0 -> @i. ?? :load8[@label+@i] [ !put[:load8[@label+@i]]. @i+1 -> @i. ]
+  !store64[@args|@value]. !switch[@ctx|@ctx+128].
+  ? @part == 2 [ " UTF-8 bytes" -> @label. ? @utf16 [ " UTF-16 units" -> @label. ]
+   0 -> @i. ?? :load8[@label+@i] [ !put[:load8[@label+@i]]. @i+1 -> @i. ]
+  ] !put[10]. @part+1 -> @part.
+ ] ? @over [ !exit[1]. ]
+] ~ [ 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] ]
+!exit[@error].

@@ -1,4 +1,4 @@
-ZTEXT00100001a9a5f159e570000000
+ZTEXT001000021b81bf92bbf0000000
 Original Zero ext4 backend: bounded interoperable profile
 
 All guest implementation is new Zero source. Published format descriptions:
@@ -55,7 +55,35 @@ regular files before collecting their qualified names. The collected
 paths including their LF terminators must fit 2043 bytes before applying
 the basename glob. The largest path is 255 bytes. A profile, capacity,
 metadata or I/O error discards the whole result. Nested search is
-read-only. File reads, creation, update, removal and GO use the root.
+read-only. Regular-file reads, creation, update, removal and GO use the root.
+
+The terminal directory operation uses create dir PATH on writable volumes
+with the same geometry and the existing whole-volume allocation audit.
+Every existing parent on the path must use one ordinary 4096-byte directory
+block. A missing branch may contain up to eight components including the
+existing prefix. Creation checks dot/dot-dot ancestry and the existing
+parent link count against typed directory entries. Parents containing an
+unknown entry type cannot be mutated by this operation. The directory
+count in the group descriptor must match the allocated directory inodes.
+
+Before writing, the driver checks all components, the available directory
+entry, every free inode and every free block needed for the entire branch.
+It can reuse an empty record or split an existing record's slack when
+all changed bytes of the parent directory are in one 512-byte sector.
+If no qualifying record exists it returns capacity and keeps the disk.
+The implementation publishes the new chain as one link from the existing
+parent. It flushes the dirty flag, initializes the free blocks and inodes
+and flushes the branch, then writes allocation maps, counts, the parent's
+inode and the parent directory entry. Metadata is flushed before clearing
+and flushing the dirty flag. New directory modes are 0755 and timestamps
+use the volume's last-write time. All existing names and file data stay
+in place. An existing directory path returns success without writing.
+
+The profile assumes an atomic 512-byte sector and working device flushes.
+A lost write before the clean flag may leave a dirty volume even when
+the whole requested path is already reachable. Recovery requires an ext4
+checker on the unmounted volume. The checker can reconnect unpublished
+directories under lost+found. After repair, retry the original request.
 
 A full root directory or exhausted single-group allocation space
 returns no space. External ACLs, immutable/append flags, indexed directories,

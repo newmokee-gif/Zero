@@ -152,14 +152,33 @@
    :load64[@entry+256] -> @offset. :load64[@entry+264] -> @size.
    ? (@offset != @nextoffset)+(@offset > @total)+(:load64[@entry+272] > 4294967295)+(:load64[@entry+280] > 1) [ 65 -> @error. ]
    ? @error == 0 [ ? @size > @total-@offset [ 65 -> @error. ] ]
-   ? @error == 0 [
-    2166136261 -> @hash. 0 -> @i. ?? @i < @size [ :bitand[:bitxor[@hash|:load8[@archive+@offset+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i. ]
-    ? @hash != :load64[@entry+272] [ 65 -> @error. ]
-   ]
    @offset+@size -> @nextoffset. 7 -> @resume. 100 -> @state.
   ]
  ]
- ? @current == 7 [ @fileindex+1 -> @fileindex. 6 -> @state. ]
+ ? @current == 7 [
+  # The index, extent and portable name passed validation. A checksum
+  # failure can identify this member before any installation or extraction.
+  :load64[@entry+256] -> @offset. :load64[@entry+264] -> @size.
+  2166136261 -> @hash. 0 -> @i.
+  ?? @i < @size [ :bitand[:bitxor[@hash|:load8[@archive+@offset+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i. ]
+  ? @hash != :load64[@entry+272] [
+   65 -> @error. "Archive payload checksum mismatch in " -> @literal. 0 -> @used.
+   ?? :load8[@literal+@used] [ !store8[@buffer+@used|:load8[@literal+@used]]. @used+1 -> @used. ]
+   "0123456789abcdef" -> @literal. 0 -> @i.
+   ?? :load8[@entry+@i] [
+    :load8[@entry+@i] -> @c.
+    ? (@c == 194)*(:load8[@entry+@i+1] >= 128)*(:load8[@entry+@i+1] <= 159) [
+     # C1 control characters are shown as the two hexadecimal UTF-8 bytes.
+     0 -> @j. ?? @j < 2 [
+      :load8[@entry+@i+@j] -> @c. !store8[@buffer+@used|92]. !store8[@buffer+@used+1|120].
+      !store8[@buffer+@used+2|:load8[@literal+:shr[@c|4]]]. !store8[@buffer+@used+3|:load8[@literal+:bitand[@c|15]]].
+      @used+4 -> @used. @j+1 -> @j.
+     ] @i+2 -> @i.
+    ] ~ [ !store8[@buffer+@used|@c]. @used+1 -> @used. @i+1 -> @i. ]
+   ]
+   !store8[@buffer+@used|10]. !store8[@buffer+@used+1|0]. @buffer -> @message.
+  ] ~ [ @fileindex+1 -> @fileindex. 6 -> @state. ]
+ ]
  ? @current == 8 [
   !store64[@archive|0x3130304b4341505a]. !store64[@archive+8|1]. !store64[@archive+16|@count].
   !store64[@archive+24|@indexbytes]. !store64[@archive+32|@total]. !store64[@archive+48|0]. !store64[@archive+56|0].

@@ -1,0 +1,149 @@
+# The order of print cards is permanent. Removing a print empties its card.
+label :: text | limit [
+    (size(text) == 0) + (size(text) > limit) => when [ 0 => return ]
+    lines(text + "\nX") => pair
+    size(pair) != 2 => when [ 0 => return ]
+    pair[1] == text => return
+]
+
+number :: token | last [
+    1 => i
+    last => repeat [
+        token == (empty + i) => when [ i => return ]
+        i + 1 => i
+    ]
+    0 => return
+]
+
+rows :: path [
+    lines(read(path)) => input
+    size(input) => n
+    n == 0 => when [ [] => return ]
+    input[n] == empty => when [ n - 1 => n ]
+    n > 164 => when [ [] => return ]
+    [] => result
+    1 => i
+    n => repeat [ result + [input[i]] => result
+        i + 1 => i ]
+    result => return
+]
+
+decode :: r [
+    size(r) < 2 => when [ [] => return ]
+    r[1] != "ZPHOTO1" => when [ [] => return ]
+    (r[2] != "open") * (r[2] != "closed") => when [ [] => return ]
+    [] => cards
+    [] => questions
+    3 => i
+    size(r) => repeat [ i <= size(r) => when [
+        r[i] => tag
+        (tag == "print") + (tag == "empty") => when [
+            (i + 2 > size(r)) + (size(cards) == 16) + (size(questions) > 0) => when [ [] => return ]
+            r[i + 1] => title
+            r[i + 2] => share
+            (share != "yes") * (share != "no") => when [ [] => return ]
+            label(title | 48) == 0 => when [ [] => return ]
+            tag == "empty" => when [
+                (title != "-") + (share != "no") => when [ [] => return ]
+            ]
+            cards + [[tag | title | share]] => cards
+        ] ~ [
+            (tag != "ask") + (i + 2 > size(r)) + (size(questions) == 32) => when [ [] => return ]
+            number(r[i + 1] | size(cards)) => id
+            (id == 0) + (label(r[i + 2] | 96) == 0) => when [ [] => return ]
+            questions + [[id | r[i + 2]]] => questions
+        ]
+        i + 3 => i
+    ] ]
+    [r[2] | cards | questions] => return
+]
+
+present :: book [
+    ("Exhibition " + book[1]) => show
+    1 => id
+    book[2] => each card [
+        card[1] == "empty" => when [
+            ("Print " + id + " | [empty card]") => show
+        ] ~ [
+            empty => state
+            card[3] == "yes" => when [
+                book[1] == "closed" => when [ " | exchange available" => state ] ~ [
+                    " | exchange allowed after closing" => state
+                ]
+            ]
+            ("Print " + id + " | " + card[2] + state) => show
+        ]
+        book[3] => each q [ q[1] == id => when [ ("  Question: " + q[2]) => show ] ]
+        id + 1 => id
+    ]
+    size(book[2]) == 0 => when [ "No prints yet." => show ]
+]
+
+publish :: path | phase | cards | questions [
+    ["ZPHOTO1" | phase] => out
+    cards => each c [ out + c => out ]
+    questions => each q [ out + ["ask" | empty + q[1] | q[2]] => out ]
+    writefile(path | join(out | "\n")) => written
+    ("Saved exhibition: " + path) => show
+    1 => return
+]
+
+run :: args [
+    size(args) => n
+    n < 2 => when [
+        "photo-show new FILE; show FILE; add OLD NEW TITLE; remove|allow|deny OLD NEW NUMBER; ask OLD NEW NUMBER QUESTION; close OLD NEW" => show
+        0 => return
+    ]
+    args[1] => cmd
+    (cmd == "new") * (n == 2) => when [ publish(args[2] | "open" | [] | []) => return ]
+    decode(rows(args[2])) => book
+    size(book) == 0 => when [ "Invalid ZPHOTO1 exhibition." => show
+        0 => return ]
+    (cmd == "show") * (n == 2) => when [ present(book) => done
+        1 => return ]
+    book[1] == "closed" => when [ "Exhibition is closed." => show
+        0 => return ]
+    book[2] => cards
+    book[3] => questions
+    (cmd == "close") * (n == 3) => when [ publish(args[3] | "closed" | cards | questions) => return ]
+    (cmd == "add") * (n == 4) => when [
+        (size(cards) == 16) + (label(args[4] | 48) == 0) => when [ "Invalid title or all 16 cards are in use." => show
+            0 => return ]
+        publish(args[3] | "open" | cards + [["print" | args[4] | "no"]] | questions) => return
+    ]
+    n < 4 => when [ "Invalid photo-show command or argument count." => show
+        0 => return ]
+    number(args[4] | size(cards)) => id
+    id == 0 => when [ "Unknown print number. Count from 1." => show
+        0 => return ]
+    cards[id] => current
+    current[1] == "empty" => when [ "This print card is empty." => show
+        0 => return ]
+    (cmd == "ask") * (n == 5) => when [
+        (size(questions) == 32) + (label(args[5] | 96) == 0) => when [ "Invalid question or the limit of 32 was reached." => show
+            0 => return ]
+        publish(args[3] | "open" | cards | questions + [[id | args[5]]]) => return
+    ]
+    (n != 4) + ((cmd != "remove") * (cmd != "allow") * (cmd != "deny")) => when [
+        "Invalid photo-show command or argument count." => show
+        0 => return
+    ]
+    ["empty" | "-" | "no"] => next
+    cmd != "remove" => when [
+        "no" => share
+        cmd == "allow" => when [ "yes" => share ]
+        [current[1] | current[2] | share] => next
+    ]
+    [] => updated
+    1 => i
+    cards => each c [
+        i == id => when [ updated + [next] => updated ] ~ [ updated + [c] => updated ]
+        i + 1 => i
+    ]
+    publish(args[3] | "open" | updated | questions) => return
+]
+host() => when [ run(arguments()) => result ] ~ [
+    fileexists(photo.in) => when [ run(rows(photo.in)) => result ] ~ [
+        "Put one argument per line in photo.in on the current volume." => show
+    ]
+]

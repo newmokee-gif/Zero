@@ -18,7 +18,7 @@
 # Script tag type goes in class field for kind4 only (empty means JavaScript).
 # All strings NUL terminated, oversized supported fields produce error65.
 # Computed styles: web+540672+(N-1)*64. color0 RGB,background8 RGB,
-# font px16,display24(0none,1block,2inline),padding32,margin40,width48,
+# font px16,display24(0none,1block,2inline,3inline-block),padding32,margin40,width48,
 # local color provenance56: 0 inherited/default, 1..128 stylesheet, 129 inline.
 # The CSS rule records remain valid until the next cascade.
 # Parent caller context web+1024; DOM context1152,stack1048576..1130495;
@@ -28,7 +28,8 @@
 # DOM scratch web+600000..639999; CSS scratch640000..739999;
 # JS scratch740000..839999. No Python interpreter is required for server pages.
 # Root input web+1507328 with capacity65568. Workers see input pointer/length.
-# Raster web+2097152,800*600 native BGRX pixels. Renderer rectangle scratch
+# Initial raster web+2097152,800*600 native BGRX pixels.
+# Native resize can supply a larger buffer at descriptor288, byte capacity296. Renderer rectangle scratch
 #1802240..1835007, ancestor stack1851392..1855487. Header80 scroll,88height.
 # Button handlers and anchor hrefs (mutually exclusive by tag): 256 decoded bytes per node at 844096 (through 975167).
 # Order in the descriptor: 176 event button, 184 hit-test enabled, 192 x,
@@ -93,7 +94,10 @@
   0x243a68 -> @v0.
   ? :load64[@web+80] [ 0xba7134 -> @v0. ]
   @v0+@v0*4294967296 -> @v0.
-  0 -> @v1. ?? @v1 < 1920000 [ !store64[@web+2097152+@v1|@v0]. @v1+8 -> @v1. ]
+  @web+2097152 -> @v2. ? :load64[@web+288] [ :load64[@web+288] -> @v2. ]
+  :load64[@web+40]*:load64[@web+48]*4 -> @v3.
+  0 -> @v1. ?? @v1+8 <= @v3 [ !store64[@v2+@v1|@v0]. @v1+8 -> @v1. ]
+  ? @v1 < @v3 [ !store32[@v2+@v1|@v0]. ]
   !switch[@web+1664|@web+1024].
  ]
 ]
@@ -217,6 +221,7 @@
     @guideCount-1 -> @guideCount. 2 -> @v29. 1 -> @v31.
    ]
    ? @v29 [
+    :load64[@web+40] -> @v16. :load64[@web+48] -> @v17.
     @guideHistory+@guideNext*1048576 -> @v10.
     # The descriptor, DOM, bindings, CSS arena and raw input retain their
     # original addresses when restored. Worker frames and native handles never move.
@@ -229,6 +234,7 @@
      0 -> @v15. ?? @v15 < @v14 [ !store64[@v13+@v15|:load64[@v12+@v15]]. @v15+8 -> @v15. ]
      @v11+1 -> @v11.
     ]
+    !store64[@web+40|@v16]. !store64[@web+48|@v17].
     !store64[@web+184|0]. !store64[@web+208|0]. !store64[@web+224|0].
     ? @v29 == 1 [
      !store64[@web+64|@web+1884096]. !store64[@web+16|0]. !store64[@web+24|0].
@@ -243,7 +249,7 @@
 ]
 # Original Zero Web native viewer, using our own X11/Win32 frontend.
 # Main is called only after successful document processing and rasterization.
-# Renderer context1664 is initialized by the caller; width800 height600.
+# Renderer context1664 starts with an 800 by 600 raster and reflows after native client resize.
 ? :load64[@web+72] == 1 [
  :host[] -> @u3. 1 -> @u4. 1 -> @u5.
  0 -> @u17. -1 -> @u8. -1 -> @u7. 0 -> @u9.
@@ -398,12 +404,12 @@
   !store8[@u2 + 56 | 18]. !store16[@u2 + 58 | 15]. !store32[@u2 + 60 | @u9]. !store32[@u2 + 64 | 39]. !store32[@u2 + 68 | 31]. !store8[@u2 + 72 | 8]. !store32[@u2 + 76 | 34].
   "Zero Web - original Zero browser  " -> @v0. 0 -> @v3. ?? @v3 < 34 [ !store8[@u2 + 80 + @v3 | :load8[@v0 + @v3]]. @v3 + 1 -> @v3. ]
   :hostsyscall[44 | @u8 | @u2 | 116 | 16384 | 0 | 0] -> @v7. ? @v7 != 116 [ 0 -> @u4. 1 -> @u17. "X11 window creation failed." -> @u6. ]
-  # ICCCM size hints preserve the fixed raster canvas under a window manager.
+  # ICCCM normal hints permit resizing within the renderer limits.
   0 -> @v3. ?? @v3 < 96 [ !store8[@u2+@v3|0]. @v3+1 -> @v3. ]
   !store8[@u2|18]. !store16[@u2+2|24]. !store32[@u2+4|@u9].
   !store32[@u2+8|40]. !store32[@u2+12|41]. !store8[@u2+16|32]. !store32[@u2+20|18].
-  !store32[@u2+24|48]. !store32[@u2+44|800]. !store32[@u2+48|600].
-  !store32[@u2+52|800]. !store32[@u2+56|600].
+  !store32[@u2+24|48]. !store32[@u2+44|160]. !store32[@u2+48|120].
+  !store32[@u2+52|4096]. !store32[@u2+56|2160].
   ? @u4 [
    :hostsyscall[44|@u8|@u2|96|16384|0|0] -> @v7.
    ? @v7 != 96 [ 0 -> @u4. 1 -> @u17. "Cannot set the X11 canvas size." -> @u6. ]
@@ -462,13 +468,14 @@
  !store64[@u13 + 128 | :hostsymbol[@v0 | "RegisterRawInputDevices"]].
  !store64[@u13 + 136 | :hostsymbol[@v0 | "GetRawInputData"]].
  !store64[@u13 + 144 | :hostsymbol[@v0 | "IsWindow"]].
- 0 -> @v3. ?? @v3 < 152 [ ? :load64[@u13 + @v3] == 0 [ !exit[21]. ] @v3 + 8 -> @v3. ]
- # Fixed client canvas fits a 1080p desktop. Caption + system menu + minimize.
+ !store64[@u13+152|:hostsymbol[@v0|"GetClientRect"]].
+ 0 -> @v3. ?? @v3 < 160 [ ? :load64[@u13 + @v3] == 0 [ !exit[21]. ] @v3 + 8 -> @v3. ]
+ # Start at 800 by 600; the native frame supports resizing, minimize and maximize.
  !store32[@u0 + 3144 | 800]. !store32[@u0 + 3148 | 600].
- :hostcall12[:load64[@u13 + 120] | @u0 + 3136 | 0x10ca0100 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @v7.
+ :hostcall12[:load64[@u13 + 120] | @u0 + 3136 | 0x10cf0100 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @v7.
  :bitand[:load32[@u0 + 3144] - :load32[@u0 + 3136] | 0xffffffff] -> @v0.
  :bitand[:load32[@u0 + 3148] - :load32[@u0 + 3140] | 0xffffffff] -> @v1.
- :hostcall12[:load64[@u13] | 0 | "STATIC" | "Zero Web - original Zero browser  " | 0x10ca0100 | 30 | 30 | @v0 | @v1 | 0 | 0 | 0 | 0] -> @u9.
+ :hostcall12[:load64[@u13] | 0 | "STATIC" | "Zero Web - original Zero browser  " | 0x10cf0100 | 30 | 30 | @v0 | @v1 | 0 | 0 | 0 | 0] -> @u9.
  ? @u9 == 0 [ !exit[22]. ]
  :hostcall12[:load64[@u13 + 96] | @u9 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @v7.
  :hostcall12[:load64[@u13 + 104] | @u9 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @v7.
@@ -498,6 +505,9 @@
   !store64[@u0 + 16 | 0]. :bitand[:load8[@u14] | 127] -> @v1.
   ? @v1 == 0 [ "X11 rejected a drawing request." -> @u6. 0 -> @u4. 1 -> @u17. ]
   ? @v1 == 12 [ 1 -> @u5. ]
+  ? (@v1 == 22)*(:load32[@u14+8] == @u9) [
+   !store64[@u0+352|:load16[@u14+20]]. !store64[@u0+360|:load16[@u14+22]].
+  ]
   ? @v1 == 17 [ 1004 -> @u18. ]
   ? @v1 == 33 [ ? :load32[@u14 + 12] == :load64[@u0 + 312] [ 1004 -> @u18. ] ]
   ? @v1 == 4 [
@@ -571,10 +581,35 @@
 ]
 
 
+ # Win32 can dispatch size notifications synchronously inside PeekMessage.
+ ? (@u3 == 2)*@u4 [
+  :hostcall12[:load64[@u13+152]|@u9|@u0+368|0|0|0|0|0|0|0|0|0|0] -> @v0.
+  ? @v0 [ !store64[@u0+352|:load32[@u0+376]]. !store64[@u0+360|:load32[@u0+380]]. ]
+ ]
+ :load64[@u0+352] -> @v29. :load64[@u0+360] -> @v30.
+ ? @v29 > 4096 [ 4096 -> @v29. ] ? @v30 > 2160 [ 2160 -> @v30. ]
+ ? (@v29 != 0)*(@v30 != 0)*((@v29 != :load64[@web+40])+(@v30 != :load64[@web+48]))*@u4 [
+  @v29*@v30*4 -> @v31. 1920000 -> @v0.
+  ? :load64[@web+288] [ :load64[@web+296] -> @v0. ]
+  ? @v31 > @v0 [
+   :bitand[@v31+1048575|0xfffffffffff00000] -> @v31. :hostalloc[@v31] -> @v0.
+   ? @v0 == 0 [ 0 -> @u4. 1 -> @u17. "Cannot resize the document canvas." -> @u6. ] ~ [
+    ? :load64[@web+288] [ :hostfree[:load64[@web+288]|:load64[@web+296]] -> @v1. ]
+    @v0 -> @u1. !store64[@web+288|@u1]. !store64[@web+296|@v31].
+   ]
+  ]
+  ? @u4 [
+   !store64[@web+40|@v29]. !store64[@web+48|@v30]. !store64[@web+224|0].
+   !switch[@web+1024|@web+1664]. 1 -> @u5.
+   0 -> @v0. ? :load64[@web+88] > @v30 [ :load64[@web+88]-@v30 -> @v0. ]
+   ? :load64[@web+80] > @v0 [ !store64[@web+80|@v0]. !switch[@web+1024|@web+1664]. ]
+   ? :load64[@web+16] [ 0 -> @u4. 1 -> @u17. "The document renderer failed." -> @u6. ]
+  ]
+ ]
  ? (@u18 == 1004)+(@u18 == 1006) [ 0 -> @u4. ]
  ? @u20*@u4*(:load64[@web+32] != 0) [
   !store64[@web+208|0].
-  ? (@v13 < 800)*(@v14 < 600) [
+  ? (@v13 < :load64[@web+40])*(@v14 < :load64[@web+48]) [
    !store64[@web+184|1]. !store64[@web+192|@v13]. !store64[@web+200|@v14+:load64[@web+80]].
    !switch[@web+1024|@web+1664]. !store64[@web+184|0].
   ]
@@ -599,7 +634,7 @@
       "Button handler rejected.\n" -> @v0. 0 -> @v1. ?? :load8[@v0+@v1] [ !put[:load8[@v0+@v1]]. @v1+1 -> @v1. ]
      ] ~ [
       !switch[@web+1024|@web+1664].
-      0 -> @v1. ? :load64[@web+88] > 600 [ :load64[@web+88]-600 -> @v1. ]
+      0 -> @v1. ? :load64[@web+88] > :load64[@web+48] [ :load64[@web+88]-:load64[@web+48] -> @v1. ]
       ? :load64[@web+80] > @v1 [ !store64[@web+80|@v1]. !switch[@web+1024|@web+1664]. ]
       1 -> @u5.
      ]
@@ -628,13 +663,17 @@
    ]
   ] ~ [
    !store64[@web+248|4]. !switch[@web+1024|@web+1792].
-   ? :load64[@web+256] [ !switch[@web+1024|@web+1664]. 1 -> @u5. ]
+   ? :load64[@web+256] [
+    !switch[@web+1024|@web+1664]. 1 -> @u5.
+    0 -> @v1. ? :load64[@web+88] > :load64[@web+48] [ :load64[@web+88]-:load64[@web+48] -> @v1. ]
+    ? :load64[@web+80] > @v1 [ !store64[@web+80|@v1]. !switch[@web+1024|@web+1664]. ]
+   ]
   ]
  ]
  ? ((@u18 >= 3)*(@u18 <= 8))*@u4 [
   :load64[@web+80] -> @v0. 0 -> @v1.
-  ? :load64[@web+88] > 600 [ :load64[@web+88]-600 -> @v1. ]
-  40 -> @v2. ? (@u18 == 7)+(@u18 == 8) [ 520 -> @v2. ]
+  ? :load64[@web+88] > :load64[@web+48] [ :load64[@web+88]-:load64[@web+48] -> @v1. ]
+  40 -> @v2. ? (@u18 == 7)+(@u18 == 8) [ 1 -> @v2. ? :load64[@web+48] > 80 [ :load64[@web+48]-80 -> @v2. ] ]
   ? (@u18 == 3)+(@u18 == 7) [
    ? @v0 > @v2 [ @v0-@v2 -> @v0. ] ~ [ 0 -> @v0. ]
   ]
@@ -653,13 +692,16 @@
  ? @u5*@u4 [
 
 ? @u3 == 1 [
- 0 -> @v11. ?? (@v11 < 600) * @u4 [
-  48 -> @v12. ? @v12 > 600 - @v11 [ 600 - @v11 -> @v12. ]
-  @v12 * 3200 -> @v8.
+  :load64[@web+40]*4 -> @v29. :load64[@web+48] -> @v30.
+ 0 -> @v11. ?? (@v11 < @v30) * @u4 [
+  48 -> @v12. ?? @v12*@v29 > 245760 [ :shr[@v12|1] -> @v12. ]
+  ? @v12 > @v30-@v11 [ @v30-@v11 -> @v12. ]
+  @v12*@v29 -> @v8.
   !store8[@u2 | 72]. !store8[@u2 + 1 | 2]. !store16[@u2 + 2 | :shr[@v8 + 24 | 2]].
-  !store32[@u2 + 4 | @u9]. !store32[@u2 + 8 | @u10]. !store16[@u2 + 12 | 800]. !store16[@u2 + 14 | @v12].
+  !store32[@u2 + 4 | @u9]. !store32[@u2 + 8 | @u10]. !store16[@u2 + 12 | :load64[@web+40]]. !store16[@u2 + 14 | @v12].
   !store16[@u2 + 16 | 0]. !store16[@u2 + 18 | @v11]. !store8[@u2 + 20 | 0]. !store8[@u2 + 21 | @u12]. !store16[@u2 + 22 | 0].
-  0 -> @v3. ?? @v3 < @v8 [ !store64[@u2 + 24 + @v3 | :load64[@u1 + @v11 * 3200 + @v3]]. @v3 + 8 -> @v3. ]
+  0 -> @v3. ?? @v3+8 <= @v8 [ !store64[@u2+24+@v3|:load64[@u1+@v11*@v29+@v3]]. @v3+8 -> @v3. ]
+  ? @v3 < @v8 [ !store32[@u2+24+@v3|:load32[@u1+@v11*@v29+@v3]]. ]
   @v8 + 24 -> @v8. 0 -> @v6.
   ?? (@v6 < @v8) * @u4 [
    :hostsyscall[44 | @u8 | @u2 + @v6 | @v8 - @v6 | 16384 | 0 | 0] -> @v7.
@@ -671,7 +713,8 @@
 ? @u3 == 2 [
  :hostcall12[:load64[@u13 + 32] | @u9 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @v0.
  ? @v0 != 0 [
-  :hostcall12[:load64[@u13 + 72] | @v0 | 0 | 0 | 800 | 600 | 0 | 0 | 0 | 600 | @u1 | @u0 + 3072 | 0] -> @v1.
+  !store32[@u0+3076|:load64[@web+40]]. !store32[@u0+3080|0-:load64[@web+48]].
+  :hostcall12[:load64[@u13 + 72] | @v0 | 0 | 0 | :load64[@web+40] | :load64[@web+48] | 0 | 0 | 0 | :load64[@web+48] | @u1 | @u0 + 3072 | 0] -> @v1.
   :hostcall12[:load64[@u13 + 40] | @u9 | @v0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @v1.
  ]
  :hostcall12[:load64[@u13 + 48] | @u9 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @v1.
@@ -691,6 +734,7 @@
 ? :load64[@web+64] [
  !store64[@web+248|5]. !switch[@web+1024|@web+1792].
 ]
+? :load64[@web+288] [ :hostfree[:load64[@web+288]|:load64[@web+296]] -> @v0. !store64[@web+288|0]. !store64[@web+296|0]. ]
 :hostfree[@u2|262144] -> @v0. :hostfree[@u0|1048576] -> @v0.
 ]
 # Decimal status fields: scroll pixels, render count, last error.
