@@ -1,5 +1,5 @@
-ZTEXT00100000f14851c38000000000
-ZERO WEB CSS PROFILE 0.15
+ZTEXT00100001c631463d4630000000
+ZERO WEB CSS PROFILE 0.21
 
 This original Zero memory-only worker implements a bounded experimental CSS
 cascade. It does not contain Chromium code and is not a complete CSS engine.
@@ -24,7 +24,55 @@ integer0..4096px; unitless zero is allowed. Display accepts none, block or inlin
 Default color is0x1f2937; default font size16px; default background transparent.
 Block tags have a basic block default. Head/title/meta/link/style/script default
 to hidden; style/script content cannot be rendered by an author display rule.
-Ancestor display:none hides every descendant.
+Ancestor display:none hides every descendant. Buttons have the built-in background
+#e2e8f0 or #e5e7eb when disabled. Author background-color declarations override it.
+
+Inspecting a computed color and stylesheet usage
+
+    zero-web --color INPUT ELEMENT_ID
+    zero-web --rules INPUT
+
+Both commands use the parsed local document and the same cascade as the
+renderer. INPUT is a supported HTML file or a native Ztext containing HTML.
+ELEMENT_ID is the exact case-sensitive id without a leading #, up to 63 UTF-8
+bytes. The id must identify one ordinary element. Missing ids exit 66,
+duplicates exit 65, and an empty or overlong id exits 64.
+
+    zero-web --color browser/engine/css-inspect-demo.ztext swatch
+
+The sample has class="warm cool". Its computed color is #008080. The winning
+rule is rule 3, .cool, with specificity (0,1,0). Its selector begins at byte
+140 of the original HTML and its valid color declaration begins at byte 148.
+Reversing the order of classes on the element preserves this result. Reversing
+the equal-specificity .warm and .cool rules gives .warm precedence.
+
+A selector's specificity is reported as the ID, class and tag component counts.
+The universal selector has (0,0,0). The output preserves the original spelling
+of the winning selector, including tag case. Rule numbers count accepted rules
+in source order across all style elements. Document offsets are one-based UTF-8
+byte positions in the original HTML, including comments and line endings. For
+Ztext they start after the 32-byte container header. Repeated colors in one rule
+report the position of the last valid declaration.
+
+For an inline winner the report identifies its DOM node and the declaration's
+byte in that node's decoded style attribute. An inherited result includes the
+number of parent links and continues to the declaring node or the profile
+default (#1f2937). Nodes are numbered from one in parsed document order.
+The diagnostics cover the engine's supported simple selectors. A multi-class
+element may match several separate class rules. Compound .a.b selectors and
+!important remain outside this profile. Unsupported input can produce a page
+warning before the report.
+
+    zero-web --rules browser/engine/css-inspect-demo.ztext
+
+The rule map lists every accepted stylesheet selector in source order with
+its matching element count and winning property assignments. Each assignment
+is one supported property won on one element after inline declarations take
+precedence. Inheritance, built-in styling and visibility during rasterization
+are separate from these counts. A matched rule with zero winning assignments
+had no surviving declaration. A rule with zero matched elements never matched.
+In the sample, P matches three elements and wins zero assignments. The .unused
+selector has both counts zero. Unsupported selectors are omitted from the map.
 
 Limits and unsupported syntax
 
@@ -45,7 +93,9 @@ declarations.zero.part documents the shared arena. css.zero.part uses only@web
 and@v0..@v31. Its fork context isweb+1280; stack isweb+1146880,81920bytes.
 After fork, prime once by switch[web+1024|web+1280]. Then each identical switch
 processes the current descriptor. The caller owns valid disjoint memory and
-must not expose computed styles on nonzero error. Existing errors are preserved.
+must not expose computed styles on nonzero error. Computed style offset 56
+stores the local color winner: zero for inherited/default, 1..128 for a
+stylesheet rule, and 129 for the inline declaration. Existing errors are preserved.
 Error28 is rule capacity;70 is invalid descriptor/parent/source bounds.
 The caller must supply DOM fields as described by the common contract.
 
@@ -62,3 +112,10 @@ physical hardware were not tested. Compile-only smoke succeeds for raw/UEFI32/64
 with a caller-provided arena. No guest execution is claimed. Existing compiler
 app32/app64 modes reject fork/switch, so these worker forms cannot yet be shipped
 as standalone guest applications without further runtime/compiler integration.
+
+The 0.21 diagnostics passed 86 public CLI cases per target on native Linux
+x64 and Windows x64 under Wine. They include a raster color comparison,
+source positions through comments, competing classes in either order, inline
+and inherited colors, unused rules, malformed data and the 128-rule boundary.
+The original worker suite also checks the new provenance and rule counters.
+Catalogue items 3 (computed color) and 269 (stylesheet rule usage).

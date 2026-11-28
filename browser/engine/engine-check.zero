@@ -19,7 +19,8 @@
 # All strings NUL terminated, oversized supported fields produce error65.
 # Computed styles: web+540672+(N-1)*64. color0 RGB,background8 RGB,
 # font px16,display24(0none,1block,2inline),padding32,margin40,width48,
-# reserved56. CSS worker initializes every field, inherits text color/font.
+# local color provenance56: 0 inherited/default, 1..128 stylesheet, 129 inline.
+# The CSS rule records remain valid until the next cascade.
 # Parent caller context web+1024; DOM context1152,stack1048576..1130495;
 # CSS context1280,stack1146880..1228799;
 # JS context1408,stack1245184..1327103;
@@ -29,6 +30,10 @@
 # Root input web+1507328 with capacity65568. Workers see input pointer/length.
 # Raster web+2097152,800*600 native BGRX pixels. Renderer rectangle scratch
 #1802240..1835007, ancestor stack1851392..1855487. Header80 scroll,88height.
+# Button handlers: 256 decoded bytes per node at 844096 (through 975167).
+# Order in the descriptor: 176 event button, 184 hit-test enabled, 192 x,
+# 200 document y, 208 picked node, 216 global binding count, 224 pressed node,
+# 232 temporary nearest button, 240 saved warnings for transactional events.
 # Child starts, yields to caller, executes one complete request per resume,
 # returns by switch[worker context|caller context], then accepts next request.
 # Errors:65 malformed or unsupported required syntax,28 capacity,70 contract.
@@ -141,6 +146,7 @@
           ] ~ [
            ? @v4 >= 512 [ !store64[@web+16|28]. ] ~ [
             @web+4096+@v4*1024 -> @v5. @v4+1 -> @v4.
+            !store8[@web+844096+(@v4-1)*256|0].
             0 -> @v7. ?? @v7 < 1024 [ !store64[@v5+@v7|0]. @v7+8 -> @v7. ]
             !store64[@v5|@v3]. !store64[@v5+8|1].
             0 -> @v7. ?? @v7 <= @v18 [ !store8[@v5+16+@v7|:load8[@web+600000+@v7]]. @v7+1 -> @v7. ]
@@ -213,6 +219,14 @@
       # Mark the first attribute before checking '=', since a boolean form
       # is already the first occurrence with an empty value in this profile.
       0 -> @v23. 0 -> @v24. 0 -> @v10.
+      # Only native button elements own a click handler. Decode its HTML
+      # entities using the same bounded attribute decoder as id and style.
+      ? :load64[@v5+16] == 0x6e6f74747562 [
+       ? (@v18 == 7)*(:load64[@web+600032] == 0x6b63696c636e6f) [
+        @web+844096+(@v4-1)*256 -> @v23. 256 -> @v24. 16 -> @v10.
+       ]
+       ? (@v18 == 8)*(:load64[@web+600032] == 0x64656c6261736964) [ !store64[@v5+496|2]. ]
+      ]
       ? @v18 == 2 [ ? :load16[@web+600032] == 0x6469 [ @v5+32 -> @v23. 64 -> @v24. 1 -> @v10. ] ]
       ? @v18 == 5 [
        ? (:load32[@web+600032] == 0x73616c63)*(:load8[@web+600036] == 115)*(:load64[@v5+8] != 4) [ @v5+96 -> @v23. 128 -> @v24. 2 -> @v10. ]
@@ -441,7 +455,8 @@
           ? @v10 [ @v5+1 -> @v5. ]
          ]
          ? @v10 [ ? :bitand[:load64[@web+24]|2] == 0 [ !store64[@web+24|:load64[@web+24]+2]. ] ]
-         !store8[@v6+@v7|32]. @v7+1 -> @v7. 2 -> @v10.
+         # Preserve source offsets while hiding the complete comment.
+         ?? @v7 < @v5 [ !store8[@v6+@v7|32]. @v7+1 -> @v7. ] 2 -> @v10.
         ]
        ]
        ? @v10 == 0 [
@@ -524,6 +539,7 @@
             !store8[@v17+@v20|@v9]. @v20+1 -> @v20.
            ]
            !store8[@v17+@v20|0]. !store64[@v17+128|@v18]. !store64[@v17+136|@v19].
+           !store64[@v17+216|@v3-:load64[@web]+@v8+1].
            @v17+152 -> @v17. @v0+1 -> @v0.
           ]
          ] ~ [ ? :bitand[:load64[@web+24]|2] == 0 [ !store64[@web+24|:load64[@web+24]+2]. ] ]
@@ -649,6 +665,12 @@
            ? (@v21 == 3)*((@v24 == 0)+(@v24 > 96)) [ 0 -> @v25. ]
           ]
           ? @v25*@v21 [
+           ? @v21 == 1 [
+            # One-based color declaration offset. Inline offsets refer to the decoded style attribute.
+            ? @v26 [ !store8[@web+673000+@v1|@v8+1]. ] ~ [
+             !store64[@v17+72|@v3-:load64[@web]+@v8+1].
+            ]
+           ]
            !store64[@v17+(@v21-1)*8|@v24]. 1 -> @v18. 1 -> @v19.
            ?? @v19 < @v21 [ @v18*2 -> @v18. @v19+1 -> @v19. ]
            ? :bitand[:load64[@v17+56]|@v18] == 0 [ !store64[@v17+56|:load64[@v17+56]+@v18]. ]
@@ -663,11 +685,17 @@
     @v26+1 -> @v26.
    ]
    # Resolve each element after its parent. Saved inline values are applied last.
+   !store64[@web+739900|@v0].
    1 -> @v1.
    ?? (@v1 <= :load64[@web+32])*(:load64[@web+16] == 0) [
     @web+4096+(@v1-1)*1024 -> @v2. @web+540672+(@v1-1)*64 -> @v3.
     0 -> @v4. ?? @v4 < 64 [ !store64[@web+739600+@v4|:load64[@v3+@v4]]. !store64[@v3+@v4|0]. !store64[@web+739680+@v4|0]. @v4+8 -> @v4. ]
+    0 -> @v4. ?? @v4 < 56 [ !store64[@web+739744+@v4|0]. @v4+8 -> @v4. ]
     !store64[@v3|0x1f2937]. !store64[@v3+8|-1]. !store64[@v3+16|16]. !store64[@v3+24|2].
+    # Native button appearance precedes author declarations.
+    ? (:load64[@v2+8] == 1)*(:load32[@v2+16] == 0x74747562)*(:load16[@v2+20] == 0x6e6f)*(:load8[@v2+22] == 0) [
+     !store64[@v3+8|0xe2e8f0]. ? :bitand[:load64[@v2+496]|2] [ !store64[@v3+8|0xe5e7eb]. ]
+    ]
     :load64[@v2] -> @v4.
     ? @v4 >= @v1 [ !store64[@web+16|70]. ] ~ [
      ? @v4 [
@@ -721,11 +749,13 @@
        ]
       ]
       ? @v9 [
+       !store64[@v7+232|:load64[@v7+232]+1].
        0 -> @v10. 1 -> @v11.
        ?? @v10 < 7 [
         ? :bitand[:load64[@v7+208]|@v11] [
          ? :load64[@v7+136] >= :load64[@web+739680+@v10*8] [
           !store64[@v3+@v10*8|:load64[@v7+152+@v10*8]]. !store64[@web+739680+@v10*8|:load64[@v7+136]].
+          !store64[@web+739744+@v10*8|@v6+1].
          ]
         ] @v10+1 -> @v10. @v11*2 -> @v11.
        ]
@@ -734,9 +764,16 @@
      ]
      0 -> @v6. 1 -> @v7.
      ?? @v6 < 7 [
-      ? :bitand[:load64[@web+739656]|@v7] [ !store64[@v3+@v6*8|:load64[@web+739600+@v6*8]]. ]
+      ? :bitand[:load64[@web+739656]|@v7] [
+       !store64[@v3+@v6*8|:load64[@web+739600+@v6*8]]. !store64[@web+739744+@v6*8|129].
+      ]
+      :load64[@web+739744+@v6*8] -> @v8.
+      ? (@v8 > 0)*(@v8 <= 128) [
+       @web+640000+(@v8-1)*256+240 -> @v9. !store64[@v9|:load64[@v9]+1].
+      ]
       @v6+1 -> @v6. @v7*2 -> @v7.
      ]
+     !store64[@v3+56|:load64[@web+739744]].
     ]
     ? :load64[@v2] [
      ? :load64[@v2] < @v1 [
@@ -765,6 +802,23 @@
   ? :load64[@web+16] == 0 [
    @web+740000 -> @v0. 1 -> @v1. 0 -> @v23. 1 -> @v6.
    ? (:load64[@web+32] > 512)+(:load64[@web+8] > 65536)+(:load64[@web] == 0)+(:load64[@web]+:load64[@web+8] < :load64[@web]) [ !store64[@web+16|70]. ]
+   ? :load64[@web+176] [
+    # Re-enter the same interpreter for a button event. Existing document
+    # bindings remain visible; new declarations last only for this invocation.
+    :load64[@web+176] -> @v1. :load64[@web+216] -> @v23.
+    ? (@v1 > :load64[@web+32])+(@v23 > 64) [ !store64[@web+16|70]. ]
+    ? :load64[@web+16] == 0 [
+     @web+4096+(@v1-1)*1024 -> @v2. @web+844096+(@v1-1)*256 -> @v3.
+     ? (:load64[@v2+8] != 1)+(:load64[@v2+16] != 0x6e6f74747562)+(:bitand[:load64[@v2+496]|2] != 0) [
+      0 -> @v6.
+     ] ~ [
+      0 -> @v4. ?? (@v4 < 256)*(:load8[@v3+@v4] != 0) [ @v4+1 -> @v4. ]
+      ? @v4 > 255 [ !store64[@web+16|70]. ]
+      0 -> @v5. 10 -> @v8. 1000 -> @v6.
+     ]
+     :load64[@web+32]+1 -> @v1.
+    ]
+   ] ~ [ !store64[@web+216|0]. ]
    ?? (@v6 != 0)*(:load64[@web+16] == 0) [
     @v6 -> @v7.
     ? @v7 == 1 [
@@ -1062,6 +1116,7 @@
      @v8 -> @v6.
     ]
    ]
+   ? (:load64[@web+176] == 0)*(:load64[@web+16] == 0) [ !store64[@web+216|@v23]. ]
    ? :load64[@web+16] [
     ? :bitand[:load64[@web+24]|4] == 0 [ !store64[@web+24|:load64[@web+24]+4]. ]
    ]
@@ -1080,6 +1135,7 @@
   ]
   ? :load64[@web+16] == 0 [
    @web+2097152 -> @v26. :load64[@web+80] -> @v28.
+   !store64[@web+208|0].
    "00000004444404:::0000:O::O:04?D>5N4IJ248;C<BD8EB=44800002488842842224804E>E40044O4400000448000O0000000004122488@>ACEIA>4<4444>>A1248ON11611N26:BO22O@@N11N68@NAA>O124888>AA>AA>>AA?12<04004000400448124842100O0O00@84248@>A12404>AGEG@>>AAOAAANAANAAN?@@@@@?NAAAAANO@@N@@OO@@N@@@?@@GAA?AAAOAAA>44444>72222B<ABDHDBA@@@@@@OAKEEAAAAIIECCA>AAAAA>NAAN@@@>AAAEB=NAANDBA?@@>11NO444444AAAAAA>AAAAA:4AAAEEKAAA:4:AAAA:4444O1248@O>88888>@884221>22222>4:A0000000000O842000000>1?A?@@NAAAN00?@@@?11?AAA?00>AO@?698N8880?AA?1>@@NAAAA40<444>20622B<@@BDHDB<44444>00JEEEE00NAAAA00>AAA>0NAAN@@0?AA?1100FI@@@00?@>1N88N889600AAAA?00AAA:400AAEE:00A:4:A0AAA?1>00O248O34484434444444H44244H009F000" -> @v29.
    0 -> @v0. ?? @v0 < 1920000 [ !store64[@v26+@v0|0x00ffffff00ffffff]. @v0+8 -> @v0. ]
    0 -> @v0. ?? @v0 < 32768 [ !store64[@web+1802240+@v0|0]. @v0+8 -> @v0. ]
@@ -1090,6 +1146,17 @@
      1 -> @v0.
      ?? @v0 <= :load64[@web+32] [
       @web+540672+(@v0-1)*64 -> @v2. @web+1802240+(@v0-1)*64 -> @v14.
+      # A block button includes its CSS padding. Inline buttons use only
+      # the text cells actually laid out below, with their wrap and spacing.
+      ? :load64[@web+184]*(:load64[@v14+24] != 0) [
+       @web+4096+(@v0-1)*1024 -> @v12.
+       ? :load64[@v12+16] == 0x6e6f74747562 [
+        :load64[@web+192] -> @v10. :load64[@web+200] -> @v11.
+        ? (@v10 >= :load64[@v14])*(@v10 < :load64[@v14]+:load64[@v14+16])*(@v11 >= :load64[@v14+8])*(@v11 < :load64[@v14+8]+:load64[@v14+24]) [
+         !store64[@web+208|@v0].
+        ]
+       ]
+      ]
       ? (:load64[@v2+8] != -1)*(:load64[@v14+24] != 0) [
        :load64[@v14+8] -> @v4. :load64[@v14+24]+@v4 -> @v13.
        ? @v4 < @v28 [ @v28 -> @v4. ]
@@ -1160,6 +1227,14 @@
        ]
        ? (:load64[@v1+8] == 2)+:bitand[:load64[@v1+496]|1] [
         :load64[@v1+480] -> @v19. :load64[@v1+488] -> @v18. 0 -> @v20.
+        ? :load64[@web+184] [
+         # A click on text nested in a span belongs to its nearest button.
+         !store64[@web+232|0]. @v0 -> @v10.
+         ?? @v10 [
+          @web+4096+(@v10-1)*1024 -> @v11.
+          ? :load64[@v11+16] == 0x6e6f74747562 [ !store64[@web+232|@v10]. 0 -> @v10. ] ~ [ :load64[@v11] -> @v10. ]
+         ]
+        ]
         # Inline backgrounds cover the character cells of descendant text.
         -1 -> @v27. :load64[@v1] -> @v10.
         ? (:load64[@v1+8] == 1)*(:load64[@v2+24] == 2) [ :load64[@v2+8] -> @v27. ]
@@ -1194,6 +1269,12 @@
            ? @v3+@v16 > @v6 [ @v5 -> @v3. @v4+@v7 -> @v4. 18 -> @v7. !store64[@web+128|@v3]. ]
            ? @v15 > @v7 [ @v15 -> @v7. ]
            ? @v30 == 1 [
+            ? :load64[@web+184] [
+             :load64[@web+192] -> @v10. :load64[@web+200] -> @v11.
+             ? (@v10 >= :load64[@web+128])*(@v10 < @v3+@v16)*(@v11 >= @v4)*(@v11 < @v4+@v15) [
+              !store64[@web+208|:load64[@web+232]].
+             ]
+            ]
             ? @v27 != -1 [
              0 -> @v11.
              ?? @v11 < @v15 [
@@ -1236,7 +1317,7 @@
 !switch[@web+1024|@web+1152]. !switch[@web+1024|@web+1280].
 !switch[@web+1024|@web+1408]. !switch[@web+1024|@web+1664].
 1 -> @v31.
-?? @v31 <= 35 [
+?? @v31 <= 42 [
  !store64[@web+16|0]. !store64[@web+24|0]. !store64[@web+32|0]. !store64[@web+80|0].
  !store64[@web+40|800]. !store64[@web+48|600].
  0 -> @v30. 0 -> @v29. 0 -> @v28. 0 -> @v27.
@@ -1276,6 +1357,14 @@
  ? @v31 == 33 [ "A<br>B" -> @v0. ]
  ? @v31 == 34 [ "<span style='background-color:red'>AAA</span>" -> @v0. ]
  ? @v31 == 35 [ "<span id=x style='background-color:red'>AAA</span><script>document.getElementById('x').textContent='AAA';</script>" -> @v0. ]
+ # Button attributes and dispatch share the production DOM/script workers.
+ ? @v31 == 36 [ "<p id=x>old</p><button onclick=\"document.getElementById(&quot;x&quot;).textContent=2+3\">go</button>" -> @v0. ]
+ ? @v31 == 37 [ "<p id=x>old</p><button onclick onclick=\"document.getElementById('x').textContent=7\">off</button>" -> @v0. ]
+ ? @v31 == 38 [ "<p id=x>old</p><button disabled=false onclick=\"document.getElementById('x').textContent=7\">off</button>" -> @v0. ]
+ ? @v31 == 39 [ "<p id=x>old</p><span onclick=\"document.getElementById('x').textContent=7\">ignore</span>" -> @v0. ]
+ ? @v31 == 40 [ "<p id=x>old</p><button onclick=\"n=n+1;document.getElementById('x').textContent=n\">increment</button><script>let n=7;</script>" -> @v0. ]
+ ? @v31 == 41 [ "<p id=x>old</p><button>fresh document</button>" -> @v0. ]
+ ? @v31 == 42 [ "<button onclick=\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\">long</button>" -> @v0. 65 -> @v30. ]
  0 -> @v1. ?? :load8[@v0+@v1] [ !store8[@web+1507328+@v1|:load8[@v0+@v1]]. @v1+1 -> @v1. ]
  ? @v31 == 7 [ !store8[@web+1507328+@v1|192]. @v1+1 -> @v1. ]
  ? @v31 == 31 [ 65536 -> @v1. 0 -> @v2. ?? @v2 < @v1 [ !store8[@web+1507328+@v2|32]. @v2+1 -> @v2. ] ]
@@ -1285,6 +1374,18 @@
  !switch[@web+1024|@web+1152]. !switch[@web+1024|@web+1408]. !switch[@web+1024|@web+1280].
  !store64[@web+2097144|0xa55aa55aa55aa55a]. !store64[@web+4017152|0xa55aa55aa55aa55a].
  !switch[@web+1024|@web+1664].
+ ? (@v31 >= 36)*(@v31 <= 41) [
+  # No handler runs on initial layout. Target the third node; the first
+  # node's replacement text and flag are the actual observable DOM state.
+  ? :bitand[:load64[@web+4096+496]|1] [ !exit[@v31]. ]
+  !store64[@web+176|3]. !switch[@web+1024|@web+1408].
+  ? @v31 == 40 [ !switch[@web+1024|@web+1408]. ]
+  !store64[@web+176|0].
+  ? (@v31 == 36)+(@v31 == 40) [
+   53 -> @v0. ? @v31 == 40 [ 57 -> @v0. ]
+   ? (:load64[@web+4096+488] != 1)+(:load8[@web+4096+512] != @v0)+(:bitand[:load64[@web+4096+496]|1] == 0) [ !exit[@v31]. ]
+  ] ~ [ ? :bitand[:load64[@web+4096+496]|1] [ !exit[@v31]. ] ]
+ ]
  ? :load64[@web+16] != @v30 [ !put[69]. !put[48+:shr[@v31|4]]. !put[48+:bitand[@v31|15]]. !put[10]. !exit[1]. ]
  ? :bitand[:load64[@web+24]|@v28] != @v28 [ !put[70]. !exit[@v31]. ]
  ? (:load64[@web-8] != 0xa55aa55aa55aa55a)+(:load64[@web+4194304] != 0xa55aa55aa55aa55a)+(:load64[@web+2097144] != 0xa55aa55aa55aa55a)+(:load64[@web+4017152] != 0xa55aa55aa55aa55a) [ !put[71]. !exit[@v31]. ]
@@ -1328,5 +1429,5 @@
  ? (@v31 == 34)+(@v31 == 35) [ ? :load32[@web+2097152+(16*800+16)*4] != 0xff0000 [ !put[73]. !exit[@v31]. ] ]
  @v31+1 -> @v31.
 ]
-"35 original Zero Web integration checks passed.\n" -> @v0. 0 -> @v1.
+"42 original Zero Web integration checks passed.\n" -> @v0. 0 -> @v1.
 ?? :load8[@v0+@v1] [ !put[:load8[@v0+@v1]]. @v1+1 -> @v1. ] !exit[0].

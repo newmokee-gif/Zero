@@ -1,0 +1,361 @@
+# Each table record holds id, x, y, width, height, RGB digest and label.
+# Record zero describes the whole canvas. External coordinates start at one.
+0 => @mem. 0 => @input. 0 => @output. 0 => @canvas. 0 => @map. 0 => @entries.
+0 => @full. 0 => @args. 0 => @stage. 0 => @mode. 0 => @error. 0 => @message.
+0 => @status. 0 => @source. 0 => @dest. 0 => @literal. 0 => @size. 0 => @bytes.
+0 => @width. 0 => @height. 0 => @pixels. 0 => @payload. 0 => @wanted. 0 => @count.
+0 => @position. 0 => @run. 0 => @red. 0 => @green. 0 => @blue. 0 => @raster.
+0 => @hash. 0 => @i. 0 => @j. 0 => @k. 0 => @n. 0 => @phase. 0 => @idx.
+0 => @total. 0 => @stride. 0 => @atlasw. 0 => @atlash. 0 => @shelf. 0 => @x.
+0 => @y. 0 => @row. 0 => @pos. 0 => @field. 0 => @value. 0 => @digit.
+0 => @base. 0 => @power. 0 => @ptr. 0 => @length. 0 => @limit. 0 => @created.
+0 => @owned. 0 => @done. 0 => @c. 0 => @fd. 0 => @same. 0 => @digits.
+"Usage: zero-picture-atlas pack MAX_WIDTH NEW_FOLDER ICON.zpix...\n       zero-picture-atlas unpack ATLAS.zpix RECTANGLES.ztext NEW_FOLDER\n" -> @message.
+? :argcount[] >= 4 [
+ :argument[1] -> @ptr. 1 -> @i. ?? @i <= 2 [
+  "pack" -> @literal. ? @i == 2 [ "unpack" -> @literal. ]
+  0 -> @j. ?? (:load8[@literal+@j] != 0)*(:load8[@literal+@j] == :load8[@ptr+@j]) [ @j+1 -> @j. ]
+  ? (:load8[@literal+@j] == 0)*(:load8[@ptr+@j] == 0) [ @i -> @stage. ] @i+1 -> @i.
+ ]
+]
+? (@stage == 0)+((@stage == 2)*(:argcount[] != 4))+(:argcount[] > 63) [ 64 -> @error. ]
+? (@stage == 1)*(@error == 0) [
+ :argument[2] -> @ptr. 0 -> @i.
+ ?? (:load8[@ptr+@i] != 0)*(@error == 0) [
+  :load8[@ptr+@i] -> @c. ? (@c < 48)+(@c > 57)+(@i >= 4) [ 64 -> @error. ] ~ [ @stride*10+@c-48 -> @stride. ] @i+1 -> @i.
+ ]
+ ? (@stride == 0)+(@stride > 3840) [ 64 -> @error. ]
+ :argument[3] -> @dest. :argcount[]-3 -> @total.
+]
+? @stage == 2 [ :argument[4] -> @dest. ]
+? @error [ 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[@error]. ]
+:hostalloc[83800000] -> @mem. ? @mem == 0 [ !exit[71]. ]
+@mem -> @input. @mem+33554432 -> @output. @mem+58440000 -> @canvas.
+@mem+83330000 -> @map. @mem+83600000 -> @entries. @mem+83615000 -> @full.
+@mem+83620000 -> @args. "0123456789abcdef" -> @digits.
+# args 0 op, 8 path, 16 buffer, 24 max/exact bytes; 32 status, 40 actual bytes.
+# Read/write transfers handle short I/O. New outputs are reopened and compared.
+:fork[@args+256|@mem+83689472|81920] -> @status.
+? @status == 1 [
+ ?? 1 [
+  :load64[@args] -> @mode. :load64[@args+8] -> @source. :load64[@args+16] -> @ptr.
+  :load64[@args+24] -> @limit. 0 -> @error. 0 -> @owned. @limit -> @size.
+  :fileopen[@source|@mode-1] -> @fd.
+  ? @fd == -1 [ 66 -> @error. ? @mode == 2 [ 73 -> @error. ] ] ~ [
+   ? @mode == 1 [
+    :filesize[@fd] -> @size. ? @size > @limit [ 65 -> @error. ]
+   ] ~ [ 1 -> @owned. ]
+   0 -> @count. ?? (@count < @size)*(@error == 0) [
+    @size-@count -> @length. ? @length > 65536 [ 65536 -> @length. ]
+    ? @mode == 1 [ :fileread[@fd|@ptr+@count|@length] -> @n. ] ~ [ :filewrite[@fd|@ptr+@count|@length] -> @n. ]
+    ? (@n == 0)+(@n > @length) [ 74 -> @error. ] ~ [ @count+@n -> @count. ]
+   ]
+   ? @error == 0 [
+    ? @mode == 1 [ ? (:fileread[@fd|@args+1024|1] != 0)+(:filesize[@fd] != @size) [ 74 -> @error. ] ] ~ [
+     ? :filesync[@fd] != 0 [ 74 -> @error. ]
+    ]
+   ]
+   ? :fileclose[@fd] != 0 [ 74 -> @error. ]
+  ]
+  ? (@mode == 2)*(@error == 0) [
+   :fileopen[@source|0] -> @fd. ? @fd == -1 [ 74 -> @error. ] ~ [
+    ? :filesize[@fd] != @size [ 74 -> @error. ] 0 -> @count.
+    ?? (@count < @size)*(@error == 0) [
+     @size-@count -> @length. ? @length > 65536 [ 65536 -> @length. ]
+     :fileread[@fd|@args+1024|@length] -> @n.
+     ? (@n == 0)+(@n > @length) [ 74 -> @error. ] ~ [
+      0 -> @i. ?? (@i < @n)*(@error == 0) [ ? :load8[@args+1024+@i] != :load8[@ptr+@count+@i] [ 74 -> @error. ] @i+1 -> @i. ]
+      @count+@n -> @count.
+     ]
+    ]
+    ? @error == 0 [ ? :fileread[@fd|@args+1024|1] != 0 [ 74 -> @error. ] ]
+    ? :fileclose[@fd] != 0 [ 74 -> @error. ]
+   ]
+  ]
+  ? @error*@owned [ ? :filedelete[@source] != 0 [ 75 -> @error. ] ]
+  !store64[@args+32|@error]. !store64[@args+40|@size].
+  !switch[@args+256|@args+128].
+ ]
+]
+0 -> @i. ?? (:load8[@dest+@i] != 0)*(@i < 4000) [ !store8[@full+@i|:load8[@dest+@i]]. @i+1 -> @i. ]
+? (@i == 0)+(@i >= 4000) [ 64 -> @error. "Invalid output directory path.\n" -> @message. ] ~ [
+ ? (:load8[@dest+@i-1] != 47)*((:host[] != 2)+(:load8[@dest+@i-1] != 92)) [ !store8[@full+@i|47]. @i+1 -> @i. ]
+ !store64[@args+64|@i].
+]
+1 -> @idx. @total -> @limit. ? @stage == 2 [ 1 -> @limit. ]
+?? (@idx <= @limit)*(@error == 0) [
+ ? @stage == 1 [ :argument[@idx+3] -> @source. ] ~ [ :argument[2] -> @source. ]
+ !store64[@args|1]. !store64[@args+8|@source]. !store64[@args+16|@input]. !store64[@args+24|33554432].
+ !switch[@args+128|@args+256]. :load64[@args+32] -> @error. :load64[@args+40] -> @size.
+ "Cannot read bounded Zpix input.\n" -> @message. 0 -> @mode.
+# Memory-only ZPIX0001 decoder, shared by the native picture command.
+# Caller supplies @mode != 1, @error = 0, @input and @size <= 33554432,
+# and @output with at least 24883264 writable bytes. No host/file API is used.
+# Input and output memory ranges must be disjoint; the caller owns both ranges.
+# Success: @error = 0; @width/@height/@pixels are valid, RGB at @output+64.
+# Failure: @error = 65; no decoded bytes may be consumed.
+# Verify every field and every record before any destination is opened.
+? (@mode != 1)*(@error == 0) [
+ "Invalid ZPIX0001 header, dimensions, reserved fields or exact length.\n" -> @message.
+ ? (@size < 68)+(@size > 33554432) [ 65 -> @error. ]
+ ? @error == 0 [
+  "ZPIX0001" -> @literal. 0 -> @i. ?? @i < 8 [ ? :load8[@input+@i] != :load8[@literal+@i] [ 65 -> @error. ] @i+1 -> @i. ]
+  :load32[@input+8] -> @width. :load32[@input+12] -> @height.
+  ? (@width == 0)+(@height == 0)+(@width > 3840)+(@height > 2160) [ 65 -> @error. ]
+  ? (:load32[@input+16] != 3)+(:load32[@input+20] != 1)+(:load32[@input+44] != 0)+(:load64[@input+56] != 0) [ 65 -> @error. ]
+  # Explicit upper words keep bounded header semantics on 32-bit Zero targets.
+  ? (:load32[@input+28] != 0)+(:load32[@input+36] != 0)+(:load32[@input+52] != 0)+(:load32[@input+60] != 0) [ 65 -> @error. ]
+  @width*@height -> @pixels. :load64[@input+32] -> @payload. :load32[@input+40] -> @wanted.
+  ? (:load64[@input+24] != @pixels)+(:load64[@input+48] != @size)+(@payload != @size-64)+(:bitand[@payload|3] != 0) [ 65 -> @error. ]
+ ]
+ ? @error == 0 [
+  "Invalid ZPIX0001 run length, decoded length or RGB checksum.\n" -> @message.
+  64 -> @position. 0 -> @count. 2166136261 -> @hash.
+  ?? (@position < @size)*(@error == 0) [
+   :load8[@input+@position] -> @run.
+   ? (@run == 0)+(@run > @pixels-@count) [ 65 -> @error. ]
+   ? @error == 0 [
+    :load8[@input+@position+1] -> @red. :load8[@input+@position+2] -> @green. :load8[@input+@position+3] -> @blue.
+    0 -> @i.
+    ?? @i < @run [
+     @output+64+(@count+@i)*3 -> @raster.
+     !store8[@raster|@red]. !store8[@raster+1|@green]. !store8[@raster+2|@blue].
+     :bitand[:bitxor[@hash|@red]*16777619|4294967295] -> @hash.
+     :bitand[:bitxor[@hash|@green]*16777619|4294967295] -> @hash.
+     :bitand[:bitxor[@hash|@blue]*16777619|4294967295] -> @hash.
+     @i+1 -> @i.
+    ]
+    @count+@run -> @count. @position+4 -> @position.
+   ]
+  ]
+  ? (@count != @pixels)+(@hash != @wanted) [ 65 -> @error. ]
+ ]
+]
+ ? @error == 0 [
+  ? @stage == 1 [
+   ? @width > @stride [ 65 -> @error. "An icon is wider than MAX_WIDTH.\n" -> @message. ] ~ [
+    ? @x+@width > @stride [ 0 -> @x. @y+@shelf -> @y. 0 -> @shelf. ]
+    ? @y+@height > 2160 [ 65 -> @error. "The shelves exceed 2160 rows.\n" -> @message. ]
+   ]
+   @entries+@idx*64 -> @row. !store64[@row|@idx]. !store64[@row+8|@x+1]. !store64[@row+16|@y+1].
+   !store64[@row+24|@width]. !store64[@row+32|@height]. !store64[@row+40|@wanted].
+   @source -> @ptr. 0 -> @i. ?? :load8[@source+@i] [
+    :load8[@source+@i] -> @c. ? (@c == 47)+((:host[] == 2)*(@c == 92)) [ @source+@i+1 -> @ptr. ] @i+1 -> @i.
+   ]
+   @source+@i-@ptr -> @length. ? (@length == 0)+(@length > 1020) [ 65 -> @error. "Invalid source basename length.\n" -> @message. ]
+   !store64[@row+48|@ptr]. !store64[@row+56|@length].
+  ] ~ [ @width -> @stride. 0 -> @x. 0 -> @y. ]
+  ? @error == 0 [
+   0 -> @j. ?? @j < @height [
+    @canvas+((@y+@j)*@stride+@x)*3 -> @ptr. @output+64+@j*@width*3 -> @raster.
+    0 -> @i. ?? @i < @width*3 [ !store8[@ptr+@i|:load8[@raster+@i]]. @i+1 -> @i. ]
+    @j+1 -> @j.
+   ]
+   @x+@width -> @x. ? @x > @atlasw [ @x -> @atlasw. ]
+   ? @height > @shelf [ @height -> @shelf. ] @y+@shelf -> @atlash.
+  ]
+ ]
+ @idx+1 -> @idx.
+]
+# Header record always contains the actual decoded canvas width, height and digest.
+? @error == 0 [
+ !store64[@entries+24|@atlasw]. !store64[@entries+32|@atlash].
+ ? @stage == 1 [
+  2166136261 -> @hash. 0 -> @j. ?? @j < @atlash [
+   @canvas+@j*@stride*3 -> @ptr. 0 -> @i. ?? @i < @atlasw*3 [
+    :bitand[:bitxor[@hash|:load8[@ptr+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i.
+   ] @j+1 -> @j.
+  ]
+  @hash -> @wanted.
+ ] ~ [
+  !store64[@args|1]. !store64[@args+8|:argument[3]]. !store64[@args+16|@map]. !store64[@args+24|262144].
+  !switch[@args+128|@args+256]. :load64[@args+32] -> @error. :load64[@args+40] -> @size.
+  "Cannot read bounded atlas coordinate map.\n" -> @message.
+ ]
+ !store64[@entries+40|@wanted].
+]
+# A fixed ASCII grammar within the original ZTEXT001 envelope. Validate its
+# length and checksum before parsing a single coordinate or creating anything.
+? (@stage == 2)*(@error == 0) [
+ "Invalid atlas Ztext header, length or checksum.\n" -> @message.
+ ? @size < 32 [ 65 -> @error. ] 0 -> @i. "ZTEXT001" -> @literal.
+ ?? (@i < 8)*(@error == 0) [ ? :load8[@map+@i] != :load8[@literal+@i] [ 65 -> @error. ] @i+1 -> @i. ]
+ 0 -> @field. ?? (@field < 2)*(@error == 0) [
+  0 -> @value. 0 -> @i. ?? @i < 8 [
+   :load8[@map+8+@field*8+@i] -> @c. 0 -> @digit.
+   ?? (@digit < 16)*(:load8[@digits+@digit] != @c) [ @digit+1 -> @digit. ]
+   ? @digit == 16 [ 65 -> @error. ] @value*16+@digit -> @value. @i+1 -> @i.
+  ]
+  ? @field == 0 [ ? @value != @size-32 [ 65 -> @error. ] ] ~ [
+   2166136261 -> @hash. 32 -> @i. ?? @i < @size [ :bitand[:bitxor[@hash|:load8[@map+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i. ]
+   ? @hash != @value [ 65 -> @error. ]
+  ] @field+1 -> @field.
+ ]
+ 24 -> @i. ?? @i < 31 [ ? :load8[@map+@i] != 48 [ 65 -> @error. ] @i+1 -> @i. ]
+ ? :load8[@map+31] != 10 [ 65 -> @error. ]
+]
+32 -> @pos. 0 -> @idx.
+?? (@error == 0)*(((@stage == 1)*(@idx <= @total))+((@stage == 2)*((@idx == 0)+(@pos < @size)))) [
+ "Invalid atlas record, bounds or source label.\n" -> @message.
+ ? @idx > 60 [ 65 -> @error. ] ~ [
+  @entries+@idx*64 -> @row. "icon " -> @literal. 0 -> @field.
+  ? @idx == 0 [ "ZERO ATLAS 1\natlas " -> @literal. 3 -> @field. ]
+  0 -> @i. ?? (:load8[@literal+@i] != 0)*(@error == 0) [
+   :load8[@literal+@i] -> @c.
+   ? @stage == 1 [ !store8[@map+@pos|@c]. ] ~ [ ? (@pos >= @size)+(:load8[@map+@pos] != @c) [ 65 -> @error. ] ]
+   @pos+1 -> @pos. @i+1 -> @i.
+  ]
+  ?? (@field <= 5)*(@error == 0) [
+   4 -> @length. 10 -> @base. 1000 -> @power.
+   ? @field == 5 [ 8 -> @length. 16 -> @base. 268435456 -> @power. ]
+   0 -> @value. ? @stage == 1 [ :load64[@row+@field*8] -> @value. ]
+   0 -> @i. ?? (@i < @length)*(@error == 0) [
+    0 -> @digit.
+    ? @stage == 1 [
+     ?? @value >= @power [ @value-@power -> @value. @digit+1 -> @digit. ]
+     !store8[@map+@pos|:load8[@digits+@digit]].
+     ? @base == 16 [ :shr[@power|4] -> @power. ] ~ [
+      ? @i == 0 [ 100 -> @power. ] ? @i == 1 [ 10 -> @power. ] ? @i == 2 [ 1 -> @power. ]
+     ]
+    ] ~ [
+     :load8[@map+@pos] -> @c.
+     ?? (@digit < @base)*(:load8[@digits+@digit] != @c) [ @digit+1 -> @digit. ]
+     ? (@pos >= @size)+(@digit >= @base) [ 65 -> @error. ] @value*@base+@digit -> @value.
+    ]
+    @pos+1 -> @pos. @i+1 -> @i.
+   ]
+   ? @stage == 2 [
+    ? @idx == 0 [ ? :load64[@row+@field*8] != @value [ 65 -> @error. ] ] ~ [ !store64[@row+@field*8|@value]. ]
+   ]
+   32 -> @c. ? (@idx == 0)*(@field == 5) [ 10 -> @c. ]
+   ? @stage == 1 [ !store8[@map+@pos|@c]. ] ~ [ ? (@pos >= @size)+(:load8[@map+@pos] != @c) [ 65 -> @error. ] ]
+   @pos+1 -> @pos. @field+1 -> @field.
+  ]
+  ? (@idx > 0)*(@error == 0) [
+   0 -> @i. ? @stage == 1 [ :load64[@row+48] -> @ptr. :load64[@row+56] -> @length. ] ~ [ @map+@pos -> @ptr. 1021 -> @length. ]
+   0 -> @count. 1 -> @same.
+   ?? (@i < @length)*@same*(@error == 0) [
+    :load8[@ptr+@i] -> @c.
+    ((@c >= 48)*(@c <= 57))+((@c >= 65)*(@c <= 90))+((@c >= 97)*(@c <= 122))+(@c == 45)+(@c == 46)+(@c == 95) -> @n.
+    ? @stage == 1 [
+     ? @n [ !store8[@map+@pos|@c]. @pos+1 -> @pos. ] ~ [
+      !store8[@map+@pos|37]. !store8[@map+@pos+1|:load8[@digits+:shr[@c|4]]].
+      !store8[@map+@pos+2|:load8[@digits+:bitand[@c|15]]]. @pos+3 -> @pos.
+     ] @i+1 -> @i.
+    ] ~ [
+     ? @pos >= @size [ 65 -> @error. ] ~ [
+      ? @c == 10 [ 0 -> @same. ] ~ [
+       ? @n [ @pos+1 -> @pos. ] ~ [
+        ? (@c != 37)+(@pos+2 >= @size) [ 65 -> @error. ] ~ [
+         0 -> @j. 0 -> @value. ?? @j < 2 [
+          :load8[@map+@pos+@j+1] -> @c. 0 -> @digit.
+          ?? (@digit < 16)*(:load8[@digits+@digit] != @c) [ @digit+1 -> @digit. ]
+          ? @digit == 16 [ 65 -> @error. ] @value*16+@digit -> @value. @j+1 -> @j.
+         ]
+         ? (@value == 0)+(@value == 47) [ 65 -> @error. ] @pos+3 -> @pos.
+        ]
+       ]
+       @count+1 -> @count. ? @count > 1020 [ 65 -> @error. ]
+       @map+@pos -> @ptr.
+      ]
+     ]
+    ]
+   ]
+   ? @stage == 1 [ !store8[@map+@pos|10]. ] ~ [ ? (@count == 0)+(@pos >= @size)+(:load8[@map+@pos] != 10) [ 65 -> @error. ] ]
+   @pos+1 -> @pos.
+  ]
+ ] @idx+1 -> @idx.
+]
+? (@stage == 2)*(@error == 0) [
+ @idx-1 -> @total. ? (@total == 0)+(@pos != @size) [ 65 -> @error. "Atlas map has no complete icon records.\n" -> @message. ]
+]
+? (@stage == 1)*(@error == 0) [
+ "ZTEXT001" -> @literal. 0 -> @i. ?? @i < 8 [ !store8[@map+@i|:load8[@literal+@i]]. @i+1 -> @i. ]
+ 2166136261 -> @hash. 32 -> @i. ?? @i < @pos [ :bitand[:bitxor[@hash|:load8[@map+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i. ]
+ 0 -> @field. ?? @field < 2 [
+  @pos-32 -> @value. ? @field [ @hash -> @value. ] 8 -> @i.
+  ?? @i [ @i-1 -> @i. !store8[@map+8+@field*8+@i|:load8[@digits+:bitand[@value|15]]]. :shr[@value|4] -> @value. ] @field+1 -> @field.
+ ]
+ 24 -> @i. ?? @i < 31 [ !store8[@map+@i|48]. @i+1 -> @i. ] !store8[@map+31|10]. !store64[@args+72|@pos].
+]
+# Check all rectangles and crop checksums before creating an extraction directory.
+1 -> @idx. ?? (@idx <= @total)*(@error == 0) [
+ @entries+@idx*64 -> @row. :load64[@row+8] -> @x. :load64[@row+16] -> @y.
+ :load64[@row+24] -> @width. :load64[@row+32] -> @height.
+ ? (:load64[@row] != @idx)+(@x == 0)+(@y == 0)+(@width == 0)+(@height == 0)+(@x+@width-1 > @atlasw)+(@y+@height-1 > @atlash) [
+  65 -> @error. "Invalid one-based rectangle or coordinate outside the atlas.\n" -> @message.
+ ]
+ 1 -> @k. ?? (@k < @idx)*(@error == 0) [
+  @entries+@k*64 -> @ptr.
+  ? (@x < :load64[@ptr+8]+:load64[@ptr+24])*(:load64[@ptr+8] < @x+@width)*(@y < :load64[@ptr+16]+:load64[@ptr+32])*(:load64[@ptr+16] < @y+@height) [
+   65 -> @error. "Atlas rectangles overlap.\n" -> @message.
+  ] @k+1 -> @k.
+ ]
+ ? (@stage == 2)*(@error == 0) [
+  2166136261 -> @hash. 0 -> @j. ?? @j < @height [
+   @canvas+((@y-1+@j)*@stride+@x-1)*3 -> @ptr. 0 -> @i.
+   ?? @i < @width*3 [ :bitand[:bitxor[@hash|:load8[@ptr+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i. ]
+   @j+1 -> @j.
+  ]
+  ? @hash != :load64[@row+40] [ 65 -> @error. "Extracted rectangle does not match its RGB digest.\n" -> @message. ]
+ ]
+ @idx+1 -> @idx.
+]
+? @error == 0 [
+ ? :makedir[@dest] != 0 [ 73 -> @error. "Cannot create the new output folder.\n" -> @message. ] ~ [ 1 -> @created. ]
+]
+@total -> @limit. ? @stage == 1 [ 2 -> @limit. ]
+1 -> @idx. ?? (@idx <= @limit)*(@error == 0) [
+ @entries+7000+@idx*32 -> @ptr.
+ ? @stage == 1 [
+  "atlas.zpix" -> @literal. ? @idx == 2 [ "rectangles.ztext" -> @literal. ]
+  0 -> @i. ?? :load8[@literal+@i] [ !store8[@ptr+@i|:load8[@literal+@i]]. @i+1 -> @i. ] !store8[@ptr+@i|0].
+ ] ~ [
+  "icon-0000.zpix" -> @literal. 0 -> @i.
+  ?? @i < 14 [ !store8[@ptr+@i|:load8[@literal+@i]]. @i+1 -> @i. ]
+  48 -> @c. @idx -> @value. ?? @value >= 10 [ @value-10 -> @value. @c+1 -> @c. ]
+  !store8[@ptr+7|@c]. !store8[@ptr+8|48+@value]. !store8[@ptr+14|0].
+ ]
+ :load64[@args+64] -> @pos. 0 -> @i.
+ ?? :load8[@ptr+@i] [ !store8[@full+@pos+@i|:load8[@ptr+@i]]. @i+1 -> @i. ] !store8[@full+@pos+@i|0].
+ ? (@stage == 1)*(@idx == 2) [ @map -> @source. :load64[@args+72] -> @bytes. ] ~ [
+  @entries+@idx*64 -> @row. ? @stage == 1 [ @entries -> @row. 1 -> @x. 1 -> @y. ] ~ [
+   :load64[@row+8] -> @x. :load64[@row+16] -> @y.
+  ]
+  :load64[@row+24] -> @width. :load64[@row+32] -> @height. @width*@height -> @pixels.
+  @output+64 -> @raster. 0 -> @j. ?? @j < @height [
+   @canvas+((@y-1+@j)*@stride+@x-1)*3 -> @ptr. 0 -> @i.
+   ?? @i < @width*3 [ !store8[@raster+@j*@width*3+@i|:load8[@ptr+@i]]. @i+1 -> @i. ] @j+1 -> @j.
+  ]
+  @input -> @source. 0 -> @i. 64 -> @bytes.
+  ?? @i < @pixels [
+   @raster+@i*3 -> @ptr. :load8[@ptr] -> @red. :load8[@ptr+1] -> @green. :load8[@ptr+2] -> @blue.
+   1 -> @run. 1 -> @same. ?? (@run < 255)*(@i+@run < @pixels)*@same [
+    @raster+(@i+@run)*3 -> @ptr.
+    ? (:load8[@ptr] == @red)*(:load8[@ptr+1] == @green)*(:load8[@ptr+2] == @blue) [ @run+1 -> @run. ] ~ [ 0 -> @same. ]
+   ]
+   !store8[@source+@bytes|@run]. !store8[@source+@bytes+1|@red]. !store8[@source+@bytes+2|@green]. !store8[@source+@bytes+3|@blue].
+   @bytes+4 -> @bytes. @i+@run -> @i.
+  ]
+  "ZPIX0001" -> @literal. 0 -> @i. ?? @i < 8 [ !store8[@source+@i|:load8[@literal+@i]]. @i+1 -> @i. ]
+  !store32[@source+8|@width]. !store32[@source+12|@height]. !store32[@source+16|3]. !store32[@source+20|1].
+  !store64[@source+24|@pixels]. !store64[@source+32|@bytes-64]. !store32[@source+40|:load64[@row+40]].
+  !store32[@source+44|0]. !store64[@source+48|@bytes]. !store64[@source+56|0].
+ ]
+ !store64[@args|2]. !store64[@args+8|@full]. !store64[@args+16|@source]. !store64[@args+24|@bytes].
+ !switch[@args+128|@args+256]. :load64[@args+32] -> @error.
+ ? @error [ "Cannot create and verify complete output files.\n" -> @message. ] ~ [ @idx -> @done. ]
+ @idx+1 -> @idx.
+]
+? @created*@error [
+ ?? @done [
+  @entries+7000+@done*32 -> @ptr. :load64[@args+64] -> @pos. 0 -> @i.
+  ?? :load8[@ptr+@i] [ !store8[@full+@pos+@i|:load8[@ptr+@i]]. @i+1 -> @i. ] !store8[@full+@pos+@i|0].
+  ? :filedelete[@full] != 0 [ 75 -> @error. ] @done-1 -> @done.
+ ]
+ ? :dirempty[@dest] != 0 [ 75 -> @error. ]
+ ? @error == 75 [ "Cleanup incomplete; inspect the new output folder.\n" -> @message. ]
+]
+? @error == 0 [ "Atlas operation complete.\n" -> @message. ]
+0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+!exit[@error].

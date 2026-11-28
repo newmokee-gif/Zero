@@ -1,0 +1,205 @@
+# Catalogue 64. Purchases and refunds share a monthly two-category ledger.
+amount :: token | limit [
+    size(token) > 3 => when [ 1000 => return ]
+    0 => n
+    (limit + 1) => repeat [
+        token == (empty + n) => when [ n => return ]
+        n + 1 => n
+    ]
+    1000 => return
+]
+
+minor :: token [
+    0 => n
+    100 => repeat [
+        n < 10 => when [ token == ("0" + n) => when [ n => return ] ]
+        n >= 10 => when [ token == (empty + n) => when [ n => return ] ]
+        n + 1 => n
+    ]
+    1000 => return
+]
+
+dateCode :: year | month [
+    amount(month | 12) => m
+    (m == 0) + (m == 1000) => when [ 0 => return ]
+    2000 => y
+    100 => repeat [
+        year == (empty + y) => when [ y * 12 + m => return ]
+        y + 1 => y
+    ]
+    0 => return
+]
+
+label :: value [
+    (size(value) == 0) + (size(value) > 48) => when [ 0 => return ]
+    lines(value + "\nX") => pair
+    size(pair) != 2 => when [ 0 => return ]
+    pair[1] == value => return
+]
+
+money :: coins [
+    0 => units
+    # At most 32 transactions of 999.99 in each of two categories.
+    1000000 => q
+    [10000 | 1000 | 100 | 10 | 1] => places
+    places => each place [
+        9 => repeat [ coins >= q => when [
+            coins - q => coins
+            units + place => units
+        ] ]
+        place * 10 => q
+    ]
+    empty => pad
+    coins < 10 => when [ "0" => pad ]
+    (empty + units + "." + pad + coins) => return
+]
+
+net :: spent | returned [
+    returned > spent => when [ ("-" + money(returned - spent)) => return ]
+    money(spent - returned) => return
+]
+
+records :: path [
+    lines(read(path)) => rows
+    size(rows) => count
+    count == 0 => when [ [] => return ]
+    rows[count] == empty => when [ count - 1 => count ]
+    count > 259 => when [ [] => return ]
+    [] => r
+    1 => i
+    count => repeat [ r + [rows[i]] => r
+        i + 1 => i ]
+    r => return
+]
+
+# The first two result elements are category labels. Later elements contain
+# [kind, month index, reference, amount one, amount two] in posting order.
+ledger :: r [
+    size(r) < 3 => when [ [] => return ]
+    r[1] != "ZSPEND1" => when [ [] => return ]
+    (label(r[2]) * label(r[3]) == 0) + (r[2] == r[3]) => when [ [] => return ]
+    [r[2] | r[3]] => book
+    [] => postings
+    4 => i
+    0 => latest
+    32 => repeat [
+        i <= size(r) => when [
+            i + 7 > size(r) => when [ [] => return ]
+            r[i] => kind
+            (kind != "buy") * (kind != "refund") => when [ [] => return ]
+            dateCode(r[i + 1] | r[i + 2]) => period
+            (period == 0) + (period < latest) => when [ [] => return ]
+            period => latest
+            r[i + 3] => ref
+            label(ref) == 0 => when [ [] => return ]
+            amount(r[i + 4] | 999) => a
+            minor(r[i + 5]) => ac
+            amount(r[i + 6] | 999) => b
+            minor(r[i + 7]) => bc
+            (a == 1000) + (b == 1000) + (ac == 1000) + (bc == 1000) => when [ [] => return ]
+            a * 100 + ac => x
+            b * 100 + bc => y
+            x + y == 0 => when [ [] => return ]
+            0 => found
+            0 => roomX
+            0 => roomY
+            postings => each prev [
+                prev[3] == ref => when [
+                    prev[1] == "buy" => when [
+                        1 => found
+                        prev[4] => roomX
+                        prev[5] => roomY
+                    ] ~ [ roomX - prev[4] => roomX
+                        roomY - prev[5] => roomY ]
+                ]
+            ]
+            kind == "buy" => when [ found => when [ [] => return ] ] ~ [
+                (found == 0) + (x > roomX) + (y > roomY) => when [ [] => return ]
+            ]
+            postings + [[kind | period | ref | x | y]] => postings
+            i + 8 => i
+        ]
+    ]
+    i <= size(r) => when [ [] => return ]
+    book + postings => return
+]
+
+summary :: book | year | month [
+    dateCode(year | month) => period
+    period == 0 => when [ "Invalid year or month." => show
+        0 => return ]
+    0 => spentX
+    0 => spentY
+    0 => backX
+    0 => backY
+    3 => i
+    (size(book) - 2) => repeat [
+        book[i] => row
+        row[2] == period => when [
+            row[1] == "buy" => when [
+                spentX + row[4] => spentX
+                spentY + row[5] => spentY
+            ] ~ [ backX + row[4] => backX
+                backY + row[5] => backY ]
+        ]
+        i + 1 => i
+    ]
+    (year + " month " + month) => show
+    (book[1] + " | purchases " + money(spentX) + " | refunds " + money(backX) + " | net " + net(spentX | backX)) => show
+    (book[2] + " | purchases " + money(spentY) + " | refunds " + money(backY) + " | net " + net(spentY | backY)) => show
+    net(spentX + spentY | backX + backY) => total
+    ("Month total: " + total) => show
+    total => return
+]
+
+run :: args [
+    size(args) => n
+    n == 4 => when [
+        args[1] == "new" => when [
+            ["ZSPEND1" | args[3] | args[4]] => r
+            ledger(r) => book
+            size(book) == 0 => when [ "Invalid categories. Supply two distinct names." => show
+                0 => return ]
+            writefile(args[2] | join(r | "\n")) => saved
+            "Created spending ledger." => show
+            1 => return
+        ]
+    ]
+    (n == 4) + (n == 5) => when [
+        ((args[1] == "month") * (n == 4)) + ((args[1] == "check") * (n == 5)) => when [
+            ledger(records(args[2])) => book
+            size(book) == 0 => when [ "Invalid ZSPEND1 ledger." => show
+                0 => return ]
+            summary(book | args[3] | args[4]) => calculated
+            n == 5 => when [
+                calculated == 0 => when [ 0 => return ]
+                calculated == args[5] => when [ "Expected total matches." => show ] ~ [
+                    "Expected total differs. Compare the amount above, including both decimal places." => show
+                ]
+            ]
+            1 => return
+        ]
+    ]
+    n == 10 => when [
+        (args[1] == "buy") + (args[1] == "refund") => when [
+            records(args[2]) => r
+            ledger(r) => original
+            size(original) == 0 => when [ "Invalid ZSPEND1 ledger." => show
+                0 => return ]
+            r + [args[1] | args[4] | args[5] | args[6] | args[7] | args[8] | args[9] | args[10]] => r
+            ledger(r) => book
+            size(book) == 0 => when [
+                "Invalid posting. Check the date, reference, amounts, remaining refund and 32-posting limit." => show
+                0 => return
+            ]
+            writefile(args[3] | join(r | "\n")) => saved
+            summary(book | args[4] | args[5]) => return
+        ]
+    ]
+    "spending new NEW CAT1 CAT2 | month FILE YEAR MONTH | check FILE YEAR MONTH EXPECTED | buy|refund OLD NEW YEAR MONTH REF MAJOR1 CENTS1 MAJOR2 CENTS2" => show
+]
+host() => when [ run(arguments()) => done ] ~ [
+    fileexists(spending.in) => when [ run(records(spending.in)) => done ] ~ [
+        "Provide one spending command argument per line in spending.in on the current volume." => show
+    ]
+]

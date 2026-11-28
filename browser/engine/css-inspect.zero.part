@@ -1,0 +1,128 @@
+# Public read-only diagnostics for the same cascade used by the renderer.
+# Existing engine registers are available after layout.
+# v0 Mode, v1 Memory, v2 Args, v3 Fmt, v4 State.
+# v5 Char, v6 Pos, v7 Arg, v8 Value, v9 Digit.
+# v10 Power, v11 Shift, v12 Text, v13 Key, v14 Len.
+# v15 Node, v16 Selected, v17 Dom, v18 Tag, v19 Index.
+# v20 Owner, v21 Origin, v22 Hops, v23 Rule, v24 Count.
+# v25 Last, v26 Start, v27 Selector, v28 Specificity.
+:load64[@web+72] -> @v0.
+? (@v0 == 7)+(@v0 == 8) [
+ :hostalloc[86016] -> @v1. ? @v1 == 0 [ !exit[71]. ]
+ @v1+256 -> @v2. @v1+512 -> @v27.
+ # Private formatting worker: decimal, six-digit RGB and engine-owned text.
+ :fork[@v1+128|@v1+4096|81920] -> @v4.
+ ? @v4 == 1 [
+  ?? 1 [
+   :load64[@v1+352] -> @v3. 0 -> @v6. 0 -> @v7.
+   ?? :load8[@v3+@v6] [
+    :load8[@v3+@v6] -> @v5. @v6+1 -> @v6.
+    ? @v5 == 37 [
+     :load64[@v2+@v7*8] -> @v8. @v7+1 -> @v7.
+     :load8[@v3+@v6] -> @v5. @v6+1 -> @v6.
+     ? @v5 == 115 [
+      0 -> @v9. ?? :load8[@v8+@v9] [ !put[:load8[@v8+@v9]]. @v9+1 -> @v9. ]
+     ] ~ [
+      ? @v5 == 120 [
+       "0123456789abcdef" -> @v12. 20 -> @v11.
+       ?? @v11 <= 20 [
+        !put[:load8[@v12+:bitand[:shr[@v8|@v11]|15]]]. @v11-4 -> @v11.
+       ]
+      ] ~ [
+       # All document positions fit 1..65536 and all counts fit 0..65536.
+       10000 -> @v10. 0 -> @v11.
+       ?? @v10 [
+        0 -> @v9. ?? @v8 >= @v10 [ @v8-@v10 -> @v8. @v9+1 -> @v9. ]
+        ? @v9+@v11+(@v10 == 1) [ !put[48+@v9]. 1 -> @v11. ]
+        ? @v10 == 10000 [ 1000 -> @v10. ] ~ [
+         ? @v10 == 1000 [ 100 -> @v10. ] ~ [
+          ? @v10 == 100 [ 10 -> @v10. ] ~ [ ? @v10 == 10 [ 1 -> @v10. ] ~ [ 0 -> @v10. ] ]
+         ]
+        ]
+       ]
+      ]
+     ]
+    ] ~ [ !put[@v5]. ]
+   ]
+   !switch[@v1+128|@v1].
+  ]
+ ]
+ :load64[@web+739900] -> @v24. 1 -> @v19. @v24 -> @v25.
+ ? @v0 == 8 [
+  !store64[@v1+352|"Accepted stylesheet rules: %u\n"]. !store64[@v2|@v24].
+  !switch[@v1|@v1+128].
+ ] ~ [
+  :argument[3] -> @v13. 0 -> @v14.
+  ?? (:load8[@v13+@v14] != 0)*(@v14 < 64) [ @v14+1 -> @v14. ]
+  ? (@v14 == 0)+(@v14 > 63) [
+   !store64[@v1+352|"Use a nonempty element ID of up to 63 UTF-8 bytes.\n"].
+   !switch[@v1|@v1+128]. !exit[64].
+  ]
+  1 -> @v15. 0 -> @v16.
+  ?? @v15 <= :load64[@web+32] [
+   @web+4096+(@v15-1)*1024 -> @v17.
+   ? :load64[@v17+8] == 1 [
+    0 -> @v6.
+    ?? (@v6 < @v14)*(:load8[@v17+32+@v6] == :load8[@v13+@v6]) [ @v6+1 -> @v6. ]
+    ? (@v6 == @v14)*(:load8[@v17+32+@v6] == 0) [
+     ? @v16 [
+      !store64[@v1+352|"Ambiguous element ID.\n"]. !switch[@v1|@v1+128]. !exit[65].
+     ]
+     @v15 -> @v16. @v17+16 -> @v18.
+    ]
+   ]
+   @v15+1 -> @v15.
+  ]
+  ? @v16 == 0 [
+   !store64[@v1+352|"No element with that ID.\n"]. !switch[@v1|@v1+128]. !exit[66].
+  ]
+  !store64[@v1+352|"Element node %u <%s>\nComputed color: #%x\n"].
+  !store64[@v2|@v16]. !store64[@v2+8|@v18].
+  !store64[@v2+16|:load64[@web+540672+(@v16-1)*64]]. !switch[@v1|@v1+128].
+  @v16 -> @v20. 0 -> @v21. 0 -> @v22.
+  ?? @v20*(@v21 == 0) [
+   :load64[@web+540672+(@v20-1)*64+56] -> @v21.
+   ? @v21 == 0 [
+    :load64[@web+4096+(@v20-1)*1024] -> @v20. ? @v20 [ @v22+1 -> @v22. ]
+   ]
+  ]
+  ? @v22 [
+   !store64[@v1+352|"Inherited through %u parent link(s).\n"]. !store64[@v2|@v22]. !switch[@v1|@v1+128].
+  ]
+  0 -> @v25.
+  ? @v21 == 0 [ !store64[@v1+352|"Origin: profile default\n"]. !switch[@v1|@v1+128]. ] ~ [
+   !store64[@v2|@v20].
+   ? @v21 == 129 [
+    !store64[@v1+352|"Origin: inline style on node %u, color declaration at attribute byte %u\n"].
+    !store64[@v2+8|:load8[@web+673000+@v20]]. !switch[@v1|@v1+128].
+   ] ~ [
+    !store64[@v1+352|"Origin: stylesheet on node %u\n"]. !switch[@v1|@v1+128].
+    @v21 -> @v19. @v21 -> @v25.
+   ]
+  ]
+ ]
+ ?? @v19 <= @v25 [
+  @web+640000+(@v19-1)*256 -> @v23. :load64[@v23+216] -> @v26.
+  0 -> @v6.
+  ?? :load8[@v23+@v6] [
+   !store8[@v27+@v6|:load8[:load64[@web]+@v26-1+@v6]]. @v6+1 -> @v6.
+  ]
+  !store8[@v27+@v6|0]. :load64[@v23+128] -> @v8.
+  "0,0,0" -> @v28.
+  ? @v8 == 2 [ "0,0,1" -> @v28. ]
+  ? @v8 == 3 [ "0,1,0" -> @v28. ]
+  ? @v8 == 4 [ "1,0,0" -> @v28. ]
+  !store64[@v1+352|"Rule %u: %s at document byte %u, specificity (%s)\n"].
+  !store64[@v2|@v19]. !store64[@v2+8|@v27]. !store64[@v2+16|@v26].
+  !store64[@v2+24|@v28]. !switch[@v1|@v1+128].
+  ? @v0 == 8 [
+   !store64[@v1+352|"  Matched elements: %u. Winning property assignments: %u.\n"].
+   !store64[@v2|:load64[@v23+232]]. !store64[@v2+8|:load64[@v23+240]].
+  ] ~ [
+   !store64[@v1+352|"Winning color declaration at document byte %u.\n"]. !store64[@v2|:load64[@v23+224]].
+  ]
+  !switch[@v1|@v1+128].
+  @v19+1 -> @v19.
+ ]
+ :hostfree[@v1|86016] -> @v4.
+]

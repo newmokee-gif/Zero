@@ -1,0 +1,332 @@
+# Ztext notebook. An ID belongs to the contents of a note. Links store
+# origin and target IDs rather than directory names. All paths are local.
+:reserve[2654208] => @mem.
+@mem => @names. @mem+65544 => @rows. @mem+409616 => @data.
+@mem+1462272 => @out. @mem+2514944 => @namebuf. @mem+2515968 => @fields. @mem+2516992 => @temp.
+0 => @op. 0 => @argc. 0 => @opt. 0 => @literal. 0 => @msg. 0 => @err.
+0 => @state. 0 => @current. 0 => @back. 0 => @check.
+0 => @i. 0 => @j. 0 => @k. 0 => @p. 0 => @c. 0 => @d. 0 => @n.
+0 => @list. 0 => @pos. 0 => @file. 0 => @base. 0 => @len. 0 => @size.
+0 => @used. 0 => @want. 0 => @total. 0 => @rowsUsed. 0 => @row.
+0 => @tag. 0 => @hash. 0 => @expected. 0 => @val. 0 => @part.
+0 => @a. 0 => @b. 0 => @x. 0 => @y. 0 => @match.
+0 => @self. 0 => @target. 0 => @edge. 0 => @body.
+0 => @first. 0 => @last. 0 => @extra. 0 => @against.
+0 => @pass. 0 => @attempt. 0 => @owned. -1 => @fd. 0 => @status.
+:argcount[] -> @argc.
+? (@argc >= 2)*(@argc <= 4) [
+ :argument[1] -> @opt. 1 -> @i. ?? @i <= 5 [
+  "create" -> @literal. ? @i == 2 [ "link" -> @literal. ] ? @i == 3 [ "read" -> @literal. ]
+  ? @i == 4 [ "follow" -> @literal. ] ? @i == 5 [ "rename" -> @literal. ]
+  0 -> @j. ?? :load8[@literal+@j]*(:load8[@literal+@j] == :load8[@opt+@j]) [ @j+1 -> @j. ]
+  ? :load8[@literal+@j] == :load8[@opt+@j] [ @i -> @op. ] @i+1 -> @i.
+ ]
+]
+? (@op == 0)+((@op == 1)*(@argc != 4))+((@op == 3)*(@argc != 2))+(((@op == 2)+(@op >= 4))*(@argc != 3)) [
+ 64 -> @err. "Usage: zero-notes create ID TITLE BODY | link SOURCE TARGET | read ID | follow SOURCE TARGET | rename ID NEW.ztext\n" -> @msg.
+]
+# IDs exclude hyphen, making link-SOURCE-TARGET.ztext unambiguous.
+2 -> @part. 2 -> @last. ? (@op == 2)+(@op == 4) [ 3 -> @last. ]
+?? (@part <= @last)*(@err == 0) [
+ :argument[@part] -> @a. 0 -> @i.
+ ?? :load8[@a+@i]*(@err == 0) [
+  :load8[@a+@i] -> @c.
+  ? (((@c >= 97)*(@c <= 122))+((@c >= 48)*(@c <= 57))+(@c == 95)) == 0 [ 65 -> @err. ]
+  @i+1 -> @i. ? @i > 32 [ 65 -> @err. ]
+ ]
+ ? @i == 0 [ 65 -> @err. ] ? @err [ "IDs use 1 to 32 lowercase ASCII letters, digits or underscores.\n" -> @msg. ] @part+1 -> @part.
+]
+? @err == 0 [
+ :watch["."|@names|65536] -> @list. ? @list > 65536 [ 74 -> @err. "Cannot list the current notebook directory.\n" -> @msg. ]
+ 1 -> @state.
+]
+?? @state*(@err == 0) [
+ @state -> @current.
+ ? @current == 1 [
+  ? @pos == @list [ 6 -> @state. ] ~ [
+   @names+@pos -> @file. @pos -> @first.
+   ?? (@pos < @list)*(:load8[@names+@pos] != 0) [ @pos+1 -> @pos. ]
+   ? (@pos == @list)+(@pos == @first) [ 74 -> @err. "Incomplete notebook directory listing.\n" -> @msg. ]
+   @pos-@first -> @len. @pos+1 -> @pos.
+   ? @len >= 6 [
+    @file+@len-6 -> @a. ".ztext" -> @b. 0 -> @i.
+    ?? (@i < 6)*(:load8[@a+@i] == :load8[@b+@i]) [ @i+1 -> @i. ]
+    ? @i == 6 [ 2 -> @state. ]
+   ]
+  ]
+ ]
+ ? @current == 2 [
+  # Probe only the fixed prefix of unrelated Ztext files. Read a recognized
+  # note/link completely and validate header, UTF-8, hash, structure and EOF.
+  :fileopen[@file|0] -> @fd. ? @fd == -1 [ 66 -> @err. "Cannot open a Ztext file in the notebook.\n" -> @msg. ]
+  ? @err == 0 [
+   :filesize[@fd] -> @size. ? @size == -1 [ 74 -> @err. "Cannot size a notebook input.\n" -> @msg. ]
+   @size -> @want. ? @want > 41 [ 41 -> @want. ] 0 -> @used. 3 -> @back. 30 -> @state.
+  ]
+ ]
+ ? @current == 30 [
+  ?? (@used < @want)*(@err == 0) [
+   :fileread[@fd|@data+@used|@want-@used] -> @n.
+   ? (@n == 0)+(@n > @want-@used) [ 74 -> @err. "Cannot read complete notebook input.\n" -> @msg. ] ~ [ @used+@n -> @used. ]
+  ] @back -> @state.
+ ]
+ ? @current == 3 [
+  0 -> @tag.
+  ? (@used == 41)*(:load8[@data+40] == 10) [
+   ? :load64[@data+32] == 0x31303045544f4e5a [ 1 -> @tag. ]
+   ? :load64[@data+32] == 0x3130304b4e494c5a [ 2 -> @tag. ]
+  ]
+  ? @tag == 0 [
+   ? :fileclose[@fd] != 0 [ 74 -> @err. "Cannot close notebook input.\n" -> @msg. ] -1 -> @fd.
+   ? @check [ 65 -> @err. "The selected note changed while reading.\n" -> @msg. ] 1 -> @state.
+  ] ~ [
+   ? @size > 1048608 [ 65 -> @err. "Notebook record exceeds the one MiB Ztext limit.\n" -> @msg. ]
+   @size -> @want. 4 -> @back. 30 -> @state.
+  ]
+ ]
+ ? @current == 4 [
+  ? (:fileread[@fd|@out|1] != 0)+(:filesize[@fd] != @size) [ 74 -> @err. "Notebook input changed while reading.\n" -> @msg. ]
+  ? :fileclose[@fd] != 0 [ 74 -> @err. "Cannot close notebook input.\n" -> @msg. ] -1 -> @fd.
+  5 -> @state.
+ ]
+ ? @current == 5 [
+  "Invalid notebook record.\n" -> @msg.
+  ? (:load64[@data] != 0x313030545845545a)+(:load64[@data+24] != 0x0a30303030303030) [ 65 -> @err. ]
+  0 -> @part. ?? (@part < 2)*(@err == 0) [
+   0 -> @i. 0 -> @val. ?? @i < 8 [
+    :load8[@data+8+@part*8+@i] -> @c.
+    ? (@c >= 48)*(@c <= 57) [ @c-48 -> @d. ] ~ [
+     ? (@c >= 97)*(@c <= 102) [ @c-87 -> @d. ] ~ [ 0 -> @d. 65 -> @err. ]
+    ] @val*16+@d -> @val. @i+1 -> @i.
+   ] ? @part == 0 [ ? @val != @size-32 [ 65 -> @err. ] ] ~ [ @val -> @expected. ]
+   @part+1 -> @part.
+  ]
+  @data+32 -> @base. @size-32 -> @len. 10 -> @back. 20 -> @state.
+ ]
+ ? @current == 20 [
+  # Validate printable text and UTF-8; line breaks and tabs are allowed.
+  2166136261 -> @hash. 0 -> @i.
+  ?? (@i < @len)*(@err == 0) [
+   :load8[@base+@i] -> @c. 0 -> @extra.
+   ? ((@c < 32)*(@c != 9)*(@c != 10)*(@c != 13))+(@c == 127) [ 65 -> @err. ]
+   ? @c >= 128 [
+    ? (@c >= 194)*(@c <= 223) [ 1 -> @extra. ] ~ [
+     ? (@c >= 224)*(@c <= 239) [ 2 -> @extra. ] ~ [ ? (@c >= 240)*(@c <= 244) [ 3 -> @extra. ] ~ [ 65 -> @err. ] ]
+    ]
+    ? @extra >= @len-@i [ 65 -> @err. ] ~ [
+     :load8[@base+@i+1] -> @d.
+     ? ((@c == 194)*(@d < 160))+((@c == 224)*(@d < 160))+((@c == 237)*(@d > 159))+((@c == 240)*(@d < 144))+((@c == 244)*(@d > 143)) [ 65 -> @err. ]
+    ]
+   ]
+   0 -> @j. ?? (@j <= @extra)*(@err == 0) [
+    :load8[@base+@i+@j] -> @d. ? @j*((@d < 128)+(@d > 191)) [ 65 -> @err. ]
+    :bitand[:bitxor[@hash|@d]*16777619|4294967295] -> @hash. @j+1 -> @j.
+   ] @i+@extra+1 -> @i.
+  ] @back -> @state.
+ ]
+ ? @current == 10 [
+  ? @hash != @expected [ 65 -> @err. ]
+  41 -> @p. 0 -> @part. ?? (@part < 2)*(@err == 0) [
+   @p -> @first. ?? (@p < @size)*(:load8[@data+@p] != 10) [
+    :load8[@data+@p] -> @c.
+    ? (@part == 0)+(@tag == 2) [
+     ? (((@c >= 97)*(@c <= 122))+((@c >= 48)*(@c <= 57))+(@c == 95)) == 0 [ 65 -> @err. ]
+    ] ~ [ ? @c < 32 [ 65 -> @err. ] ]
+    @p+1 -> @p.
+   ]
+   @p-@first -> @len. ? (@p == @size)+(@len == 0)+(@len > 255)+(((@part == 0)+(@tag == 2))*(@len > 32)) [ 65 -> @err. ]
+   ? @err == 0 [ !store64[@fields+@part*8|@data+@first]. !store8[@data+@p|0]. ]
+   @p+1 -> @p. @part+1 -> @part.
+  ]
+  @p -> @body. ? (@tag == 2)*(@body != @size) [ 65 -> @err. ]
+  ? @check [ 13 -> @state. ] ~ [
+   ? @rowsUsed >= 1024 [ 65 -> @err. "Notebook exceeds 1024 note and link records.\n" -> @msg. ]
+   ? @err == 0 [
+    @rows+@rowsUsed*336 -> @row. !store64[@row|@tag]. !store64[@row+8|@file].
+    0 -> @part. ?? @part < 2 [
+     :load64[@fields+@part*8] -> @a. @row+16 -> @b. ? @part [ @row+64 -> @b. ]
+     0 -> @i. ?? :load8[@a+@i] [ !store8[@b+@i|:load8[@a+@i]]. @i+1 -> @i. ] !store8[@b+@i|0].
+     @part+1 -> @part.
+    ] @rowsUsed+1 -> @rowsUsed. 1 -> @state.
+   ]
+  ]
+ ]
+ ? @current == 6 [
+  # Detect ambiguous IDs and repeated edges before resolving or mutating.
+  0 -> @i. ?? (@i < @rowsUsed)*(@err == 0) [
+   @rows+@i*336 -> @a. 0 -> @j.
+   ?? (@j < @i)*(@err == 0) [
+    @rows+@j*336 -> @b.
+    ? :load64[@a] == :load64[@b] [
+     @a+16 -> @x. @b+16 -> @y. 0 -> @k. ?? :load8[@x+@k]*(:load8[@x+@k] == :load8[@y+@k]) [ @k+1 -> @k. ]
+     ? :load8[@x+@k] == :load8[@y+@k] [
+      1 -> @match. ? :load64[@a] == 2 [
+       @a+64 -> @x. @b+64 -> @y. 0 -> @k. ?? :load8[@x+@k]*(:load8[@x+@k] == :load8[@y+@k]) [ @k+1 -> @k. ]
+       (:load8[@x+@k] == :load8[@y+@k]) -> @match.
+      ] ? @match [ 65 -> @err. "Ambiguous notebook: duplicate note ID or duplicate directed link.\n" -> @msg. ]
+     ]
+    ] @j+1 -> @j.
+   ] @i+1 -> @i.
+  ]
+  0 -> @i. ?? @i < @rowsUsed [
+   @rows+@i*336 -> @row.
+   ? :load64[@row] == 1 [
+    2 -> @part. ?? @part <= @last [
+     :argument[@part] -> @x. @row+16 -> @y. 0 -> @k.
+     ?? :load8[@x+@k]*(:load8[@x+@k] == :load8[@y+@k]) [ @k+1 -> @k. ]
+     ? :load8[@x+@k] == :load8[@y+@k] [ ? @part == 2 [ @row -> @self. ] ~ [ @row -> @target. ] ] @part+1 -> @part.
+    ]
+   ] @i+1 -> @i.
+  ]
+  ? @err == 0 [
+   ? @op == 1 [ ? @self [ 73 -> @err. "A note already owns this ID.\n" -> @msg. ] 8 -> @state. ] ~ [
+    ? (@self == 0)+(((@op == 2)+(@op == 4))*(@target == 0)) [ 66 -> @err. "Note ID not found.\n" -> @msg. ]
+    7 -> @state.
+   ]
+  ]
+ ]
+ ? @current == 7 [
+  ? (@op == 2)+(@op == 4) [
+   0 -> @i. ?? @i < @rowsUsed [
+    @rows+@i*336 -> @row. ? :load64[@row] == 2 [
+     1 -> @match. 0 -> @part. ?? (@part < 2)*@match [
+      @row+16 -> @x. @self+16 -> @y. ? @part [ @row+64 -> @x. @target+16 -> @y. ]
+      0 -> @k. ?? :load8[@x+@k]*(:load8[@x+@k] == :load8[@y+@k]) [ @k+1 -> @k. ]
+      (:load8[@x+@k] == :load8[@y+@k]) -> @match. @part+1 -> @part.
+     ] ? @match [ @row -> @edge. ]
+    ] @i+1 -> @i.
+   ]
+  ]
+  ? @op == 2 [ ? @edge [ 73 -> @err. "Link already exists.\n" -> @msg. ] 8 -> @state. ]
+  ? (@op == 3)+(@op == 4) [
+   ? @op == 4 [ ? @edge == 0 [ 66 -> @err. "No such link from this note.\n" -> @msg. ] @target -> @self. ]
+   ? @err == 0 [ :load64[@self+8] -> @file. 1 -> @check. 2 -> @state. ]
+  ]
+  ? @op == 5 [
+   :argument[3] -> @file. 0 -> @i. ".ztext" -> @literal.
+   ?? :load8[@file+@i]*(@err == 0) [
+    :load8[@file+@i] -> @c.
+    ? (@c < 32)+(@c == 47)+(@c == 92)+(@c == 58)+(@c == 34)+(@c == 42)+(@c == 63)+(@c == 60)+(@c == 62)+(@c == 124)+(@c == 127) [ 65 -> @err. ]
+    @i+1 -> @i. ? @i > 255 [ 65 -> @err. ]
+   ]
+   ? @i <= 6 [ 65 -> @err. ] ~ [
+    0 -> @j. ?? @j < 6 [ ? :load8[@file+@i-6+@j] != :load8[@literal+@j] [ 65 -> @err. ] @j+1 -> @j. ]
+   ]
+   ? @err [ "Choose a local filename ending in .ztext.\n" -> @msg. ] ~ [
+    @file -> @base. @i -> @len. 17 -> @back. 20 -> @state. "Invalid UTF-8 in new filename.\n" -> @msg.
+   ]
+  ]
+ ]
+ ? @current == 17 [
+  # A Windows reserved device name remains reserved before an extension.
+  !store64[@fields|1]. !store64[@fields+8|256]. !store64[@fields+16|65536].
+  0 -> @i. 0 -> @val. 0 -> @j.
+  ?? (:load8[@file+@i] != 46)*(@i < @len) [
+   :load8[@file+@i] -> @c. ? (@c >= 65)*(@c <= 90) [ @c+32 -> @c. ]
+   ? @i < 3 [ @val+@c*:load64[@fields+@i*8] -> @val. ]
+   ? @i == 3 [ @c -> @j. ] @i+1 -> @i.
+  ]
+  ? (@i == 3)*((@val == 7237475)+(@val == 7238256)+(@val == 7894369)+(@val == 7107950)) [ 65 -> @err. ]
+  ? ((@val == 7171939)+(@val == 7630956))*(@i >= 4) [
+   ? ((@i == 4)*(@j >= 49)*(@j <= 57))+((@i == 5)*(@j == 194)*((:load8[@file+4] == 185)+(:load8[@file+4] == 178)+(:load8[@file+4] == 179))) [ 65 -> @err. ]
+  ]
+  ? (@i == 6)+(@i == 7) [
+   "conin$" -> @literal. ? @i == 7 [ "conout$" -> @literal. ] 0 -> @j. 1 -> @match.
+   ?? (@j < @i)*@match [ :load8[@file+@j] -> @c. ? (@c >= 65)*(@c <= 90) [ @c+32 -> @c. ]
+    ? @c != :load8[@literal+@j] [ 0 -> @match. ] @j+1 -> @j.
+   ] ? @match [ 65 -> @err. ]
+  ]
+  ? @err [ "Reserved notebook filename.\n" -> @msg. ] ~ [
+   ? :filemove[:load64[@self+8]|@file] != 0 [ 73 -> @err. "Destination exists or rename failed.\n" -> @msg. ]
+  ] 0 -> @state.
+ ]
+ ? @current == 8 [
+  ? @rowsUsed >= 1024 [ 65 -> @err. "Notebook exceeds 1024 note and link records.\n" -> @msg. ]
+  0 -> @used. @out+32 -> @base.
+  ? @op == 1 [
+   !store64[@fields|"ZNOTE001\n"]. !store64[@fields+8|:argument[2]]. !store64[@fields+16|"\n"].
+   !store64[@fields+24|:argument[3]]. !store64[@fields+32|"\n"]. !store64[@fields+40|:argument[4]]. 6 -> @total.
+   :argument[3] -> @a. 0 -> @i. ?? :load8[@a+@i]*(@err == 0) [
+    ? :load8[@a+@i] < 32 [ 65 -> @err. ] @i+1 -> @i. ? @i > 255 [ 65 -> @err. ]
+   ] ? @i == 0 [ 65 -> @err. ] ? @err [ "Use a one-line title of 1 to 255 UTF-8 bytes.\n" -> @msg. ]
+   "note-" -> @a. 0 -> @i. ?? :load8[@a+@i] [ !store8[@namebuf+@i|:load8[@a+@i]]. @i+1 -> @i. ]
+   :argument[2] -> @a. 0 -> @j. ?? :load8[@a+@j] [ !store8[@namebuf+@i|:load8[@a+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+  ] ~ [
+   !store64[@fields|"ZLINK001\n"]. !store64[@fields+8|:argument[2]]. !store64[@fields+16|"\n"].
+   !store64[@fields+24|:argument[3]]. !store64[@fields+32|"\n"]. 5 -> @total.
+   "link-" -> @a. 0 -> @i. ?? :load8[@a+@i] [ !store8[@namebuf+@i|:load8[@a+@i]]. @i+1 -> @i. ]
+   2 -> @part. ?? @part <= 3 [
+    :argument[@part] -> @a. 0 -> @j. ?? :load8[@a+@j] [ !store8[@namebuf+@i|:load8[@a+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+    ? @part == 2 [ !store8[@namebuf+@i|45]. @i+1 -> @i. ] @part+1 -> @part.
+   ]
+  ]
+  ".ztext" -> @a. 0 -> @j. ?? @j <= 6 [ !store8[@namebuf+@i+@j|:load8[@a+@j]]. @j+1 -> @j. ]
+  0 -> @part. ?? (@part < @total)*(@err == 0) [
+   :load64[@fields+@part*8] -> @a. 0 -> @j. ?? :load8[@a+@j]*(@err == 0) [
+    ? @used >= 1048576 [ 65 -> @err. "Note exceeds one MiB.\n" -> @msg. ] ~ [ !store8[@base+@used|:load8[@a+@j]]. @used+1 -> @used. @j+1 -> @j. ]
+   ] @part+1 -> @part.
+  ] @used -> @len. 9 -> @back. 20 -> @state. ? @err == 0 [ "Invalid UTF-8 or control character in note text.\n" -> @msg. ]
+ ]
+ ? @current == 9 [
+  !store64[@out|0x313030545845545a]. !store64[@out+24|0x0a30303030303030]. "0123456789abcdef" -> @literal.
+  0 -> @part. ?? @part < 2 [
+   @len -> @val. ? @part [ @hash -> @val. ] 0 -> @i.
+   ?? @i < 8 [ !store8[@out+8+@part*8+@i|:load8[@literal+:bitand[:shr[@val|(7-@i)*4]|15]]]. @i+1 -> @i. ] @part+1 -> @part.
+  ]
+  # Publish only a closed, verified file. A pending write has no .ztext
+  # extension, so concurrent readers cannot mistake it for a complete note.
+  @len+32 -> @total. 0 -> @i.
+  ?? :load8[@namebuf+@i] [ !store8[@temp+@i|:load8[@namebuf+@i]]. @i+1 -> @i. ]
+  ".work" -> @literal. 0 -> @j. ?? @j < 5 [ !store8[@temp+@i+@j|:load8[@literal+@j]]. @j+1 -> @j. ]
+  !store8[@temp+@i+6|0]. 1 -> @attempt.
+  ?? (@fd == -1)*(@attempt <= 8) [
+   !store8[@temp+@i+5|48+@attempt]. :fileopen[@temp|1] -> @fd. @attempt+1 -> @attempt.
+  ]
+  ? @fd == -1 [ 73 -> @err. "Cannot create a temporary notebook file.\n" -> @msg. ] ~ [ 1 -> @owned. ]
+  0 -> @used. ?? (@used < @total)*(@err == 0) [
+   :filewrite[@fd|@out+@used|@total-@used] -> @n.
+   ? (@n == 0)+(@n > @total-@used) [ 74 -> @err. ] ~ [ @used+@n -> @used. ]
+  ]
+  ? @fd != -1 [ ? :filesync[@fd] != 0 [ 74 -> @err. ] ? :fileclose[@fd] != 0 [ 74 -> @err. ] -1 -> @fd. ]
+  ? @err == 0 [ :fileopen[@temp|0] -> @fd. ? @fd == -1 [ 74 -> @err. ] ]
+  0 -> @used. ?? (@used < @total)*(@err == 0) [
+   :fileread[@fd|@data+@used|@total-@used] -> @n.
+   ? (@n == 0)+(@n > @total-@used) [ 74 -> @err. ] ~ [
+    0 -> @i. ?? (@i < @n)*(@err == 0) [ ? :load8[@data+@used+@i] != :load8[@out+@used+@i] [ 74 -> @err. ] @i+1 -> @i. ] @used+@n -> @used.
+   ]
+  ]
+  ? @fd != -1 [ ? :fileread[@fd|@data|1] != 0 [ 74 -> @err. ] ? :fileclose[@fd] != 0 [ 74 -> @err. ] -1 -> @fd. ]
+  ? @err == 0 [
+   ? :filemove[@temp|@namebuf] != 0 [ 73 -> @err. "Notebook filename already exists or cannot be published.\n" -> @msg. ] ~ [ 0 -> @owned. ]
+  ]
+  ? @err == 74 [ "Cannot finish writing or verifying the notebook record.\n" -> @msg. ]
+  0 -> @state.
+ ]
+ ? @current == 13 [
+  @self+16 -> @x. :load64[@fields] -> @y. 0 -> @k.
+  ?? :load8[@x+@k]*(:load8[@x+@k] == :load8[@y+@k]) [ @k+1 -> @k. ]
+  ? (@tag != 1)+(:load8[@x+@k] != :load8[@y+@k]) [ 65 -> @err. "The selected note changed while reading.\n" -> @msg. ] ~ [
+   :load64[@fields+8] -> @a. 0 -> @i. ?? :load8[@a+@i] [ !put[:load8[@a+@i]]. @i+1 -> @i. ] !put[10].
+   @size-@body -> @len. 0 -> @used. ?? @used < @len [
+    :write[@data+@body+@used|@len-@used] -> @n. ? (@n == 0)+(@n > @len-@used) [ !exit[74]. ] @used+@n -> @used.
+   ] ? @len [ ? :load8[@data+@size-1] != 10 [ !put[10]. ] ]
+   0 -> @pass. ?? @pass < 2 [
+    "Links:\n" -> @literal. ? @pass [ "Backlinks:\n" -> @literal. ]
+    0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
+    0 -> @j. ?? @j < @rowsUsed [
+     @rows+@j*336 -> @row. ? :load64[@row] == 2 [
+      @row+16 -> @x. @row+64 -> @against. ? @pass [ @row+64 -> @x. @row+16 -> @against. ] @self+16 -> @y. 0 -> @k.
+      ?? :load8[@x+@k]*(:load8[@x+@k] == :load8[@y+@k]) [ @k+1 -> @k. ]
+      ? :load8[@x+@k] == :load8[@y+@k] [
+       !put[32]. !put[32]. 0 -> @k. ?? :load8[@against+@k] [ !put[:load8[@against+@k]]. @k+1 -> @k. ] !put[10].
+      ]
+     ] @j+1 -> @j.
+    ] @pass+1 -> @pass.
+   ]
+  ] 0 -> @state.
+ ]
+]
+? @fd != -1 [ :fileclose[@fd] -> @status. ]
+? @owned*@err [ ? :filedelete[@temp] != 0 [ "Could not remove incomplete notebook file.\n" -> @msg. ] ]
+? @err [ 0 -> @i. ?? :load8[@msg+@i] [ !put[:load8[@msg+@i]]. @i+1 -> @i. ] ]
+!exit[@err].

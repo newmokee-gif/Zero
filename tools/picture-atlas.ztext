@@ -1,0 +1,39 @@
+ZTEXT00100001363fdf4dbc90000000
+Zero picture atlas
+
+Linux x86-64
+  zero-picture-atlas pack MAX_WIDTH NEW_FOLDER ICON.zpix...
+  zero-picture-atlas unpack ATLAS.zpix RECTANGLES.ztext NEW_FOLDER
+
+Windows x64 uses zero-picture-atlas.exe with the same arguments. Pack creates atlas.zpix and rectangles.ztext together in a new directory. Unpack creates icon-0001.zpix, icon-0002.zpix and so on in a different new directory, in map order. Use each map label to identify the corresponding input name. Duplicate source basenames are allowed. Labels never determine output paths.
+
+For example, assemble two existing images and inspect the coordinates:
+  zero-picture-atlas pack 96 icons-atlas button.zpix pointer.zpix
+  zero-text read icons-atlas/rectangles.ztext
+  zero-picture verify icons-atlas/atlas.zpix
+  zero-picture-atlas unpack icons-atlas/atlas.zpix icons-atlas/rectangles.ztext restored
+  zero-picture-diff button.zpix restored/icon-0001.zpix 0 difference.zpix
+
+Layout
+The supplied image order is preserved. Start at the top left, place each icon immediately to the right of the previous one and start a new shelf when the next icon would exceed MAX_WIDTH. Its first row is directly below the tallest icon on the previous shelf. No rotation, scaling or color conversion is applied. The final canvas is cropped to the rightmost and lowest occupied edges. Gaps remain black. This deterministic layout can fail even if a different arrangement might fit.
+
+Each input must pass the original shared media/zpix-decoder.zero.part rules, including exact file length, reserved fields, run counts and the decoded RGB checksum. Short adjacent runs of the same RGB value are valid. Extraction produces maximal RGB runs, so a different valid encoding can have the same dimensions and exactly identical RGB bytes. Use zero-picture raw or zero-picture-diff with threshold 0 to compare the pixels.
+
+Coordinate map
+rectangles.ztext is a validated ZTEXT001 document with an ASCII payload. The first line is ZERO ATLAS 1. The atlas line lists its width, height and eight lowercase hex digits for the ZPIX0001 decoded RGB checksum. Each icon line lists the one-based sequential number, one-based left and top coordinates, width, height, decoded RGB checksum and original basename. Decimal fields have exactly four digits. Fields are separated by one ASCII space. Every line, including the last one, ends with LF.
+
+In labels, letters A-Z and a-z, digits, dots, underscores and hyphens are copied as-is. Other source bytes are stored as a percent character followed by two lowercase hexadecimal digits. For example, three%20dots.zpix denotes the basename three dots.zpix. Linux input bytes and Windows UTF-8 basenames are preserved this way. The format stores no absolute paths. All map and RGB checksums are FNV-1a32 for detecting accidental changes.
+
+Unpack checks the whole map, its envelope length and checksum, the atlas dimensions and decoded digest, contiguous icon numbering, positive sizes, bounds, non-overlapping rectangles and each cropped RGB checksum. A map and corresponding image must be supplied without concurrent edits. A digest is not a signature.
+
+Limits and output
+Pack accepts 1 to 60 icon arguments and a maximum shelf width of 1 to 3840. The complete canvas must fit within the ZPIX0001 bounds of 3840 by 2160 pixels. Each picture file can be at most 32 MiB, the map at most 262144 bytes and each source basename at most 1020 bytes. The host's path and command-line limits also apply. Each invocation requests 83800000 bytes of working memory. Only one source icon is decoded at a time while packing.
+
+Both operations validate inputs before creating a directory, then exclusively create, flush, close, reopen and byte-verify each output file. If a later write fails, the operation removes files and the directory it created. Exit code 75 reports incomplete cleanup. Existing output directories are refused. Keep the output parent stable while the command runs; the host API does not offer atomic directory publication on power loss or interruption. Other exit codes are 0 for success, 64 for usage, 65 for an invalid picture, map or layout, 66 for an inaccessible input, 71 for allocation failure, 73 for an occupied or unusable output, and 74 for I/O failure.
+
+Reproducible fixture
+Compile tools/picture-atlas-fixtures.zero and tools/picture-atlas.zero with the native Zero compiler for the same host. Run:
+  zero-picture-atlas-fixtures inputs
+  zero-picture-atlas pack 4 packed inputs/wide.zpix "inputs/tall icon.zpix" inputs/stripe.zpix
+  zero-picture-atlas unpack packed/atlas.zpix packed/rectangles.ztext icons
+Compare packed/rectangles.ztext with tools/picture-atlas-expected.ztext. The 4 by 4 atlas contains a 3 by 2 icon, a 1 by 3 icon and a 4 by 1 stripe. Three unused pixels on its third row are black. The first source deliberately has multiple shorter runs instead of maximal ones. Compare all three source and restored images with zero-picture raw or zero-picture-diff as above.

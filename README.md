@@ -10,18 +10,18 @@ The official license text is also available in our own [LICENSE.ztext](LICENSE.z
 
 ## Download
 
-Use the [release page](https://github.com/newmokee-gif/Zero/releases/tag/v0.20.0-preview.1)
+Use the [release page](https://github.com/newmokee-gif/Zero/releases/tag/v0.21.0-preview.1)
 for the system image, native Linux/Windows kits, guest programs and complete
 corresponding source. The release is a preview, not a production-ready system.
 
 | Download | Purpose |
 | --- | --- |
-| `zero-os-0.20.zmedia` | Own system-media container, written with Zero Flash |
-| `zero-os-0.20.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
-| `zero-native-linux-x64-0.20.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
-| `zero-native-windows-x64-0.20.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
-| `zero-programs-0.15.zpack` | Guest compiler/reader applications and UEFI utilities |
-| `zero-source-0.20-preview.zpack` | Complete corresponding source, seed and own tests |
+| `zero-os-0.21.zmedia` | Own system-media container, written with Zero Flash |
+| `zero-os-0.21.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
+| `zero-native-linux-x64-0.21.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
+| `zero-native-windows-x64-0.21.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
+| `zero-programs-0.21.zpack` | Guest compiler/reader applications and UEFI utilities |
+| `zero-source-0.21-preview.zpack` | Complete corresponding source, seed and own tests |
 | `zero-archive` / `zero-archive.exe` | Standalone original unpacker for the `.zpack` downloads |
 | `zero-text` / `zero-text.exe` | Standalone original reader for `.ztext` documentation |
 
@@ -30,7 +30,7 @@ directory name in the current directory**, preserving its `lib` subdirectory:
 
 ```console
 chmod +x zero-archive
-./zero-archive read zero-native-linux-x64-0.20.zpack zero-tools
+./zero-archive read zero-native-linux-x64-0.21.zpack zero-tools
 cd zero-tools
 ./zero-text read README.ztext
 ./zero examples/hello.zero hello
@@ -42,7 +42,7 @@ cd zero-tools
 On Windows, use the corresponding `.exe` programs and Windows kit:
 
 ```console
-zero-archive.exe read zero-native-windows-x64-0.20.zpack zero-tools
+zero-archive.exe read zero-native-windows-x64-0.21.zpack zero-tools
 cd zero-tools
 zero-text.exe read README.ztext
 zero.exe examples/hello.zero hello.exe
@@ -66,7 +66,7 @@ desktop, an editor and a bounded HTTP text reader. The media tools use the own
 The **Zero Web preview** is a Linux/Windows local-document viewer with
 an HTML tree, a CSS subset, a bounded JavaScript interpreter, own pixel renderer
 and a native window. Run `zero-web demo.ztext` inside the native kit. It is not
-yet installed into the running Zero OS kernel. Version 0.19 updates both guest kernels and the optical and USB media.
+yet installed into the running Zero OS kernel. The guest includes its own HTTP text reader.
 
 Version 0.16 adds `zero-web --about`, a built-in graphical capabilities page,
 and headless `--help` / `--capabilities`. The original diagnostic document at
@@ -129,7 +129,7 @@ In **0.20**, the guest shell compiles Ezero source directly from a disk
 file. Use `GO B:|` and then `run units.ezero` for a source on a supported ext4
 volume. The calculator reads `units.in` from the active drive. The command
 accepts ASCII Ezero source files up to 8192 bytes. The shipped ISO and USB
-image display `ZERO OS 0.20.0` at startup. Full calculator inputs and the
+image for that release display `ZERO OS 0.20.0` at startup. Full calculator inputs and the
 format of `fractions.in` are in [the math guide](ezero/examples/catalogue/math.ztext).
 
 In native Zero Studio, **Ctrl+G** jumps to a one-based logical line. The
@@ -144,15 +144,36 @@ tabs and wrapping stay visible. The new native programs include these examples.
 | `zero-word-lab save case.ztext "Matches never overlap" aaaaa aaa 1` | Save the predicted and observed match counts in a new Ztext record |
 | `apps/sort-cards print` | Print a real sorting trace showing equal surnames, comparisons and exchanges |
 
-The 28 November Drive snapshot contains **85,148** numbered entries in 86
-documents. The verified total is now **38**. The catalogue's ten-entry
-string-algorithm group is covered in full. The audit of browser entries 1–16
-confirmed the limited HTML tree criterion in entry 2. The other 15 have
-individual gaps documented in [the browser report](verification/catalogue-web-0.20.ztext).
-[IDEAS.ztext](IDEAS.ztext) gives the original source lines and shipped scope.
-[Release checks](verification/catalogue-0.20.ztext) and
-[open terminal requirements](verification/catalogue-open-0.19.ztext)
-give the verification results and known dependencies.
+### Version 0.21
+
+On the guest terminal, `search B:|paper? size 5 modified 2025-01-01` finds
+five-byte files whose modification time falls on that UTC date. Both filters
+work independently or together on supported ext4 volumes. ZeroFS supports
+size filtering. Its current on-disk format carries no modification time.
+[Guest checks](verification/catalogue-search-0.21.ztext)
+
+The following programs ship with both native kits.
+
+| Try it | Result |
+| --- | --- |
+| `zero-web browser/engine/button-demo.ztext` | Click **Add one** twice to change the count from 0 to 2 in the window |
+| `zero-web --color browser/engine/css-inspect-demo.ztext swatch` | Inspect a local element's computed color and the winning CSS declaration |
+| `zero-web --rules browser/engine/css-inspect-demo.ztext` | See how many elements each supported CSS rule matches and where it wins |
+| `zero-notes follow routes stops` in `examples/notebook` | Follow a note link even after renaming the target file. The target shows its backlinks |
+| `zero-picture-atlas pack 256 icons first.zpix second.zpix` | Put two images in a new atlas with a one-based rectangle map. Use `unpack` to extract the original pixels |
+
+The Ezero [recipe book](ezero/examples/catalogue/recipe.ztext) adjusts
+fractional ingredients to a new number of servings. The [spending planner](ezero/examples/catalogue/spending.ztext)
+checks the monthly total of purchases, split categories and refunds against
+the amount you expect, down to one cent. Both applications also run from
+source with `run recipe.ezero` and `run spending.ezero` inside Zero OS.
+
+The fixed 28 November snapshot has **85,148 entries in 86 documents**.
+**46 entries** have verified implementations. The other **85,102** remain
+open. The browser audit now confirms entries 2, 3 and 8 from the first
+16. See [the source-linked catalogue](IDEAS.ztext),
+[the current verification](verification/catalogue-0.21.ztext) and
+[the earlier browser audit](verification/catalogue-web-0.20.ztext).
 
 This is **not** a complete Chromium rewrite or an all-sites browser. The new
 engine has no URL fetching, TLS/HTTPS, complete HTML5/ECMAScript, flex/grid,
@@ -174,7 +195,7 @@ zero-build PROJECT_DIRECTORY NEW_BUILD_DIRECTORY
 ```
 
 It uses the included original compiler seed and checks its self-hosted fixed
-point. The current build produces **98 artifacts in 102 stages**. It does not
+point. The current build produces **102 artifacts in 106 stages**. It does not
 invoke a foreign compiler, assembler, linker or shell. Read `tools/build.ztext`
 with `zero-text` for the raw compiler entry point and full build contracts.
 
@@ -186,12 +207,12 @@ rebuilding into another empty directory and comparing the files.
 
 The release ISO and the disk extracted from Zmedia each passed two cold boots
 in QEMU for x86 and x64 BIOS, UEFI IA32 and UEFI x64. Four additional QEMU
-starts used genuine VirtualBox BIOS firmware. Four VirtualBox headless guests
-were configured but failed to start on this host. The host lacks the
-VirtualBox kernel device. [VirtualBox report](verification/virtualbox-0.20.ztext)
-records the error and the separate firmware tests. Physical hardware was
-outside this run. Wine and QEMU were external test tools. Private data disks and personal correspondence are
-excluded from the public source package.
+starts used genuine VirtualBox BIOS firmware. Native VirtualBox is unverified
+for this release. The host still lacks its kernel device and hardened launcher.
+The [VirtualBox report](verification/virtualbox-0.21.ztext) records the firmware
+tests and identifies the earlier native attempts. Wine and QEMU were external
+test tools. Physical hardware was outside this run. The public source archive
+excludes private data disks and personal correspondence.
 
 Development rules: [AGENTS.md](AGENTS.md). Detailed documentation uses the own
 `.ztext` format; use `zero-text read FILE.ztext`. The Markdown README and official

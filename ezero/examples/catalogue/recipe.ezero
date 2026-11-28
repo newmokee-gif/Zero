@@ -1,0 +1,144 @@
+# Catalogue 66. Persist the base recipe and chosen yield independently.
+whole :: token | limit [
+    size(token) > 3 => when [ 1000 => return ]
+    0 => n
+    (limit + 1) => repeat [
+        token == (empty + n) => when [ n => return ]
+        n + 1 => n
+    ]
+    1000 => return
+]
+
+label :: value | limit [
+    (size(value) == 0) + (size(value) > limit) => when [ 0 => return ]
+    lines(value + "\nX") => pair
+    size(pair) != 2 => when [ 0 => return ]
+    pair[1] == value => return
+]
+
+divide :: amount | by [
+    amount < by => when [ [0 | amount] => return ]
+    divide(amount | by + by) => hi
+    hi[1] + hi[1] => q
+    hi[2] >= by => when [ [q + 1 | hi[2] - by] => return ]
+    [q | hi[2]] => return
+]
+
+gcd :: a | b [
+    b == 0 => when [ a => return ]
+    divide(a | b) => qr
+    gcd(b | qr[2]) => return
+]
+
+quantity :: a | b [
+    gcd(a | b) => g
+    divide(a | g) => n
+    divide(b | g) => d
+    d[1] == 1 => when [ (empty + n[1]) => return ]
+    (empty + n[1] + "/" + d[1]) => return
+]
+
+# Header, title, original yield, selected yield, ingredient count;
+# four lines per ingredient, then a step count and each step in order.
+validate :: r [
+    size(r) < 11 => when [ 0 => return ]
+    r[1] != "ZRECIPE1" => when [ 0 => return ]
+    label(r[2] | 100) == 0 => when [ 0 => return ]
+    whole(r[3] | 99) => base
+    whole(r[4] | 99) => portions
+    whole(r[5] | 24) => count
+    (base == 0) + (base == 1000) + (portions == 0) + (portions == 1000) => when [ 0 => return ]
+    (count == 0) + (count == 1000) => when [ 0 => return ]
+    6 + count * 4 => stepsAt
+    stepsAt >= size(r) => when [ 0 => return ]
+    whole(r[stepsAt] | 48) => steps
+    (steps == 0) + (steps == 1000) + (size(r) != stepsAt + steps) => when [ 0 => return ]
+    6 => i
+    count => repeat [
+        (label(r[i] | 80) * label(r[i + 1] | 24)) == 0 => when [ 0 => return ]
+        whole(r[i + 2] | 999) => n
+        whole(r[i + 3] | 999) => d
+        (n == 0) + (n == 1000) + (d == 0) + (d == 1000) => when [ 0 => return ]
+        i + 4 => i
+    ]
+    i + 1 => i
+    steps => repeat [ label(r[i] | 240) == 0 => when [ 0 => return ]
+        i + 1 => i ]
+    1 => return
+]
+
+display :: r | servings [
+    (r[2] + " | servings: " + servings) => show
+    whole(r[3] | 99) => base
+    whole(r[5] | 24) => count
+    6 => i
+    count => repeat [
+        quantity(whole(r[i + 2] | 999) * servings | whole(r[i + 3] | 999) * base) => amount
+        (r[i] + ": " + amount + " " + r[i + 1]) => show
+        i + 4 => i
+    ]
+    1 => s
+    whole(r[i] | 48) => repeat [
+        (empty + s + ". " + r[i + s]) => show
+        s + 1 => s
+    ]
+]
+
+records :: path [
+    lines(read(path)) => rows
+    size(rows) => n
+    n == 0 => when [ [] => return ]
+    rows[n] == empty => when [ n - 1 => n ]
+    n > 150 => when [ [] => return ]
+    [] => clean
+    1 => i
+    n => repeat [ clean + [rows[i]] => clean
+        i + 1 => i ]
+    clean => return
+]
+
+run :: args [
+    size(args) => n
+    n >= 2 => when [
+        args[1] == "new" => when [
+            n >= 8 => when [
+                ["ZRECIPE1" | args[3] | args[4] | args[4]] => r
+                5 => i
+                (n - 4) => repeat [ r + [args[i]] => r
+                    i + 1 => i ]
+                validate(r) => when [
+                    writefile(args[2] | join(r | "\n")) => saved
+                    display(r | whole(r[4] | 99)) => return
+                ]
+            ]
+            "Invalid recipe. Check yields, ingredient fields, step count and step text." => show
+            0 => return
+        ]
+        ((args[1] == "show") * (n == 2)) + ((args[1] == "scale") * ((n == 3) + (n == 4))) => when [
+            records(args[2]) => r
+            validate(r) == 0 => when [ "Invalid ZRECIPE1 recipe." => show
+                0 => return ]
+            whole(r[4] | 99) => portions
+            n >= 3 => when [ whole(args[3] | 99) => portions ]
+            (portions == 0) + (portions == 1000) => when [ "Servings must be 1..99." => show
+                0 => return ]
+            n == 4 => when [
+                [] => out
+                1 => i
+                r => each item [
+                    i == 4 => when [ (empty + portions) => item ]
+                    out + [item] => out
+                    i + 1 => i
+                ]
+                writefile(args[4] | join(out | "\n")) => saved
+            ]
+            display(r | portions) => return
+        ]
+    ]
+    "recipe show FILE | scale FILE SERVINGS [NEW] | new NEW TITLE BASE COUNT (NAME UNIT NUM DEN)... STEP_COUNT STEP..." => show
+]
+host() => when [ run(arguments()) => done ] ~ [
+    fileexists(recipe.in) => when [ run(records(recipe.in)) => done ] ~ [
+        "Provide one recipe command argument per line in recipe.in on the current volume." => show
+    ]
+]

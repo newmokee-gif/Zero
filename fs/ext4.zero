@@ -157,6 +157,9 @@
  !store64[@memory + 25680| 4096]. !store64[@memory + 25688| 4096].
  !store64[@memory + 25776| 0].
  :load64[@memory + 24576] -> @c5.
+ ? (:load64[@memory+24648] == 764) * ((@c5 != 1) + (:load64[@memory+24624] > 2044)) [
+  0 -> @valid. !store64[@memory+24640|7].
+ ]
  ? @c5 > 5 [ 0 -> @valid. !store64[@memory + 24640| 7]. ]
  ? @c5 >= 2 [
   :load64[@memory + 24592] -> @c0. :load64[@memory + 24584] -> @pointer.
@@ -208,12 +211,17 @@
     ]
     ? @c5 == 1 [
      1 -> @ready.
+     ? :load64[@memory+24648] == 764 [
+      ? :load8[@pointer+7] > 1 [ 0 -> @ready. ]
+     ]
      ? :load64[@memory+24712]*(:load8[@pointer+7] != 1) [ 0 -> @ready. ]
      ? (@c2 == 1) * (:load8[@pointer + 8] == 46) [ 0 -> @ready. ]
      ? (@c2 == 2) * (:load8[@pointer + 8] == 46) * (:load8[@pointer + 9] == 46) [ 0 -> @ready. ]
      ? @ready [
       ? @c4 + @c2 + 2 > :load64[@memory + 24624] [ 0 -> @valid. !store64[@memory + 24640| 6]. ]
       ~ [
+       # Name offsets index u16 entries: inode minus one and known-regular bit.
+       ? :load64[@memory+24648] == 764 [ !store16[@memory+27000+@c4*2|@c0-1+:load8[@pointer+7]*32768]. ]
        0 -> @j. ?? @j < @c2 [
         :load8[@pointer + 8 + @j] -> @character.
         ? (@character < 32) + (@character > 126) [ 63 -> @character. ]
@@ -255,7 +263,9 @@
     ? :load64[@memory + 24624] == 0 [ !store64[@memory + 24640| 6]. ]
     ~ [ !store8[:load64[@memory + 24616] + @c4| 0]. !store64[@memory + 24632| @c4]. ]
    ]
-   299 -> @state.
+   ? (:load64[@memory+24648] == 764) * (:load64[@memory+24640] == 0) [
+    !store64[@memory+26112|0]. !store64[@memory+26120|0]. !store64[@memory+26136|-1]. 296 -> @state.
+   ] ~ [ 299 -> @state. ]
   ] ~ [
    ? :load64[@memory + 25680] == 4096 [
     ? (@c5 == 3) + (@c5 == 4) [ 208 -> @state. ]
@@ -693,6 +703,57 @@
    !store64[@memory + 25864| :load64[@memory + 25864] + 1].
    246 -> @state.
   ] ~ [ !store64[@memory + 24640| @status]. 299 -> @state. ]
+ ]
+]
+# Filter only after a complete, validated root listing. Partial results are
+# discarded on errors. Reuse each already validated inode-table block.
+? @current == 296 [
+ :load64[@memory+26112] -> @i. :load64[@memory+26120] -> @j.
+ ? @i >= :load64[@memory+24632] [
+  !store64[@memory+24632|@j]. !store8[:load64[@memory+24616]+@j|0]. 299 -> @state.
+ ] ~ [
+  :load16[@memory+27000+@i*2] -> @k. !store64[@memory+26144|:shr[@k|15]].
+  :bitand[@k|32767] -> @k.
+  ? :bitand[:load8[@memory+45056+:shr[@k|3]]|:shr[128|7-:bitand[@k|7]]] == 0 [
+   !store64[@memory+24640|2]. 299 -> @state.
+  ] ~ [
+   @k*:load64[@memory+25616] -> @k.
+   !store64[@memory+26128|:bitand[@k|4095]].
+   :load64[@memory+24656]+(:load64[@memory+25640]+:shr[@k|12])*8 -> @io_lba.
+   ? :load64[@memory+26136] == @io_lba [ 1 -> @io_ok. 297 -> @state. ] ~ [
+    !store64[@memory+26136|@io_lba]. @memory+57344 -> @io_buffer.
+    8 -> @io_count. 0 -> @io_write. 297 -> @io_return. 90 -> @state.
+   ]
+  ]
+ ]
+]
+? @current == 297 [
+ ? @io_ok == 0 [ !store64[@memory+24640|3]. 299 -> @state. ] ~ [
+  @memory+57344+:load64[@memory+26128] -> @pointer.
+  (:bitand[:load16[@pointer]|0xf000] == 0x8000) -> @valid.
+  0 -> @c5. ? :load64[@memory+25616] == 256 [ :load16[@pointer+128] -> @c5. ]
+  ? ((@valid == 0) * :load64[@memory+26144]) + (:load16[@pointer+26] == 0) + (:load32[@pointer+20] != 0) + (@c5 > 128) [
+   !store64[@memory+24640|2]. 299 -> @state.
+  ] ~ [
+   ? :bitand[:load64[@memory+24728]|1] [
+    ? :load32[@pointer+108]*4294967296+:load32[@pointer+4] != :load64[@memory+24736] [ 0 -> @valid. ]
+   ]
+   ? :bitand[:load64[@memory+24728]|2] [
+    # Signed low seconds and optional two epoch bits, rebased to 1900 UTC.
+    :load32[@pointer+16] -> @c0. @c0+2208988800 -> @c1.
+    ? @c0 >= 2147483648 [ @c1-4294967296 -> @c1. ]
+    ? @c5 >= 12 [ @c1+:bitand[:load32[@pointer+136]|3]*4294967296 -> @c1. ]
+    :load64[@memory+24744] -> @c0.
+    ? (@c1 < @c0) + (@c1 >= @c0+86400) [ 0 -> @valid. ]
+   ]
+   :load64[@memory+26112] -> @i. :load64[@memory+26120] -> @j. :load64[@memory+24616] -> @text.
+   :load8[@text+@i] -> @character. ?? @character != 10 [
+    ? @valid [ !store8[@text+@j|@character]. @j+1 -> @j. ]
+    @i+1 -> @i. :load8[@text+@i] -> @character.
+   ]
+   ? @valid [ !store8[@text+@j|10]. @j+1 -> @j. ]
+   !store64[@memory+26112|@i+1]. !store64[@memory+26120|@j]. 296 -> @state.
+  ]
  ]
 ]
 ? @current == 299 [
