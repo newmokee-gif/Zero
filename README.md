@@ -10,18 +10,18 @@ The official license text is also available in our own [LICENSE.ztext](LICENSE.z
 
 ## Download
 
-Use the [release page](https://github.com/newmokee-gif/Zero/releases/tag/v0.21.0-preview.1)
+Use the [release page](https://github.com/newmokee-gif/Zero/releases/tag/v0.22.0-preview.1)
 for the system image, native Linux/Windows kits, guest programs and complete
 corresponding source. The release is a preview, not a production-ready system.
 
 | Download | Purpose |
 | --- | --- |
-| `zero-os-0.21.zmedia` | Own system-media container, written with Zero Flash |
-| `zero-os-0.21.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
-| `zero-native-linux-x64-0.21.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
-| `zero-native-windows-x64-0.21.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
-| `zero-programs-0.21.zpack` | Guest compiler/reader applications and UEFI utilities |
-| `zero-source-0.21-preview.zpack` | Complete corresponding source, seed and own tests |
+| `zero-os-0.22.zmedia` | Own system-media container, written with Zero Flash |
+| `zero-os-0.22.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
+| `zero-native-linux-x64-0.22.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
+| `zero-native-windows-x64-0.22.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
+| `zero-programs-0.22.zpack` | Guest compiler/reader applications and UEFI utilities |
+| `zero-source-0.22-preview.zpack` | Complete corresponding source, seed and own tests |
 | `zero-archive` / `zero-archive.exe` | Standalone original unpacker for the `.zpack` downloads |
 | `zero-text` / `zero-text.exe` | Standalone original reader for `.ztext` documentation |
 
@@ -30,7 +30,7 @@ directory name in the current directory**, preserving its `lib` subdirectory:
 
 ```console
 chmod +x zero-archive
-./zero-archive read zero-native-linux-x64-0.21.zpack zero-tools
+./zero-archive read zero-native-linux-x64-0.22.zpack zero-tools
 cd zero-tools
 ./zero-text read README.ztext
 ./zero examples/hello.zero hello
@@ -42,7 +42,7 @@ cd zero-tools
 On Windows, use the corresponding `.exe` programs and Windows kit:
 
 ```console
-zero-archive.exe read zero-native-windows-x64-0.21.zpack zero-tools
+zero-archive.exe read zero-native-windows-x64-0.22.zpack zero-tools
 cd zero-tools
 zero-text.exe read README.ztext
 zero.exe examples/hello.zero hello.exe
@@ -168,12 +168,32 @@ checks the monthly total of purchases, split categories and refunds against
 the amount you expect, down to one cent. Both applications also run from
 source with `run recipe.ezero` and `run spending.ezero` inside Zero OS.
 
+### Version 0.22
+
+In the guest, `search B:|doc* depth 3` lists matching files from the root
+and the next two levels. Supported ext4 volumes accept depths from 1 to 8,
+including combinations with the size and UTC date filters. Results include
+relative paths so like-named files remain distinguishable. [Guest tests](verification/catalogue-depth-0.22.ztext)
+
+| Try it | Result |
+| --- | --- |
+| `zero-web browser/engine/guide-start.ztext` | Press End, click **Read the next chapter**, then press Backspace to return to the same paragraph |
+| `zero-revisions show examples/revisions/first.ztext examples/revisions/second.ztext` | Read paragraphs side by side. Use `take` with base and donor paragraph numbers to save a new edition |
+| `zero-text rotate-cw tools/text-grid-sample.ztext 1 2 2 4 cw.ztext` | Turn the selected rectangle clockwise. The reader can also copy a diagonal or mark every third cell |
+
+The [weekly menu application](ezero/examples/catalogue/market-week.ztext)
+checks meals against pantry quantities and organizes the shopping list by
+store department. The [package price comparison](ezero/examples/catalogue/price-tags.ztext)
+ranks offers by the exact price per kilogram and shows ties. Both are Ezero
+programs for the guest, Linux and Windows.
+
 The fixed 28 November snapshot has **85,148 entries in 86 documents**.
-**46 entries** have verified implementations. The other **85,102** remain
-open. The browser audit now confirms entries 2, 3 and 8 from the first
-16. See [the source-linked catalogue](IDEAS.ztext),
-[the current verification](verification/catalogue-0.21.ztext) and
-[the earlier browser audit](verification/catalogue-web-0.20.ztext).
+**55 entries** have verified implementations, with **85,093** still open.
+The first browser group has verified results for entries 1, 2, 3 and 8.
+The local guide and Back navigation work in the native viewer. Responsive
+two-column to one-column layout is still open. [Catalogue ledger](IDEAS.ztext)
+· [Current verification](verification/catalogue-0.22.ztext)
+· [Browser navigation checks](verification/catalogue-navigation-0.22.ztext)
 
 This is **not** a complete Chromium rewrite or an all-sites browser. The new
 engine has no URL fetching, TLS/HTTPS, complete HTML5/ECMAScript, flex/grid,
@@ -195,7 +215,7 @@ zero-build PROJECT_DIRECTORY NEW_BUILD_DIRECTORY
 ```
 
 It uses the included original compiler seed and checks its self-hosted fixed
-point. The current build produces **102 artifacts in 106 stages**. It does not
+point. The current build produces **104 artifacts in 108 stages**. It does not
 invoke a foreign compiler, assembler, linker or shell. Read `tools/build.ztext`
 with `zero-text` for the raw compiler entry point and full build contracts.
 
@@ -209,7 +229,7 @@ The release ISO and the disk extracted from Zmedia each passed two cold boots
 in QEMU for x86 and x64 BIOS, UEFI IA32 and UEFI x64. Four additional QEMU
 starts used genuine VirtualBox BIOS firmware. Native VirtualBox is unverified
 for this release. The host still lacks its kernel device and hardened launcher.
-The [VirtualBox report](verification/virtualbox-0.21.ztext) records the firmware
+The [VirtualBox report](verification/virtualbox-0.22.ztext) records the firmware
 tests and identifies the earlier native attempts. Wine and QEMU were external
 test tools. Physical hardware was outside this run. The public source archive
 excludes private data disks and personal correspondence.

@@ -32,13 +32,21 @@
 0 => @error.
 0 => @message.
 -1 => @handle.
-"Usage: zero-text make INPUT NEW_ZTEXT | read FILE | verify FILE | selftest\n" -> @message.
-? (:argcount[] < 1)+(:argcount[] > 3) [ 64 -> @error. ]
+:reserve[16] => @coordinates.
+0 => @rowA. 0 => @colA. 0 => @rowB. 0 => @colB.
+0 => @top. 0 => @bottom. 0 => @left. 0 => @right. 0 => @width. 0 => @height.
+0 => @row. 0 => @column. 0 => @third. 0 => @ending. 0 => @marked.
+0 => @cells. 0 => @needed. 0 => @found. 0 => @idx. 0 => @r. 0 => @s.
+0 => @out. 0 => @used. 0 => @rowsOut. 0 => @colsOut.
+"Usage: zero-text make INPUT NEW | read FILE | verify FILE | selftest\n       zero-text rotate-cw|rotate-ccw|diagonal INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text thirds INPUT NEW\n" -> @message.
+? (:argcount[] < 1)+(:argcount[] > 7) [ 64 -> @error. ]
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @option. 1 -> @phase.
- ?? @phase <= 4 [
+ ?? @phase <= 8 [
   "make" -> @literal. ? @phase == 2 [ "read" -> @literal. ] ? @phase == 3 [ "verify" -> @literal. ] ? @phase == 4 [ "selftest" -> @literal. ]
+  ? @phase == 5 [ "rotate-cw" -> @literal. ] ? @phase == 6 [ "rotate-ccw" -> @literal. ]
+  ? @phase == 7 [ "diagonal" -> @literal. ] ? @phase == 8 [ "thirds" -> @literal. ]
   0 -> @i. 1 -> @same.
   ?? :load8[@literal+@i]*@same [
    ? :load8[@option+@i] != :load8[@literal+@i] [ 0 -> @same. ] ~ [ @i+1 -> @i. ]
@@ -47,7 +55,23 @@
   @phase+1 -> @phase.
  ]
  ? (@mode == 0)+((@mode == 1)*(:argcount[] != 3))+((@mode > 1)*(@mode < 4)*(:argcount[] != 2))+((@mode == 4)*(:argcount[] != 1)) [ 64 -> @error. ]
- ? @mode < 4 [ :argument[2] -> @source. ] ? @mode == 1 [ :argument[3] -> @destination. ]
+ ? ((@mode >= 5)*(@mode <= 7)*(:argcount[] != 7))+((@mode == 8)*(:argcount[] != 3)) [ 64 -> @error. ]
+ ? (@mode != 4)*(@error == 0) [ :argument[2] -> @source. ]
+ ? ((@mode == 1)+(@mode >= 5))*(@error == 0) [ :argument[:argcount[]] -> @destination. ]
+ ? (@mode >= 5)*(@mode <= 7)*(@error == 0) [
+  0 -> @phase.
+  ?? (@phase < 4)*(@error == 0) [
+   :argument[@phase+3] -> @option. 0 -> @i. 0 -> @value.
+   ?? :load8[@option+@i]*(@error == 0) [
+    :load8[@option+@i] -> @c.
+    ? (@c < 48)+(@c > 57) [ 64 -> @error. ] ~ [
+     @value*10+@c-48 -> @value. ? @value > 1048576 [ 64 -> @error. ]
+    ] @i+1 -> @i.
+   ]
+   ? @value == 0 [ 64 -> @error. ]
+   !store32[@coordinates+@phase*4|@value]. @phase+1 -> @phase.
+  ]
+ ]
  ? @mode == 4 [ 1 -> @testing. 51 -> @testlimit. ]
 ]
 ? @error == 0 [
@@ -229,7 +253,95 @@
  " failed.\n" -> @literal. 0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
  ? @failures [ 1 -> @error. "Text decoder selftest failed.\n" -> @message. ]
 ]
-? (@error == 0)*(@mode == 1) [
+# Grid operations work on the canonical decoded payload. An index entry is the
+# byte position of one selected scalar. A ragged row may omit unselected cells.
+? (@error == 0)*(@mode >= 5) [
+ @work+1048608 -> @out.
+ ? @mode <= 7 [
+  :load32[@coordinates] -> @rowA. :load32[@coordinates+4] -> @colA.
+  :load32[@coordinates+8] -> @rowB. :load32[@coordinates+12] -> @colB.
+  @rowA -> @top. @rowB -> @bottom. ? @rowA > @rowB [ @rowB -> @top. @rowA -> @bottom. ]
+  @colA -> @left. @colB -> @right. ? @colA > @colB [ @colB -> @left. @colA -> @right. ]
+  @right-@left+1 -> @width. @bottom-@top+1 -> @height.
+  @height*@width -> @needed.
+  ? @mode == 7 [
+   ? @width != @height [ "A diagonal needs equal row and column distances.\n" -> @message. 65 -> @error. ]
+   @height -> @needed.
+  ]
+  ? (@error == 0)*(@needed > @length) [ "The selection exceeds the text grid.\n" -> @message. 65 -> @error. ]
+  ? @error == 0 [
+   :hostalloc[@needed*4] -> @cells.
+   ? @cells == 0 [ "Cannot allocate the text grid index.\n" -> @message. 71 -> @error. ]
+  ]
+ ]
+ 1 -> @row. 1 -> @column. 3 -> @third. 0 -> @i.
+ ?? (@i < @length)*(@error == 0) [
+  :load8[@payload+@i] -> @c. 1 -> @n.
+  ? @c >= 194 [ @n+1 -> @n. ] ? @c >= 224 [ @n+1 -> @n. ] ? @c >= 240 [ @n+1 -> @n. ]
+  # For line termination CRLF occupies one boundary and retains both original bytes.
+  ? @c == 13 [ ? @i+1 < @length [ ? :load8[@payload+@i+1] == 10 [ 2 -> @n. ] ] ]
+  (@c == 13)+(@c == 10) -> @ending.
+  ? @mode == 8 [
+   (@ending == 0)*(@column == @third) -> @marked.
+   ? @used+@n+@marked*2 > 1048576 [ "Highlighted document exceeds one MiB.\n" -> @message. 65 -> @error. ] ~ [
+    ? @marked [ !store8[@out+@used|91]. @used+1 -> @used. @third+3 -> @third. ]
+    0 -> @j. ?? @j < @n [ !store8[@out+@used|:load8[@payload+@i+@j]]. @used+1 -> @used. @j+1 -> @j. ]
+    ? @marked [ !store8[@out+@used|93]. @used+1 -> @used. ]
+   ]
+  ] ~ [
+   ? (@ending == 0)*(@row >= @top)*(@row <= @bottom)*(@column >= @left)*(@column <= @right) [
+    @row-@top -> @r. @column-@left -> @s.
+    1 -> @same. @r*@width+@s -> @idx.
+    ? @mode == 7 [
+     @r -> @idx. @r -> @j.
+     ? (@rowA <= @rowB) != (@colA <= @colB) [ @width-1-@r -> @j. ]
+     @s == @j -> @same.
+    ]
+    ? @same [ !store32[@cells+@idx*4|@i]. @found+1 -> @found. ]
+   ]
+  ]
+  ? @ending [ @row+1 -> @row. 1 -> @column. 3 -> @third. ] ~ [ @column+1 -> @column. ]
+  @i+@n -> @i.
+ ]
+ ? (@error == 0)*(@mode <= 7) [
+  ? @found != @needed [ "The selected cell is outside its row.\n" -> @message. 65 -> @error. ]
+  # A rotation swaps the two rectangle dimensions; a diagonal is one output row.
+  @width -> @rowsOut. @height -> @colsOut.
+  ? @mode == 7 [ 1 -> @rowsOut. ]
+  0 -> @r.
+  ?? (@r < @rowsOut)*(@error == 0) [
+   ? @r [
+    ? @used == 1048576 [ "Rotated document exceeds one MiB.\n" -> @message. 65 -> @error. ] ~ [
+     !store8[@out+@used|10]. @used+1 -> @used.
+    ]
+   ]
+   0 -> @s.
+   ?? (@s < @colsOut)*(@error == 0) [
+    ? @mode == 5 [ (@height-1-@s)*@width+@r -> @idx. ] ~ [
+     ? @mode == 6 [ @s*@width+@width-1-@r -> @idx. ] ~ [
+      @s -> @idx. ? @rowA > @rowB [ @height-1-@s -> @idx. ]
+     ]
+    ]
+    :load32[@cells+@idx*4] -> @i. :load8[@payload+@i] -> @c. 1 -> @n.
+    ? @c >= 194 [ @n+1 -> @n. ] ? @c >= 224 [ @n+1 -> @n. ] ? @c >= 240 [ @n+1 -> @n. ]
+    ? @used+@n > 1048576 [ "Grid result exceeds one MiB.\n" -> @message. 65 -> @error. ] ~ [
+     0 -> @j. ?? @j < @n [ !store8[@out+@used|:load8[@payload+@i+@j]]. @used+1 -> @used. @j+1 -> @j. ]
+    ]
+    @s+1 -> @s.
+   ]
+   @r+1 -> @r.
+  ]
+ ]
+ ? @cells [ :hostfree[@cells|@needed*4] -> @status. ]
+ ? @error == 0 [
+  @used -> @length. @work+32 -> @payload. 2166136261 -> @hash. 0 -> @i.
+  ?? @i < @length [
+   :load8[@out+@i] -> @c. !store8[@payload+@i|@c].
+   :bitand[:bitxor[@hash|@c]*16777619|4294967295] -> @hash. @i+1 -> @i.
+  ]
+ ]
+]
+? (@error == 0)*((@mode == 1)+(@mode >= 5)) [
  @work -> @buffer. @length+32 -> @size.
  "ZTEXT001" -> @literal. 0 -> @i.
  ?? @i < 8 [ !store8[@buffer+@i|:load8[@literal+@i]]. @i+1 -> @i. ]

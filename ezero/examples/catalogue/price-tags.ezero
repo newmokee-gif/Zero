@@ -1,0 +1,129 @@
+# Catalogue 456. Rank package prices by exact cost per kilogram.
+number :: token | maximum [
+    size(token) > 3 => when [ 1000 => return ]
+    0 => n
+    (maximum + 1) => repeat [
+        token == (empty + n) => when [ n => return ]
+        n + 1 => n
+    ]
+    1000 => return
+]
+
+cents :: token [
+    0 => n
+    100 => repeat [
+        n < 10 => when [ token == ("0" + n) => when [ n => return ] ] ~ [
+            token == (empty + n) => when [ n => return ]
+        ]
+        n + 1 => n
+    ]
+    1000 => return
+]
+
+divide :: n | d [
+    n < d => when [ [0 | n] => return ]
+    divide(n | d + d) => high
+    high[1] + high[1] => q
+    high[2] >= d => when [ [q + 1 | high[2] - d] => return ]
+    [q | high[2]] => return
+]
+
+gcd :: a | b [
+    b == 0 => when [ a => return ]
+    divide(a | b) => part
+    gcd(b | part[2]) => return
+]
+
+money :: minor [
+    divide(minor | 100) => pair
+    empty => pad
+    pair[2] < 10 => when [ "0" => pad ]
+    (empty + pair[1] + "." + pad + pair[2]) => return
+]
+
+perKilo :: cost | weight [
+    divide(cost * 1000 | weight) => quotient
+    money(quotient[1]) => text
+    quotient[2] == 0 => when [ text => return ]
+    gcd(quotient[2] | weight) => g
+    divide(quotient[2] | g) => n
+    divide(weight | g) => d
+    (text + " + " + n[1] + "/" + d[1] + " cent") => return
+]
+
+records :: path [
+    lines(read(path)) => input
+    size(input) => count
+    count == 0 => when [ [] => return ]
+    input[count] == empty => when [ count - 1 => count ]
+    count > 161 => when [ [] => return ]
+    [] => clean
+    1 => i
+    count => repeat [ clean + [input[i]] => clean
+        i + 1 => i ]
+    clean => return
+]
+
+offers :: r [
+    size(r) < 6 => when [ [] => return ]
+    r[1] != "ZPRICE1" => when [ [] => return ]
+    [] => list
+    2 => i
+    32 => repeat [
+        i <= size(r) => when [
+            i + 4 > size(r) => when [ [] => return ]
+            r[i] => name
+            (size(name) == 0) + (size(name) > 64) => when [ [] => return ]
+            number(r[i + 1] | 99) => kg
+            number(r[i + 2] | 999) => g
+            number(r[i + 3] | 999) => major
+            cents(r[i + 4]) => cent
+            (kg == 1000) + (g == 1000) + (major == 1000) + (cent == 1000) => when [ [] => return ]
+            kg * 1000 + g => grams
+            grams == 0 => when [ [] => return ]
+            list + [[name | grams | major * 100 + cent]] => list
+            i + 5 => i
+        ]
+    ]
+    i <= size(r) => when [ [] => return ]
+    list => return
+]
+
+compare :: list [
+    [] => order
+    1 => id
+    list => each offer [
+        1 => place
+        list => each other [
+            other[3] * offer[2] < offer[3] * other[2] => when [ place + 1 => place ]
+        ]
+        order + [[place | id | offer]] => order
+        id + 1 => id
+    ]
+    "Prices per kilogram (lowest first)" => show
+    1 => rank
+    size(list) => repeat [
+        order => each row [
+            rank == row[1] => when [
+                row[3] => item
+                ("Rank " + rank + " | offer " + row[2] + " | " + item[1] + " | " + item[2] + " g for " + money(item[3]) + " | " + perKilo(item[3] | item[2]) + " per kg") => show
+            ]
+        ]
+        rank + 1 => rank
+    ]
+]
+
+run :: args [
+    size(args) != 1 => when [ "price-tags OFFERS" => show
+        0 => return ]
+    offers(records(args[1])) => list
+    size(list) == 0 => when [ "Invalid ZPRICE1 offers. Check package weights and prices." => show
+        0 => return ]
+    compare(list) => return
+]
+
+host() => when [ run(arguments()) => done ] ~ [
+    fileexists(prices.in) => when [ run(records(prices.in)) => done ] ~ [
+        "Put the offer file path in prices.in on the current drive." => show
+    ]
+]

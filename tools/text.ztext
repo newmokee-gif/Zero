@@ -1,4 +1,4 @@
-ZTEXT001000009ec7d2167670000000
+ZTEXT001000015fbebaa8fbe0000000
 Original Zero text format and native reader
 
 tools/text.zero is original Zero source for zero-text on Linux and
@@ -46,3 +46,67 @@ Status codes: 0 success; 64 usage/unsupported host; 65 malformed text or limit;
 cannot be created; 74 short/changing input, output flush, or read-back failure.
 Diagnostic text is emitted only on failure. Native tools use at most about
 2 MiB of mapped working memory and byte-preserving output.
+
+Text grids in Zero 0.22
+
+    zero-text rotate-cw INPUT R1 C1 R2 C2 NEW
+    zero-text rotate-ccw INPUT R1 C1 R2 C2 NEW
+    zero-text diagonal INPUT R1 C1 R2 C2 NEW
+    zero-text thirds INPUT NEW
+
+All four commands require a valid ZTEXT001 input and write a new ZTEXT001
+document. Existing files, including the source, are preserved. The shared
+Ztext writer flushes and reads back the complete output before success.
+The upper bound on both input and output is one MiB of UTF-8 payload.
+
+Grid coordinates are decimal integers starting at one, with the row first.
+LF, CR and CRLF separate rows. Consecutive line endings enclose an empty row.
+One cell holds one Unicode scalar value. A tab, a wide glyph or a combining
+mark each occupy one cell in this representation. Spaces are ordinary cells.
+A selected cell must exist. Short lines elsewhere in the document are allowed.
+
+Rotation (catalogue 2205)
+
+Choose opposite corners of the rectangle in either order and rotate its
+contents 90 degrees clockwise with rotate-cw or counterclockwise with
+rotate-ccw. The result contains just the rotated rectangle. Its rows are
+separated by single LF bytes and the last row has no line ending. A rectangle
+of two rows and three columns therefore becomes three rows of two columns.
+For the supplied sample, rotate-cw using 1 2 2 4 produces:
+
+    Ca
+    Db
+    猫🙂
+
+Diagonal copy (catalogue 2206)
+
+The diagonal command copies one scalar per row, starting at the first
+cell and ending at the second. It accepts all four diagonal directions
+and a single cell. The absolute row and column distances must match.
+The output contains one text line with no terminal line ending. Missing
+cells outside the diagonal are ignored. In the sample, coordinates
+1 4 3 2 copy 🙂DF. Reversing those four coordinates to 3 2 1 4 gives FD🙂.
+
+Ornament selection (catalogue 2208)
+
+The thirds command surrounds the 3rd, 6th, 9th and subsequent third cells
+of each row with literal square brackets. Positions refer to the input
+before the brackets are inserted. It retains every original cell and
+preserves all original line endings, including the final one if present.
+For abcdefg, the resulting highlighted text is ab[c]de[f]g. Brackets
+already present as data are preserved. A row with less than three cells
+passes through unchanged.
+
+To replay the fixtures from the project root, using unused output names:
+
+    zero-text rotate-cw tools/text-grid-sample.ztext 1 2 2 4 cw.ztext
+    zero-text rotate-ccw tools/text-grid-sample.ztext 1 2 2 4 ccw.ztext
+    zero-text diagonal tools/text-grid-sample.ztext 1 4 3 2 diagonal.ztext
+    zero-text thirds tools/text-grid-sample.ztext thirds.ztext
+
+Use zero-sha256 to compare each result with tools/text-grid-cw.ztext,
+tools/text-grid-ccw.ztext, tools/text-grid-diagonal.ztext and
+tools/text-grid-thirds.ztext respectively. Incorrect argument counts or
+coordinate spellings exit 64. An invalid, missing or oversized selection,
+invalid envelope or output larger than one MiB exits 65. Choosing an
+existing destination exits 73. Every result can be read with zero-text read.

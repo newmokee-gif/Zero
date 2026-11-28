@@ -1,0 +1,292 @@
+# Compare two Ztext editions and transplant one paragraph into a new copy.
+:reserve[128] => @docs. :reserve[64] => @cursors.
+:reserve[4096] => @tempPath. :reserve[4096] => @verifyBuffer.
+:reserve[64] => @digits.
+0 => @side. 0 => @doc. 0 => @mode. 0 => @part.
+0 => @desiredLeft. 0 => @desiredRight. 0 => @argc. 0 => @op.
+0 => @i. 0 => @j. 0 => @k. 0 => @n. 0 => @size. 0 => @buffer.
+0 => @source. 0 => @destination. 0 => @payload. 0 => @length.
+0 => @status. 0 => @error. 0 => @message. -1 => @handle. 0 => @arg.
+0 => @hash. 0 => @declaredHash. 0 => @field. 0 => @value. 0 => @byte.
+0 => @next. 0 => @extra. 0 => @mark. 0 => @start. 0 => @finish.
+0 => @rows. 0 => @table. 0 => @inside. 0 => @nonblank.
+0 => @left. 0 => @right. 0 => @row. 0 => @entry.
+0 => @cells. 0 => @scalar. 0 => @cols. 0 => @wrap. 0 => @chunk.
+0 => @end. 0 => @position.
+0 => @output. 0 => @madeTemp. 0 => @taken. 0 => @total. 0 => @a. 0 => @z.
+:argcount[] -> @argc.
+"Usage: zero-revisions show BASE.ztext OTHER.ztext | take BASE.ztext OTHER.ztext BASE_PAR OTHER_PAR NEW.ztext\n" -> @message.
+? (@argc == 3)+(@argc == 6) [
+ :argument[1] -> @arg.
+ ? (:load8[@arg] == 115)*(:load8[@arg+1] == 104) [
+  "show" -> @op. 1 -> @mode.
+ ] ~ [ "take" -> @op. 2 -> @mode. ]
+ 0 -> @i. ?? :load8[@op+@i]*(:load8[@arg+@i] == :load8[@op+@i]) [ @i+1 -> @i. ]
+ ? :load8[@arg+@i] != :load8[@op+@i] [ 0 -> @mode. ]
+]
+? (@mode == 0)+((@mode == 1)*(@argc != 3))+((@mode == 2)*(@argc != 6)) [ 64 -> @error. ]
+? (@mode == 2)*(@error == 0) [
+ 4 -> @part. ?? (@part <= 5)*(@error == 0) [
+  :argument[@part] -> @arg. 0 -> @i. 0 -> @value.
+  ?? :load8[@arg+@i]*(@error == 0) [
+   :load8[@arg+@i] -> @byte.
+   ? (@byte < 48)+(@byte > 57) [ 64 -> @error. ] ~ [
+    @value*10+@byte-48 -> @value. ? @value > 1048576 [ 64 -> @error. ]
+   ] @i+1 -> @i.
+  ]
+  ? @value == 0 [ 64 -> @error. ]
+  ? @part == 4 [ @value -> @desiredLeft. ] ~ [ @value -> @desiredRight. ]
+  @part+1 -> @part.
+ ]
+ :argument[6] -> @destination.
+]
+# A checked immutable snapshot and a paragraph index for each input.
+0 -> @side. ?? (@side < 2)*(@error == 0) [
+ @docs+@side*64 -> @doc. :argument[2+@side] -> @source.
+? @error == 0 [
+ :fileopen[@source|0] -> @handle.
+ ? @handle == -1 [ "Cannot open the input.\n" -> @message. 66 -> @error. ]
+]
+? @error == 0 [
+ :filesize[@handle] -> @size.
+ ? @size == -1 [ "Cannot measure the input.\n" -> @message. 74 -> @error. ] ~ [
+  ? (@size < 32)+(@size > 1048608) [ "Invalid Ztext file size.\n" -> @message. 65 -> @error. ]
+ ]
+]
+? @error == 0 [
+ :hostalloc[@size+8] -> @buffer.
+ ? @buffer == 0 [ "Cannot allocate document memory.\n" -> @message. 71 -> @error. ] ~ [
+  @buffer+32 -> @payload.  @size-32 -> @length.
+ ]
+]
+? @error == 0 [
+ "Incomplete or unstable input.\n" -> @message.
+ 0 -> @i.
+ ?? (@i < @size)*(@error == 0) [
+  :fileread[@handle|@buffer+@i|@size-@i] -> @n.
+  ? (@n == 0)+(@n > @size-@i) [ 74 -> @error. ] ~ [ @i+@n -> @i. ]
+ ]
+ ? @error == 0 [
+  ? (:fileread[@handle|@verifyBuffer|1] != 0)+(:filesize[@handle] != @size) [ 74 -> @error. ]
+ ]
+]
+? @handle != -1 [
+ :fileclose[@handle] -> @status. -1 -> @handle.
+ ? (@status != 0)*(@error == 0) [ "Cannot close input.\n" -> @message. 74 -> @error. ]
+]
+? @error == 0 [
+ "Invalid Ztext header, length or hexadecimal field.\n" -> @message.
+ ? (:load64[@buffer] != 0x313030545845545a)+(:load64[@buffer+24] != 0x0a30303030303030) [ 65 -> @error. ]
+ 0 -> @field.
+ ?? (@field < 2)*(@error == 0) [
+  0 -> @i. 0 -> @value.
+  ?? @i < 8 [
+   :load8[@buffer+8+@field*8+@i] -> @byte.
+   ? (@byte >= 48)*(@byte <= 57) [ @byte-48 -> @n. ] ~ [
+    ? (@byte >= 97)*(@byte <= 102) [ @byte-87 -> @n. ] ~ [ 65 -> @error. 0 -> @n. ]
+   ]
+   @value*16+@n -> @value. @i+1 -> @i.
+  ]
+  ? @field == 0 [ ? @value != @length [ 65 -> @error. ] ] ~ [ @value -> @declaredHash. ]
+  @field+1 -> @field.
+ ]
+]
+# Ztext requires a valid scalar sequence, no NUL and its declared payload hash.
+? @error == 0 [
+ "Invalid UTF-8 or NUL in the input.\n" -> @message.
+ 2166136261 -> @hash. 0 -> @i.
+ ?? (@i < @length)*(@error == 0) [
+  :load8[@payload+@i] -> @byte. 0 -> @extra.
+  ? @byte == 0 [ 65 -> @error. ]
+  ? @byte >= 128 [
+   ? (@byte >= 194)*(@byte <= 223) [ 1 -> @extra. ] ~ [
+    ? (@byte >= 224)*(@byte <= 239) [ 2 -> @extra. ] ~ [
+     ? (@byte >= 240)*(@byte <= 244) [ 3 -> @extra. ] ~ [ 65 -> @error. ]
+    ]
+   ]
+  ]
+  ? @extra >= @length-@i [ 65 -> @error. ]
+  ? @extra*(@error == 0) [
+   :load8[@payload+@i+1] -> @next.
+   ? ((@byte == 224)*(@next < 160))+((@byte == 237)*(@next > 159))+((@byte == 240)*(@next < 144))+((@byte == 244)*(@next > 143)) [ 65 -> @error. ]
+  ]
+  0 -> @j.
+  ?? (@j <= @extra)*(@error == 0) [
+   :load8[@payload+@i+@j] -> @next.
+   ? @j [ ? (@next < 128)+(@next > 191) [ 65 -> @error. ] ]
+   :bitand[:bitxor[@hash|@next]*16777619|4294967295] -> @hash.
+   @j+1 -> @j.
+  ]
+  @i+@extra+1 -> @i.
+ ]
+ ? (@error == 0)*(@hash != @declaredHash) [ "Ztext checksum mismatch.\n" -> @message. 65 -> @error. ]
+]
+? @error == 0 [
+ # Three bytes is the minimum distance between successive paragraph starts.
+ :hostalloc[(:shr[@length|1]+2)*8] -> @table.
+ ? @table == 0 [ 71 -> @error. "Cannot allocate paragraph index.\n" -> @message. ]
+]
+? @error == 0 [
+ 0 -> @rows. 0 -> @inside. 0 -> @i.
+ ?? @i < @length [
+  @i -> @mark. 0 -> @nonblank.
+  ?? (@i < @length)*(:load8[@payload+@i] != 10)*(:load8[@payload+@i] != 13) [
+   :load8[@payload+@i] -> @byte. ? (@byte != 32)*(@byte != 9) [ 1 -> @nonblank. ] @i+1 -> @i.
+  ]
+  ? @nonblank [
+   ? @inside == 0 [ !store32[@table+@rows*8|@mark]. @rows+1 -> @rows. 1 -> @inside. ]
+   !store32[@table+@rows*8-4|@i].
+  ] ~ [ 0 -> @inside. ]
+  ? @i < @length [
+   :load8[@payload+@i] -> @byte. @i+1 -> @i.
+   ? (@byte == 13)*(@i < @length)*(:load8[@payload+@i] == 10) [ @i+1 -> @i. ]
+  ]
+ ]
+ !store64[@doc|@payload]. !store64[@doc+8|@length].
+ !store64[@doc+16|@table]. !store64[@doc+24|@rows].
+]
+ @side+1 -> @side.
+]
+? (@mode == 1)*(@error == 0) [
+ "BASE                              | OTHER\n" -> @arg.
+ 0 -> @i. ?? :load8[@arg+@i] [ !put[:load8[@arg+@i]]. @i+1 -> @i. ]
+ 0 -> @row. ?? (@row < :load64[@docs+24])+(@row < :load64[@docs+88]) [
+  !put[91]. @row+1 -> @value. 0 -> @i.
+  !store32[@digits|1000000]. !store32[@digits+4|100000]. !store32[@digits+8|10000].
+  !store32[@digits+12|1000]. !store32[@digits+16|100]. !store32[@digits+20|10]. !store32[@digits+24|1].
+  0 -> @mark. ?? @i < 7 [
+   :load32[@digits+@i*4] -> @k. 0 -> @j. ?? @value >= @k [ @value-@k -> @value. @j+1 -> @j. ]
+   ? @j+@mark+(@i == 6) [ !put[48+@j]. 1 -> @mark. ] @i+1 -> @i.
+  ] !put[93]. !put[10].
+  0 -> @side. ?? @side < 2 [
+   @docs+@side*64 -> @doc. @cursors+@side*16 -> @entry.
+   0 -> @start. 0 -> @finish. ? @row < :load64[@doc+24] [
+    :load64[@doc] -> @payload. :load64[@doc+16]+@row*8 -> @table.
+    @payload+:load32[@table] -> @start. @payload+:load32[@table+4] -> @finish.
+   ]
+   !store64[@entry|@start]. !store64[@entry+8|@finish]. @side+1 -> @side.
+  ]
+  ?? (:load64[@cursors] < :load64[@cursors+8])+(:load64[@cursors+16] < :load64[@cursors+24]) [
+   0 -> @side. ?? @side < 2 [
+    @cursors+@side*16 -> @entry. :load64[@entry] -> @position. :load64[@entry+8] -> @end.
+    0 -> @cols. 0 -> @wrap.
+    ?? (@position < @end)*(@wrap == 0) [
+     :load8[@position] -> @byte.
+     ? (@byte == 10)+(@byte == 13) [
+      @position+1 -> @position. ? (@byte == 13)*(:load8[@position] == 10) [ @position+1 -> @position. ] 1 -> @wrap.
+     ] ~ [
+      1 -> @chunk. @byte -> @scalar.
+      ? @byte >= 192 [ 2 -> @chunk. :bitand[@byte|31] -> @scalar. ]
+      ? @byte >= 224 [ 3 -> @chunk. :bitand[@byte|15] -> @scalar. ]
+      ? @byte >= 240 [ 4 -> @chunk. :bitand[@byte|7] -> @scalar. ]
+      1 -> @j. ?? @j < @chunk [ @scalar*64+:bitand[:load8[@position+@j]|63] -> @scalar. @j+1 -> @j. ]
+      1 -> @cells.
+      ? @scalar == 9 [ 4-:bitand[@cols|3] -> @cells. ]
+      ? ((@scalar >= 768)*(@scalar <= 879))+((@scalar >= 65024)*(@scalar <= 65039))+(@scalar == 8205) [ 0 -> @cells. ]
+      ? ((@scalar >= 4352)*(@scalar <= 4447))+((@scalar >= 11904)*(@scalar <= 42191)*(@scalar != 12351))+((@scalar >= 44032)*(@scalar <= 55203))+((@scalar >= 63744)*(@scalar <= 64255))+((@scalar >= 65281)*(@scalar <= 65376))+((@scalar >= 127744)*(@scalar <= 129791))+((@scalar >= 131072)*(@scalar <= 262141)) [ 2 -> @cells. ]
+      ? @cols+@cells > 33 [ 1 -> @wrap. ] ~ [
+       ? @scalar == 9 [ 0 -> @k. ?? @k < @cells [ !put[32]. @k+1 -> @k. ] ] ~ [
+        ? (@scalar < 32)+((@scalar >= 127)*(@scalar <= 159)) [ !put[63]. ] ~ [
+         0 -> @k. ?? @k < @chunk [ !put[:load8[@position+@k]]. @k+1 -> @k. ]
+        ]
+       ] @cols+@cells -> @cols. @position+@chunk -> @position.
+      ]
+     ]
+    ]
+    !store64[@entry|@position].
+    ? @side == 0 [ ?? @cols < 33 [ !put[32]. @cols+1 -> @cols. ] !put[32]. !put[124]. !put[32]. ]
+    @side+1 -> @side.
+   ] !put[10].
+  ] @row+1 -> @row.
+ ]
+]
+? (@mode == 2)*(@error == 0) [
+ ? (@desiredLeft > :load64[@docs+24])+(@desiredRight > :load64[@docs+88]) [
+  65 -> @error. "Selected paragraph does not exist.\n" -> @message.
+ ] ~ [
+  :load64[@docs+16]+(@desiredLeft-1)*8 -> @left. :load64[@docs+80]+(@desiredRight-1)*8 -> @right.
+  :load32[@left] -> @start. :load32[@left+4] -> @finish.
+  :load32[@right] -> @a. :load32[@right+4] -> @z.
+  :load64[@docs+8]-(@finish-@start)+@z-@a -> @length.
+  ? @length > 1048576 [ 65 -> @error. "Combined text exceeds one MiB.\n" -> @message. ]
+ ]
+]
+? (@mode == 2)*(@error == 0) [
+ @length+32 -> @size. :hostalloc[@size] -> @output.
+ ? @output == 0 [ 71 -> @error. "Cannot allocate the merged document.\n" -> @message. ]
+]
+? (@mode == 2)*(@error == 0) [
+ !store64[@output|0x313030545845545a]. !store64[@output+24|0x0a30303030303030].
+ 32 -> @total. 2166136261 -> @hash. 0 -> @part.
+ ?? @part < 3 [
+  :load64[@docs] -> @payload. 0 -> @i. @start -> @end.
+  ? @part == 1 [ :load64[@docs+64] -> @payload. @a -> @i. @z -> @end. ]
+  ? @part == 2 [ @finish -> @i. :load64[@docs+8] -> @end. ]
+  ?? @i < @end [ :load8[@payload+@i] -> @byte. !store8[@output+@total|@byte].
+   :bitand[:bitxor[@hash|@byte]*16777619|4294967295] -> @hash. @total+1 -> @total. @i+1 -> @i. ]
+  @part+1 -> @part.
+ ]
+ "0123456789abcdef" -> @arg. 0 -> @part.
+ ?? @part < 2 [
+  @length -> @value. ? @part [ @hash -> @value. ] 0 -> @i.
+  ?? @i < 8 [ !store8[@output+8+@part*8+@i|:load8[@arg+:bitand[:shr[@value|(7-@i)*4]|15]]]. @i+1 -> @i. ]
+  @part+1 -> @part.
+ ]
+]
+? @mode == 2 [
+# Leave space for our temporary suffix and terminator.
+? @error == 0 [
+ "Choose an output path of 1 to 4086 UTF-8 bytes.\n" -> @message.
+ 0 -> @i.
+ ?? (:load8[@destination+@i] != 0)*(@i < 4086) [
+  !store8[@tempPath+@i|:load8[@destination+@i]]. @i+1 -> @i.
+ ]
+ ? (@i == 0)+(:load8[@destination+@i] != 0) [ 64 -> @error. ] ~ [
+  ".zrev-tmp" -> @arg.
+  0 -> @j.
+  ?? @j < 10 [ !store8[@tempPath+@i+@j|:load8[@arg+@j]]. @j+1 -> @j. ]
+ ]
+]
+? @error == 0 [
+ # Verify a private sibling before the exclusive final publication.
+ :fileopen[@tempPath|1] -> @handle.
+ ? @handle == -1 [ "Cannot create the temporary sibling.\n" -> @message. 73 -> @error. ] ~ [ 1 -> @madeTemp. ]
+]
+? @error == 0 [
+ "Cannot write complete output.\n" -> @message. 0 -> @i.
+ ?? (@i < @size)*(@error == 0) [
+  :filewrite[@handle|@output+@i|@size-@i] -> @n.
+  ? (@n == 0)+(@n > @size-@i) [ 74 -> @error. ] ~ [ @i+@n -> @i. ]
+ ]
+ ? :filesync[@handle] != 0 [ 74 -> @error. ]
+ ? :fileclose[@handle] != 0 [ 74 -> @error. ] -1 -> @handle.
+]
+? @error == 0 [
+ "Cannot verify written output.\n" -> @message. :fileopen[@tempPath|0] -> @handle.
+ ? @handle == -1 [ 74 -> @error. ] ~ [
+  0 -> @i.
+  ?? (@i < @size)*(@error == 0) [
+   @size-@i -> @taken. ? @taken > 4096 [ 4096 -> @taken. ]
+   :fileread[@handle|@verifyBuffer|@taken] -> @n.
+   ? (@n == 0)+(@n > @taken) [ 74 -> @error. ] ~ [
+    0 -> @j.
+    ?? (@j < @n)*(@error == 0) [
+     ? :load8[@verifyBuffer+@j] != :load8[@output+@i+@j] [ 74 -> @error. ]
+     @j+1 -> @j.
+    ]
+    @i+@n -> @i.
+   ]
+  ]
+  ? (:fileread[@handle|@verifyBuffer|1] != 0)+(:filesize[@handle] != @size) [ 74 -> @error. ]
+  ? :fileclose[@handle] != 0 [ 74 -> @error. ] -1 -> @handle.
+ ]
+]
+? @error == 0 [
+ ? :filemove[@tempPath|@destination] != 0 [
+  "Cannot publish output. Choose a new destination.\n" -> @message. 73 -> @error.
+ ] ~ [ 0 -> @madeTemp. ]
+]
+? @madeTemp [ ? :filedelete[@tempPath] != 0 [ "Cannot remove incomplete temporary.\n" -> @message. 74 -> @error. ] ]
+]
+? @error [ 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] ]
+!exit[@error].

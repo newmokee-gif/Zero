@@ -1,0 +1,193 @@
+# Menu demand and a shared shopping list use the same named pantry items.
+number :: token | maximum [
+    size(token) > 3 => when [ 1000 => return ]
+    0 => n
+    (maximum + 1) => repeat [
+        token == (empty + n) => when [ n => return ]
+        n + 1 => n
+    ]
+    1000 => return
+]
+
+records :: path [
+    lines(read(path)) => rows
+    size(rows) => n
+    n == 0 => when [ [] => return ]
+    rows[n] == empty => when [ n - 1 => n ]
+    n > 900 => when [ [] => return ]
+    [] => out
+    1 => i
+    n => repeat [ out + [rows[i]] => out
+        i + 1 => i ]
+    out => return
+]
+
+nameOK :: value [
+    (size(value) > 0) * (size(value) <= 48) => return
+]
+
+indexOf :: table | name [
+    1 => i
+    table => each row [
+        row[1] == name => when [ i => return ]
+        i + 1 => i
+    ]
+    0 => return
+]
+
+pantry :: r [
+    size(r) < 3 => when [ [] => return ]
+    r[1] != "ZPANTRY1" => when [ [] => return ]
+    number(r[2] | 32) => count
+    (count == 0) + (count == 1000) => when [ [] => return ]
+    3 => i
+    [] => items
+    count => repeat [
+        i + 3 > size(r) => when [ [] => return ]
+        nameOK(r[i]) * nameOK(r[i + 1]) * nameOK(r[i + 2]) == 0 => when [ [] => return ]
+        indexOf(items | r[i]) => when [ [] => return ]
+        number(r[i + 3] | 999) => stock
+        stock == 1000 => when [ [] => return ]
+        items + [[r[i] | r[i + 1] | r[i + 2] | stock]] => items
+        i + 4 => i
+    ]
+    i > size(r) => when [ [] => return ]
+    number(r[i] | 24) => count
+    count == 1000 => when [ [] => return ]
+    i + 1 => i
+    [] => dishes
+    count => repeat [
+        i + 1 > size(r) => when [ [] => return ]
+        r[i] => name
+        (nameOK(name) == 0) + (indexOf(dishes | name) > 0) => when [ [] => return ]
+        number(r[i + 1] | 24) => length
+        (length == 0) + (length == 1000) => when [ [] => return ]
+        i + 2 => i
+        [] => ingredients
+        length => repeat [
+            i + 1 > size(r) => when [ [] => return ]
+            indexOf(items | r[i]) == 0 => when [ [] => return ]
+            indexOf(ingredients | r[i]) => when [ [] => return ]
+            number(r[i + 1] | 999) => qty
+            (qty == 0) + (qty == 1000) => when [ [] => return ]
+            ingredients + [[r[i] | qty]] => ingredients
+            i + 2 => i
+        ]
+        dishes + [[name | ingredients]] => dishes
+    ]
+    i != size(r) + 1 => when [ [] => return ]
+    [items | dishes] => return
+]
+
+orders :: r | items | dishes | menu [
+    size(r) == 0 => when [ [] => return ]
+    menu => when [ r[1] != "ZWEEK1" => when [ [] => return ] ] ~ [
+        r[1] != "ZSHOP1" => when [ [] => return ]
+    ]
+    [] => demand
+    [] => slots
+    2 => i
+    42 => repeat [
+        i <= size(r) => when [
+            i + 1 + menu > size(r) => when [ [] => return ]
+            number(r[i + 1 + menu] | 999) => qty
+            (qty == 0) + (qty == 1000) => when [ [] => return ]
+            menu => when [
+                number(r[i] | 7) => day
+                (day == 0) + (day == 1000) => when [ [] => return ]
+                indexOf(dishes | r[i + 1]) => d
+                d == 0 => when [ [] => return ]
+                dishes[d] => dish
+                slots + [[day | dish[1] | qty]] => slots
+                dish[2] => each component [
+                    demand + [[component[1] | qty * component[2]]] => demand
+                ]
+            ] ~ [
+                indexOf(items | r[i]) == 0 => when [ [] => return ]
+                demand + [[r[i] | qty]] => demand
+            ]
+            i + 2 + menu => i
+        ]
+    ]
+    i <= size(r) => when [ [] => return ]
+    [demand | slots] => return
+]
+
+sumFor :: requests | name [
+    0 => n
+    requests => each request [
+        request[1] == name => when [ n + request[2] => n ]
+    ]
+    n => return
+]
+
+plan :: products | chosen | extra | withMenu [
+    [] => basket
+    [] => depts
+    withMenu => when [
+        "Week" => show
+        1 => day
+        7 => repeat [
+            chosen[2] => each slot [
+                slot[1] == day => when [
+                    ("Day " + day + " | " + slot[2] + " | servings " + slot[3]) => show
+                ]
+            ]
+            day + 1 => day
+        ]
+        "Pantry check" => show
+    ]
+    products => each item [
+        sumFor(chosen[1] | item[1]) => need
+        sumFor(extra[1] | item[1]) => other
+        0 => shortage
+        0 => left
+        need > item[4] => when [ need - item[4] => shortage ] ~ [ item[4] - need => left ]
+        withMenu => when [
+            (item[1] + " (" + item[2] + ") | on hand " + item[4] + " | menu " + need + " | short " + shortage + " | left " + left) => show
+        ]
+        shortage + other => buy
+        buy => when [
+            basket + [[item[3] | item[1] | buy | item[2]]] => basket
+            indexOf(depts | item[3]) == 0 => when [ depts + [[item[3]]] => depts ]
+        ]
+    ]
+    "Shopping list" => show
+    size(basket) == 0 => when [ "Nothing to buy." => show
+        1 => return ]
+    depts => each dept [
+        ("[" + dept[1] + "]") => show
+        basket => each row [ row[1] == dept[1] => when [
+            (row[2] + " | " + row[3] + " " + row[4]) => show
+        ] ]
+    ]
+]
+
+run :: args [
+    size(args) => n
+    (n >= 3) * (n <= 4) => when [
+        (args[1] == "plan") + ((args[1] == "list") * (n == 3)) => when [
+            pantry(records(args[2])) => book
+            size(book) == 0 => when [ "Invalid ZPANTRY1 pantry." => show
+                0 => return ]
+            [[] | []] => chosen
+            [[] | []] => extra
+            args[1] == "plan" => when [
+                orders(records(args[3]) | book[1] | book[2] | 1) => chosen
+                size(chosen) == 0 => when [ "Invalid ZWEEK1 menu." => show
+                    0 => return ]
+                n == 4 => when [ orders(records(args[4]) | book[1] | book[2] | 0) => extra ]
+            ] ~ [ orders(records(args[3]) | book[1] | book[2] | 0) => extra ]
+            size(extra) == 0 => when [ "Invalid ZSHOP1 list." => show
+                0 => return ]
+            plan(book[1] | chosen | extra | args[1] == "plan") => return
+        ]
+    ]
+    "market-week plan PANTRY MENU [SHARED_LIST] | list PANTRY SHARED_LIST" => show
+]
+
+host() => when [ run(arguments()) => done ] ~ [
+    fileexists(market.in) => when [ run(records(market.in)) => done ] ~ [
+        "Put one market-week argument per line in market.in on the current drive." => show
+    ]
+]

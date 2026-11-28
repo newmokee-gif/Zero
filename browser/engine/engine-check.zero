@@ -30,14 +30,17 @@
 # Root input web+1507328 with capacity65568. Workers see input pointer/length.
 # Raster web+2097152,800*600 native BGRX pixels. Renderer rectangle scratch
 #1802240..1835007, ancestor stack1851392..1855487. Header80 scroll,88height.
-# Button handlers: 256 decoded bytes per node at 844096 (through 975167).
+# Button handlers and anchor hrefs (mutually exclusive by tag): 256 decoded bytes per node at 844096 (through 975167).
 # Order in the descriptor: 176 event button, 184 hit-test enabled, 192 x,
 # 200 document y, 208 picked node, 216 global binding count, 224 pressed node,
-# 232 temporary nearest button, 240 saved warnings for transactional events.
+# 232 temporary nearest interactive ancestor, 240 saved warnings for transactional events.
 # Child starts, yields to caller, executes one complete request per resume,
 # returns by switch[worker context|caller context], then accepts next request.
 # Errors:65 malformed or unsupported required syntax,28 capacity,70 contract.
 # Each worker leaves a nonzero incoming error unchanged and skips its work.
+# Host reader context1536/stack1327104, navigation context1792/stack1687552.
+# Navigation operation248, success256, target node264; current/candidate path
+# at 1880000/1884096, path probe/UTF-16 scratch at 1888192/1888448.
 # Integration checks execute the exact memory-only document pipeline.
 :hostalloc[4194336] -> @web. ? @web == 0 [ !exit[71]. ] @web+16 -> @web.
 0 -> @v0. ?? @v0 < 4194304 [ !store64[@web+@v0|0]. @v0+8 -> @v0. ]
@@ -226,6 +229,10 @@
         @web+844096+(@v4-1)*256 -> @v23. 256 -> @v24. 16 -> @v10.
        ]
        ? (@v18 == 8)*(:load64[@web+600032] == 0x64656c6261736964) [ !store64[@v5+496|2]. ]
+      ]
+      # Button and anchor attributes share a bounded slot; the tag disambiguates them.
+      ? (:load64[@v5+16] == 97)*(@v18 == 4)*(:load32[@web+600032] == 0x66657268) [
+       @web+844096+(@v4-1)*256 -> @v23. 256 -> @v24. 16 -> @v10.
       ]
       ? @v18 == 2 [ ? :load16[@web+600032] == 0x6469 [ @v5+32 -> @v23. 64 -> @v24. 1 -> @v10. ] ]
       ? @v18 == 5 [
@@ -1146,11 +1153,11 @@
      1 -> @v0.
      ?? @v0 <= :load64[@web+32] [
       @web+540672+(@v0-1)*64 -> @v2. @web+1802240+(@v0-1)*64 -> @v14.
-      # A block button includes its CSS padding. Inline buttons use only
+      # A block button or link includes its CSS padding. Inline buttons use only
       # the text cells actually laid out below, with their wrap and spacing.
       ? :load64[@web+184]*(:load64[@v14+24] != 0) [
        @web+4096+(@v0-1)*1024 -> @v12.
-       ? :load64[@v12+16] == 0x6e6f74747562 [
+       ? (:load64[@v12+16] == 0x6e6f74747562)+(:load64[@v12+16] == 97) [
         :load64[@web+192] -> @v10. :load64[@web+200] -> @v11.
         ? (@v10 >= :load64[@v14])*(@v10 < :load64[@v14]+:load64[@v14+16])*(@v11 >= :load64[@v14+8])*(@v11 < :load64[@v14+8]+:load64[@v14+24]) [
          !store64[@web+208|@v0].
@@ -1228,11 +1235,11 @@
        ? (:load64[@v1+8] == 2)+:bitand[:load64[@v1+496]|1] [
         :load64[@v1+480] -> @v19. :load64[@v1+488] -> @v18. 0 -> @v20.
         ? :load64[@web+184] [
-         # A click on text nested in a span belongs to its nearest button.
+         # A click on text nested in a span belongs to its nearest button or anchor.
          !store64[@web+232|0]. @v0 -> @v10.
          ?? @v10 [
           @web+4096+(@v10-1)*1024 -> @v11.
-          ? :load64[@v11+16] == 0x6e6f74747562 [ !store64[@web+232|@v10]. 0 -> @v10. ] ~ [ :load64[@v11] -> @v10. ]
+          ? (:load64[@v11+16] == 0x6e6f74747562)+(:load64[@v11+16] == 97) [ !store64[@web+232|@v10]. 0 -> @v10. ] ~ [ :load64[@v11] -> @v10. ]
          ]
         ]
         # Inline backgrounds cover the character cells of descendant text.
@@ -1317,7 +1324,7 @@
 !switch[@web+1024|@web+1152]. !switch[@web+1024|@web+1280].
 !switch[@web+1024|@web+1408]. !switch[@web+1024|@web+1664].
 1 -> @v31.
-?? @v31 <= 42 [
+?? @v31 <= 47 [
  !store64[@web+16|0]. !store64[@web+24|0]. !store64[@web+32|0]. !store64[@web+80|0].
  !store64[@web+40|800]. !store64[@web+48|600].
  0 -> @v30. 0 -> @v29. 0 -> @v28. 0 -> @v27.
@@ -1365,6 +1372,12 @@
  ? @v31 == 40 [ "<p id=x>old</p><button onclick=\"n=n+1;document.getElementById('x').textContent=n\">increment</button><script>let n=7;</script>" -> @v0. ]
  ? @v31 == 41 [ "<p id=x>old</p><button>fresh document</button>" -> @v0. ]
  ? @v31 == 42 [ "<button onclick=\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\">long</button>" -> @v0. 65 -> @v30. ]
+ # Anchor paths use the original attribute decoder and first occurrence.
+ ? @v31 == 43 [ "<a HrEf='a&amp;b' href=second>x</a>" -> @v0. ]
+ ? @v31 == 44 [ "<a href href=second>x</a>" -> @v0. ]
+ ? @v31 == 45 [ "<span href=unused>x</span>" -> @v0. ]
+ ? @v31 == 46 [ "<a onclick='unbound=1' href=next>x</a>" -> @v0. ]
+ ? @v31 == 47 [ "<a href='aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'>long</a>" -> @v0. 65 -> @v30. ]
  0 -> @v1. ?? :load8[@v0+@v1] [ !store8[@web+1507328+@v1|:load8[@v0+@v1]]. @v1+1 -> @v1. ]
  ? @v31 == 7 [ !store8[@web+1507328+@v1|192]. @v1+1 -> @v1. ]
  ? @v31 == 31 [ 65536 -> @v1. 0 -> @v2. ?? @v2 < @v1 [ !store8[@web+1507328+@v2|32]. @v2+1 -> @v2. ] ]
@@ -1385,6 +1398,12 @@
    53 -> @v0. ? @v31 == 40 [ 57 -> @v0. ]
    ? (:load64[@web+4096+488] != 1)+(:load8[@web+4096+512] != @v0)+(:bitand[:load64[@web+4096+496]|1] == 0) [ !exit[@v31]. ]
   ] ~ [ ? :bitand[:load64[@web+4096+496]|1] [ !exit[@v31]. ] ]
+ ]
+ ? (@v31 >= 43)*(@v31 <= 46) [
+  "" -> @v6. ? @v31 == 43 [ "a&b" -> @v6. ] ? @v31 == 46 [ "next" -> @v6. ]
+  0 -> @v1. ?? :load8[@v6+@v1] [
+   ? :load8[@web+844096+@v1] != :load8[@v6+@v1] [ !exit[@v31]. ] @v1+1 -> @v1.
+  ] ? :load8[@web+844096+@v1] [ !exit[@v31]. ]
  ]
  ? :load64[@web+16] != @v30 [ !put[69]. !put[48+:shr[@v31|4]]. !put[48+:bitand[@v31|15]]. !put[10]. !exit[1]. ]
  ? :bitand[:load64[@web+24]|@v28] != @v28 [ !put[70]. !exit[@v31]. ]
@@ -1429,5 +1448,5 @@
  ? (@v31 == 34)+(@v31 == 35) [ ? :load32[@web+2097152+(16*800+16)*4] != 0xff0000 [ !put[73]. !exit[@v31]. ] ]
  @v31+1 -> @v31.
 ]
-"42 original Zero Web integration checks passed.\n" -> @v0. 0 -> @v1.
+"47 original Zero Web integration checks passed.\n" -> @v0. 0 -> @v1.
 ?? :load8[@v0+@v1] [ !put[:load8[@v0+@v1]]. @v1+1 -> @v1. ] !exit[0].

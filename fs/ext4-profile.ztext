@@ -1,4 +1,4 @@
-ZTEXT001000015aac3e8e7cd0000000
+ZTEXT00100001a9a5f159e570000000
 Original Zero ext4 backend: bounded interoperable profile
 
 All guest implementation is new Zero source. Published format descriptions:
@@ -39,8 +39,25 @@ The query uses the complete directory listing, the inode allocation
 bitmap and the validated inode table. A failed metadata read discards
 partial results. No file content read is necessary.
 
-Subdirectories may be listed; directory operations and recursive paths are not
-implemented. A full root directory or exhausted single-group allocation space
+Terminal search can enumerate regular files through up to eight levels.
+Depth 1 uses the existing root listing. For deeper searches a bounded
+stack walks directories and emits root-relative paths separated by |.
+Symlinks and special files are skipped. Each traversed child directory
+must have one to eight contiguous 4096-byte blocks in a single initialized
+inline extent or contiguous direct pointers. The root keeps its one-block
+profile. Directory blocks must be allocated and outside fixed metadata.
+Each directory's dot and dot-dot entries must name itself and its parent.
+The walk permits up to 128 distinct directory inodes including the root.
+
+Components used for descent or output must fit 31 bytes of printable
+ASCII and exclude slash and vertical bar. Metadata filters apply to
+regular files before collecting their qualified names. The collected
+paths including their LF terminators must fit 2043 bytes before applying
+the basename glob. The largest path is 255 bytes. A profile, capacity,
+metadata or I/O error discards the whole result. Nested search is
+read-only. File reads, creation, update, removal and GO use the root.
+
+A full root directory or exhausted single-group allocation space
 returns no space. External ACLs, immutable/append flags, indexed directories,
 sparse or unwritten extents and hardlinks are rejected for file operations.
 
@@ -75,7 +92,11 @@ clock service. Deletion records a nonzero deletion timestamp.
 Entry200 performs a fresh metadata load and validation for every operation, so
 switching drive letters needs no retained per-volume cache. The frozen common
 header at memory+24576 is used unchanged; private state begins at memory+25600. Metadata search uses memory+26112..26151
-for cursors and memory+27000..31087 for its bounded inode index. The
+for cursors and memory+27000..31087 for its bounded root inode index.
+Deep search reuses this exclusive scratch area with request state at
+26224..26295, eight frames at 26304..26879, a path at 27000..27255 and
+a 4096-byte visited-inode bitmap at 28000..32095 (offsets from memory).
+The
 two 16KiB I/O buffers are memory+32768 and memory+49152. Completion
 returns through header+72. Wrong format10, unsupported1, corrupt2, I/O3,
 missing4, exists5, capacity6, argument7, too-large8, recovery-required9 are
