@@ -1,0 +1,323 @@
+# Original PNG-to-Zpix reader. RGBA8, noninterlaced, up to 64 x 64.
+# The zlib stream supports stored and both Huffman block forms.
+# PNG chunks are collected separately so bit decoding crosses IDAT boundaries.
+0 => @mem. 0 => @input. 0 => @zlib. 0 => @rows. 0 => @rgba. 0 => @out.
+-1 => @handle. 0 => @size. 0 => @at. 0 => @n.
+0 => @i. 0 => @j. 0 => @byte. 0 => @word. 0 => @error.
+0 => @state. 0 => @parts. 0 => @span. 0 => @kind. 0 => @crc.
+0 => @start. 0 => @offset. 0 => @zs. 0 => @width. 0 => @height. 0 => @rowbytes.
+0 => @need. 0 => @zr. 0 => @used. 0 => @last. 0 => @a. 0 => @b. 0 => @code.
+0 => @y. 0 => @x. 0 => @pos. 0 => @filter. 0 => @left. 0 => @up. 0 => @corner.
+0 => @pa. 0 => @pb. 0 => @pc. 0 => @p. 0 => @result. 0 => @predict.
+0 => @powers. 0 => @bit. 0 => @take. 0 => @phase. 0 => @current. 0 => @blocktype.
+0 => @hcode. 0 => @hlen. 0 => @back. 0 => @distcode. 0 => @copylen. 0 => @window. 0 => @done.
+0 => @hash. 0 => @pixels. 0 => @len. 0 => @run. 0 => @owned.
+? :argcount[] != 2 [
+ "Usage: zero-png INPUT.png NEW.zpix\n" -> @kind. 0 -> @i. ?? :load8[@kind+@i] [ !put[:load8[@kind+@i]]. @i+1 -> @i. ] !exit[64].
+]
+:hostalloc[196608] -> @mem. ? @mem == 0 [ "Cannot allocate PNG workspace.\n" -> @kind. 0 -> @i. ?? :load8[@kind+@i] [ !put[:load8[@kind+@i]]. @i+1 -> @i. ] !exit[71]. ]
+@mem -> @input. @mem+65536 -> @zlib. @mem+131072 -> @rows. @mem+147520 -> @rgba. @mem+164000 -> @out.
+@mem+194560 -> @powers. !store8[@powers+128|0]. 1 -> @result. 0 -> @i. ?? @i < 32 [ !store32[@powers+@i*4|@result]. @result*2 -> @result. @i+1 -> @i. ]
+:fileopen[:argument[1]|0] -> @handle. ? @handle == -1 [ "Cannot open PNG input.\n" -> @kind. 0 -> @i. ?? :load8[@kind+@i] [ !put[:load8[@kind+@i]]. @i+1 -> @i. ] !exit[66]. ]
+:filesize[@handle] -> @size. ? (@size < 57)+(@size > 65536) [ 65 -> @error. ]
+?? (@at < @size)*(@error == 0) [
+ :fileread[@handle|@input+@at|@size-@at] -> @n.
+ ? (@n == 0)+(@n > @size-@at) [ 74 -> @error. ] ~ [ @at+@n -> @at. ]
+]
+? @error == 0 [ ? (:filesize[@handle] != @size)+(:fileread[@handle|@out|1] != 0) [ 74 -> @error. ] ]
+? :fileclose[@handle] != 0 [ 74 -> @error. ] -1 -> @handle.
+? @error == 0 [
+ ? (:load32[@input] != 1196314761)+(:load32[@input+4] != 169478669) [ 65 -> @error. ]
+]
+8 -> @at.
+?? (@at < @size)*(@error == 0) [
+ ? @size-@at < 12 [ 65 -> @error. ] ~ [
+  0 -> @span. 0 -> @i. ?? @i < 4 [ @span*256+:load8[@input+@at+@i] -> @span. @i+1 -> @i. ]
+  ? @span > @size-@at-12 [ 65 -> @error. ]
+ ]
+ ? @error == 0 [
+  @at+4 -> @start. @at+8 -> @offset. :load32[@input+@start] -> @kind.
+  4294967295 -> @crc. 0 -> @i.
+  ?? @i < @span+4 [
+   :bitxor[@crc|:load8[@input+@start+@i]] -> @crc. 0 -> @j.
+   ?? @j < 8 [
+    :bitand[@crc|1] -> @byte. :shr[@crc|1] -> @crc.
+    ? @byte [ :bitxor[@crc|3988292384] -> @crc. ] @j+1 -> @j.
+   ] @i+1 -> @i.
+  ]
+  0 -> @word. 0 -> @i. ?? @i < 4 [ @word*256+:load8[@input+@offset+@span+@i] -> @word. @i+1 -> @i. ]
+  ? :bitxor[@crc|4294967295] != @word [ 65 -> @error. ]
+  ? @state == 0 [
+   ? (@kind != 1380206665)+(@span != 13) [ 65 -> @error. ] ~ [
+    0 -> @width. 0 -> @height. 0 -> @i. ?? @i < 4 [
+     @width*256+:load8[@input+@offset+@i] -> @width.
+     @height*256+:load8[@input+@offset+4+@i] -> @height. @i+1 -> @i.
+    ]
+    ? (@width < 1)+(@width > 64)+(@height < 1)+(@height > 64)+(:load8[@input+@offset+8] != 8)+(:load8[@input+@offset+9] != 6)+(:load8[@input+@offset+10] != 0)+(:load8[@input+@offset+11] != 0)+(:load8[@input+@offset+12] != 0) [ 65 -> @error. ]
+    1 -> @state.
+   ]
+  ] ~ [
+   ? @kind == 1413563465 [
+    ? @state > 2 [ 65 -> @error. ] ~ [
+     2 -> @state. @parts+1 -> @parts. 0 -> @i.
+     ?? @i < @span [ !store8[@zlib+@zs|:load8[@input+@offset+@i]]. @zs+1 -> @zs. @i+1 -> @i. ]
+    ]
+   ] ~ [
+    ? @kind == 1145980233 [
+     ? (@parts == 0)+(@span != 0)+(@offset+4 != @size) [ 65 -> @error. ] 4 -> @state.
+    ] ~ [
+     ? @kind == 0x45544c50 [
+      # A suggested truecolour palette is optional for RGBA. It has no effect
+      # on the stored samples and must precede the first data chunk.
+      @span -> @word. ?? @word >= 3 [ @word-3 -> @word. ]
+      ? (@state != 1)+(:load8[@powers+128] != 0)+(@span == 0)+(@span > 768)+(@word != 0) [ 65 -> @error. ]
+      !store8[@powers+128|1].
+     ] ~ [
+     # Skip CRC-verified ancillary chunks that leave the straight RGBA samples unchanged.
+     ? (@kind == 0x4c546361)+(@kind == 0x4c546366)+(@kind == 0x54416466)+(@kind == 0x534e5274) [ 65 -> @error. ]
+     0 -> @i. ?? @i < 4 [
+      :load8[@input+@start+@i] -> @byte.
+      ? ((@byte < 65)+(@byte > 90))*((@byte < 97)+(@byte > 122)) [ 65 -> @error. ] @i+1 -> @i.
+     ]
+     ? (:bitand[:load8[@input+@start]|32] == 0)+(:bitand[:load8[@input+@start+2]|32] != 0) [ 65 -> @error. ]
+     ? @state == 2 [ 3 -> @state. ]
+     ]
+    ]
+   ]
+  ]
+  @at+@span+12 -> @at.
+ ]
+]
+? (@state != 4)+(@zs < 11) [ 65 -> @error. ]
+? @error == 0 [
+ :load8[@zlib] -> @byte. :load8[@zlib+1] -> @code. @byte*256+@code -> @word. :load32[@powers+(:shr[@byte|4]+8)*4] -> @window.
+ ?? @word >= 31 [ @word-31 -> @word. ]
+ ? (@word != 0)+(:bitand[@byte|15] != 8)+(@byte > 120)+(:bitand[@code|32] != 0) [ 65 -> @error. ]
+ @width*4 -> @rowbytes. (@rowbytes+1)*@height -> @need. 2 -> @zr.
+]
+1 -> @phase. 3 -> @take. 0 -> @done.
+?? (@done == 0)*(@error == 0) [
+ @phase -> @current. 0 -> @result. 0 -> @i.
+ ?? (@i < @take)*(@error == 0) [
+  ? @zr >= @zs-4 [ 65 -> @error. ] ~ [
+   :bitand[:shr[:load8[@zlib+@zr]|@bit]|1] -> @byte.
+   @result+@byte*:load32[@powers+@i*4] -> @result. @bit+1 -> @bit.
+   ? @bit == 8 [ 0 -> @bit. @zr+1 -> @zr. ]
+   @i+1 -> @i.
+  ]
+ ]
+ ? (@current == 1)*(@error == 0) [
+  :bitand[@result|1] -> @last. :shr[@result|1] -> @blocktype.
+  ? @blocktype == 0 [
+   ? @bit [ @zr+1 -> @zr. 0 -> @bit. ]
+   ? @zs-@zr < 8 [ 65 -> @error. ] ~ [
+    :load8[@zlib+@zr]+:load8[@zlib+@zr+1]*256 -> @span.
+    :load8[@zlib+@zr+2]+:load8[@zlib+@zr+3]*256 -> @word. @zr+4 -> @zr.
+    ? (@span+@word != 65535)+(@span > @need-@used)+(@span > @zs-@zr-4) [ 65 -> @error. ] ~ [
+     0 -> @i. ?? @i < @span [ !store8[@rows+@used+@i|:load8[@zlib+@zr+@i]]. @i+1 -> @i. ]
+     @used+@span -> @used. @zr+@span -> @zr. ? @last [ 1 -> @done. ]
+    ]
+   ]
+  ] ~ [
+   ? @blocktype == 3 [ 65 -> @error. ] ~ [
+    ? @blocktype == 1 [ 2 -> @phase. 1 -> @take. ] ~ [ 6 -> @phase. 14 -> @take. ]
+    0 -> @hcode. 0 -> @hlen.
+   ]
+  ]
+ ]
+ # During inflation the original PNG storage is available for three bounded
+ # Huffman tables (literal 0, distance 1024, code length 2048), the combined
+ # literal/distance alphabet at 3072 and the code-length alphabet at 3456.
+ # Each table has 16-byte rows followed by symbols sorted by length, then index.
+ ? (@current == 6)*(@error == 0) [
+  257+:bitand[@result|31] -> @left. 1+:bitand[:shr[@result|5]|31] -> @up.
+  4+:shr[@result|10] -> @corner. ? @left > 286 [ 65 -> @error. ]
+  0 -> @i. ?? @i < 19 [ !store8[@input+3456+@i|0]. @i+1 -> @i. ]
+  0 -> @pos. 7 -> @phase. 3 -> @take.
+ ]
+ ? (@current == 7)*(@error == 0) [
+  "QRSAIHJGKFLEMDNCOBP" -> @kind. :load8[@kind+@pos]-65 -> @i.
+  !store8[@input+3456+@i|@result]. @pos+1 -> @pos.
+  ? @pos == @corner [ 0 -> @state. 10 -> @phase. 0 -> @take. ]
+ ]
+ ? (@current == 10)*(@error == 0) [
+  # Build and validate one canonical tree. At most one unambiguous one-bit
+  # symbol may form an incomplete literal/distance tree. Empty distances
+  # are allowed for an all-literal block and fail if a match asks for one.
+  @input+2048 -> @p. @input+3456 -> @predict. 19 -> @n.
+  ? @state == 1 [
+   @input -> @p. @input+3072 -> @predict. @left -> @n.
+   ? :load8[@predict+256] == 0 [ 65 -> @error. ]
+  ]
+  ? @state == 2 [ @input+1024 -> @p. @input+3072+@left -> @predict. @up -> @n. ]
+  0 -> @i. ?? @i < 256 [ !store32[@p+@i|0]. @i+4 -> @i. ]
+  0 -> @i. ?? @i < @n [
+   :load8[@predict+@i] -> @x. ? @x [
+    @p+@x*16 -> @offset. !store32[@offset+4|:load32[@offset+4]+1].
+   ] @i+1 -> @i.
+  ]
+  1 -> @a. 0 -> @b. 0 -> @span. 1 -> @i.
+  ?? (@i <= 15)*(@error == 0) [
+   @p+@i*16 -> @offset. :load32[@offset+4] -> @word.
+   @a*2 -> @a. @b*2 -> @b. ? @word > @a [ 65 -> @error. ] ~ [
+    !store32[@offset|@b]. !store32[@offset+8|@span]. !store32[@offset+12|@span].
+    @a-@word -> @a. @b+@word -> @b. @span+@word -> @span.
+   ] @i+1 -> @i.
+  ]
+  ? @a [
+   ? (@state == 0)+((@span != 1)+(:load32[@p+20] != 1))*((@span != 0)+(@state != 2)) [ 65 -> @error. ]
+  ]
+  0 -> @i. ?? (@i < @n)*(@error == 0) [
+   :load8[@predict+@i] -> @x. ? @x [
+    @p+@x*16 -> @offset. :load32[@offset+12] -> @word.
+    !store16[@p+256+@word*2|@i]. !store32[@offset+12|@word+1].
+   ] @i+1 -> @i.
+  ]
+  0 -> @hcode. 0 -> @hlen.
+  ? @state == 0 [ 0 -> @pos. 8 -> @phase. 1 -> @take. ] ~ [
+   ? @state == 1 [ 2 -> @state. 10 -> @phase. 0 -> @take. ] ~ [ 2 -> @phase. 1 -> @take. ]
+  ]
+ ]
+ ? (@blocktype == 2)*((@current == 8)+(@current == 2)+(@current == 4))*(@error == 0) [
+  @input -> @p. ? @current == 8 [ @input+2048 -> @p. ] ? @current == 4 [ @input+1024 -> @p. ]
+  @hcode*2+@result -> @hcode. @hlen+1 -> @hlen. 65535 -> @code.
+  @p+@hlen*16 -> @offset. :load32[@offset] -> @a. :load32[@offset+4] -> @b.
+  ? (@hcode >= @a)*(@hcode < @a+@b) [
+   :load16[@p+256+(:load32[@offset+8]+@hcode-@a)*2] -> @code. 0 -> @hcode. 0 -> @hlen.
+  ] ~ [ ? @hlen >= 15 [ 65 -> @error. ] ]
+ ]
+ ? (@current == 8)*(@code != 65535)*(@error == 0) [
+  12 -> @phase. 0 -> @take. @code -> @x. 1 -> @y.
+  ? @code == 16 [
+   ? @pos == 0 [ 65 -> @error. ] ~ [ :load8[@input+3072+@pos-1] -> @x. ]
+   3 -> @y. 2 -> @take.
+  ]
+  ? @code == 17 [ 0 -> @x. 3 -> @y. 3 -> @take. ]
+  ? @code == 18 [ 0 -> @x. 11 -> @y. 7 -> @take. ]
+ ]
+ ? (@current == 12)*(@error == 0) [
+  @y+@result -> @y. ? @y > @left+@up-@pos [ 65 -> @error. ] ~ [
+   0 -> @i. ?? @i < @y [ !store8[@input+3072+@pos|@x]. @pos+1 -> @pos. @i+1 -> @i. ]
+   ? @pos == @left+@up [ 1 -> @state. 10 -> @phase. 0 -> @take. ] ~ [ 8 -> @phase. 1 -> @take. ]
+  ]
+ ]
+ ? (@current == 2)*(@error == 0) [
+  # Fixed literal/length codes are read most significant bit first from the bit stream.
+  ? @blocktype == 1 [
+   @hcode*2+@result -> @hcode. @hlen+1 -> @hlen. 65535 -> @code.
+  ? (@hlen == 7)*(@hcode <= 23) [ 256+@hcode -> @code. ]
+  ? (@hlen == 8)*(@hcode >= 48)*(@hcode <= 191) [ @hcode-48 -> @code. ]
+  ? (@hlen == 8)*(@hcode >= 192)*(@hcode <= 199) [ 280+@hcode-192 -> @code. ]
+  ? (@hlen == 9)*(@hcode >= 400) [ 144+@hcode-400 -> @code. ]
+   ? (@code == 65535)*(@hlen >= 9) [ 65 -> @error. ]
+  ]
+  ? @code != 65535 [
+   0 -> @hlen. 0 -> @hcode.
+   ? @code < 256 [
+    ? @used >= @need [ 65 -> @error. ] ~ [ !store8[@rows+@used|@code]. @used+1 -> @used. ]
+   ] ~ [
+    ? @code == 256 [
+     ? @last [ 1 -> @done. ] ~ [ 1 -> @phase. 3 -> @take. ]
+    ] ~ [
+     ? @code > 285 [ 65 -> @error. ] ~ [
+      3 -> @phase. 0 -> @take.
+      ? @code <= 264 [ @code-254 -> @copylen. ] ~ [
+       ? @code == 285 [ 258 -> @copylen. ] ~ [
+        :shr[@code-261|2] -> @take.
+        3+(4+:bitand[@code-265|3])*:load32[@powers+@take*4] -> @copylen.
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ ]
+ ? (@current == 3)*(@error == 0) [
+  @copylen+@result -> @copylen.
+  ? (@code == 284)*(@copylen > 257) [ 65 -> @error. ]
+  4 -> @phase. 5 -> @take. ? @blocktype == 2 [ 1 -> @take. ]
+ ]
+ ? (@current == 4)*((@blocktype == 1)+(@code != 65535))*(@error == 0) [
+  @code -> @distcode. ? @blocktype == 1 [
+  0 -> @distcode. 0 -> @i. ?? @i < 5 [
+   @distcode*2+:bitand[:shr[@result|@i]|1] -> @distcode. @i+1 -> @i.
+  ]
+  ]
+  ? @distcode >= 30 [ 65 -> @error. ] ~ [
+   5 -> @phase. 0 -> @take.
+   ? @distcode < 4 [ @distcode+1 -> @back. ] ~ [
+    :shr[@distcode|1]-1 -> @take.
+    (2+:bitand[@distcode|1])*:load32[@powers+@take*4]+1 -> @back.
+   ]
+  ]
+ ]
+ ? (@current == 5)*(@error == 0) [
+  @back+@result -> @back.
+  ? (@back > @used)+(@back > @window)+(@copylen > @need-@used) [ 65 -> @error. ] ~ [
+   0 -> @i. ?? @i < @copylen [
+    !store8[@rows+@used|:load8[@rows+@used-@back]]. @used+1 -> @used. @i+1 -> @i.
+   ]
+   2 -> @phase. 1 -> @take. 0 -> @hcode. 0 -> @hlen.
+  ]
+ ]
+]
+? @bit [ @zr+1 -> @zr. ]
+? @error == 0 [
+ ? (@used != @need)+(@zr+4 != @zs) [ 65 -> @error. ] ~ [
+  1 -> @a. 0 -> @b. 0 -> @i. ?? @i < @used [
+   @a+:load8[@rows+@i] -> @a. ? @a >= 65521 [ @a-65521 -> @a. ]
+   @b+@a -> @b. ? @b >= 65521 [ @b-65521 -> @b. ] @i+1 -> @i.
+  ]
+  0 -> @i. 0 -> @word. ?? @i < 4 [ @word*256+:load8[@zlib+@zr+@i] -> @word. @i+1 -> @i. ]
+  ? @b*65536+@a != @word [ 65 -> @error. ]
+ ]
+]
+0 -> @y. 0 -> @pos. 0 -> @at. 2166136261 -> @hash.
+?? (@y < @height)*(@error == 0) [
+ :load8[@rows+@at] -> @filter. @at+1 -> @at. ? @filter > 4 [ 65 -> @error. ] 0 -> @x.
+ ?? (@x < @rowbytes)*(@error == 0) [
+  0 -> @left. 0 -> @up. 0 -> @corner.
+  ? @x >= 4 [ :load8[@rgba+@pos-4] -> @left. ]
+  ? @y [ :load8[@rgba+@pos-@rowbytes] -> @up. ? @x >= 4 [ :load8[@rgba+@pos-@rowbytes-4] -> @corner. ] ]
+  0 -> @predict. ? @filter == 1 [ @left -> @predict. ] ? @filter == 2 [ @up -> @predict. ]
+  ? @filter == 3 [ :shr[@left+@up|1] -> @predict. ]
+  ? @filter == 4 [
+   # Paeth chooses the smallest distance. Offset arithmetic keeps all intermediate values positive.
+   @left+@up+255-@corner -> @p.
+   @left+255 -> @pa. ? @p >= @pa [ @p-@pa -> @pa. ] ~ [ @pa-@p -> @pa. ]
+   @up+255 -> @pb. ? @p >= @pb [ @p-@pb -> @pb. ] ~ [ @pb-@p -> @pb. ]
+   @corner+255 -> @pc. ? @p >= @pc [ @p-@pc -> @pc. ] ~ [ @pc-@p -> @pc. ]
+   @left -> @predict. ? (@pb < @pa)*(@pb <= @pc) [ @up -> @predict. ]
+   ? (@pc < @pa)*(@pc < @pb) [ @corner -> @predict. ]
+  ]
+  :bitand[:load8[@rows+@at]+@predict|255] -> @result. !store8[@rgba+@pos|@result].
+  :bitand[:bitxor[@hash|@result]*16777619|4294967295] -> @hash.
+  @at+1 -> @at. @pos+1 -> @pos. @x+1 -> @x.
+ ] @y+1 -> @y.
+]
+? @error == 0 [
+ "ZPIX0002" -> @kind. 0 -> @i. ?? @i < 8 [ !store8[@out+@i|:load8[@kind+@i]]. @i+1 -> @i. ]
+ !store32[@out+8|@width]. !store32[@out+12|@height]. !store32[@out+16|4]. !store32[@out+20|2].
+ @width*@height -> @pixels. !store64[@out+24|@pixels]. !store32[@out+40|@hash]. !store32[@out+44|0]. !store64[@out+56|0].
+ 64 -> @len. 0 -> @i. ?? @i < @pixels [
+  :load32[@rgba+@i*4] -> @word. 1 -> @run. 1 -> @code.
+  ?? (@i+@run < @pixels)*(@run < 255)*@code [
+   ? :load32[@rgba+(@i+@run)*4] == @word [ @run+1 -> @run. ] ~ [ 0 -> @code. ]
+  ]
+  !store8[@out+@len|@run]. !store32[@out+@len+1|@word]. @len+5 -> @len. @i+@run -> @i.
+ ]
+ !store64[@out+32|@len-64]. !store64[@out+48|@len].
+ :fileopen[:argument[2]|1] -> @handle. ? @handle == -1 [ 73 -> @error. ] ~ [ 1 -> @owned. ]
+ 0 -> @at. ?? (@at < @len)*(@error == 0) [
+  :filewrite[@handle|@out+@at|@len-@at] -> @n.
+  ? (@n == 0)+(@n > @len-@at) [ 74 -> @error. ] ~ [ @at+@n -> @at. ]
+ ]
+ ? @owned [ ? :filesync[@handle] != 0 [ 74 -> @error. ] ? :fileclose[@handle] != 0 [ 74 -> @error. ] ]
+ ? @owned*@error [ :filedelete[:argument[2]] -> @result. ]
+]
+"Imported PNG RGBA pixels into ZPIX0002.\n" -> @kind.
+? @error == 65 [ "Invalid or unsupported PNG. Expected RGBA8, non-interlaced, up to 64 x 64 and 65536 file bytes.\n" -> @kind. ]
+? @error == 73 [ "Cannot create the new Zpix file. Existing files are preserved.\n" -> @kind. ]
+? @error == 74 [ "Could not read or write the complete picture file.\n" -> @kind. ]
+0 -> @i. ?? :load8[@kind+@i] [ !put[:load8[@kind+@i]]. @i+1 -> @i. ]
+:hostfree[@mem|196608] -> @result. !exit[@error].

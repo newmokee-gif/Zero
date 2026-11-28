@@ -1,0 +1,91 @@
+# A package contains ordered modules with explicit source-line counts and a final
+# commit marker. Publication selects one complete privately named release.
+code :: package [
+    lines(package) => rows
+    size(rows) => n
+    n => when [ rows[n] == empty => when [ n - 1 => n ] ]
+    n < 5 => when [ empty => return ]
+    rows[1] != "ZAPPCODE1" => when [ empty => return ]
+    decimal32(rows[2] | 0) => modules
+    (modules < 1) + (modules > 8) => when [ empty => return ]
+    3 => at
+    [] => body
+    modules => repeat [
+        at >= n => when [ empty => return ]
+        decimal32(rows[at] | 0) => count
+        ((count < 1) + (count > 96) + (count >= n - at)) => when [ empty => return ]
+        at + 1 => at
+        count => repeat [ body + [rows[at]] => body
+            at + 1 => at ]
+    ]
+    (at != n) => when [ empty => return ]
+    rows[at] != "END-ZAPPCODE1" => when [ empty => return ]
+    join(body | "\n") + "\n" => return
+]
+
+release :: slot | version [ "app" + slot + "v" + version + ".ezero" => return ]
+
+apply :: args [
+    size(args) != 5 => when [ "Use install, prepare or activate, slot 1..8, expected version, new version, package path." => show
+        0 => return ]
+    args[1] => action
+    (action != "prepare") * (action != "activate") * (action != "install") => when [ "Choose install, prepare or activate." => show
+        0 => return ]
+    decimal32(args[2] | 0) => slot
+    decimal32(args[3] | 1000000) => previous
+    decimal32(args[4] | 0) => candidate
+    ((slot < 1) + (slot > 8) + (size(args[2]) != 1) + (previous > 999999) + (candidate < 1) + (candidate > 999999) + (size(args[3]) > 6) + (size(args[4]) > 6)) => when [ "Invalid application slot or release number." => show
+        0 => return ]
+    fileexists(args[5]) == 0 => when [ "Package file is missing." => show
+        0 => return ]
+    code(read(args[5])) => body
+    (body == empty) + (size(body) > 2000) => when [ "Invalid or oversized source package." => show
+        0 => return ]
+    "B:|" => store
+    "A:|" => system
+    host() => when [ empty => store
+        empty => system ]
+    store + release(args[2] | args[4]) => target
+    system + "app" + args[2] + ".zapp" => selection
+    "ZAPPSEL1|B:|" + release(args[2] | args[4]) => reference
+    fileexists(target) => when [
+        read(target) != body => when [ "Release name is occupied by different data." => show
+            0 => return ]
+    ] ~ [
+        action == "activate" => when [ "Prepare the complete release before activating it." => show
+            0 => return ]
+        writefile(target | body) => written
+    ]
+    read(target) != body => when [ "Prepared source failed its byte comparison." => show
+        0 => return ]
+    action == "prepare" => when [ "Prepared complete release." => show
+        1 => return ]
+    host() => when [ "Activate the prepared release on the Zero OS system volume." => show
+        0 => return ]
+    fileexists(selection) => when [
+        read(selection) => current
+        current == reference => when [ "Release already active." => show
+            1 => return ]
+        (previous == 0) + (current != "ZAPPSEL1|B:|" + release(args[2] | args[3])) => when [ "Previous selection does not match. Existing data was kept." => show
+            0 => return ]
+    ] ~ [ previous != 0 => when [ "The expected previous selection is missing." => show
+            0 => return ] ]
+    save(selection | reference) => written
+    read(selection) != reference => when [ "Selection readback failed." => show
+        0 => return ]
+    "Activated complete release." => show
+    1 => return
+]
+
+host() => when [ apply(arguments()) => done ] ~ [
+    fileexists(A:|deploy.in) => when [
+        lines(read(A:|deploy.in)) => raw
+        size(raw) => n
+        n => when [ raw[n] == empty => when [ n - 1 => n ] ]
+        [] => args
+        1 => i
+        n => repeat [ args + [raw[i]] => args
+            i + 1 => i ]
+        apply(args) => done
+    ] ~ [ "Put one argument per line in A:|deploy.in." => show ]
+]

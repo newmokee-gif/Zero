@@ -7,6 +7,35 @@
   @memory+32768 -> @arguments. 26 -> @operation.
  ]
 ]
+# A separate expression console can occupy each of eight terminal panes.
+# Closing a pane clears its handle before a new owner can reuse the slot.
+? (@current == 20)*(@operation == 26)*(:load8[@arguments] == 0)*@boot_information [
+ 0 -> @operation. 9 -> @state. "Console workspace unavailable.\r\n" -> @message.
+ :load64[@boot_information+144] -> @c1.
+ ? @c1*(:load64[@boot_information+152] == 8388608) [
+
+ @memory+24808 -> @pointer. ? :load64[@console+2112] [ :load64[@console+2112]+1008 -> @pointer. ]
+  0 -> @i. 0 -> @ready.
+  ?? (@i < 8)*(@ready == 0) [
+   @c1+1810000+@i*32768 -> @c5. :load64[@c5+24] -> @c2.
+   ? @c2 [
+    ? @c2 == @memory+24808 [ ? :load64[@c2] != @c5 [ 0 -> @c2. ] ] ~ [
+     :load64[@console+2048] -> @c3.
+     ? (@c2 >= @c3+1008)*(@c2 < @c3+:load64[@console+2056]*8192)*(:bitand[@c2-@c3-1008|8191] == 0) [
+      ? (:load64[@c2] != @c5)+(:load64[@c2-1008] != 1) [ 0 -> @c2. ]
+     ] ~ [ 0 -> @c2. ]
+    ]
+   ]
+   ? @c2 == 0 [
+    !store64[@c5|0]. !store64[@c5+8|0]. !store64[@c5+16|0]. !store64[@c5+24|@pointer]. !store64[@c5+56|30720].
+    !store64[@pointer|@c5]. 1 -> @ready.
+   ]
+   @i+1 -> @i.
+  ]
+  "Eight expression consoles are open. Leave one with :quit.\r\n" -> @message.
+  ? @ready [ "Ezero expression console. Type :quit to leave.\r\n" -> @message. ]
+ ]
+]
 ? (@operation == 25) + (@operation == 26) [
  0 -> @valid. 0 -> @c0. 0 -> @c1. 0 -> @c2.
  "Compilers unavailable: boot with the current complete ISO.\r\n" -> @message.
@@ -46,8 +75,10 @@
  ]
  ? @valid [
   0 -> @text_length.
+  ? @current == 1760 [ 1 -> @text_length. ] ~ [
   ? @current == 763 [ :load64[@memory+24632] -> @text_length. ] ~ [
    ?? (:load8[@arguments+@text_length] != 0)*(@text_length < 480) [ @text_length+1 -> @text_length. ]
+  ]
   ]
   ? (@text_length == 0)+((@current != 763)*(@text_length >= 480)) [
    0 -> @valid. "Use zero SOURCE_TEXT or ezero SOURCE_TEXT. Command line: at most480 bytes.\r\nZero example: zero !put[72].!put[105].\r\nEzero example: ezero Hello from Ezero => show\r\n" -> @message.
@@ -55,7 +86,102 @@
  ]
  ? @valid [
   @c1+4096 -> @text. 0 -> @i.
+  ? @current == 1760 [
+   :load64[@memory+24816] -> @c5.
+# Stage one expression. The committed name count is at control+0. Pending
+# name, store flag and commit flag are +32, +40 and +48. Names occupy
+# +64..1087, the candidate name starts at +1088, values at +1152.
+# c5=control, arguments=source, text=output. Return valid=1 to compile,
+# 2 for no expression, 3 to leave, 0 for a diagnostic.
+1 -> @valid. 0 -> @text_length. 0 -> @c0. 0 -> @c1. 0 -> @c2. 0 -> @c3.
+!store64[@c5+32|0]. !store64[@c5+40|0]. !store64[@c5+48|0].
+"Enter one Ezero expression, optionally followed by => name or => show.\n" -> @message.
+0 -> @ready.
+?? (@ready == 0)*(@c0 < 4096) [
+ :load8[@arguments+@c0] -> @character.
+ ? (@character != 0)*(@character < 32)*(@character != 9) [ 0 -> @valid. ]
+ ? @c1 [
+  ? @c2 [ 0 -> @c2. ] ~ [
+   ? @character == 92 [ 1 -> @c2. ] ? @character == 34 [ 0 -> @c1. ]
+  ]
+ ] ~ [
+  ? @character == 35 [ 0 -> @character. ] ~ [
+   ? @character == 34 [ 1 -> @c1. ]
+   ? (@character == 61)*(:load8[@arguments+@c0+1] == 62) [
+    ? @c3 [ 0 -> @valid. ] @c0+1 -> @c3.
+   ]
+  ]
+ ]
+ ? @character == 0 [ 1 -> @ready. ] ~ [ @c0+1 -> @c0. ]
+]
+? @c0 >= 4096 [ 0 -> @valid. ]
+0 -> @ready. ?? @c0*(@ready == 0) [
+ :load8[@arguments+@c0-1] -> @character.
+ ? (@character == 32)+(@character == 9) [ @c0-1 -> @c0. ] ~ [ 1 -> @ready. ]
+]
+0 -> @i. ?? (@i < @c0)*((:load8[@arguments+@i] == 32)+(:load8[@arguments+@i] == 9)) [ @i+1 -> @i. ]
+? @i == @c0 [ 2 -> @valid. ]
+? @c0-@i == 5 [
+ ? (:load32[@arguments+@i] == 0x6975713a)*(:load8[@arguments+@i+4] == 116) [ 3 -> @valid. ]
+]
+? @valid == 1 [
+ ? @c3 [
+  @c3+1 -> @j. ?? (@j < @c0)*((:load8[@arguments+@j] == 32)+(:load8[@arguments+@j] == 9)) [ @j+1 -> @j. ]
+  @c0-@j -> @k.
+  ? (@k == 0)+(@k > 31) [ 0 -> @valid. ] ~ [
+   0 -> @i. ?? @i < @k [
+    :load8[@arguments+@j+@i] -> @character.
+    ? ((@character >= 65)*(@character <= 90)+(@character >= 97)*(@character <= 122)+(@character == 95)+(@i != 0)*(@character >= 48)*(@character <= 57)) == 0 [ 0 -> @valid. ]
+    !store8[@c5+1088+@i|@character]. @i+1 -> @i.
+   ] !store8[@c5+1088+@k|0].
+   ? ((@k != 4)+(:load32[@c5+1088] != 0x776f6873))*@valid [
+    !store64[@c5+40|1]. 0 -> @i. 0 -> @ready.
+    ?? (@i < :load64[@c5])*(@ready == 0) [
+     @c5+64+@i*32 -> @pointer. 0 -> @j.
+     ?? (@j < @k)*(:load8[@pointer+@j] == :load8[@c5+1088+@j]) [ @j+1 -> @j. ]
+     ? (@j == @k)*(:load8[@pointer+@j] == 0) [ 1 -> @ready. ]
+     @i+1 -> @i.
+    ]
+    ? @ready == 0 [
+     ? :load64[@c5] >= 32 [ "Session has 32 names. Replace one or start a new session.\n" -> @message. 0 -> @valid. ] ~ [ !store64[@c5+32|1]. ]
+    ]
+   ]
+  ]
+ ]
+]
+? @valid == 1 [
+ # These declarations teach the ordinary frontend the exact existing slot
+ # order. The VM checks and skips every one; their zeros are never executed.
+ 0 -> @i. ?? @i < :load64[@c5] [
+  "0 => " -> @pointer.
+  :load64[@c5+1152+@i*16] -> @ready.
+  ? @ready == 7 [ "milliseconds(0) => " -> @pointer. ]
+  ? @ready == 8 [ "bytes(0) => " -> @pointer. ]
+  0 -> @j. ?? :load8[@pointer+@j] [ !store8[@text+@text_length|:load8[@pointer+@j]]. @text_length+1 -> @text_length. @j+1 -> @j. ]
+  @c5+64+@i*32 -> @pointer. 0 -> @j. ?? :load8[@pointer+@j] [ !store8[@text+@text_length|:load8[@pointer+@j]]. @text_length+1 -> @text_length. @j+1 -> @j. ]
+  !store8[@text+@text_length|10]. @text_length+1 -> @text_length. @i+1 -> @i.
+ ]
+ 0 -> @i. ?? @i < @c0 [ !store8[@text+@text_length|:load8[@arguments+@i]]. @text_length+1 -> @text_length. @i+1 -> @i. ]
+ ? :load64[@c5+40] [
+  !store8[@text+@text_length|10]. @text_length+1 -> @text_length. 0 -> @j.
+  ?? :load8[@c5+1088+@j] [ !store8[@text+@text_length|:load8[@c5+1088+@j]]. @text_length+1 -> @text_length. @j+1 -> @j. ]
+ ]
+ ? (@c3 == 0)+:load64[@c5+40] [
+  " => show" -> @pointer. 0 -> @j. ?? @j < 8 [ !store8[@text+@text_length|:load8[@pointer+@j]]. @text_length+1 -> @text_length. @j+1 -> @j. ]
+ ]
+ !store8[@text+@text_length|10]. @text_length+1 -> @text_length. !store8[@text+@text_length|0].
+]
+
+   ? @valid != 1 [
+    ? @valid == 2 [ 0 -> @message. ]
+    ? @valid == 3 [ :load64[@c5+24] -> @pointer. !store64[@pointer|0]. !store64[@c5+24|0]. "Left Ezero.\r\n" -> @message. ]
+    0 -> @valid. 9 -> @state.
+   ]
+   :load64[@boot_information+128] -> @c0. :load64[@boot_information+144] -> @c1. :load64[@boot_information+104] -> @c2.
+   0 -> @k. ? @c2 == 32 [ 3 -> @k. ]
+  ] ~ [
   ?? @i < @text_length [ !store8[@text+@i|:load8[@arguments+@i]]. @i+1 -> @i. ]
+  ]
   2 -> @c3. ? @operation == 26 [ 0 -> @c3. ]
   ?? (@c3 < 4)*@valid [
    0 -> @i. ?? @i < 192 [ !store64[@c1+@i|0]. @i+8 -> @i. ]
@@ -78,7 +204,7 @@
    ? @c3 == 2 [
     ? @operation == 26 [
      :load64[@c0+40] -> @temporary.
-     ? @temporary+@text_length+:load64[@c0+56] + 80*(@current == 763) > 262144 [ 0 -> @valid. ]
+     ? @temporary+@text_length+:load64[@c0+56] + 80*(@current == 763) + 44*(@current == 1760) > 262144 [ 0 -> @valid. ]
      ? @valid [
       @c1+589824 -> @text. 0 -> @i.
       ?? @i < @temporary [ !store8[@text+@i|:load8[@c0+962560+@i]]. @i+1 -> @i. ]
@@ -92,6 +218,11 @@
       ]
       0 -> @i. ?? @i < @text_length [ !store8[@text+@temporary+@i|:load8[@c1+393216+@i]]. @i+1 -> @i. ]
       @temporary+@text_length -> @text_length. 0 -> @i.
+      ? @current == 1760 [
+       ":read[@ez_mem+1470000|8] -> @ez_decode_n.\n" -> @c5.
+       ?? :load8[@c5+@i] [ !store8[@text+@text_length+@i|:load8[@c5+@i]]. @i+1 -> @i. ]
+       @text_length+@i -> @text_length. 0 -> @i.
+      ]
       ?? @i < :load64[@c0+56] [ !store8[@text+@text_length+@i|:load8[@c0+966656+@i]]. @i+1 -> @i. ]
       @text_length+@i -> @text_length.
      ]
@@ -107,6 +238,7 @@
     ? (:load64[@c4+32] != 4198400)+(:load64[@c4+40] != 1)+(:load64[@c4+48] != 0)+(:load64[@c4+56] != 0) [ 0 -> @valid. ]
     @c1+4096 -> @text. 0 -> @text_length.
     !store64[@c1+40|@c1+1572864]. !store64[@c1+48|4095].
+    ? @current == 1760 [ !store64[@c1+4096|:load64[@memory+24816]]. @c1+4096 -> @text. 8 -> @text_length. ]
    ]
    !store64[@c1+16|@text]. !store64[@c1+24|@text_length].
    ? (@c3 == 3)*@valid [
@@ -137,7 +269,27 @@
       ? ((@character < 32)*(@character != 9)*(@character != 10)*(@character != 13))+(@character > 126) [ 0 -> @ready. ]
       @i+1 -> @i.
      ]
-     ? @ready [ !store8[@pointer+@text_length|0]. @pointer -> @message. ]
+     ? @ready [
+      ? @current == 1760 [
+       @pointer -> @text.
+# The session has exactly one user line. Remove generated declaration offsets
+# from the shared frontend diagnostic, leaving its original reason intact.
+"Ezero compile error on line " -> @arguments. 0 -> @j.
+?? (@j < @text_length)*(:load8[@arguments+@j] != 0)*(:load8[@arguments+@j] == :load8[@text+@j]) [ @j+1 -> @j. ]
+? :load8[@arguments+@j] == 0 [
+ @j -> @k. 0 -> @ready.
+ ?? (@k < @text_length)*(@ready == 0) [
+  :load8[@text+@k] -> @character. ? (@character >= 48)*(@character <= 57) [ @k+1 -> @k. ] ~ [ 1 -> @ready. ]
+ ]
+ ? (@k > @j)*(@k < @text_length)*(:load8[@text+@k] == 58) [
+  !store8[@text+@j|49]. @j+1 -> @j.
+  ?? @k < @text_length [ !store8[@text+@j|:load8[@text+@k]]. @j+1 -> @j. @k+1 -> @k. ]
+  @j -> @text_length.
+ ]
+]
+      ]
+      !store8[@pointer+@text_length|0]. @pointer -> @message.
+     ]
     ]
     ? @c3 < 3 [ ? @status != 0 [ 0 -> @valid. ] ]
    ]
@@ -150,6 +302,7 @@
     ? (@character < 32)*(@character != 9)*(@character != 10)*(@character != 13) [ !store8[@text+@i|63]. ]
     @i+1 -> @i.
    ]
+   ? (@current == 1760)*(@status == 0) [ ? :load64[:load64[@memory+24816]+48] != 1 [ 65 -> @status. ] ]
    ? @status [
     "\r\nProgram exit: " -> @pointer. 0 -> @j.
     ?? :load8[@pointer+@j] [ !store8[@text+@i|:load8[@pointer+@j]]. @i+1 -> @i. @j+1 -> @j. ]

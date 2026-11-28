@@ -26,6 +26,7 @@
 0 => @pixels.
 0 => @raster.
 1 => @cell_scale.
+3 => @channels. 0 => @rgba_mode.
 0 => @point_x.
 0 => @point_y.
 0 => @field.
@@ -50,14 +51,14 @@
 0 => @error.
 0 => @message.
 -1 => @handle.
-"Usage: zero-picture make INPUT.ppm NEW.zpix | cellmap INPUT NEW.zpix [SCALE_1_TO_8] | verify FILE.zpix | corners FILE.zpix\n       zero-picture point FILE.zpix X Y (coordinates start at 1)\n       zero-picture read FILE.zpix NEW.ppm | raw FILE.zpix NEW.rgb\nRGB images: width 1..3840, height 1..2160; P6 input must use maxval 255.\n" -> @message.
+"Usage: zero-picture make INPUT.ppm NEW.zpix | cellmap INPUT NEW.zpix [SCALE_1_TO_8] | verify FILE.zpix | corners FILE.zpix\n       zero-picture point FILE.zpix X Y (coordinates start at 1)\n       zero-picture read FILE.zpix NEW.ppm | raw FILE.zpix NEW.rgb | rgba FILE.zpix NEW.rgba\nRGB images: width 1..3840, height 1..2160; P6 input must use maxval 255.\n" -> @message.
 ? (:argcount[] < 2)+(:argcount[] > 4) [ 64 -> @error. ]
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @option. 1 -> @phase.
- ?? @phase <= 7 [
+ ?? @phase <= 8 [
   "make" -> @literal. ? @phase == 2 [ "read" -> @literal. ] ? @phase == 3 [ "verify" -> @literal. ] ? @phase == 4 [ "raw" -> @literal. ] ? @phase == 5 [ "corners" -> @literal. ] ? @phase == 6 [ "cellmap" -> @literal. ]
-  ? @phase == 7 [ "point" -> @literal. ]
+  ? @phase == 7 [ "point" -> @literal. ] ? @phase == 8 [ "rgba" -> @literal. ]
   0 -> @i. 1 -> @same.
   ?? :load8[@literal+@i]*@same [
    ? :load8[@option+@i] != :load8[@literal+@i] [ 0 -> @same. ] ~ [ @i+1 -> @i. ]
@@ -89,9 +90,9 @@
  ]
 ]
 ? @error == 0 [
- :hostalloc[67112960] -> @work.
+ :hostalloc[75501568] -> @work.
  ? @work == 0 [ "Cannot allocate picture workspace.\n" -> @message. 71 -> @error. ]
- @work -> @input. @work+33554432 -> @output. @work+67108864 -> @scratch.
+ @work -> @input. @work+41943040 -> @output. @work+75497472 -> @scratch.
 ]
 ? @error == 0 [
  :fileopen[@source|0] -> @handle.
@@ -99,7 +100,7 @@
 ]
 ? @error == 0 [
  :filesize[@handle] -> @size.
- ? (@size == 0)+(@size > 33554432) [ "Picture input is empty or exceeds 32 MiB.\n" -> @message. 65 -> @error. ]
+ ? (@size == 0)+(@size > 41943040) [ "Picture input is empty or exceeds 40 MiB.\n" -> @message. 65 -> @error. ]
  ?? (@count < @size)*(@error == 0) [
   :fileread[@handle|@input+@count|@size-@count] -> @n.
   ? (@n == 0)+(@n > @size-@count) [ "Cannot read complete picture input.\n" -> @message. 74 -> @error. ] ~ [ @count+@n -> @count. ]
@@ -111,6 +112,12 @@
 ? @handle != -1 [
  :fileclose[@handle] -> @status. -1 -> @handle.
  ? (@status != 0)*(@error == 0) [ "Cannot close picture input.\n" -> @message. 74 -> @error. ]
+]
+
+# The wider input window is reserved for RGBA records. Keep the previous bound
+# for RGB streams and for the P6 and cellmap import interfaces.
+? (@size > 33554432)*(@error == 0) [
+ ? (@mode == 1)+(@mode == 6)+(:load64[@input] != 0x323030305849505a) [ "Picture input exceeds the 32 MiB RGB input limit.\n" -> @message. 65 -> @error. ]
 ]
 
 # P6 is accepted only as an external RGB interchange source. The final raster
@@ -237,6 +244,12 @@
   !store64[@output+48|@bytes]. !store64[@output+56|0].
 ]
 
+# Dispatch RGBA to its own versioned decoder. Preserve the stable RGB decoder
+# shared with the picture regression program and disk recording tools.
+? (@mode != 1)*(@error == 0)*(@size >= 8) [
+ ? :load64[@input] == 0x323030305849505a [ 4 -> @channels. @mode -> @rgba_mode. 1 -> @mode. ]
+]
+
 # BEGIN ZERO PICTURE DECODER
 # Memory-only ZPIX0001 decoder, shared by the native picture command.
 # Caller supplies @mode != 1, @error = 0, @input and @size <= 33554432,
@@ -282,9 +295,56 @@
  ]
 ]
 # END ZERO PICTURE DECODER
+? @rgba_mode [
+ @rgba_mode -> @mode. "Invalid ZPIX0002 header, dimensions, encoding or exact length.\n" -> @message.
+ ? @size < 69 [ 65 -> @error. ]
+ ? @error == 0 [
+  :load32[@input+8] -> @width. :load32[@input+12] -> @height.
+  ? (@width == 0)+(@height == 0)+(@width > 3840)+(@height > 2160) [ 65 -> @error. ]
+  @width*@height -> @pixels.
+  ? (:load32[@input+16] != 4)+(:load32[@input+20] != 2)+(:load64[@input+24] != @pixels)+(:load64[@input+32] != @size-64)+(:load32[@input+44] != 0)+(:load64[@input+48] != @size)+(:load64[@input+56] != 0) [ 65 -> @error. ]
+ ]
+ # Each five-byte record gives length, red, green, blue and unassociated alpha.
+ 64 -> @position. 0 -> @count. 2166136261 -> @hash.
+ ? @error == 0 [ "Invalid ZPIX0002 run length, decoded length or RGBA checksum.\n" -> @message. ]
+ ?? (@position < @size)*(@error == 0) [
+  ? @size-@position < 5 [ 65 -> @error. ] ~ [
+   :load8[@input+@position] -> @run.
+   ? (@run == 0)+(@run > @pixels-@count) [ 65 -> @error. ] ~ [
+    :load32[@input+@position+1] -> @value. 0 -> @i.
+    ?? @i < @run [
+     !store32[@output+64+@count*4|@value]. 1 -> @j.
+     ?? @j <= 4 [ :bitand[:bitxor[@hash|:load8[@input+@position+@j]]*16777619|4294967295] -> @hash. @j+1 -> @j. ]
+     @count+1 -> @count. @i+1 -> @i.
+    ] @position+5 -> @position.
+   ]
+  ]
+ ]
+ ? (@error == 0)*((@count != @pixels)+(@hash != :load32[@input+40])) [ 65 -> @error. ]
+]
 ? (@mode != 1)*(@error == 0) [
  ? @error == 0 [
   @output+64 -> @output. @pixels*3 -> @bytes.
+  ? @mode == 8 [
+   @pixels*4 -> @bytes.
+   ? @channels == 3 [
+    # Expand backwards so a new alpha byte cannot overwrite the next RGB triple.
+    @pixels -> @i. ?? @i [
+     @i-1 -> @i. :load8[@output+@i*3] -> @red.
+     :load8[@output+@i*3+1] -> @green. :load8[@output+@i*3+2] -> @blue.
+     !store8[@output+@i*4|@red]. !store8[@output+@i*4+1|@green]. !store8[@output+@i*4+2|@blue]. !store8[@output+@i*4+3|255].
+    ]
+   ]
+  ] ~ [
+   ? (@channels == 4)*((@mode == 2)+(@mode == 4)+(@mode == 5)) [
+    # RGB/P6 and corner outputs use the stored straight RGB channels, including
+    # the original colour of a fully transparent pixel.
+    0 -> @i. ?? @i < @pixels [
+     :load8[@output+@i*4] -> @red. :load8[@output+@i*4+1] -> @green. :load8[@output+@i*4+2] -> @blue.
+     !store8[@output+@i*3|@red]. !store8[@output+@i*3+1|@green]. !store8[@output+@i*3+2|@blue]. @i+1 -> @i.
+    ]
+   ]
+  ]
   ? (@mode == 2)+(@mode == 5) [
    !store8[@scratch|80]. !store8[@scratch+1|54]. !store8[@scratch+2|10]. 3 -> @length. 0 -> @phase.
    ?? @phase < 2 [
@@ -332,12 +392,12 @@
   64 -> @position. 0 -> @count.
   :load8[@input+@position] -> @run.
   ?? @count+@run < @wanted [
-   @count+@run -> @count. @position+4 -> @position. :load8[@input+@position] -> @run.
+   @count+@run -> @count. @position+@channels+1 -> @position. :load8[@input+@position] -> @run.
   ]
   # Decimal substitutions follow the report from left to right.
   !store32[@scratch|@point_x]. !store32[@scratch+4|@point_y].
   !store32[@scratch+8|@position+1]. !store32[@scratch+12|@run].
-  1 -> @i. ?? @i <= 3 [
+  1 -> @i. ?? @i <= @channels [
    !store32[@scratch+8+@i*8|@position+@i+1].
    !store32[@scratch+12+@i*8|:load8[@input+@position+@i]]. @i+1 -> @i.
   ]
@@ -345,6 +405,7 @@
    !store32[@scratch+64+@i*4|@divisor]. @divisor*10 -> @divisor. @i+1 -> @i.
   ]
   "Point ($, $) in ZPIX0001\nRun length at byte $ = $\nRed at byte $ = $\nGreen at byte $ = $\nBlue at byte $ = $\nAlpha = 255 (fully opaque). ZPIX0001 stores RGB only.\n" -> @literal.
+  ? @channels == 4 [ "Point ($, $) in ZPIX0002\nRun length at byte $ = $\nRed at byte $ = $\nGreen at byte $ = $\nBlue at byte $ = $\nAlpha at byte $ = $\n" -> @literal. ]
   0 -> @i. 0 -> @field.
   ?? :load8[@literal+@i] [
    :load8[@literal+@i] -> @c.
@@ -360,7 +421,7 @@
   ]
  ]
 ]
-? (@error == 0)*((@mode == 1)+(@mode == 2)+(@mode == 4)) [
+? (@error == 0)*((@mode == 1)+(@mode == 2)+(@mode == 4)+(@mode == 8)) [
  :fileopen[@destination|1] -> @handle.
  ? @handle == -1 [ "Cannot create output; existing files are preserved.\n" -> @message. 73 -> @error. ] ~ [ 1 -> @created. ]
  0 -> @count.
@@ -378,7 +439,7 @@
  :filedelete[@destination] -> @status.
  ? @status != 0 [ "Partial picture output could not be removed.\n" -> @message. ]
 ]
-? @error == 0 [ "ZPIX0001 operation completed.\n" -> @message. ? (@mode == 5)+(@mode == 7) [ "" -> @message. ] ]
+? @error == 0 [ "ZPIX0001 operation completed.\n" -> @message. ? @channels == 4 [ "ZPIX0002 operation completed.\n" -> @message. ] ? (@mode == 5)+(@mode == 7) [ "" -> @message. ] ]
 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
-? @work [ :hostfree[@work|67112960] -> @status. ]
+? @work [ :hostfree[@work|75501568] -> @status. ]
 !exit[@error].

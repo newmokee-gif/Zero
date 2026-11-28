@@ -949,8 +949,8 @@
  ? (@id == 64) * (@nlen == 4) [ ? :load32[@source + @name] == 0x68746170 [ 79 -> @id. ] ]
  # Contextual constructors and operations leave old user functions available.
  ? @id == 64 [
-  "sequence|take|close|consumed|decimal32|" -> @tmp. 0 -> @x. 80 -> @y.
-  ?? @y < 85 [
+  "sequence|take|close|consumed|decimal32|seconds|milliseconds|bytes|" -> @tmp. 0 -> @x. 80 -> @y.
+  ?? @y < 88 [
    0 -> @j. 1 -> @ok.
    ?? :load8[@tmp + @x + @j] != 124 [
     ? @j >= @nlen [ 0 -> @ok. ] ~ [ ? :load8[@source + @name + @j] != :load8[@tmp + @x + @j] [ 0 -> @ok. ] ]
@@ -981,6 +981,7 @@
         ? @id == 75 [ "search requires one path pattern" -> @fail. ]
         ? @id == 76 [ "save requires path | text" -> @fail. ]
         ? @id == 77 [ "go requires one root" -> @fail. ]
+        ? @id >= 85 [ "unit constructor requires one number" -> @fail. ]
         ? @id == 84 [ "decimal32 requires text | fallback" -> @fail. ]
         ? (@id >= 80)*(@id <= 83) [ "sequence and close/consumed require one argument; take requires sequence | count" -> @fail. ]
         ? @id == 79 [ "path requires a drive or a Path and up to 32 segments" -> @fail. ]
@@ -1378,7 +1379,8 @@
        ? @a == 76 [ "save requires path | text" -> @fail. ]
        ? @a == 77 [ "go requires one root" -> @fail. ]
        ? @a == 78 [ "disks takes no arguments" -> @fail. ]
-       ? @a == 84 [ "decimal32 requires text | fallback" -> @fail. ]
+       ? @a >= 85 [ "unit constructor requires one number" -> @fail. ]
+       ? @a == 84 [  "decimal32 requires text | fallback" -> @fail. ]
        ? (@a >= 80)*(@a <= 83) [ "wrong number of sequence arguments" -> @fail. ]
        ? @a == 79 [ "path requires a drive or a Path and up to 32 segments" -> @fail. ]
       ]
@@ -1467,6 +1469,104 @@
   ]
  ]
 ]
+# Track the possible dimensions of values between straight-line blocks.
+# Bits: 1 ordinary, 2 milliseconds, 4 bytes. Function arguments, returns
+# and indexed collection items can be dynamic. Their runtime tags survive.
+0 -> @ok. 0 -> @i.
+?? (@i < @ni) * (@fail == 0) [
+ ? :load64[@code+@i*32] >= 47 [ 1 -> @ok. ]
+ @i+1 -> @i.
+]
+? @ok [
+ # Parsing has finished. Reuse token storage for per-block entry states:
+ # mark, reachable, scheduled, five padding bytes, then 256 global and
+ # 256 local dimension masks. The temporary stack uses the actions arena.
+ 0 -> @i. ?? @i < @ni*520 [ !store64[@tokens+@i|0]. @i+8 -> @i. ]
+ !store8[@tokens|1]. !store8[@tokens+1|1]. !store8[@tokens+2|1].
+ 0 -> @i.
+ ?? @i < @ni [
+  :load64[@code+@i*32] -> @op.
+  ? (@op == 21)+(@op == 22) [ !store8[@tokens+:load64[@code+@i*32+8]*520|1]. ]
+  ? ((@op == 0)+(@op == 21)+(@op == 22)+(@op == 24))*(@i+1 < @ni) [ !store8[@tokens+(@i+1)*520|1]. ]
+  @i+1 -> @i.
+ ]
+ 1 -> @i.
+ ?? @i < @nf [
+  @functions+@i*64 -> @frame. @tokens+:load64[@frame+32]*520 -> @tmp.
+  !store8[@tmp|1]. !store8[@tmp+1|1]. !store8[@tmp+2|1].
+  0 -> @j. ?? @j < 256+:load64[@frame+40] [ !store8[@tmp+8+@j|7]. @j+1 -> @j. ]
+  @i+1 -> @i.
+ ]
+ # Phase zero propagates incoming masks to a fixed point. Phase one
+ # rejects incompatible operations only after every predecessor contributed.
+ 0 -> @scope.
+ ?? (@scope < 2)*(@fail == 0) [
+  0 -> @count. 0 -> @start.
+  ?? (@start < @ni)*(@fail == 0) [
+   @tokens+@start*520 -> @tmp.
+   ? :load8[@tmp+1]*(:load8[@tmp+2]+@scope) [
+    !store8[@tmp+2|0]. 1 -> @count.
+    0 -> @j. ?? @j < 512 [ !store64[@symbols+@j|:load64[@tmp+8+@j]]. @j+8 -> @j. ]
+    @start -> @pos. 0 -> @sp. 1 -> @ok.
+    ?? @ok*(@fail == 0) [
+     @code+@pos*32 -> @frame. :load64[@frame] -> @op.
+     :load64[@frame+8] -> @a. :load64[@frame+16] -> @b.
+     0 -> @q. 0 -> @kind.
+     # q is the operand count. kind is the result mask, zero for no push.
+     ? (@op == 1)+(@op == 2)+(@op == 30)+(@op == 31)+(@op == 40) [ 1 -> @kind. ]
+     ? (@op == 3)+(@op == 5) [
+      :load8[@symbols+@a+256*(@op == 5)] -> @kind. ? @kind == 0 [ 7 -> @kind. ]
+     ]
+     ? (@op == 4)+(@op == 6)+(@op == 19)+(@op == 20)+(@op == 22)+(@op == 24) [ 1 -> @q. ]
+     ? (@op >= 7)*(@op <= 15) [ 2 -> @q. 1 -> @kind. ]
+     ? (@op == 16)+(@op == 26)+(@op == 41) [ @a -> @q. 1 -> @kind. ]
+     ? @op == 17 [ 2 -> @q. 7 -> @kind. ]
+     ? @op == 23 [ @b -> @q. 7 -> @kind. ]
+     ? @op == 25 [ :load8[@actions+@sp-1] -> @kind. ]
+     ? (@op == 18)+((@op >= 27)*(@op <= 29))+((@op >= 32)*(@op <= 39))+((@op >= 42)*(@op <= 49)) [
+      1 -> @q. 1 -> @kind.
+      ? (@op == 28)+(@op == 33)+(@op == 38)+(@op == 43)+(@op == 46) [ 2 -> @q. ]
+     ]
+     ? (@op == 47)+(@op == 48) [ 2 -> @kind. ] ? @op == 49 [ 4 -> @kind. ]
+     ? @q > @sp [ "invalid dimension analysis stack" -> @fail. ] ~ [
+      @sp-@q -> @sp.
+      ? (@op == 4)+(@op == 6) [ !store8[@symbols+@a+256*(@op == 6)|:load8[@actions+@sp]]. ]
+      ? (@op == 7)+(@op == 8)+((@op >= 12)*(@op <= 15)) [
+       :bitand[:load8[@actions+@sp]|:load8[@actions+@sp+1]] -> @v.
+       ? (@v == 0)*@scope [ "incompatible units: duration, file size or ordinary value" -> @fail. :load64[@frame+24] -> @errline. ]
+       ? (@op == 7)+(@op == 8) [ @v -> @kind. ? @kind == 0 [ 7 -> @kind. ] ]
+      ]
+      ? @kind [ !store8[@actions+@sp|@kind]. @sp+1 -> @sp. ]
+     ]
+     @pos+1 -> @pos.
+     ? @pos >= @ni [ 0 -> @ok. ] ~ [ ? :load8[@tokens+@pos*520] [ 0 -> @ok. ] ]
+    ]
+    ? @scope == 0 [
+     # Fall-through, and the optional second edge of a conditional jump.
+     0 -> @r.
+     ?? @r < 2 [
+      @ni -> @slot.
+      ? (@r == 0)*(@op != 0)*(@op != 21)*(@op != 24) [ @pos -> @slot. ]
+      ? (@r == 1)*((@op == 21)+(@op == 22)) [ @a -> @slot. ]
+      ? @slot < @ni [
+       @tokens+@slot*520 -> @tmp.
+       ? :load8[@tmp+1] == 0 [ !store8[@tmp+1|1]. !store8[@tmp+2|1]. ]
+       0 -> @j. ?? @j < 512 [
+        :load64[@tmp+8+@j] -> @x. :load64[@symbols+@j] -> @v. @x+(@v-:bitand[@x|@v]) -> @y.
+        ? @x != @y [ !store64[@tmp+8+@j|@y]. !store8[@tmp+2|1]. ]
+        @j+8 -> @j.
+       ]
+      ]
+      @r+1 -> @r.
+     ]
+    ]
+   ]
+   @start+1 -> @start.
+  ]
+  ? (@count == 0)+@scope [ @scope+1 -> @scope. ]
+ ]
+]
+
 # Publish a complete binary package only after successful source validation.
 ? @fail [
  "Ezero compile error on line " -> @name. 0 -> @i.

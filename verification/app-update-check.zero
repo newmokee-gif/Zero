@@ -1,0 +1,60 @@
+# Verify the physical ZeroFS snapshots around an interrupted application-slot commit.
+# BEFORE AFTER SLOT OLD_TARGET NEW_TARGET PERSONAL_FILE. All arguments are user-selected.
+0 => @memory. 0 => @before. 0 => @after. 0 => @step. 0 => @file. 0 => @n. 0 => @used.
+0 => @source. 0 => @bank. 0 => @base. 0 => @i. 0 => @sum. 0 => @active.
+0 => @inactive. 0 => @selection. 0 => @path. 0 => @docname. 0 => @doc. 0 => @oldslot. 0 => @newslot.
+0 => @row. 0 => @word. 0 => @length. 0 => @slot. 0 => @key. 0 => @arg.
+? :argcount[] != 6 [ !exit[64]. ]
+:reserve[19000] -> @memory. @memory -> @before. @memory+9216 -> @after.
+1 -> @step. ?? @step <= 2 [
+ :fileopen[:argument[@step]|0] -> @file. ? @file == -1 [ !exit[66]. ]
+ ? :filesize[@file] != 9216 [ !exit[65]. ] @before -> @source. ? @step == 2 [ @after -> @source. ]
+ 0 -> @used. ?? @used < 9216 [ :fileread[@file|@source+@used|9216-@used] -> @n. ? (@n == 0)+(@n > 9216-@used) [ !exit[74]. ] @used+@n -> @used. ]
+ ? :filesize[@file] != 9216 [ !exit[74]. ] ? :fileclose[@file] != 0 [ !exit[74]. ] @step+1 -> @step.
+]
+# Both original generations must be committed, valid and consecutive. The
+# inactive header after the fault must still contain exactly the older bytes.
+0 -> @bank. ?? @bank < 2 [
+ @before+@bank*4608 -> @base. 0 -> @sum. 512 -> @i.
+ ?? @i < 4608 [ @sum+:load8[@base+@i]*(@i+1) -> @sum. @i+1 -> @i. ]
+ ? (:load64[@base] != 0x31303053464f525a)+(:load64[@base+8] == 0)+(:load64[@base+16] != @sum)+(:load64[@base+24] != :load64[@base]+:load64[@base+8]+@sum) [ !exit[65]. ]
+ @bank+1 -> @bank.
+]
+0 -> @active. ? :load64[@before+4616] > :load64[@before+8] [ 4608 -> @active. ]
+4608-@active -> @inactive.
+? :load64[@before+@active+8]-:load64[@before+@inactive+8] != 1 [ !exit[65]. ]
+0 -> @i. ?? @i < 4608 [ ? :load8[@before+@active+@i] != :load8[@after+@active+@i] [ !exit[65]. ] @i+1 -> @i. ]
+0 -> @i. ?? @i < 512 [ ? :load8[@before+@inactive+@i] != :load8[@after+@inactive+@i] [ !exit[65]. ] @i+1 -> @i. ]
+@after+@inactive -> @base. 0 -> @sum. 512 -> @i.
+?? @i < 4608 [ @sum+:load8[@base+@i]*(@i+1) -> @sum. @i+1 -> @i. ]
+? @sum == :load64[@base+16] [ !exit[65]. ]
+:argument[3] -> @selection. :argument[6] -> @docname.
+# Every file row except the selected slot must be identical to the current
+# active bank. The named document must exist, be nonempty, and match in full.
+0 -> @slot. ?? @slot < 8 [
+ @before+@active+512+@slot*512 -> @row. 0 -> @key.
+ ? :load8[@row] == 1 [
+  1 -> @step. ?? @step <= 2 [
+   @selection -> @arg. ? @step == 2 [ @docname -> @arg. ] 0 -> @i.
+   ?? (@i < 32)*(:load8[@arg+@i] != 0)*(:load8[@row+1+@i] == :load8[@arg+@i]) [ @i+1 -> @i. ]
+   ? (@i >= 1)*(@i <= 31)*(:load8[@arg+@i] == 0)*(:load8[@row+1+@i] == 0) [ @step -> @key. ] @step+1 -> @step.
+  ]
+ ]
+ ? @key == 1 [
+  ? @oldslot [ !exit[65]. ] @row -> @oldslot. @after+@inactive+512+@slot*512 -> @newslot.
+  0 -> @i. ?? @i < 34 [ ? :load8[@oldslot+@i] != :load8[@newslot+@i] [ !exit[65]. ] @i+1 -> @i. ]
+ ] ~ [
+  @after+@inactive+512+@slot*512 -> @base. 0 -> @i. ?? @i < 512 [ ? :load8[@row+@i] != :load8[@base+@i] [ !exit[65]. ] @i+1 -> @i. ]
+  ? @key == 2 [ ? @doc+(:load16[@row+34] == 0) [ !exit[65]. ] @row -> @doc. ]
+ ] @slot+1 -> @slot.
+]
+? (@doc == 0)+(@oldslot == 0) [ !exit[65]. ]
+1 -> @step. ?? @step <= 2 [
+ @oldslot -> @base. :argument[4] -> @path. ? @step == 2 [ @newslot -> @base. :argument[5] -> @path. ]
+ ? (:load64[@base+36] != 0x314c45535050415a)+(:load8[@base+44] != 124) [ !exit[65]. ]
+ :load16[@base+34] -> @length. ? (@length < 19)+(@length > 43) [ !exit[65]. ]
+ 0 -> @i. ?? @i < @length-9 [ ? (:load8[@path+@i] == 0)+(:load8[@path+@i] != :load8[@base+45+@i]) [ !exit[65]. ] @i+1 -> @i. ]
+ ? :load8[@path+@i] != 0 [ !exit[65]. ] @step+1 -> @step.
+]
+"Verified old committed bank, staged new selection and unchanged personal document.\n" -> @word.
+0 -> @i. ?? :load8[@word+@i] [ !put[:load8[@word+@i]]. @i+1 -> @i. ] !exit[0].

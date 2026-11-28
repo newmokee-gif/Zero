@@ -9,27 +9,41 @@
   "Invalid Zpix picture.\r\n" -> @message.
   ? (@text_length >= 68)*(@text_length <= 4096) [
    :load32[@text+8] -> @c1. :load32[@text+12] -> @c2.
-   (:load32[@text] == 0x5849505a)*(:load32[@text+4] == 0x31303030)*(@c1 > 0)*(@c2 > 0) -> @valid.
+   3 -> @c0. ? :load32[@text+4] == 0x32303030 [ 4 -> @c0. ]
+   (:load32[@text] == 0x5849505a)*((:load32[@text+4] == 0x31303030)+(@c0 == 4))*(@c1 > 0)*(@c2 > 0) -> @valid.
    ? (@c1 > 96)+(@c2 > 64) [ 0 -> @valid. "Picture exceeds the 96 x 64 viewer limit.\r\n" -> @message. ]
    ? @valid [
     # Check every high word before multiplying, on both 32- and 64-bit kernels.
     @c1*@c2 -> @c3. @text_length-64 -> @c4.
-    (:load32[@text+16] == 3)*(:load32[@text+20] == 1)*(:load32[@text+24] == @c3)*(:load32[@text+28] == 0)*(:load32[@text+32] == @c4)*(:load32[@text+36] == 0) -> @valid.
-    ? (:bitand[@c4|3] != 0)+(:load32[@text+44] != 0)+(:load32[@text+48] != @text_length)+(:load32[@text+52] != 0)+(:load32[@text+56] != 0)+(:load32[@text+60] != 0) [ 0 -> @valid. ]
-    64 -> @i. 0 -> @j. 2166136261 -> @checksum. @c5+8192 -> @pointer.
+    (:load32[@text+16] == @c0)*(:load32[@text+20] == @c0-2)*(:load32[@text+24] == @c3)*(:load32[@text+28] == 0)*(:load32[@text+32] == @c4)*(:load32[@text+36] == 0) -> @valid.
+    ? (:load32[@text+44] != 0)+(:load32[@text+48] != @text_length)+(:load32[@text+52] != 0)+(:load32[@text+56] != 0)+(:load32[@text+60] != 0) [ 0 -> @valid. ]
+    64 -> @i. 0 -> @j. 0 -> @wanted. 0 -> @equal. 2166136261 -> @checksum. @c5+8192 -> @pointer.
     ?? (@i < @text_length)*@valid [
-     :load8[@text+@i] -> @ready.
-     ? (@ready == 0)+(@ready > @c3-@j) [ 0 -> @valid. ] ~ [
-      :load8[@text+@i+1] -> @name_length. :load8[@text+@i+2] -> @character. :load8[@text+@i+3] -> @temporary.
-      0 -> @k.
-      ?? @k < @ready [
-       !store8[@pointer|@name_length]. !store8[@pointer+1|@character]. !store8[@pointer+2|@temporary]. @pointer+3 -> @pointer.
-       :bitand[:bitxor[@checksum|@name_length]*16777619|4294967295] -> @checksum.
-       :bitand[:bitxor[@checksum|@character]*16777619|4294967295] -> @checksum.
-       :bitand[:bitxor[@checksum|@temporary]*16777619|4294967295] -> @checksum.
-       @k+1 -> @k.
+     ? @text_length-@i < @c0+1 [ 0 -> @valid. ] ~ [
+      :load8[@text+@i] -> @ready.
+      ? (@ready == 0)+(@ready > @c3-@j) [ 0 -> @valid. ] ~ [
+       255 -> @character. ? @c0 == 4 [ :load8[@text+@i+4] -> @character. ]
+       0 -> @k.
+       ?? @k < @ready [
+        # Composite straight alpha over four-pixel checks. Hash the original channels.
+        72 -> @slot. ? :bitand[:bitxor[:shr[@wanted|2]|:shr[@equal|2]]|1] [ 168 -> @slot. ]
+        0 -> @done.
+        ?? @done < 3 [
+         :load8[@text+@i+1+@done] -> @name_length.
+         :bitand[:bitxor[@checksum|@name_length]*16777619|4294967295] -> @checksum.
+         @name_length -> @temporary.
+         ? @character != 255 [
+          @name_length*@character+@slot*(255-@character)+128 -> @temporary.
+          :shr[@temporary+:shr[@temporary|8]|8] -> @temporary.
+         ]
+         !store8[@pointer|@temporary]. @pointer+1 -> @pointer. @done+1 -> @done.
+        ]
+        ? @c0 == 4 [ :bitand[:bitxor[@checksum|@character]*16777619|4294967295] -> @checksum. ]
+        @wanted+1 -> @wanted. ? @wanted == @c1 [ 0 -> @wanted. @equal+1 -> @equal. ]
+        @k+1 -> @k.
+       ]
+       @j+@ready -> @j. @i+1+@c0 -> @i.
       ]
-      @j+@ready -> @j. @i+4 -> @i.
      ]
     ]
     ? @valid*(@j == @c3)*(@checksum == :load32[@text+40]) [

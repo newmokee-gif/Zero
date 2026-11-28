@@ -45,6 +45,24 @@
 0 => @cursor.
 0 => @hostkind.
 0 => @namedlanguage.
+0 => @session.
+0 => @store.
+0 => @finished.
+0 => @c0.
+0 => @c1.
+0 => @c2.
+0 => @c3.
+0 => @c4.
+0 => @c5.
+0 => @k.
+0 => @character.
+0 => @ready.
+0 => @valid.
+0 => @text_length.
+0 => @text.
+0 => @pointer.
+0 => @arguments.
+0 => @line_in.
 :host[] -> @hostkind.
 :argcount[] -> @argc.
 :program[] -> @programname.
@@ -85,7 +103,7 @@
  ]
  ? @flag == 1 [ ? :load8[@first + 6] != 0 [ 0 -> @flag. ] ]
  ? @flag == 1 [
-  "Usage: zero INPUT OUTPUT [TARGET]\n       ezero INPUT OUTPUT [TARGET]\nTargets: --host --windows --raw --raw32 --efi --efi32 --real --app64 --app32\nDefault target matches the host. Existing output files are never replaced.\n" -> @message.
+  "Usage: zero INPUT OUTPUT [TARGET]\n       ezero INPUT OUTPUT [TARGET]\n       ezero --console\nTargets: --host --windows --raw --raw32 --efi --efi32 --real --app64 --app32\nDefault target matches the host. Existing output files are never replaced.\n" -> @message.
   2 -> @error.
  ]
  # Explicit language selection permits renamed copies of this same executable.
@@ -104,12 +122,20 @@
   ? @flag == 1 [ 1 -> @language. 2 -> @index. ]
  ]
 ]
-? @error == 0 [
+? (@error == 0)*(@language == 1) [
+ ? @argc < @index [ 1 -> @session. ]
+ ? @argc == @index [
+  :argument[@index] -> @first. "--console" -> @temporary. 0 -> @i.
+  ?? (:load8[@temporary+@i] != 0)*(:load8[@first+@i] == :load8[@temporary+@i]) [ @i+1 -> @i. ]
+  ? (:load8[@first+@i] == 0)*(:load8[@temporary+@i] == 0) [ 1 -> @session. ]
+ ]
+]
+? (@error == 0)*(@session == 0) [
  ? (@argc < @index + 1) + (@argc > @index + 2) [
   "Usage: zero INPUT OUTPUT [TARGET]\n       ezero INPUT OUTPUT [TARGET]\n" -> @message. 64 -> @error.
  ]
 ]
-? @error == 0 [
+? (@error == 0)*(@session == 0) [
  :argument[@index] -> @sourcepath. :argument[@index + 1] -> @destpath.
  "--host" -> @target. ? @hostkind == 2 [ "--windows" -> @target. ]
  ? @argc == @index + 2 [ :argument[@index + 2] -> @target. ]
@@ -121,6 +147,124 @@
  @work -> @context. @work + 2097152 -> @stackbase.
 ]
 
+? @session*(@error == 0) [
+ :hostalloc[268288] -> @store. ? @store == 0 [ 1 -> @error. "Cannot allocate session storage.\n" -> @message. ] ~ [
+  !store64[@store|0]. !store64[@store+8|0]. !store64[@store+16|0]. !store64[@store+56|262144].
+  "Ezero expression console. Type :quit to leave.\n" -> @message.
+  0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] 0 -> @message.
+ ]
+]
+?? (@finished == 0)*(@error == 0) [
+? @session [
+ 0 -> @step. 0 -> @detail. 0 -> @detailbytes. 0 -> @message.
+ "e0> " -> @temporary. 0 -> @i. ?? @i < 4 [ !put[:load8[@temporary+@i]]. @i+1 -> @i. ]
+ @store+264000 -> @line_in. 0 -> @c0. 0 -> @c1. 0 -> @c2.
+ ?? @c1 == 0 [
+  :read[@work+256|1] -> @n.
+  ? @n == 0 [ 1 -> @c1. 1 -> @finished. ] ~ [
+   ? @n != 0xfffffffffffffffc [
+    ? @n != 1 [ 1 -> @c1. 1 -> @finished. 74 -> @error. "Cannot read console input.\n" -> @message. ] ~ [
+     :load8[@work+256] -> @c. ? @c == 10 [ 1 -> @c1. ] ~ [
+      ? @c == 0 [ 2 -> @c2. ] ? @c0 < 4095 [ !store8[@line_in+@c0|@c]. @c0+1 -> @c0. ] ~ [ 1 -> @c2. ]
+     ]
+    ]
+   ]
+  ]
+ ]
+ ? @c0 [ ? :load8[@line_in+@c0-1] == 13 [ @c0-1 -> @c0. ] ] !store8[@line_in+@c0|0].
+ ? @c2 [ "Input exceeds 4095 bytes. Previous values kept.\n" -> @message. 65 -> @error. ]
+ ? @c2 == 2 [ "NUL is not an Ezero source character. Previous values kept.\n" -> @message. ]
+ ? (@error == 0)*((@finished == 0)+(@c0 != 0)) [
+  @store -> @c5. @line_in -> @arguments. @work+4096 -> @text.
+# Stage one expression. The committed name count is at control+0. Pending
+# name, store flag and commit flag are +32, +40 and +48. Names occupy
+# +64..1087, the candidate name starts at +1088, values at +1152.
+# c5=control, arguments=source, text=output. Return valid=1 to compile,
+# 2 for no expression, 3 to leave, 0 for a diagnostic.
+1 -> @valid. 0 -> @text_length. 0 -> @c0. 0 -> @c1. 0 -> @c2. 0 -> @c3.
+!store64[@c5+32|0]. !store64[@c5+40|0]. !store64[@c5+48|0].
+"Enter one Ezero expression, optionally followed by => name or => show.\n" -> @message.
+0 -> @ready.
+?? (@ready == 0)*(@c0 < 4096) [
+ :load8[@arguments+@c0] -> @character.
+ ? (@character != 0)*(@character < 32)*(@character != 9) [ 0 -> @valid. ]
+ ? @c1 [
+  ? @c2 [ 0 -> @c2. ] ~ [
+   ? @character == 92 [ 1 -> @c2. ] ? @character == 34 [ 0 -> @c1. ]
+  ]
+ ] ~ [
+  ? @character == 35 [ 0 -> @character. ] ~ [
+   ? @character == 34 [ 1 -> @c1. ]
+   ? (@character == 61)*(:load8[@arguments+@c0+1] == 62) [
+    ? @c3 [ 0 -> @valid. ] @c0+1 -> @c3.
+   ]
+  ]
+ ]
+ ? @character == 0 [ 1 -> @ready. ] ~ [ @c0+1 -> @c0. ]
+]
+? @c0 >= 4096 [ 0 -> @valid. ]
+0 -> @ready. ?? @c0*(@ready == 0) [
+ :load8[@arguments+@c0-1] -> @character.
+ ? (@character == 32)+(@character == 9) [ @c0-1 -> @c0. ] ~ [ 1 -> @ready. ]
+]
+0 -> @i. ?? (@i < @c0)*((:load8[@arguments+@i] == 32)+(:load8[@arguments+@i] == 9)) [ @i+1 -> @i. ]
+? @i == @c0 [ 2 -> @valid. ]
+? @c0-@i == 5 [
+ ? (:load32[@arguments+@i] == 0x6975713a)*(:load8[@arguments+@i+4] == 116) [ 3 -> @valid. ]
+]
+? @valid == 1 [
+ ? @c3 [
+  @c3+1 -> @j. ?? (@j < @c0)*((:load8[@arguments+@j] == 32)+(:load8[@arguments+@j] == 9)) [ @j+1 -> @j. ]
+  @c0-@j -> @k.
+  ? (@k == 0)+(@k > 31) [ 0 -> @valid. ] ~ [
+   0 -> @i. ?? @i < @k [
+    :load8[@arguments+@j+@i] -> @character.
+    ? ((@character >= 65)*(@character <= 90)+(@character >= 97)*(@character <= 122)+(@character == 95)+(@i != 0)*(@character >= 48)*(@character <= 57)) == 0 [ 0 -> @valid. ]
+    !store8[@c5+1088+@i|@character]. @i+1 -> @i.
+   ] !store8[@c5+1088+@k|0].
+   ? ((@k != 4)+(:load32[@c5+1088] != 0x776f6873))*@valid [
+    !store64[@c5+40|1]. 0 -> @i. 0 -> @ready.
+    ?? (@i < :load64[@c5])*(@ready == 0) [
+     @c5+64+@i*32 -> @pointer. 0 -> @j.
+     ?? (@j < @k)*(:load8[@pointer+@j] == :load8[@c5+1088+@j]) [ @j+1 -> @j. ]
+     ? (@j == @k)*(:load8[@pointer+@j] == 0) [ 1 -> @ready. ]
+     @i+1 -> @i.
+    ]
+    ? @ready == 0 [
+     ? :load64[@c5] >= 32 [ "Session has 32 names. Replace one or start a new session.\n" -> @message. 0 -> @valid. ] ~ [ !store64[@c5+32|1]. ]
+    ]
+   ]
+  ]
+ ]
+]
+? @valid == 1 [
+ # These declarations teach the ordinary frontend the exact existing slot
+ # order. The VM checks and skips every one; their zeros are never executed.
+ 0 -> @i. ?? @i < :load64[@c5] [
+  "0 => " -> @pointer.
+  :load64[@c5+1152+@i*16] -> @ready.
+  ? @ready == 7 [ "milliseconds(0) => " -> @pointer. ]
+  ? @ready == 8 [ "bytes(0) => " -> @pointer. ]
+  0 -> @j. ?? :load8[@pointer+@j] [ !store8[@text+@text_length|:load8[@pointer+@j]]. @text_length+1 -> @text_length. @j+1 -> @j. ]
+  @c5+64+@i*32 -> @pointer. 0 -> @j. ?? :load8[@pointer+@j] [ !store8[@text+@text_length|:load8[@pointer+@j]]. @text_length+1 -> @text_length. @j+1 -> @j. ]
+  !store8[@text+@text_length|10]. @text_length+1 -> @text_length. @i+1 -> @i.
+ ]
+ 0 -> @i. ?? @i < @c0 [ !store8[@text+@text_length|:load8[@arguments+@i]]. @text_length+1 -> @text_length. @i+1 -> @i. ]
+ ? :load64[@c5+40] [
+  !store8[@text+@text_length|10]. @text_length+1 -> @text_length. 0 -> @j.
+  ?? :load8[@c5+1088+@j] [ !store8[@text+@text_length|:load8[@c5+1088+@j]]. @text_length+1 -> @text_length. @j+1 -> @j. ]
+ ]
+ ? (@c3 == 0)+:load64[@c5+40] [
+  " => show" -> @pointer. 0 -> @j. ?? @j < 8 [ !store8[@text+@text_length|:load8[@pointer+@j]]. @text_length+1 -> @text_length. @j+1 -> @j. ]
+ ]
+ !store8[@text+@text_length|10]. @text_length+1 -> @text_length. !store8[@text+@text_length|0].
+]
+
+  ? @valid == 1 [ @text_length -> @sourcebytes. 1 -> @step. "--app64" -> @target. 0 -> @message. ] ~ [
+   6 -> @step. ? @valid == 0 [ 65 -> @error. ] ~ [ 0 -> @message. ] ? @valid == 3 [ 1 -> @finished. ]
+  ]
+ ] ~ [ 6 -> @step. ]
+]
 # Steps: input, frontend app, packer app, runtime prefix, runtime body, Zero app.
 ?? (@step < 6) * (@error == 0) [
  0 -> @flag. 0 -> @filename. 0 -> @count.
@@ -191,10 +335,14 @@
  ? @error == 0 [
   ? @step == 0 [ @count -> @sourcebytes. ? @language == 0 [ 5 -> @step. ] ~ [ 1 -> @step. ] ] ~ [
    ? @step == 3 [
-    ? @count + @initbytes > 262144 [ "Generated Ezero source exceeds its limit.\n" -> @message. 1 -> @error. ] ~ [
+    ? @count + @initbytes + 44*@session > 262144 [ "Generated Ezero source exceeds its limit.\n" -> @message. 1 -> @error. ] ~ [
      0 -> @i.
      ?? @i < @initbytes [ !store8[@work + 589824 + @count + @i | :load8[@work + 393216 + @i]]. @i + 1 -> @i. ]
-     @count + @initbytes -> @combinedbytes. 4 -> @step.
+     @count + @initbytes -> @combinedbytes.
+     ? @session [
+      ":read[@ez_mem+1470000|8] -> @ez_decode_n.\n" -> @temporary.
+      0 -> @i. ?? :load8[@temporary+@i] [ !store8[@work+589824+@combinedbytes|:load8[@temporary+@i]]. @combinedbytes+1 -> @combinedbytes. @i+1 -> @i. ]
+     ] 4 -> @step.
     ]
    ] ~ [
     ? @step == 4 [ @combinedbytes + @count -> @combinedbytes. 5 -> @step. ] ~ [
@@ -222,6 +370,26 @@
       ? @step == 1 [
        "Ezero compilation failed:\n" -> @message.
        ? @n <= @outputcapacity [ @outputptr -> @detail. @n -> @detailbytes. ]
+       ? @session*@detailbytes [
+        @detail -> @text. @detailbytes -> @text_length.
+# The session has exactly one user line. Remove generated declaration offsets
+# from the shared frontend diagnostic, leaving its original reason intact.
+"Ezero compile error on line " -> @arguments. 0 -> @j.
+?? (@j < @text_length)*(:load8[@arguments+@j] != 0)*(:load8[@arguments+@j] == :load8[@text+@j]) [ @j+1 -> @j. ]
+? :load8[@arguments+@j] == 0 [
+ @j -> @k. 0 -> @ready.
+ ?? (@k < @text_length)*(@ready == 0) [
+  :load8[@text+@k] -> @character. ? (@character >= 48)*(@character <= 57) [ @k+1 -> @k. ] ~ [ 1 -> @ready. ]
+ ]
+ ? (@k > @j)*(@k < @text_length)*(:load8[@text+@k] == 58) [
+  !store8[@text+@j|49]. @j+1 -> @j.
+  ?? @k < @text_length [ !store8[@text+@j|:load8[@text+@k]]. @j+1 -> @j. @k+1 -> @k. ]
+  @j -> @text_length.
+ ]
+]
+
+        @text_length -> @detailbytes.
+       ]
       ]
       ? @step == 2 [ "Ezero package conversion failed; no output file was created.\n" -> @message. ]
      ]
@@ -236,12 +404,40 @@
  ]
 ]
 
+? @session [
+ ? (@error == 0)*(@step == 6)*(@valid == 1) [
+  ? (@outputbytes <= 64)+(@outputbytes > 655360)+(:load64[@work+1048576] != 0x315050414f52455a) [ 65 -> @error. "Invalid console application.\n" -> @message. ]
+  ? @error == 0 [
+   ? :hostprotect[@code|1048576|0] != 0 [ 1 -> @error. ] ~ [
+    0 -> @i. ?? @i < @outputbytes [ !store8[@code+@i|:load8[@work+1048576+@i]]. @i+1 -> @i. ]
+    ? :hostprotect[@code|1048576|1] != 0 [ 1 -> @error. ]
+   ]
+  ]
+  ? @error == 0 [
+   0 -> @i. ?? @i < 192 [ !store64[@work+@i|0]. @i+8 -> @i. ]
+   !store64[@work|1]. !store64[@work+8|@work+8388608]. !store64[@work+256|@store].
+   !store64[@work+16|@work+256]. !store64[@work+24|8]. !store64[@work+40|@work+1572864]. !store64[@work+48|65536].
+   !store64[@work+168|@stackbase]. !store64[@work+176|6291456].
+   :call[@code+64|@work|0|0|0|0] -> @status. :load64[@work+56] -> @n.
+   ? @n <= 65536 [ 0 -> @i. ?? @i < @n [ !put[:load8[@work+1572864+@i]]. @i+1 -> @i. ] ]
+   ? (@status != 0)+(:load64[@store+48] != 1)+(@n > 65536) [ "Previous values kept.\n" -> @message. 65 -> @error. ]
+  ]
+ ]
+ ? @error [
+  ? @message [ 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] ]
+  ? @detailbytes [ 0 -> @i. ?? @i < @detailbytes [ !put[:load8[@detail+@i]]. @i+1 -> @i. ] ]
+  0 -> @detail. 0 -> @detailbytes.
+ ]
+ 0 -> @message. 0 -> @error. 0 -> @valid.
+] ~ [ 1 -> @finished. ]
+]
+? @store [ :hostfree[@store|268288] -> @status. ]
 # Publish only after every compilation stage succeeds. Existing paths are refused.
-? @error == 0 [
+? (@error == 0)*(@session == 0) [
  :fileopen[@destpath | 4] -> @handle.
  ? @handle == -1 [ "Cannot create output; the path may already exist.\n" -> @message. @destpath -> @detail. 1 -> @error. ] ~ [ 1 -> @created. ]
 ]
-? @error == 0 [
+? (@error == 0)*(@session == 0) [
  0 -> @count.
  ?? (@count < @outputbytes) * (@error == 0) [
   :filewrite[@handle | @work + 1048576 + @count | @outputbytes - @count] -> @n.
@@ -256,7 +452,7 @@
  :filedelete[@destpath] -> @status.
  ? @status != 0 [ "Output failed and its partial file could not be removed.\n" -> @message. @destpath -> @detail. 0 -> @detailbytes. ]
 ]
-? @error == 0 [ "Built: " -> @message. @destpath -> @detail. ]
+? (@error == 0)*(@session == 0) [ "Built: " -> @message. @destpath -> @detail. ]
 ? @message != 0 [
  0 -> @i. ?? :load8[@message + @i] [ !put[:load8[@message + @i]]. @i + 1 -> @i. ]
 ]

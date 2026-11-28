@@ -1,0 +1,83 @@
+# Stage one expression. The committed name count is at control+0. Pending
+# name, store flag and commit flag are +32, +40 and +48. Names occupy
+# +64..1087, the candidate name starts at +1088, values at +1152.
+# c5=control, arguments=source, text=output. Return valid=1 to compile,
+# 2 for no expression, 3 to leave, 0 for a diagnostic.
+1 -> @valid. 0 -> @text_length. 0 -> @c0. 0 -> @c1. 0 -> @c2. 0 -> @c3.
+!store64[@c5+32|0]. !store64[@c5+40|0]. !store64[@c5+48|0].
+"Enter one Ezero expression, optionally followed by => name or => show.\n" -> @message.
+0 -> @ready.
+?? (@ready == 0)*(@c0 < 4096) [
+ :load8[@arguments+@c0] -> @character.
+ ? (@character != 0)*(@character < 32)*(@character != 9) [ 0 -> @valid. ]
+ ? @c1 [
+  ? @c2 [ 0 -> @c2. ] ~ [
+   ? @character == 92 [ 1 -> @c2. ] ? @character == 34 [ 0 -> @c1. ]
+  ]
+ ] ~ [
+  ? @character == 35 [ 0 -> @character. ] ~ [
+   ? @character == 34 [ 1 -> @c1. ]
+   ? (@character == 61)*(:load8[@arguments+@c0+1] == 62) [
+    ? @c3 [ 0 -> @valid. ] @c0+1 -> @c3.
+   ]
+  ]
+ ]
+ ? @character == 0 [ 1 -> @ready. ] ~ [ @c0+1 -> @c0. ]
+]
+? @c0 >= 4096 [ 0 -> @valid. ]
+0 -> @ready. ?? @c0*(@ready == 0) [
+ :load8[@arguments+@c0-1] -> @character.
+ ? (@character == 32)+(@character == 9) [ @c0-1 -> @c0. ] ~ [ 1 -> @ready. ]
+]
+0 -> @i. ?? (@i < @c0)*((:load8[@arguments+@i] == 32)+(:load8[@arguments+@i] == 9)) [ @i+1 -> @i. ]
+? @i == @c0 [ 2 -> @valid. ]
+? @c0-@i == 5 [
+ ? (:load32[@arguments+@i] == 0x6975713a)*(:load8[@arguments+@i+4] == 116) [ 3 -> @valid. ]
+]
+? @valid == 1 [
+ ? @c3 [
+  @c3+1 -> @j. ?? (@j < @c0)*((:load8[@arguments+@j] == 32)+(:load8[@arguments+@j] == 9)) [ @j+1 -> @j. ]
+  @c0-@j -> @k.
+  ? (@k == 0)+(@k > 31) [ 0 -> @valid. ] ~ [
+   0 -> @i. ?? @i < @k [
+    :load8[@arguments+@j+@i] -> @character.
+    ? ((@character >= 65)*(@character <= 90)+(@character >= 97)*(@character <= 122)+(@character == 95)+(@i != 0)*(@character >= 48)*(@character <= 57)) == 0 [ 0 -> @valid. ]
+    !store8[@c5+1088+@i|@character]. @i+1 -> @i.
+   ] !store8[@c5+1088+@k|0].
+   ? ((@k != 4)+(:load32[@c5+1088] != 0x776f6873))*@valid [
+    !store64[@c5+40|1]. 0 -> @i. 0 -> @ready.
+    ?? (@i < :load64[@c5])*(@ready == 0) [
+     @c5+64+@i*32 -> @pointer. 0 -> @j.
+     ?? (@j < @k)*(:load8[@pointer+@j] == :load8[@c5+1088+@j]) [ @j+1 -> @j. ]
+     ? (@j == @k)*(:load8[@pointer+@j] == 0) [ 1 -> @ready. ]
+     @i+1 -> @i.
+    ]
+    ? @ready == 0 [
+     ? :load64[@c5] >= 32 [ "Session has 32 names. Replace one or start a new session.\n" -> @message. 0 -> @valid. ] ~ [ !store64[@c5+32|1]. ]
+    ]
+   ]
+  ]
+ ]
+]
+? @valid == 1 [
+ # These declarations teach the ordinary frontend the exact existing slot
+ # order. The VM checks and skips every one; their zeros are never executed.
+ 0 -> @i. ?? @i < :load64[@c5] [
+  "0 => " -> @pointer.
+  :load64[@c5+1152+@i*16] -> @ready.
+  ? @ready == 7 [ "milliseconds(0) => " -> @pointer. ]
+  ? @ready == 8 [ "bytes(0) => " -> @pointer. ]
+  0 -> @j. ?? :load8[@pointer+@j] [ !store8[@text+@text_length|:load8[@pointer+@j]]. @text_length+1 -> @text_length. @j+1 -> @j. ]
+  @c5+64+@i*32 -> @pointer. 0 -> @j. ?? :load8[@pointer+@j] [ !store8[@text+@text_length|:load8[@pointer+@j]]. @text_length+1 -> @text_length. @j+1 -> @j. ]
+  !store8[@text+@text_length|10]. @text_length+1 -> @text_length. @i+1 -> @i.
+ ]
+ 0 -> @i. ?? @i < @c0 [ !store8[@text+@text_length|:load8[@arguments+@i]]. @text_length+1 -> @text_length. @i+1 -> @i. ]
+ ? :load64[@c5+40] [
+  !store8[@text+@text_length|10]. @text_length+1 -> @text_length. 0 -> @j.
+  ?? :load8[@c5+1088+@j] [ !store8[@text+@text_length|:load8[@c5+1088+@j]]. @text_length+1 -> @text_length. @j+1 -> @j. ]
+ ]
+ ? (@c3 == 0)+:load64[@c5+40] [
+  " => show" -> @pointer. 0 -> @j. ?? @j < 8 [ !store8[@text+@text_length|:load8[@pointer+@j]]. @text_length+1 -> @text_length. @j+1 -> @j. ]
+ ]
+ !store8[@text+@text_length|10]. @text_length+1 -> @text_length. !store8[@text+@text_length|0].
+]

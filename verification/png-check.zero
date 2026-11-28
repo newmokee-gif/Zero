@@ -1,0 +1,62 @@
+# Two externally encoded PNG interoperability fixtures. Both images are original
+# test data. sample uses fixed codes, dynamic uses a real dynamic Huffman tree.
+# check and check-dynamic compare every channel with the source raster.
+0 => @mode. 0 => @op. 0 => @name. 0 => @i. 0 => @j. 0 => @k.
+0 => @hex. 0 => @value. 0 => @nibble. 0 => @path. 0 => @mem. 0 => @size.
+0 => @n. 0 => @total. 0 => @rc. 0 => @ret. -1 => @handle.
+? :argcount[] == 2 [
+ :argument[1] -> @op. 1 -> @k. ?? @k <= 4 [
+  "sample" -> @name. ? @k == 2 [ "dynamic" -> @name. ] ? @k == 3 [ "check" -> @name. ] ? @k == 4 [ "check-dynamic" -> @name. ]
+  0 -> @i. ?? :load8[@name+@i]*(:load8[@op+@i] == :load8[@name+@i]) [ @i+1 -> @i. ]
+  ? (:load8[@op+@i] == 0)*(:load8[@name+@i] == 0) [ @k -> @mode. ] @k+1 -> @k.
+ ]
+]
+? @mode == 0 [
+ "Usage: png-check sample NEW.png | dynamic NEW.png | check FILE.rgba | check-dynamic FILE.rgba\n" -> @name.
+ 0 -> @i. ?? :load8[@name+@i] [ !put[:load8[@name+@i]]. @i+1 -> @i. ] !exit[64].
+]
+:hostalloc[4096] -> @mem. ? @mem == 0 [ !exit[71]. ] :argument[2] -> @path.
+"89504e470d0a1a0a0000000d49484452000000030000000308060000005628b5bf0000003049444154789c639030f36610e3e3613490b1a867489fc4dd20bde7bcfcdad05c66c635b6dc277379cc0c23beb0b10200b2c00a7ed0a482ee0000000049454e44ae426082" -> @hex. ? @mode == 2 [ "89504e470d0a1a0a0000000d494844520000000a0000000a08060000008d32cfbd0000005e49444154789c85d0311280200c0551fd9d6ca5adad1c59af8147b4800ce0044db7935704e669d9f6c326a594bc88f15668e674030867d08f0372e8cb6595434367aa6ce4bbaa6c23c771d154d9e8ed00f7f1ea0a187d926a95bb7ab7da3c27822753cec463220000000049454e44ae426082" -> @hex. ]
+? @mode == 3 [ "18364b00160e0c01301c387f67920b801bbccf1fad556d03ac3d0bc9194941fa713d47ff" -> @hex. ]
+? @mode <= 3 [
+ 0 -> @size. ?? :load8[@hex+@size*2] [
+  0 -> @value. 0 -> @j. ?? @j < 2 [
+   :load8[@hex+@size*2+@j] -> @nibble.
+   ? @nibble >= 97 [ @nibble-87 -> @nibble. ] ~ [ @nibble-48 -> @nibble. ]
+   @value*16+@nibble -> @value. @j+1 -> @j.
+  ] !store8[@mem+@size|@value]. @size+1 -> @size.
+ ]
+] ~ [
+ 400 -> @size. 0 -> @i. ?? @i < @size [
+  @i -> @n. 0 -> @value. ?? @n >= 37 [ @n-37 -> @n. @value+1 -> @value. ]
+  @i -> @n. ?? @n >= 13 [ @n-13 -> @n. ] @value+@n*9 -> @value.
+  ? @i >= 391 [ @value+7 -> @value. ] !store8[@mem+@i|@value]. @i+1 -> @i.
+ ]
+]
+? @mode < 3 [
+ :fileopen[@path|1] -> @handle. ? @handle == -1 [ 73 -> @rc. ] ~ [
+  0 -> @total. ?? (@total < @size)*(@rc == 0) [
+   :filewrite[@handle|@mem+@total|@size-@total] -> @n.
+   ? (@n == 0)+(@n > @size-@total) [ 74 -> @rc. ] ~ [ @total+@n -> @total. ]
+  ]
+  ? :filesync[@handle] != 0 [ 74 -> @rc. ] ? :fileclose[@handle] != 0 [ 74 -> @rc. ]
+  ? @rc [ :filedelete[@path] -> @ret. ]
+ ]
+] ~ [
+ :fileopen[@path|0] -> @handle. ? @handle == -1 [ 66 -> @rc. ] ~ [
+  ? :filesize[@handle] != @size [ 65 -> @rc. ]
+  0 -> @total. ?? (@total < @size)*(@rc == 0) [
+   :fileread[@handle|@mem+512+@total|@size-@total] -> @n.
+   ? (@n == 0)+(@n > @size-@total) [ 74 -> @rc. ] ~ [ @total+@n -> @total. ]
+  ]
+  ? @rc == 0 [
+   ? :fileread[@handle|@mem+1024|1] != 0 [ 65 -> @rc. ]
+   0 -> @i. ?? @i < @size [ ? :load8[@mem+@i] != :load8[@mem+512+@i] [ 65 -> @rc. ] @i+1 -> @i. ]
+  ] ? :fileclose[@handle] != 0 [ 74 -> @rc. ]
+ ]
+]
+"PNG reference written.\n" -> @name. ? @mode == 3 [ "Matched all 36 straight RGBA bytes (3 x 3).\n" -> @name. ]
+? @mode == 4 [ "Matched all 400 straight RGBA bytes (10 x 10).\n" -> @name. ]
+? @rc [ "Reference file could not be created or its bytes did not match.\n" -> @name. ]
+0 -> @i. ?? :load8[@name+@i] [ !put[:load8[@name+@i]]. @i+1 -> @i. ]
+:hostfree[@mem|4096] -> @ret. !exit[@rc].
