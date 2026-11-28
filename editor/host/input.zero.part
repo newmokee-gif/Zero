@@ -13,6 +13,10 @@
   ?? :load8[@path + @plen] [ !store8[@prompt + @plen | :load8[@path + @plen]]. @plen + 1 -> @plen. ]
   !store8[@prompt + @plen | 0]. "Save path: Enter checks for external edits; new paths must not exist." -> @status.
  ]
+ ? (@key == 1009) * ((@mode == 0) + (@mode == 4)) [
+  4 -> @mode. 0 -> @plen. !store8[@prompt | 0].
+  "Go to line: enter its number, starting at 1. Escape cancels." -> @status.
+ ]
  ? (@mode == 0) * (@key == 1007) [ !store64[@inspection | :load64[@inspection] == 0]. ]
  ? @key != 1008 [ !store64[@inspection + 8 | 0]. ] ~ [
   ? (@mode == 0) * :load64[@inspection] [ !store64[@inspection + 8 | :load64[@inspection + 8] + 1]. ]
@@ -21,7 +25,31 @@
  ? @mode != 0 [
   ? (@key >= 32) * (@key <= 126) * (@plen < 500) [ !store8[@prompt + @plen | @key]. @plen + 1 -> @plen. !store8[@prompt + @plen | 0]. ]
   ? (@key == 10) * (@plen > 0) [ @plen - 1 -> @plen. !store8[@prompt + @plen | 0]. ]
-  ? (@key == 11) * (@plen > 0) [ @mode -> @phase. ]
+  ? @key == 11 [
+   ? @mode == 4 [
+    # The maximum buffer is 65535 bytes and can therefore contain 65536 lines.
+    0 -> @n. 0 -> @i. 0 -> @a.
+    ?? (@i < @plen) * (@a == 0) [
+     :load8[@prompt + @i] -> @c.
+     ? (@c < 48) + (@c > 57) [ 1 -> @a. ] ~ [
+      @n * 10 + @c - 48 -> @n. ? @n > 65536 [ 1 -> @a. ]
+     ]
+     @i + 1 -> @i.
+    ]
+    ? @a + (@n == 0) [
+     "Enter a line number from 1 to 65536. Ctrl+G clears the entry." -> @status.
+    ] ~ [
+     1 -> @row. 0 -> @i.
+     ?? (@row < @n) * (@i < @length) [
+      ? :load8[@text + @i] == 10 [ @row + 1 -> @row. ]
+      @i + 1 -> @i.
+     ]
+     ? @row == @n [
+      @i -> @caret. 0 -> @mode. "At the start of the requested line." -> @status.
+     ] ~ [ "Line is past the end. Ctrl+G clears the entry." -> @status. ]
+    ]
+   ] ~ [ ? @plen > 0 [ @mode -> @phase. ] ]
+  ]
  ] ~ [
   ? (@key == 1) * (@caret > 0) [ @caret - 1 -> @caret. ]
   ? (@key == 2) * (@caret < @length) [ @caret + 1 -> @caret. ]

@@ -10,18 +10,18 @@ The official license text is also available in our own [LICENSE.ztext](LICENSE.z
 
 ## Download
 
-Use the [release page](https://github.com/newmokee-gif/Zero/releases/tag/v0.19.0-preview.1)
+Use the [release page](https://github.com/newmokee-gif/Zero/releases/tag/v0.20.0-preview.1)
 for the system image, native Linux/Windows kits, guest programs and complete
 corresponding source. The release is a preview, not a production-ready system.
 
 | Download | Purpose |
 | --- | --- |
-| `zero-os-0.19.zmedia` | Own system-media container, written with Zero Flash |
-| `zero-os-0.19.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
-| `zero-native-linux-x64-0.19.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
-| `zero-native-windows-x64-0.19.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
+| `zero-os-0.20.zmedia` | Own system-media container, written with Zero Flash |
+| `zero-os-0.20.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
+| `zero-native-linux-x64-0.20.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
+| `zero-native-windows-x64-0.20.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
 | `zero-programs-0.15.zpack` | Guest compiler/reader applications and UEFI utilities |
-| `zero-source-0.19-preview.zpack` | Complete corresponding source, seed and own tests |
+| `zero-source-0.20-preview.zpack` | Complete corresponding source, seed and own tests |
 | `zero-archive` / `zero-archive.exe` | Standalone original unpacker for the `.zpack` downloads |
 | `zero-text` / `zero-text.exe` | Standalone original reader for `.ztext` documentation |
 
@@ -30,7 +30,7 @@ directory name in the current directory**, preserving its `lib` subdirectory:
 
 ```console
 chmod +x zero-archive
-./zero-archive read zero-native-linux-x64-0.19.zpack zero-tools
+./zero-archive read zero-native-linux-x64-0.20.zpack zero-tools
 cd zero-tools
 ./zero-text read README.ztext
 ./zero examples/hello.zero hello
@@ -42,7 +42,7 @@ cd zero-tools
 On Windows, use the corresponding `.exe` programs and Windows kit:
 
 ```console
-zero-archive.exe read zero-native-windows-x64-0.19.zpack zero-tools
+zero-archive.exe read zero-native-windows-x64-0.20.zpack zero-tools
 cd zero-tools
 zero-text.exe read README.ztext
 zero.exe examples/hello.zero hello.exe
@@ -125,13 +125,34 @@ The native kits include the following new commands and examples.
 | `apps/units 1 m + 25 cm` | Print `1.25 m` |
 | `apps/fractions 1 6 add 1 3` | Print `1/2` |
 
-The 28 November Drive snapshot contains **85,148** numbered proposals in
-86 documents. Fifteen entries had implementation evidence through 0.18.
-This release records results for eleven more, including two sorting tests.
-[IDEAS.ztext](IDEAS.ztext) lists the source documents, lines and scope.
-[Verification](verification/catalogue-0.19.ztext) records the checks.
-[Open terminal requirements](verification/catalogue-open-0.19.ztext) records
-the current filesystem and search limits for ideas 384, 385 and 391.
+In **0.20**, the guest shell compiles Ezero source directly from a disk
+file. Use `GO B:|` and then `run units.ezero` for a source on a supported ext4
+volume. The calculator reads `units.in` from the active drive. The command
+accepts ASCII Ezero source files up to 8192 bytes. The shipped ISO and USB
+image display `ZERO OS 0.20.0` at startup. Full calculator inputs and the
+format of `fractions.in` are in [the math guide](ezero/examples/catalogue/math.ztext).
+
+In native Zero Studio, **Ctrl+G** jumps to a one-based logical line. The
+header shows the character position and the screen column separately, so
+tabs and wrapping stay visible. The new native programs include these examples.
+
+| Command | Result |
+| --- | --- |
+| `zero-rename-preview drawings .zpix 'frame-{n}.zpix'` | Show proposed names in order and report collisions before any change |
+| `zero-word-lab anagrams "её" ёлка елка лаке` | Group anagrams with user-specified letter equivalences |
+| `zero-word-lab merge 2 ant eel bee cat` | Trace where each word comes from while merging two sorted lists |
+| `zero-word-lab save case.ztext "Matches never overlap" aaaaa aaa 1` | Save the predicted and observed match counts in a new Ztext record |
+| `apps/sort-cards print` | Print a real sorting trace showing equal surnames, comparisons and exchanges |
+
+The 28 November Drive snapshot contains **85,148** numbered entries in 86
+documents. The verified total is now **38**. The catalogue's ten-entry
+string-algorithm group is covered in full. The audit of browser entries 1–16
+confirmed the limited HTML tree criterion in entry 2. The other 15 have
+individual gaps documented in [the browser report](verification/catalogue-web-0.20.ztext).
+[IDEAS.ztext](IDEAS.ztext) gives the original source lines and shipped scope.
+[Release checks](verification/catalogue-0.20.ztext) and
+[open terminal requirements](verification/catalogue-open-0.19.ztext)
+give the verification results and known dependencies.
 
 This is **not** a complete Chromium rewrite or an all-sites browser. The new
 engine has no URL fetching, TLS/HTTPS, complete HTML5/ECMAScript, flex/grid,
@@ -153,7 +174,7 @@ zero-build PROJECT_DIRECTORY NEW_BUILD_DIRECTORY
 ```
 
 It uses the included original compiler seed and checks its self-hosted fixed
-point. The current build produces **94 artifacts in 98 stages**. It does not
+point. The current build produces **98 artifacts in 102 stages**. It does not
 invoke a foreign compiler, assembler, linker or shell. Read `tools/build.ztext`
 with `zero-text` for the raw compiler entry point and full build contracts.
 
@@ -164,9 +185,12 @@ fixed point and full output set can be checked from the source package by
 rebuilding into another empty directory and comparing the files.
 
 The release ISO and the disk extracted from Zmedia each passed two cold boots
-in QEMU for x86 and x64 BIOS, UEFI IA32 and UEFI x64. Native Windows hardware, physical flash drives and VirtualBox are
-not newly verified by this release. Wine and QEMU are external test tools and are
-not bundled implementations. Private data disks and personal correspondence are
+in QEMU for x86 and x64 BIOS, UEFI IA32 and UEFI x64. Four additional QEMU
+starts used genuine VirtualBox BIOS firmware. Four VirtualBox headless guests
+were configured but failed to start on this host. The host lacks the
+VirtualBox kernel device. [VirtualBox report](verification/virtualbox-0.20.ztext)
+records the error and the separate firmware tests. Physical hardware was
+outside this run. Wine and QEMU were external test tools. Private data disks and personal correspondence are
 excluded from the public source package.
 
 Development rules: [AGENTS.md](AGENTS.md). Detailed documentation uses the own

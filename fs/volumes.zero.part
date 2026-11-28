@@ -95,23 +95,32 @@
     ? @operation == 5 [
      ? :load8[@name] [ 0 -> @valid. ]
     ]
+    ? (@operation == 35) * (:load8[@pointer + 17] != 1) [ 0 -> @valid. ]
     ? @valid [
      ? :load8[@pointer + 17] == 4 [
       ? @fs_ready [
        ? @operation == 5 [ 29 -> @state. ] ~ [ 30 -> @state. ]
       ] ~ [ "ZeroFS is unavailable or locked after an I/O failure.\r\n" -> @message. ]
      ] ~ [ 121 -> @state. ]
-    ] ~ [ "watch accepts only a volume root.\r\n" -> @message. ]
+    ] ~ [
+     "watch accepts only a volume root.\r\n" -> @message.
+     ? @operation == 35 [ "Run requires an ext4 volume.\r\n" -> @message. ]
+    ]
    ]
   ] ~ [ "Invalid or unavailable volume. Use disks; paths are A:|NAME.\r\n" -> @message. ]
  ]
  ? @current == 121 [
+  ? @operation == 35 [
+   ? @name_length <= 6 [ 0 -> @valid. ] ~ [
+    ? (:load32[@name+@name_length-6] != 0x657a652e)+(:load16[@name+@name_length-2] != 0x6f72) [ 0 -> @valid. ]
+   ]
+  ]
   ? @valid [
    @memory + 24832 + :load64[@memory + 24696] * 24 -> @pointer.
    :load8[@pointer + 17] -> @i.
    ? (@i >= 1) * (@i <= 3) [
     1 -> @temporary.
-    ? @operation == 7 [ 2 -> @temporary. ]
+    ? (@operation == 7) + (@operation == 35) [ 2 -> @temporary. ]
     ? @operation == 10 [ 3 -> @temporary. ]
     ? @operation == 6 [ 4 -> @temporary. ]
     ? @operation == 8 [ 5 -> @temporary. ]
@@ -124,13 +133,19 @@
      !store64[@memory + 24616| @listing]. !store64[@memory + 24624| 2044].
      !store64[@memory + 24632| 0]. !store64[@memory + 24640| 255].
      !store64[@memory + 24648| 140].
+     ? @operation == 35 [
+      !store64[@memory+24616|@memory+32768]. !store64[@memory+24624|8193]. !store64[@memory+24648|762].
+     ]
      !store64[@memory + 24656| :load64[@pointer]].
      !store64[@memory + 24664| :load64[@pointer + 8]].
      !store64[@memory + 24672| @i]. !store64[@memory + 24680| 0].
      @i * 100 + 100 -> @state.
     ]
    ] ~ [ "Unrecognized filesystem; no data changed.\r\n" -> @message. ]
-  ] ~ [ "Invalid name/data: flat ASCII names <=31, text <=400.\r\n" -> @message. ]
+  ] ~ [
+   "Invalid name/data: flat ASCII names <=31, text <=400.\r\n" -> @message.
+   ? @operation == 35 [ "Use run NAME.ezero with a flat source filename.\r\n" -> @message. ]
+  ]
  ]
  ? @current == 130 [
   0 -> @i. 0 -> @j.
@@ -190,7 +205,8 @@
   !store8[@listing + @j| 0]. @listing -> @message. 9 -> @state.
   ? @j == 0 [ "No supported ATA volumes. Optical media are not writable volumes.\r\n" -> @message. ]
  ]
- ? @current == 140 [
+ # Both shell reads update the same volume health and write-inhibit flags.
+ ? (@current == 140) + (@current == 762) [
   9 -> @state.
   :load64[@memory + 24640] -> @status.
   @memory + 24832 + :load64[@memory + 24696] * 24 -> @pointer.
@@ -199,19 +215,21 @@
   "Filesystem returned an invalid result.\r\n" -> @message.
   ? @status == 0 [
    "Disk operation completed and flushed.\r\n" -> @message.
-   ? :load64[@memory + 24576] <= 2 [
-    :load64[@memory + 24632] -> @j. 1 -> @valid.
-    ? @j >= 2044 [ 0 -> @valid. ]
-    0 -> @i.
-    ?? (@i < @j) * @valid [
-     :load8[@listing + @i] -> @character.
-     ? (@character < 32) + (@character > 126) [
-      ? (@character != 9) * (@character != 10) * (@character != 13) [ 0 -> @valid. ]
+   ? @current == 762 [ 0 -> @message. 763 -> @state. ] ~ [
+    ? :load64[@memory + 24576] <= 2 [
+     :load64[@memory + 24632] -> @j. 1 -> @valid.
+     ? @j >= 2044 [ 0 -> @valid. ]
+     0 -> @i.
+     ?? (@i < @j) * @valid [
+      :load8[@listing + @i] -> @character.
+      ? (@character < 32) + (@character > 126) [
+       ? (@character != 9) * (@character != 10) * (@character != 13) [ 0 -> @valid. ]
+      ]
+      @i + 1 -> @i.
      ]
-     @i + 1 -> @i.
+     ? @valid [ !store8[@listing + @j| 0]. @listing -> @message. 12 -> @state. ]
+     ~ [ "File contains non-text bytes; terminal display unavailable.\r\n" -> @message. ]
     ]
-    ? @valid [ !store8[@listing + @j| 0]. @listing -> @message. 12 -> @state. ]
-    ~ [ "File contains non-text bytes; terminal display unavailable.\r\n" -> @message. ]
    ]
   ]
   ? @status == 1 [ "Filesystem feature/profile is not supported. No operation performed.\r\n" -> @message. ]

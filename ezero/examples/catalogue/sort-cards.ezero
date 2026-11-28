@@ -1,0 +1,189 @@
+# Catalogue 3926, 3927, 3929 and 3934. Card IDs refer to the input deck.
+[Adams | Bell | Cole | Diaz | Ford | Gray | Hill | Lane] => sampleNames
+
+rankOf :: name | names [
+    1 => rank
+    names => each candidate [
+        candidate == name => when [rank => return]
+        rank + 1 => rank
+    ]
+    0 => return
+]
+
+decimalIn :: token | limit [
+    0 => i
+    (limit + 1) => repeat [
+        (empty + i) == token => when [i => return]
+        i + 1 => i
+    ]
+    limit + 1 => return
+]
+
+exchange :: deck | left [
+    [] => result
+    1 => pos
+    deck => each value [
+        pos == left => when [deck[left + 1] => value] ~ [
+            pos == left + 1 => when [deck[left] => value]
+        ]
+        result + [value] => result
+        pos + 1 => pos
+    ]
+    result => return
+]
+
+label :: card | names [
+    (names[card[1]] + "#" + card[2]) => return
+]
+
+spread :: deck | names [
+    [] => labels
+    deck => each card [labels + [label(card | names)] => labels]
+    join(labels | "   ") => return
+]
+
+# Each card holds its surname rank and its immutable ordinal in the input.
+lesson :: ranks | names [
+    [] => deck
+    1 => id
+    ranks => each rank [
+        deck + [[rank | id]] => deck
+        id + 1 => id
+    ]
+    "ALGORITHM CARD: stable bubble sort" => show
+    "Compare adjacent surname keys. Swap only when the left key is greater." => show
+    "Each pass leaves its largest remaining key at the right. Stop after a pass with no swaps." => show
+    ("Surname order: " + join(names | " < ")) => show
+    ("Input:  " + spread(deck | names)) => show
+    0 => comparisons
+    0 => swaps
+    size(deck) - 1 => width
+    1 => pass
+    width => repeat [
+        width > 0 => when [
+            ("Pass " + pass) => show
+            1 => i
+            0 => changed
+            width => repeat [
+                deck[i] => left
+                deck[i + 1] => right
+                left[1] > right[1] => outOfOrder
+                comparisons + 1 => comparisons
+                ("  Compare " + comparisons + ": " + label(left | names) + " > " + label(right | names) + "?") => show
+                outOfOrder => when [
+                    exchange(deck | i) => deck
+                    swaps + 1 => swaps
+                    1 => changed
+                    ("  Swap " + swaps + " at " + i + " and " + (i + 1) + ": " + spread(deck | names)) => show
+                ] ~ ["  Keep." => show]
+                i + 1 => i
+            ]
+            changed => when [width - 1 => width] ~ [0 => width]
+            pass + 1 => pass
+        ]
+    ]
+    ("Output: " + spread(deck | names)) => show
+    ("Key comparisons: " + comparisons) => show
+    ("Adjacent swaps: " + swaps) => show
+    swaps => return
+]
+
+generator :: count | requested [
+    [] => ranks
+    [] => names
+    1 => i
+    count => repeat [
+        ranks + [i] => ranks
+        names + [sampleNames[i]] => names
+        i + 1 => i
+    ]
+    0 => made
+    2 => end
+    (count - 1) => repeat [
+        end => pos
+        (end - 1) => repeat [
+            made < requested => when [
+                exchange(ranks | pos - 1) => ranks
+                pos - 1 => pos
+                made + 1 => made
+            ]
+        ]
+        end + 1 => end
+    ]
+    0 => inversions
+    1 => left
+    ranks => each a [
+        left + 1 => right
+        (count - left) => repeat [
+            a > ranks[right] => when [inversions + 1 => inversions]
+            right + 1 => right
+        ]
+        left + 1 => left
+    ]
+    (inversions != requested) + (made != requested) => when [
+        "Generated deck failed the inversion check." => show
+        0 => return
+    ]
+    ("Generator adjacent swaps: " + made) => show
+    ("Verified input inversions: " + inversions) => show
+    lesson(ranks | names) => actual
+    actual != requested => when ["Sorting failed the requested swap count." => show]
+]
+
+run :: args [
+    size(args) == 0 => when [["print"] => args]
+    (args[1] == "print") * (size(args) == 1) => when [
+        lesson([2 | 1 | 2 | 3 | 1] | [Adams | Bell | Cole]) => return
+    ]
+    (args[1] == "generate") * (size(args) == 3) => when [
+        decimalIn(args[2] | 8) => count
+        (count < 1) + (count > 8) => when ["Card count must be 1 through 8." => show
+            0 => return]
+        0 => maxSwaps
+        0 => step
+        count => repeat [maxSwaps + step => maxSwaps
+            step + 1 => step]
+        decimalIn(args[3] | maxSwaps) => requested
+        requested > maxSwaps => when [("Adjacent swaps must be 0 through " + maxSwaps + ".") => show
+            0 => return]
+        generator(count | requested) => return
+    ]
+    args[1] == "trace" => when [
+        [] => names
+        [] => ranks
+        0 => dealt
+        2 => i
+        (size(args) - 1) => repeat [
+            args[i] => word
+            word == "--" => when [
+                dealt + (size(names) == 0) => when ["List the ordered surnames once before --." => show
+                    0 => return]
+                1 => dealt
+            ] ~ [
+                dealt => when [
+                    rankOf(word | names) => rank
+                    rank == 0 => when ["A card surname is missing from the order." => show
+                        0 => return]
+                    size(ranks) == 8 => when ["Supply at most eight cards." => show
+                        0 => return]
+                    ranks + [rank] => ranks
+                ] ~ [
+                    (size(names) == 8) + (size(word) == 0) + (size(word) > 24) + (size(lines(word)) != 1) => when [
+                        "Use up to eight one-line surnames of 1 through 24 characters." => show
+                        0 => return
+                    ]
+                    rankOf(word | names) => when ["A surname occurs twice in the key order." => show
+                        0 => return]
+                    names + [word] => names
+                ]
+            ]
+            i + 1 => i
+        ]
+        size(ranks) == 0 => when ["After -- supply one through eight cards." => show
+            0 => return]
+        lesson(ranks | names) => return
+    ]
+    "Usage: sort-cards print | generate N SWAPS | trace ORDERED_SURNAMES -- CARD_SURNAMES" => show
+]
+
+host() => when [run(arguments()) => done] ~ [run([]) => done]

@@ -323,6 +323,7 @@
     ? @c == 65475 [ 1007 -> @key. ] ? @c == 65476 [ 1008 -> @key. ]
     ? :bitand[@mod | 4] [
      0 -> @key. ? (@c == 111) + (@c == 79) [ 1001 -> @key. ] ? (@c == 115) + (@c == 83) [ 1002 -> @key. ] ? (@c == 113) + (@c == 81) [ 1004 -> @key. ]
+     ? (@c == 103) + (@c == 71) [ 1009 -> @key. ]
     ]
    ]
   ]
@@ -341,6 +342,7 @@
    ? @c == 117 [ 1007 -> @key. ] ? @c == 118 [ 1008 -> @key. ]
    ? @mod != 0 [
     ? @c == 79 [ 1001 -> @key. ] ? @c == 83 [ 1002 -> @key. ] ? @c == 81 [ 1004 -> @key. ]
+    ? @c == 71 [ 1009 -> @key. ]
    ]
    :hostcall12[:load64[@api + 16] | @message | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a.
   ]
@@ -372,6 +374,10 @@
   ?? :load8[@path + @plen] [ !store8[@prompt + @plen | :load8[@path + @plen]]. @plen + 1 -> @plen. ]
   !store8[@prompt + @plen | 0]. "Save path: Enter checks for external edits; new paths must not exist." -> @status.
  ]
+ ? (@key == 1009) * ((@mode == 0) + (@mode == 4)) [
+  4 -> @mode. 0 -> @plen. !store8[@prompt | 0].
+  "Go to line: enter its number, starting at 1. Escape cancels." -> @status.
+ ]
  ? (@mode == 0) * (@key == 1007) [ !store64[@inspection | :load64[@inspection] == 0]. ]
  ? @key != 1008 [ !store64[@inspection + 8 | 0]. ] ~ [
   ? (@mode == 0) * :load64[@inspection] [ !store64[@inspection + 8 | :load64[@inspection + 8] + 1]. ]
@@ -380,7 +386,31 @@
  ? @mode != 0 [
   ? (@key >= 32) * (@key <= 126) * (@plen < 500) [ !store8[@prompt + @plen | @key]. @plen + 1 -> @plen. !store8[@prompt + @plen | 0]. ]
   ? (@key == 10) * (@plen > 0) [ @plen - 1 -> @plen. !store8[@prompt + @plen | 0]. ]
-  ? (@key == 11) * (@plen > 0) [ @mode -> @phase. ]
+  ? @key == 11 [
+   ? @mode == 4 [
+    # The maximum buffer is 65535 bytes and can therefore contain 65536 lines.
+    0 -> @n. 0 -> @i. 0 -> @a.
+    ?? (@i < @plen) * (@a == 0) [
+     :load8[@prompt + @i] -> @c.
+     ? (@c < 48) + (@c > 57) [ 1 -> @a. ] ~ [
+      @n * 10 + @c - 48 -> @n. ? @n > 65536 [ 1 -> @a. ]
+     ]
+     @i + 1 -> @i.
+    ]
+    ? @a + (@n == 0) [
+     "Enter a line number from 1 to 65536. Ctrl+G clears the entry." -> @status.
+    ] ~ [
+     1 -> @row. 0 -> @i.
+     ?? (@row < @n) * (@i < @length) [
+      ? :load8[@text + @i] == 10 [ @row + 1 -> @row. ]
+      @i + 1 -> @i.
+     ]
+     ? @row == @n [
+      @i -> @caret. 0 -> @mode. "At the start of the requested line." -> @status.
+     ] ~ [ "Line is past the end. Ctrl+G clears the entry." -> @status. ]
+    ]
+   ] ~ [ ? @plen > 0 [ @mode -> @phase. ] ]
+  ]
  ] ~ [
   ? (@key == 1) * (@caret > 0) [ @caret - 1 -> @caret. ]
   ? (@key == 2) * (@caret < @length) [ @caret + 1 -> @caret. ]
@@ -857,6 +887,16 @@
 !store64[@e + 200 | 0]. !store64[@e + 208 | 0].
 ?? (@i <= @length) * (@row < 40) [
  ? @i == @caret [ !store64[@e + 200 | @col]. !store64[@e + 208 | @row]. ]
+ ? (@i == @length) * (@i != 0) [
+  ? :load8[@text + @i - 1] == 10 [
+   # This label belongs to the view. There are no bytes on this logical line.
+   "Final empty line" -> @d. 0 -> @j.
+   ?? :load8[@d + @j] [
+    !store8[@render + @row * 106 + 9 + @j | :load8[@d + @j]].
+    !store8[@inspection + 256 + @row * 106 + 9 + @j | 2]. @j + 1 -> @j.
+   ]
+  ]
+ ]
  ? @i < @length [
   :load8[@text + @i] -> @c.
   ? @c == 10 [ @row + 1 -> @row. 6 -> @col. ] ~ [
@@ -879,8 +919,8 @@
  ? @k == 1 [ @path -> @a. ? :load8[@path] == 0 [ "Untitled.zero" -> @a. ] 320 -> @b. ]
  ? @k == 2 [ @status -> @a. 4348 -> @b. ]
  ? @k == 3 [
-  "Ctrl+O OPEN    Ctrl+S SAVE    F5 BUILD    F6 INSPECT    Ctrl+Q QUIT" -> @a. 4454 -> @b.
-  ? :load64[@inspection] [ "Ctrl+O OPEN    Ctrl+S SAVE    F5 BUILD    F6 INSPECT OFF    F7 STACK PAGE    Ctrl+Q QUIT" -> @a. ]
+  "Ctrl+O OPEN    Ctrl+S SAVE    Ctrl+G LINE    F5 BUILD    F6 INSPECT    Ctrl+Q QUIT" -> @a. 4454 -> @b.
+  ? :load64[@inspection] [ "Ctrl+O OPEN    Ctrl+S SAVE    Ctrl+G LINE    F5 BUILD    F6 INSPECT OFF    F7 STACK    Ctrl+Q QUIT" -> @a. ]
   ? @mode != 0 [ @prompt -> @a. ]
  ]
  ? @k == 4 [
@@ -891,18 +931,20 @@
  @k + 1 -> @k.
 ]
 ? @changed [ !store8[@render + 318 | 42]. ]
-# One-based caret line and column rendered in the header without division.
+# Logical line and character count source bytes in the ASCII buffer.
+# Screen counts the displayed cells, including tab expansion and soft wrap.
 1 -> @a. 1 -> @b. 0 -> @i.
 ?? @i < @caret [ ? :load8[@text + @i] == 10 [ @a + 1 -> @a. 1 -> @b. ] ~ [ @b + 1 -> @b. ] @i + 1 -> @i. ]
-"LINE " -> @d. 0 -> @i. ?? @i < 5 [ !store8[@render + 390 + @i | :load8[@d + @i]]. @i + 1 -> @i. ]
-0 -> @k. ?? @k < 2 [
- 10000 -> @d. 395 -> @j. ? @k == 1 [ @b -> @a. 402 -> @j. ]
+"LINE 00000  CHAR 00000  SCREEN 00000" -> @d. 0 -> @i.
+?? :load8[@d + @i] [ !store8[@render + 164 + @i | :load8[@d + @i]]. @i + 1 -> @i. ]
+0 -> @k. ?? @k < 3 [
+ 10000 -> @d. 169 -> @j. ? @k == 1 [ @b -> @a. 181 -> @j. ]
+ ? @k == 2 [ :load64[@e + 200] - 5 -> @a. 195 -> @j. ]
  0 -> @i. ?? @i < 5 [
   0 -> @n. ?? @a >= @d [ @a - @d -> @a. @n + 1 -> @n. ] !store8[@render + @j + @i | @n + 48].
   ? @i == 0 [ 1000 -> @d. ] ? @i == 1 [ 100 -> @d. ] ? @i == 2 [ 10 -> @d. ] ? @i == 3 [ 1 -> @d. ] @i + 1 -> @i.
  ] @k + 1 -> @k.
 ]
-!store8[@render + 401 | 58].
 # Dark canvas and header/footer bands. Pixel format is native little-endian BGRX.
 0 -> @y. ?? @y < 800 [
  0x141824 -> @color. ? @y < 90 [ 0x20283a -> @color. ] ? @y >= 726 [ 0x20283a -> @color. ]
@@ -911,7 +953,7 @@
 ]
 0 -> @row. ?? @row < 44 [
  0 -> @col. ?? @col < 106 [
-  ? :load8[@inspection + 256 + @row * 106 + @col] [
+  ? :load8[@inspection + 256 + @row * 106 + @col] == 1 [
    0 -> @y. ?? @y < 18 [
     @pixels + ((@row * 18 + @y) * 1280 + @col * 12) * 4 -> @a.
     0 -> @x. ?? @x < 48 [ !store64[@a + @x | 0x0031526e0031526e]. @x + 8 -> @x. ]
@@ -921,6 +963,7 @@
   :load8[@render + @row * 106 + @col] -> @c.
   ? (@c >= 33) * (@c <= 126) [
    0xd9e4f0 -> @color. ? @row < 5 [ 0x68dfc7 -> @color. ] ? @row >= 41 [ 0xa9bdd5 -> @color. ]
+   ? :load8[@inspection + 256 + @row * 106 + @col] == 2 [ 0x8e9cab -> @color. ]
    ? (@row >= 6) * (@row < 40) * (@c >= 48) * (@c <= 57) [ 0xf1bf73 -> @color. ]
    0 -> @y. ?? @y < 7 [
     :load8[@font + (@c - 32) * 7 + @y] - 48 -> @bits. 0 -> @x.

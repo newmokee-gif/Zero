@@ -292,7 +292,13 @@
  @memory + 57344 + :load64[@memory + 25672] -> @pointer.
  ? :bitand[:load16[@pointer]| 0xf000] != 0x8000 [ 0 -> @valid. ]
  ? :load16[@pointer + 26] != 1 [ 0 -> @valid. ]
- ? :load32[@pointer + 4] > 400 [ 0 -> @valid. ]
+ # A shell source read is identified by its private completion state. The
+ # ordinary whole-file, update and removal profiles keep the 400-byte limit.
+ 400 -> @c3. 1 -> @c1.
+ ? (:load64[@memory+24576] == 2) * (:load64[@memory+24648] == 762) [
+  8192 -> @c3. ? :load32[@pointer+4] > 4096 [ 2 -> @c1. ]
+ ]
+ ? :load32[@pointer + 4] > @c3 [ 0 -> @valid. 8 -> @status. ]
  ? :load32[@pointer + 108] != 0 [ 0 -> @valid. ]
  ? :load32[@pointer + 104] != 0 [ 0 -> @valid. ]
  ? :load32[@pointer + 20] != 0 [ 0 -> @valid. ]
@@ -308,25 +314,28 @@
   ? :load16[@pointer + 46] != 0 [ 0 -> @valid. ]
   ? :load16[@pointer + 42] == 1 [
    ? :load32[@pointer + 52] != 0 [ 0 -> @valid. ]
-   ? :load16[@pointer + 56] != 1 [ 0 -> @valid. ]
+   ? :load16[@pointer + 56] != @c1 [ 0 -> @valid. ]
    ? :load16[@pointer + 58] != 0 [ 0 -> @valid. ]
    :load32[@pointer + 60] -> @c0.
    ? @c0 == 0 [ 0 -> @valid. ]
   ]
  ] ~ [
-  ? :load32[@pointer + 32] != 0 [ 0 -> @valid. ]
+  ? (:load32[@pointer + 32] != 0) + (@c1 != 1) [ 0 -> @valid. ]
   :load32[@pointer + 40] -> @c0.
   44 -> @i. ?? @i < 100 [ ? :load32[@pointer + @i] [ 0 -> @valid. ] @i + 4 -> @i. ]
  ]
  ? @c0 [
-  ? :load32[@pointer + 28] != 8 [ 0 -> @valid. ]
+  ? :load32[@pointer + 28] != @c1 * 8 [ 0 -> @valid. ]
   ? :load32[@pointer + 4] == 0 [ 0 -> @valid. ]
-  ? (@c0 < 2) + (@c0 >= :load64[@memory + 25600]) [ 0 -> @valid. ]
-  ? (@c0 == :load64[@memory + 25624]) + (@c0 == :load64[@memory + 25632]) + (@c0 == :load64[@memory + 25648]) [ 0 -> @valid. ]
-  ? (@c0 >= :load64[@memory + 25640]) * (@c0 < :load64[@memory + 25640] + :load64[@memory + 25792]) [ 0 -> @valid. ]
-  ? @valid [
-   :bitand[@c0| 7] -> @j. 1 -> @k. ?? @j [ @k * 2 -> @k. @j - 1 -> @j. ]
-   ? :bitand[:load8[@memory + 40960 + :shr[@c0| 3]]| @k] == 0 [ 0 -> @valid. ]
+  @c0 -> @c2. ?? (@c2 < @c0 + @c1) * @valid [
+   ? (@c2 < 2) + (@c2 >= :load64[@memory + 25600]) [ 0 -> @valid. ]
+   ? (@c2 == :load64[@memory + 25624]) + (@c2 == :load64[@memory + 25632]) + (@c2 == :load64[@memory + 25648]) [ 0 -> @valid. ]
+   ? (@c2 >= :load64[@memory + 25640]) * (@c2 < :load64[@memory + 25640] + :load64[@memory + 25792]) [ 0 -> @valid. ]
+   ? @valid [
+    :bitand[@c2| 7] -> @j. 1 -> @k. ?? @j [ @k * 2 -> @k. @j - 1 -> @j. ]
+    ? :bitand[:load8[@memory + 40960 + :shr[@c2| 3]]| @k] == 0 [ 0 -> @valid. ]
+   ]
+   @c2+1 -> @c2.
   ]
  ] ~ [
   ? :load32[@pointer + 4] != 0 [ 0 -> @valid. ]
@@ -339,14 +348,13 @@
    ~ [
     ? @c0 [
      :load64[@memory + 24656] + @c0 * 8 -> @io_lba.
-     @memory + 61440 -> @io_buffer. 8 -> @io_count. 0 -> @io_write. 209 -> @io_return. 90 -> @state.
+     @memory + 57344 -> @io_buffer. @c1 * 8 -> @io_count. 0 -> @io_write. 209 -> @io_return. 90 -> @state.
     ] ~ [ !store8[:load64[@memory + 24616]| 0]. 299 -> @state. ]
    ]
   ] ~ [ 243 -> @state. ]
  ] ~ [
   !store64[@memory + 24640| @status].
   ? @io_ok == 0 [ !store64[@memory + 24640| 3]. ]
-  ? :load32[@pointer + 4] > 400 [ !store64[@memory + 24640| 8]. ]
   299 -> @state.
  ]
 ]
@@ -373,13 +381,13 @@
 ? @current == 209 [
  @io_ok -> @valid. 0 -> @i.
  ?? @i < :load64[@memory + 25712] [
-  :load8[@memory + 61440 + @i] -> @character.
+  :load8[@io_buffer + @i] -> @character.
   ? ((@character < 32) + (@character > 126)) * (@character != 9) * (@character != 10) * (@character != 13) [ 0 -> @valid. ]
   @i + 1 -> @i.
  ]
  ? @valid [
   0 -> @i. ?? @i < :load64[@memory + 25712] [
-   !store8[:load64[@memory + 24616] + @i| :load8[@memory + 61440 + @i]]. @i + 1 -> @i.
+   !store8[:load64[@memory + 24616] + @i| :load8[@io_buffer + @i]]. @i + 1 -> @i.
   ]
   !store8[:load64[@memory + 24616] + @i| 0]. !store64[@memory + 24632| @i].
  ] ~ [

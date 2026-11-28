@@ -1,0 +1,232 @@
+# Word laboratory. Commands group equivalent anagrams, trace a merge, or
+# save a student's incorrect match-count prediction as a verified Ztext.
+:reserve[360448] => @arena.
+@arena => @lengths. @arena+512 => @groupid. @arena+1024 => @eqkey.
+@arena+3072 => @eqvalue. @arena+5120 => @words.
+@arena+137216 => @records. @arena+148480 => @envelope.
+@envelope+32 => @out. @arena+346112 => @verifybuf.
+0 => @mode. 0 => @args. 0 => @opt. 0 => @name. 0 => @msg. 0 => @error.
+0 => @i. 0 => @j. 0 => @k. 0 => @pos. 0 => @part. 0 => @word.
+0 => @source. 0 => @c. 0 => @extra. 0 => @least. 0 => @next.
+0 => @num. 0 => @count. 0 => @classes. 0 => @defined. 0 => @rep.
+0 => @groups. 0 => @same. 0 => @left. 0 => @right. 0 => @pick. 0 => @split.
+0 => @a. 0 => @b. 0 => @limit. 0 => @row. 0 => @rows.
+0 => @fmt. 0 => @arg. 0 => @value. 0 => @digit. 0 => @power. 0 => @used.
+0 => @claimed. 0 => @actual. 0 => @hash. 0 => @bytes. 0 => @done. 0 => @n.
+-1 => @fd. 0 => @owned. 0 => @status.
+
+:argcount[] -> @args.
+? (@args >= 2)*(@args <= 63) [
+ :argument[1] -> @opt. 1 -> @i.
+ ?? @i <= 3 [
+  "anagrams" -> @name. ? @i == 2 [ "merge" -> @name. ] ? @i == 3 [ "save" -> @name. ]
+  0 -> @j. ?? :load8[@name+@j]*(:load8[@name+@j] == :load8[@opt+@j]) [ @j+1 -> @j. ]
+  ? :load8[@name+@j] == :load8[@opt+@j] [ @i -> @mode. ] @i+1 -> @i.
+ ]
+]
+? (@mode == 0)+((@mode == 1)*(@args < 3))+((@mode == 3)*(@args != 6)) [
+ 64 -> @error. "Usage: zero-word-lab anagrams CLASSES WORD... | merge LEFT_COUNT [WORD...] | save NEW.ztext HYPOTHESIS TEXT PATTERN PREDICTED\n" -> @msg.
+]
+# Scalar storage is indexed by command argument. A path is only used by fileopen.
+2 -> @part. ? @mode == 3 [ 3 -> @part. ]
+?? (@part <= @args)*(@error == 0) [
+ :argument[@part] -> @source. @words+@part*2048 -> @word. 0 -> @pos. 0 -> @count.
+ ?? :load8[@source+@pos]*(@error == 0) [
+  :load8[@source+@pos] -> @c. @pos+1 -> @pos. 0 -> @extra. 0 -> @least.
+  ? @c >= 128 [
+   ? (@c < 194)+(@c > 244) [ 65 -> @error. ]
+   ? @c >= 240 [ @c-240 -> @c. 3 -> @extra. 65536 -> @least. ] ~ [
+    ? @c >= 224 [ @c-224 -> @c. 2 -> @extra. 2048 -> @least. ] ~ [ @c-192 -> @c. 1 -> @extra. 128 -> @least. ]
+   ]
+   ?? @extra*(@error == 0) [
+    :load8[@source+@pos] -> @next.
+    ? (@next < 128)+(@next > 191) [ 65 -> @error. ] ~ [ @c*64+@next-128 -> @c. @pos+1 -> @pos. @extra-1 -> @extra. ]
+   ]
+  ]
+  ? (@c < @least)+(@c > 1114111)+((@c >= 55296)*(@c <= 57343))+(@c < 32)+((@c >= 127)*(@c <= 159))+(@count >= 256) [ 65 -> @error. ]
+  ? @error == 0 [ !store64[@word+@count*8|@c]. @count+1 -> @count. ]
+ ] !store64[@lengths+@part*8|@count]. @part+1 -> @part.
+ ? @error [ "Use valid text with up to 256 Unicode scalars and no control characters per field.\n" -> @msg. ]
+]
+? (@error == 0)*(@mode == 1) [
+ # Comma separates disjoint equivalence classes. Map each member to the
+ # first scalar of its class, then sort each word's scalar multiset in place.
+ :load64[@lengths+16] -> @limit. 0 -> @defined. 0 -> @i. 0 -> @classes.
+ ?? (@i < @limit)*(@error == 0) [
+  :load64[@words+4096+@i*8] -> @c.
+  ? @c == 44 [
+   ? (@classes < 2)+(@i+1 == @limit) [ 65 -> @error. ] 0 -> @classes.
+  ] ~ [
+   ? @classes == 0 [ @c -> @rep. ] 0 -> @j.
+   ?? @j < @defined [ ? :load64[@eqkey+@j*8] == @c [ 65 -> @error. ] @j+1 -> @j. ]
+   !store64[@eqkey+@defined*8|@c]. !store64[@eqvalue+@defined*8|@rep].
+   @defined+1 -> @defined. @classes+1 -> @classes.
+  ] @i+1 -> @i.
+ ]
+ ? @classes == 1 [ 65 -> @error. ]
+ ? @error [ "Use comma-separated classes of two or more distinct letters. A letter belongs to only one class.\n" -> @msg. ]
+ 3 -> @part.
+ ?? (@part <= @args)*(@error == 0) [
+  @words+@part*2048 -> @word. :load64[@lengths+@part*8] -> @limit. 0 -> @i.
+  ?? @i < @limit [
+   :load64[@word+@i*8] -> @c. 0 -> @j.
+   ?? (@j < @defined)*(:load64[@eqkey+@j*8] != @c) [ @j+1 -> @j. ]
+   ? @j < @defined [ :load64[@eqvalue+@j*8] -> @c. ]
+   @i -> @j. 1 -> @same.
+   ?? @j*@same [
+    :load64[@word+@j*8-8] -> @next.
+    ? @next > @c [ !store64[@word+@j*8|@next]. @j-1 -> @j. ] ~ [ 0 -> @same. ]
+   ] !store64[@word+@j*8|@c]. @i+1 -> @i.
+  ]
+  3 -> @j. 0 -> @same.
+  ?? (@j < @part)*(@same == 0) [
+   ? :load64[@lengths+@j*8] == @limit [
+    0 -> @k. 1 -> @same. ?? (@k < @limit)*@same [
+     ? :load64[@word+@k*8] != :load64[@words+@j*2048+@k*8] [ 0 -> @same. ] @k+1 -> @k.
+    ]
+   ] ? @same == 0 [ @j+1 -> @j. ]
+  ]
+  ? @same [ :load64[@groupid+@j*8] -> @num. ] ~ [ @groups+1 -> @groups. @groups -> @num. ]
+  !store64[@groupid+@part*8|@num]. @part+1 -> @part.
+ ]
+ 1 -> @i. ?? @i <= @groups [
+  @records+@rows*40 -> @row. !store64[@row|"Group %u\n"]. !store64[@row+8|@i]. @rows+1 -> @rows.
+  3 -> @part. ?? @part <= @args [
+   ? :load64[@groupid+@part*8] == @i [
+    @records+@rows*40 -> @row. !store64[@row|"  word %u: %s\n"].
+    !store64[@row+8|@part-2]. !store64[@row+16|:argument[@part]]. @rows+1 -> @rows.
+   ] @part+1 -> @part.
+  ] @i+1 -> @i.
+ ]
+]
+# Two commands take a nonnegative decimal. Reject overflow before multiplying.
+? (@error == 0)*((@mode == 2)+(@mode == 3)) [
+ 2 -> @part. ? @mode == 3 [ 6 -> @part. ] :argument[@part] -> @source.
+ 0 -> @i. 0 -> @num. ? :load8[@source] == 0 [ 65 -> @error. ]
+ ?? :load8[@source+@i]*(@error == 0) [
+  :load8[@source+@i] -> @c. ? (@c < 48)+(@c > 57) [ 65 -> @error. ] ~ [ @num*10+@c-48 -> @num. ? @num > 1000000 [ 65 -> @error. ] ] @i+1 -> @i.
+ ] ? @error [ "Expected a whole number from 0 through 1000000.\n" -> @msg. ]
+]
+? (@error == 0)*(@mode == 2) [
+ ? @num > @args-2 [ 65 -> @error. "Left count exceeds the number of words.\n" -> @msg. ]
+ @num+3 -> @split. 3 -> @left. @split -> @right. 3 -> @part.
+ # First validate each run; a second pass uses the same lexicographic
+ # byte order to choose a head. Valid UTF-8 sorts in code-point order.
+ 1 -> @k. 0 -> @count.
+ ?? (@k <= 2)*(@error == 0) [
+  1 -> @same.
+  ?? @same*(@error == 0) [
+   ? @k == 1 [
+    ? @part >= @args [ 0 -> @same. ] ~ [ @part -> @a. @part+1 -> @b. ]
+   ] ~ [
+    ? (@left >= @split)*(@right > @args) [ 0 -> @same. ] ~ [ @left -> @a. @right -> @b. ]
+   ]
+   ? @same [
+    1 -> @pick.
+    ? @k == 2 [
+     ? @left >= @split [ 2 -> @pick. ] ? @right > @args [ 1 -> @pick. ]
+    ]
+    ? (@k == 1)+((@left < @split)*(@right <= @args)) [
+     :argument[@a] -> @a. :argument[@b] -> @b. 0 -> @i.
+     ?? :load8[@a+@i]*(:load8[@a+@i] == :load8[@b+@i]) [ @i+1 -> @i. ]
+     ? :load8[@a+@i] > :load8[@b+@i] [ 2 -> @pick. ]
+    ]
+    ? @k == 1 [
+     ? (@part+1 != @split)*(@pick == 2) [ 65 -> @error. "Each input list must be sorted by Unicode scalar value.\n" -> @msg. ]
+     @part+1 -> @part.
+    ] ~ [
+     @records+@rows*40 -> @row.
+     ? (@left < @split)*(@right <= @args) [
+      !store64[@row|"Compare left [%s] with right [%s]\n"].
+      !store64[@row+8|:argument[@left]]. !store64[@row+16|:argument[@right]].
+     ] ~ [
+      ? @left >= @split [ !store64[@row|"Left list exhausted\n"]. ] ~ [ !store64[@row|"Right list exhausted\n"]. ]
+     ] @rows+1 -> @rows. @count+1 -> @count.
+     @records+@rows*40 -> @row. !store64[@row|"Step %u: %s %u -> %s\n"]. !store64[@row+8|@count].
+     ? @pick == 1 [
+      !store64[@row+16|"left"]. !store64[@row+24|@left-2]. !store64[@row+32|:argument[@left]]. @left+1 -> @left.
+     ] ~ [
+      !store64[@row+16|"right"]. !store64[@row+24|@right-@split+1]. !store64[@row+32|:argument[@right]]. @right+1 -> @right.
+     ] @rows+1 -> @rows.
+    ]
+   ]
+  ] @k+1 -> @k.
+ ]
+ ? (@args == 2)*(@error == 0) [ !store64[@records|"Both lists are empty.\n"]. 1 -> @rows. ]
+]
+? (@error == 0)*(@mode == 3) [
+ @num -> @claimed. :load64[@lengths+32] -> @a. :load64[@lengths+40] -> @b.
+ ? (:load64[@lengths+24] == 0)+(@b == 0) [ 65 -> @error. "Enter a hypothesis and a nonempty pattern.\n" -> @msg. ]
+ 0 -> @i. ?? (@i+@b <= @a)*(@error == 0) [
+  0 -> @j. ?? (@j < @b)*(:load64[@words+8192+(@i+@j)*8] == :load64[@words+10240+@j*8]) [ @j+1 -> @j. ]
+  ? @j == @b [ @actual+1 -> @actual. ] @i+1 -> @i.
+ ]
+ ? (@error == 0)*(@actual == @claimed) [ 1 -> @error. "Prediction matches the observed count. No counterexample to save.\n" -> @msg. ]
+ ? @error == 0 [
+  !store64[@records|"Word laboratory: overlapping match count\nHypothesis: %s\nText: %s\nPattern: %s\n"].
+  !store64[@records+8|:argument[3]]. !store64[@records+16|:argument[4]]. !store64[@records+24|:argument[5]].
+  !store64[@records+40|"Predicted: %u\nObserved: %u\n"]. !store64[@records+48|@claimed]. !store64[@records+56|@actual]. 2 -> @rows.
+ ]
+]
+# A row is a format and at most four arguments. Even 61 words of 256
+# four-byte scalars on each merge comparison fit within the output arena.
+# The seven place values cover every allowed prediction and ordinal.
+0 -> @i. 1 -> @power. ?? @i < 7 [
+ !store64[@arena+137152+@i*8|@power]. @power*10 -> @power. @i+1 -> @i.
+]
+0 -> @i.
+?? (@i < @rows)*(@error == 0) [
+ @records+@i*40 -> @row. :load64[@row] -> @fmt. @row+8 -> @arg.
+ ?? :load8[@fmt] [
+  :load8[@fmt] -> @c. @fmt+1 -> @fmt.
+  ? @c != 37 [ !store8[@out+@used|@c]. @used+1 -> @used. ] ~ [
+   :load8[@fmt] -> @c. @fmt+1 -> @fmt. :load64[@arg] -> @value. @arg+8 -> @arg.
+   ? @c == 115 [ 0 -> @j. ?? :load8[@value+@j] [ !store8[@out+@used|:load8[@value+@j]]. @used+1 -> @used. @j+1 -> @j. ] ] ~ [
+    7 -> @k. 0 -> @pos.
+    ?? @k [
+     @k-1 -> @k. :load64[@arena+137152+@k*8] -> @power.
+     0 -> @digit. ?? @value >= @power [ @value-@power -> @value. @digit+1 -> @digit. ]
+     ? @digit+@pos+(@power == 1) [ !store8[@out+@used|48+@digit]. @used+1 -> @used. 1 -> @pos. ]
+    ]
+   ]
+  ]
+ ] @i+1 -> @i.
+]
+? (@mode == 3)*(@error == 0) [
+ # Three inputs of at most 1024 bytes and fixed labels fit in 4 KiB.
+ !store64[@envelope|0x313030545845545a]. !store64[@envelope+24|0x0a30303030303030].
+ 2166136261 -> @hash. 0 -> @i.
+ ?? @i < @used [ :bitand[:bitxor[@hash|:load8[@out+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i. ]
+ "0123456789abcdef" -> @name. 0 -> @part. ?? @part < 2 [
+  @used -> @value. ? @part [ @hash -> @value. ] 0 -> @i.
+  ?? @i < 8 [ !store8[@envelope+8+@part*8+@i|:load8[@name+:bitand[:shr[@value|(7-@i)*4]|15]]]. @i+1 -> @i. ] @part+1 -> @part.
+ ]
+ @used+32 -> @bytes. :fileopen[:argument[2]|1] -> @fd.
+ ? @fd == -1 [ 73 -> @error. "Cannot create a new counterexample file.\n" -> @msg. ] ~ [ 1 -> @owned. ]
+ 0 -> @done. ?? (@done < @bytes)*(@error == 0) [
+  :filewrite[@fd|@envelope+@done|@bytes-@done] -> @n.
+  ? (@n == 0)+(@n > @bytes-@done) [ 74 -> @error. ] ~ [ @done+@n -> @done. ]
+ ]
+ ? @fd != -1 [ ? :filesync[@fd] != 0 [ 74 -> @error. ] ? :fileclose[@fd] != 0 [ 74 -> @error. ] -1 -> @fd. ]
+ ? @error == 0 [
+  :fileopen[:argument[2]|0] -> @fd. ? @fd == -1 [ 74 -> @error. ]
+  0 -> @done. ?? (@done < @bytes)*(@error == 0) [
+   :fileread[@fd|@verifybuf+@done|@bytes-@done] -> @n.
+   ? (@n == 0)+(@n > @bytes-@done) [ 74 -> @error. ] ~ [
+    0 -> @i. ?? @i < @n [ ? :load8[@verifybuf+@done+@i] != :load8[@envelope+@done+@i] [ 74 -> @error. ] @i+1 -> @i. ] @done+@n -> @done.
+   ]
+  ]
+  ? @error == 0 [ ? :fileread[@fd|@verifybuf|1] != 0 [ 74 -> @error. ] ]
+  ? @fd != -1 [ ? :fileclose[@fd] != 0 [ 74 -> @error. ] ]
+ ]
+ ? @owned*@error [ "Could not verify the new file.\n" -> @msg. ? :filedelete[:argument[2]] != 0 [ "Could not verify or remove the incomplete new file.\n" -> @msg. ] ]
+ ? @error == 0 [ "Saved counterexample.\n" -> @msg. ]
+]
+? (@mode != 3)*(@error == 0) [
+ 0 -> @done. ?? @done < @used [
+  :write[@out+@done|@used-@done] -> @n.
+  ? (@n == 0)+(@n > @used-@done) [ !exit[74]. ] @done+@n -> @done.
+ ]
+]
+? @msg [ 0 -> @i. ?? :load8[@msg+@i] [ !put[:load8[@msg+@i]]. @i+1 -> @i. ] ]
+!exit[@error].

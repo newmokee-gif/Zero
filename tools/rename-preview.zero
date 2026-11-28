@@ -1,0 +1,282 @@
+# One-folder, read-only numbered rename plan. All host probes are metadata reads.
+0 => @mem. 0 => @args. 0 => @mainctx. 0 => @printctx. 0 => @state.
+0 => @error. 0 => @message. 0 => @folder. 0 => @suffix. 0 => @prefix.
+0 => @pattern. 0 => @suffixlen. 0 => @prefixlen. 0 => @tokens. 0 => @ntokens.
+0 => @records. 0 => @targets. 0 => @wides. 0 => @api. 0 => @listed.
+0 => @count. 0 => @pos. 0 => @name. 0 => @other. 0 => @length.
+0 => @target. 0 => @wide. 0 => @row. 0 => @r. 0 => @s.
+0 => @i. 0 => @j. 0 => @k. 0 => @low. 0 => @high. 0 => @mid.
+0 => @match. 0 => @part. 0 => @partlen. 0 => @cut. 0 => @code.
+0 => @kind. 0 => @used. 0 => @value. 0 => @ch. 0 => @fmt. 0 => @arg.
+0 => @digit. 0 => @digits. 0 => @power. 0 => @out. 0 => @flags. 0 => @conflicts.
+0 => @reserved. 0 => @n. 0 => @status. 0 => @scratch. 0 => @t.
+? (:argcount[] < 3)+(:argcount[] > 4) [
+ "Usage: zero-rename-preview FOLDER SUFFIX PATTERN [SOURCE_PREFIX]\nUse * for all suffixes; pattern fields: {n} {stem} {ext}.\n" -> @message.
+ ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[64].
+]
+:hostalloc[1024000] -> @mem. ? @mem == 0 [ !exit[71]. ]
+@mem+65536 -> @records. @mem+98304 -> @targets. @mem+360448 -> @wides.
+@mem+885000 -> @tokens. @mem+888000 -> @api. @mem+888256 -> @scratch.
+@mem+899000 -> @args. @mem+920000 -> @mainctx. @mem+920128 -> @printctx.
+:fork[@printctx|@mem+925696|81920] -> @state.
+? @state == 1 [
+ ?? 1 [
+  :load64[@args] -> @fmt. @args+8 -> @arg.
+  @mem+900000 -> @out. 0 -> @pos. 0 -> @used.
+  ?? :load8[@fmt+@pos] [
+   :load8[@fmt+@pos] -> @ch. @pos+1 -> @pos.
+   ? @ch != 37 [ !store8[@out+@used|@ch]. @used+1 -> @used. ] ~ [
+    :load8[@fmt+@pos] -> @kind. @pos+1 -> @pos.
+    :load64[@arg] -> @value. @arg+8 -> @arg.
+    ? @kind == 117 [
+     0 -> @j. 1 -> @power.
+     ?? (@power <= 1000000000000000000)*(@power <= @value) [
+      !store64[@mem+915000+@j*8|@power]. @power*10 -> @power. @j+1 -> @j.
+     ]
+     ? @j == 0 [ !store8[@out+@used|48]. @used+1 -> @used. ] ~ [
+      ? @value >= @power [ @value-@power -> @value. !store8[@out+@used|49]. @used+1 -> @used. ]
+      ?? @j [
+       @j-1 -> @j. :load64[@mem+915000+@j*8] -> @power.
+       0 -> @digit. ?? @value >= @power [ @value-@power -> @value. @digit+1 -> @digit. ]
+       !store8[@out+@used|48+@digit]. @used+1 -> @used.
+      ]
+     ]
+    ] ~ [
+     ? @kind == 113 [ !store8[@out+@used|34]. @used+1 -> @used. ]
+     0 -> @j. ?? :load8[@value+@j] [
+      :load8[@value+@j] -> @ch.
+      # Preserve readable UTF-8. Escape controls, malformed bytes and bidi overrides.
+      0 -> @n.
+      ? (@kind == 113)*(@ch >= 194)*(@ch <= 244) [
+       1 -> @n. ? @ch >= 224 [ 2 -> @n. ] ? @ch >= 240 [ 3 -> @n. ]
+       :load8[@value+@j+1] -> @code.
+       1 -> @k. ?? @k <= @n [
+        :load8[@value+@j+@k] -> @t. ? (@t < 128)+(@t > 191) [ 0 -> @n. ] @k+1 -> @k.
+       ]
+       ? ((@ch == 194)*(@code < 160))+((@ch == 224)*(@code < 160))+((@ch == 237)*(@code > 159))+((@ch == 240)*(@code < 144))+((@ch == 244)*(@code > 143)) [ 0 -> @n. ]
+       ? (@n == 2)*(@ch == 226) [
+        :load8[@value+@j+2] -> @t.
+        ? ((@code == 128)*(@t >= 168)*(@t <= 174))+((@code == 129)*(@t >= 166)*(@t <= 169)) [ 0 -> @n. ]
+       ]
+      ]
+      ? @n [
+       0 -> @k. ?? @k <= @n [ !store8[@out+@used|:load8[@value+@j+@k]]. @k+1 -> @k. @used+1 -> @used. ]
+       @j+@n -> @j.
+      ] ~ [
+       ? (@kind == 113)*((@ch < 32)+(@ch >= 127)+(@ch == 34)+(@ch == 92)) [
+        "0123456789abcdef" -> @digits.
+        !store8[@out+@used|92]. !store8[@out+@used+1|120].
+        !store8[@out+@used+2|:load8[@digits+:shr[@ch|4]]].
+        !store8[@out+@used+3|:load8[@digits+:bitand[@ch|15]]].
+        @used+4 -> @used.
+       ] ~ [ !store8[@out+@used|@ch]. @used+1 -> @used. ]
+      ]
+      @j+1 -> @j.
+     ]
+     ? @kind == 113 [ !store8[@out+@used|34]. @used+1 -> @used. ]
+    ]
+   ]
+  ]
+  0 -> @i. ?? @i < @used [
+   :write[@out+@i|@used-@i] -> @j. ? (@j == 0)+(@j > @used-@i) [ !exit[74]. ]
+   @i+@j -> @i.
+  ]
+  !switch[@printctx|@mainctx].
+ ]
+]
+:argument[1] -> @folder. :argument[2] -> @suffix. :argument[3] -> @pattern.
+"" -> @prefix. ? :argcount[] == 4 [ :argument[4] -> @prefix. ]
+?? :load8[@prefix+@prefixlen] [ @prefixlen+1 -> @prefixlen. ]
+?? :load8[@suffix+@suffixlen] [ @suffixlen+1 -> @suffixlen. ]
+? (@suffixlen == 1)*(:load8[@suffix] == 42) [ 0 -> @suffixlen. ]
+# Token codes 1..255 are literal bytes, 256..258 are field substitutions.
+0 -> @pos. ?? (:load8[@pattern+@pos] != 0)*(@error == 0) [
+ :load8[@pattern+@pos] -> @code.
+ ? @code == 123 [
+  0 -> @match. 0 -> @k. ?? (@k < 3)*(@match == 0) [
+   "{n}" -> @part. ? @k == 1 [ "{stem}" -> @part. ] ? @k == 2 [ "{ext}" -> @part. ]
+   0 -> @i. ?? (:load8[@part+@i] != 0)*(:load8[@part+@i] == :load8[@pattern+@pos+@i]) [ @i+1 -> @i. ]
+   ? :load8[@part+@i] == 0 [ 1 -> @match. 256+@k -> @code. @pos+@i -> @pos. ]
+   @k+1 -> @k.
+  ]
+  ? @match == 0 [ 64 -> @error. ]
+ ] ~ [
+  ? (@code < 32)+(@code == 127)+(@code == 125)+(@code == 47)+(@code == 92)+(@code == 58)+(@code == 34)+(@code == 42)+(@code == 63)+(@code == 60)+(@code == 62)+(@code == 124) [ 64 -> @error. ]
+  @pos+1 -> @pos.
+ ]
+ ? @ntokens >= 255 [ 64 -> @error. ] ~ [ !store64[@tokens+@ntokens*8|@code]. @ntokens+1 -> @ntokens. ]
+]
+? @ntokens == 0 [ 64 -> @error. ]
+? @error [ "Invalid pattern. Use filename characters and {n}, {stem} or {ext}, up to 255 tokens." -> @message. ]
+? (@error == 0)*(:host[] == 2) [
+ :hostlibrary["kernel32.dll"] -> @value.
+ ? @value [
+  !store64[@api|:hostsymbol[@value|"MultiByteToWideChar"]].
+  !store64[@api+8|:hostsymbol[@value|"GetFileAttributesW"]].
+  !store64[@api+16|:hostsymbol[@value|"GetLastError"]].
+  !store64[@api+24|:hostsymbol[@value|"CompareStringOrdinal"]].
+ ]
+ ? (@value == 0)+(:load64[@api] == 0)+(:load64[@api+8] == 0)+(:load64[@api+16] == 0)+(:load64[@api+24] == 0) [
+  74 -> @error. "Cannot initialize native name inspection." -> @message.
+ ]
+]
+? @error == 0 [
+ ? :go[@folder] != 0 [ 66 -> @error. "Cannot open folder." -> @message. ] ~ [
+  :watch["."|@mem|65536] -> @listed.
+  ? @listed > 65536 [ 66 -> @error. "Cannot list folder within the 65536-byte names limit." -> @message. ]
+ ]
+]
+# Insert matching regular files in bytewise basename order before assigning numbers.
+0 -> @pos. ?? (@pos < @listed)*(@error == 0) [
+ @mem+@pos -> @name. 0 -> @length.
+ ?? (@pos < @listed)*(:load8[@mem+@pos] != 0) [ @pos+1 -> @pos. @length+1 -> @length. ]
+ ? (@pos >= @listed)+(@length == 0)+(@length > 1020) [ 74 -> @error. "Invalid directory listing." -> @message. ]
+ @pos+1 -> @pos. (@length >= @prefixlen)*(@length >= @suffixlen) -> @match.
+ 0 -> @i. ?? (@i < @prefixlen)*@match [ ? :load8[@prefix+@i] != :load8[@name+@i] [ 0 -> @match. ] @i+1 -> @i. ]
+ 0 -> @i. ?? (@i < @suffixlen)*@match [ ? :load8[@suffix+@i] != :load8[@name+@length-@suffixlen+@i] [ 0 -> @match. ] @i+1 -> @i. ]
+ ? @match*(@error == 0) [
+  ? @count >= 1024 [ 65 -> @error. "More than 1024 selected filenames." -> @message. ] ~ [
+   0 -> @low. @count -> @high.
+   ?? @low < @high [
+    :shr[@low+@high|1] -> @mid. :load64[@records+@mid*32] -> @other. 0 -> @k.
+    ?? (:load8[@other+@k] != 0)*(:load8[@other+@k] == :load8[@name+@k]) [ @k+1 -> @k. ]
+    ? :load8[@other+@k] < :load8[@name+@k] [ @mid+1 -> @low. ] ~ [ @mid -> @high. ]
+   ]
+   ? @low < @count [
+    :load64[@records+@low*32] -> @other. 0 -> @k.
+    ?? (:load8[@other+@k] != 0)*(:load8[@other+@k] == :load8[@name+@k]) [ @k+1 -> @k. ]
+    ? :load8[@other+@k] == :load8[@name+@k] [ 74 -> @error. "Duplicate basename in directory listing." -> @message. ]
+   ]
+   @count -> @k. ?? @k > @low [
+    !store64[@records+@k*32|:load64[@records+(@k-1)*32]].
+    !store64[@records+@k*32+8|:load64[@records+(@k-1)*32+8]]. @k-1 -> @k.
+   ]
+   !store64[@records+@low*32|@name]. !store64[@records+@low*32+8|@length]. @count+1 -> @count.
+  ]
+ ]
+]
+# A source leading dot alone never denotes an extension. {ext} includes the last dot.
+"con|prn|aux|nul|conin$|conout$|com1|com2|com3|com4|com5|com6|com7|com8|com9|lpt1|lpt2|lpt3|lpt4|lpt5|lpt6|lpt7|lpt8|lpt9|" -> @reserved.
+0 -> @r. ?? (@r < @count)*(@error == 0) [
+ @records+@r*32 -> @row. :load64[@row] -> @name. :load64[@row+8] -> @length.
+ @targets+@r*256 -> @target. @wides+@r*512 -> @wide. 0 -> @flags.
+ @length -> @cut. 1 -> @i. ?? @i < @length [ ? :load8[@name+@i] == 46 [ @i -> @cut. ] @i+1 -> @i. ]
+ 0 -> @used. 0 -> @t. ?? (@t < @ntokens)*(@flags == 0) [
+  :load64[@tokens+@t*8] -> @code.
+  ? @code < 256 [ !store8[@scratch|@code]. @scratch -> @part. 1 -> @partlen. ] ~ [
+   ? @code == 256 [
+    @scratch -> @part. 0 -> @partlen. 1000 -> @power. @r+1 -> @value.
+    0 -> @j. ?? @j < 4 [
+     0 -> @digit. ?? @value >= @power [ @digit+1 -> @digit. @value-@power -> @value. ]
+     ? @partlen+@digit+(@power == 1) [ !store8[@scratch+@partlen|48+@digit]. @partlen+1 -> @partlen. ]
+     ? @j == 0 [ 100 -> @power. ] ? @j == 1 [ 10 -> @power. ] ? @j == 2 [ 1 -> @power. ]
+     @j+1 -> @j.
+    ]
+   ] ~ [
+    @name -> @part. @cut -> @partlen. ? @code == 258 [ @name+@cut -> @part. @length-@cut -> @partlen. ]
+   ]
+  ]
+  ? @used+@partlen > 255 [ 8 -> @flags. ] ~ [
+   0 -> @i. ?? @i < @partlen [ !store8[@target+@used|:load8[@part+@i]]. @used+1 -> @used. @i+1 -> @i. ]
+  ]
+  @t+1 -> @t.
+ ]
+ !store8[@target+@used|0]. !store64[@row+16|@used].
+ ? @flags == 0 [
+  ? @used == 0 [ 16 -> @flags. ] ~ [
+   ? (:load8[@target+@used-1] == 32)+(:load8[@target+@used-1] == 46) [ 16 -> @flags. ]
+   0 -> @i. ?? @i < @used [
+    :load8[@target+@i] -> @ch.
+    ? (@ch < 32)+(@ch == 127)+(@ch == 34)+(@ch == 42)+(@ch == 47)+(@ch == 58)+(@ch == 60)+(@ch == 62)+(@ch == 63)+(@ch == 92)+(@ch == 124) [ 16 -> @flags. ]
+    @i+1 -> @i.
+   ]
+   # Normalize the DOS device stem, including the three superscript digit aliases.
+   0 -> @i. 0 -> @j. ?? (@i < @used)*(:load8[@target+@i] != 46) [
+    :load8[@target+@i] -> @ch. ? (@ch >= 65)*(@ch <= 90) [ @ch+32 -> @ch. ]
+    ? @ch == 194 [
+     :load8[@target+@i+1] -> @n.
+     ? (@n == 185)+(@n == 178)+(@n == 179) [
+      49 -> @ch. ? @n == 178 [ 50 -> @ch. ] ? @n == 179 [ 51 -> @ch. ] @i+1 -> @i.
+     ]
+    ]
+    !store8[@scratch+@j|@ch]. @j+1 -> @j. @i+1 -> @i.
+   ]
+   ?? (@j > 0)*(:load8[@scratch+@j-1] == 32) [ @j-1 -> @j. ] !store8[@scratch+@j|0].
+   0 -> @k. ?? :load8[@reserved+@k] [
+    0 -> @i. ?? (:load8[@reserved+@k+@i] != 124)*(:load8[@reserved+@k+@i] == :load8[@scratch+@i]) [ @i+1 -> @i. ]
+    ? (:load8[@reserved+@k+@i] == 124)*(:load8[@scratch+@i] == 0) [ 16 -> @flags. ]
+    ?? :load8[@reserved+@k] != 124 [ @k+1 -> @k. ] @k+1 -> @k.
+   ]
+  ]
+ ]
+ ? (@flags == 0)*(:host[] == 2) [
+  :hostcall12[:load64[@api]|65001|8|@target|-1|@wide|256|0|0|0|0|0|0] -> @n.
+  ? @n == 0 [ 16 -> @flags. ]
+ ]
+ !store64[@row+24|@flags]. @r+1 -> @r.
+]
+# Existing occupants include directories, unreadable files and dangling links.
+# Neither backend opens a destination for writing or follows its last link.
+0 -> @r. ?? (@r < @count)*(@error == 0) [
+ @records+@r*32 -> @row. @targets+@r*256 -> @target. @wides+@r*512 -> @wide.
+ :load64[@row+24] -> @flags.
+ ? :bitand[@flags|24] == 0 [
+  0 -> @s. ?? (@s < @r)*(@error == 0) [
+   ? :bitand[:load64[@records+@s*32+24]|24] == 0 [
+    0 -> @match.
+    ? :host[] == 1 [
+     ? :load64[@row+16] == :load64[@records+@s*32+16] [
+      @targets+@s*256 -> @other. 0 -> @k.
+      ?? (:load8[@target+@k] != 0)*(:load8[@target+@k] == :load8[@other+@k]) [ @k+1 -> @k. ]
+      ? :load8[@target+@k] == :load8[@other+@k] [ 1 -> @match. ]
+     ]
+    ] ~ [
+     :hostcall12[:load64[@api+24]|@wide|-1|@wides+@s*512|-1|1|0|0|0|0|0|0|0] -> @n.
+     ? @n == 0 [ 74 -> @error. "Cannot compare target names." -> @message. ] ? @n == 2 [ 1 -> @match. ]
+    ]
+    ? @match [
+     @flags+1-:bitand[@flags|1] -> @flags.
+     !store64[@records+@s*32+24|:load64[@records+@s*32+24]+1-:bitand[:load64[@records+@s*32+24]|1]].
+    ]
+   ]
+   @s+1 -> @s.
+  ]
+  0 -> @status.
+  ? :host[] == 1 [
+   :hostsyscall[262|-100|@target|@scratch|256|0|0] -> @n.
+   ? @n == 0 [ 1 -> @status. ] ~ [ ? @n != -2 [ 2 -> @status. ] ]
+  ] ~ [
+   :hostcall12[:load64[@api+8]|@wide|0|0|0|0|0|0|0|0|0|0|0] -> @n.
+   ? :bitand[@n|4294967295] == 4294967295 [
+    :hostcall12[:load64[@api+16]|0|0|0|0|0|0|0|0|0|0|0|0] -> @n.
+    ? (@n != 2)*(@n != 3) [ 2 -> @status. ]
+   ] ~ [ 1 -> @status. ]
+  ]
+  :load64[@row] -> @name. 0 -> @k.
+  ?? (:load8[@name+@k] != 0)*(:load8[@name+@k] == :load8[@target+@k]) [ @k+1 -> @k. ]
+  (:load8[@name+@k] == :load8[@target+@k]) -> @match.
+  ? @status == 0 [ ? @match [ @flags+32 -> @flags. ] ]
+  ? @status == 1 [ ? @match [ @flags+4 -> @flags. ] ~ [ @flags+2 -> @flags. ] ]
+  ? @status == 2 [ @flags+32 -> @flags. ]
+  !store64[@row+24|@flags].
+ ]
+ @r+1 -> @r.
+]
+? @error [ !store64[@args|"%s\n"]. !store64[@args+8|@message]. !switch[@mainctx|@printctx]. !exit[@error]. ]
+0 -> @r. ?? @r < @count [
+ @records+@r*32 -> @row. :load64[@row+24] -> @flags.
+ !store64[@args|"%u. %q -> %q"]. !store64[@args+8|@r+1]. !store64[@args+16|:load64[@row]].
+ !store64[@args+24|@targets+@r*256]. ? :bitand[@flags|8] [ !store64[@args+24|"<target too long>"]. ]
+ !switch[@mainctx|@printctx].
+ ? :bitand[@flags|1] [ !store64[@args|"  [CONFLICT: duplicate target]"]. !switch[@mainctx|@printctx]. ]
+ ? :bitand[@flags|2] [ !store64[@args|"  [CONFLICT: target exists]"]. !switch[@mainctx|@printctx]. ]
+ ? :bitand[@flags|4] [ !store64[@args|"  [unchanged]"]. !switch[@mainctx|@printctx]. ]
+ ? :bitand[@flags|8] [ !store64[@args|"  [INVALID: target exceeds 255 bytes]"]. !switch[@mainctx|@printctx]. ]
+ ? :bitand[@flags|16] [ !store64[@args|"  [INVALID: unusable basename]"]. !switch[@mainctx|@printctx]. ]
+ ? :bitand[@flags|32] [ !store64[@args|"  [UNVERIFIED: cannot confirm target]"]. !switch[@mainctx|@printctx]. ]
+ ? :bitand[@flags|59] [ @conflicts+1 -> @conflicts. ]
+ !store64[@args|"\n"]. !switch[@mainctx|@printctx]. @r+1 -> @r.
+]
+!store64[@args|"Selected: %u\nConflicting or unverified rows: %u\n"].
+!store64[@args+8|@count]. !store64[@args+16|@conflicts]. !switch[@mainctx|@printctx].
+? @conflicts [ !exit[2]. ] !exit[0].
