@@ -150,6 +150,9 @@
      !store64[@memory+26224|@k].
      ? :load8[@pointer+17] != 1 [ 0 -> @valid. ]
     ]
+    ? (@operation >= 50)*(@operation <= 53) [
+     ? (:load8[@pointer+17] != 1)+(:load64[@console+2400] == 0)+(:load64[@console+2048] == 0) [ 0 -> @valid. ]
+    ]
     ? @operation == 46 [
      # Only the dedicated ZeroFS disk implements the two-bank commit below.
      ? (:load8[@pointer+17] != 4)+(:load8[@pointer+16] != 0)+(:load64[@pointer] != 0)+:load8[@pointer+19] [ 0 -> @valid. ]
@@ -165,6 +168,7 @@
      "watch accepts only a volume root.\r\n" -> @message.
      ? @c5 == 255 [ "Search size supports ZeroFS and ext4; modified dates require ext4. Recursive directories require ext4.\r\n" -> @message. ]
      ? @operation == 38 [ "Use create dir [B:|]NAME[|NAME...] on ext4, 1..8 components.\r\n" -> @message. ]
+     ? (@operation >= 50)*(@operation <= 53) [ "Template and picture operations require a supported ext4 volume and session workspace.\r\n" -> @message. ]
      ? @operation == 46 [ "write replace requires a writable ZeroFS volume. No file changed.\r\n" -> @message. ]
      ? @operation == 48 [ "Use space [#PAGE] [B:|FOLDER] on a supported ext4 volume.\r\n" -> @message. ]
      ? @operation == 35 [ "Run requires an ext4 volume.\r\n" -> @message. ]
@@ -187,6 +191,8 @@
     ? @operation == 10 [ 3 -> @temporary. ]
     ? @operation == 38 [ 6 -> @temporary. ]
     ? @operation == 6 [ 4 -> @temporary. ]
+    ? (@operation >= 50)*(@operation <= 52) [ 4 -> @temporary. ]
+    ? @operation == 53 [ 2 -> @temporary. ]
     ? @operation == 8 [ 5 -> @temporary. ]
     ? (@temporary >= 3) * :load8[@pointer + 19] [
      "Volume is read-only or writes are blocked after a failure.\r\n" -> @message.
@@ -305,12 +311,22 @@
   ? (@status == 0) * (@current == 767) [
    !store64[@memory+24576|2]. !store64[@memory+24648|768]. 0 -> @message. 200 -> @state.
   ]
-  ? (@status == 0) * (@current == 768) [
+  ? (@status == 0) * (@current == 768) * (:load64[@console+3056] != 2053) [
    :load64[@memory+24632] == :load64[@memory+24608] -> @valid. 0 -> @i.
    ?? @valid*(@i < :load64[@memory+24608]) [
     ? :load8[:load64[@memory+24600]+@i] != :load8[:load64[@memory+24616]+@i] [ 0 -> @valid. ] @i+1 -> @i.
    ]
    9 -> @state. "FAT32 copy verified and flushed.\r\n" -> @message.
+   ? :load64[@console+3056] == 2052 [
+    "Template created and verified. Use open " -> @text. @listing -> @message. 0 -> @j.
+    ?? :load8[@text+@j] [ !store8[@listing+@j|:load8[@text+@j]]. @j+1 -> @j. ]
+    !store8[@listing+@j|65+:load64[@memory+24696]]. !store16[@listing+@j+1|0x7c3a].
+    @j+3 -> @j. 0 -> @i.
+    ?? @i < :load64[@memory+24592] [
+     !store8[@listing+@j|:load8[:load64[@memory+24584]+@i]]. @i+1 -> @i. @j+1 -> @j.
+    ]
+    !store16[@listing+@j|0x0a0d]. !store8[@listing+@j+2|0].
+   ]
    ? @valid == 0 [ !store8[@pointer+19|1]. "Read-back mismatch; destination writes blocked.\r\n" -> @message. ]
   ]
   ? @status == 1 [ "Filesystem feature/profile is not supported. No operation performed.\r\n" -> @message. ]
@@ -323,5 +339,8 @@
   ? @status == 8 [ "File/listing exceeds the supported size.\r\n" -> @message. ]
   ? @status == 9 [ "Volume needs recovery; further writes blocked.\r\n" -> @message. ]
   ? @status == 10 [ "Filesystem signature no longer matches.\r\n" -> @message. ]
-  ? (@current == 768)*(@status != 0) [ "Copy was published; destination read-back failed. Check the disk.\r\n" -> @message. ]
+  ? (@status == 0)*(@current == 768)*(:load64[@console+3056] == 2053) [
+   :load64[@console+2400]+163840 -> @c5. !store64[@c5+32|:load64[@memory+24632]]. 0 -> @message. 810 -> @state.
+  ]
+  ? (@current == 768)*(@status != 0)*(:load64[@console+3056] != 2053) [ "Copy was published; destination read-back failed. Check the disk.\r\n" -> @message. ]
  ]

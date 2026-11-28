@@ -1,0 +1,69 @@
+# The template writer uses the same exclusive, verified ext4 publication
+# as the FAT32 importer. The terminal owns these modal buffers until return.
+? @boot_information*(@current == 121)*(@state == 200)*(@operation >= 50)*(@operation <= 53) [
+ :load64[@console+2400]+163840 -> @c5.
+ !store64[@memory+24616|@c5+32768]. !store64[@memory+24624|4097].
+ ? @operation == 53 [
+  !store64[@console+3056|2053]. !store64[@memory+24648|768].
+ ] ~ [
+  @c5+24576 -> @text. 0 -> @text_length.
+  ? @operation == 50 [
+   :load64[@console+3064] -> @wanted. ? @wanted == 0 [ "New note\n" -> @wanted. ]
+   2166136261 -> @checksum. 0 -> @i. 1 -> @valid.
+   ?? (:load8[@wanted+@i] != 0)*(@i <= 368) [
+    :load8[@wanted+@i] -> @character. !store8[@text+32+@i|@character].
+    ? ((@character < 32)*(@character != 10)*(@character != 9)*(@character != 13))+(@character > 126) [ 0 -> @valid. ]
+    :bitand[:bitxor[@checksum|@character]*16777619|4294967295] -> @checksum. @i+1 -> @i.
+   ]
+   @i+32 -> @text_length. !store64[@text|0x313030545845545a].
+   !store64[@text+24|0x0a30303030303030]. "0123456789abcdef" -> @wanted.
+   0 -> @j. ?? @j < 8 [
+    !store8[@text+15-@j|:load8[@wanted+:bitand[:shr[@i|@j*4]|15]]].
+    !store8[@text+23-@j|:load8[@wanted+:bitand[:shr[@checksum|@j*4]|15]]]. @j+1 -> @j.
+   ]
+
+  ]
+  ? @operation == 52 [
+   # Nonempty source without statements. Studio opens a real blank line.
+   !store8[@text|10]. 1 -> @text_length.
+  ]
+  ? @operation == 51 [
+   # Original 16x12 landscape, encoded as genuine Zpix RGB runs.
+   0 -> @i. ?? @i < 64 [ !store64[@text+@i|0]. @i+8 -> @i. ]
+   !store64[@text|0x313030305849505a]. !store32[@text+8|16]. !store32[@text+12|12].
+   !store32[@text+16|3]. !store32[@text+20|1]. !store64[@text+24|192].
+   64 -> @text_length. 2166136261 -> @checksum. 0 -> @j. 0 -> @slot.
+   ?? @j < 12 [
+    0 -> @i.
+    ?? @i < 16 [
+     0x4787bd -> @c0.
+     ? (@i >= 10)*(@i <= 12)*(@j >= 2)*(@j <= 4) [ 0xf2cd69 -> @c0. ]
+     ? @j >= 7 [ 0x4c8868 -> @c0. ]
+     ? @j >= 9 [ 0x305d53 -> @c0. ]
+     ? (@j >= 4)*(@j <= 9)*(@i+@j >= 8)*(@i <= @j+1) [ 0x4c626b -> @c0. ]
+     ? (@j >= 6)*(@j <= 9)*(@i >= 3)*(@i <= 6) [ 0xecab73 -> @c0. ]
+     ? (@j >= 8)*(@j <= 9)*(@i == 5) [ 0x493e48 -> @c0. ]
+     ? (@i == 0)*(@j == 0) [ 0x75add2 -> @c0. ]
+     ? (@i == 15)*(@j == 11) [ 0x87a36b -> @c0. ]
+     ? (@slot == 0)+(@c0 != @c1) [
+      @text+@text_length -> @slot. @text_length+4 -> @text_length.
+      !store8[@slot|0]. !store8[@slot+1|:shr[@c0|16]].
+      !store8[@slot+2|:shr[@c0|8]]. !store8[@slot+3|@c0]. @c0 -> @c1.
+     ]
+     !store8[@slot|:load8[@slot]+1].
+     1 -> @k. ?? @k <= 3 [
+      :bitand[:bitxor[@checksum|:load8[@slot+@k]]*16777619|4294967295] -> @checksum.
+      @k+1 -> @k.
+     ]
+     @i+1 -> @i.
+    ]
+    @j+1 -> @j.
+   ]
+   !store64[@text+32|@text_length-64]. !store32[@text+40|@checksum]. !store64[@text+48|@text_length].
+  ]
+  !store64[@memory+24600|@text]. !store64[@memory+24608|@text_length].
+  !store64[@memory+24648|767]. !store64[@console+3056|2052].
+  ? (@operation == 50)*(@valid == 0) [ "The note requires displayable guest text. No file created.\r\n" -> @message. 9 -> @state. ]
+  ? (@operation == 50)*(@text_length > 400) [ "A note holds at most 368 text bytes. No file created.\r\n" -> @message. 9 -> @state. ]
+ ]
+]

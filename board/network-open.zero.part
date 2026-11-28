@@ -1,0 +1,59 @@
+# @net layout: 0/16 local/peer sockaddr, 64..143 WinSock calls, 256 WSADATA,
+# 1024/1536 line sets (64 x 8 bytes each), 2048/3072 receive/transmit packets.
+1 -> @type.
+?? @type <= 6 [
+ :argument[@type] -> @address. 0 -> @i. 0 -> @number.
+ ? (@type==3)+(@type==5) [
+  @net -> @target. ? @type==5 [ @net+16 -> @target. ] !store16[@target|2].
+  0 -> @row. 0 -> @digit.
+  ?? @row < 4 [
+   :load8[@address+@i] -> @c.
+   ? (@c>=48)*(@c<=57) [
+    ? (@digit>=3)+((@digit>0)*(@number==0)) [ 1 -> @failed. ]
+    @number*10+@c-48 -> @number. @digit+1 -> @digit.
+   ] ~ [
+    ? (@number>255)+(@digit==0)+((@row<3)*(@c!=46))+((@row==3)*(@c!=0)) [ 1 -> @failed. ]
+    !store8[@target+4+@row|@number]. @row+1 -> @row. 0 -> @digit. 0 -> @number.
+   ] @i+1 -> @i. ? @failed [ 4 -> @row. ]
+  ]
+  :load8[@target+4] -> @a. :load8[@target+5] -> @b.
+  ? ((@a==127)+(@a==10)+((@a==192)*(@b==168))+((@a==172)*(@b>=16)*(@b<=31))+((@a==169)*(@b==254)))==0 [ 1 -> @failed. ]
+ ] ~ [
+  ?? :load8[@address+@i]*(@failed==0) [
+   :load8[@address+@i] -> @c. ? (@c<48)+(@c>57)+(@i>=9) [ 1 -> @failed. ]
+   @number*10+@c-48 -> @number. @i+1 -> @i.
+  ]
+  ? (@number==0)+(:load8[@address]==48) [ 1 -> @failed. ]
+  ? @type==1 [ @number -> @role. ? @role>2 [ 1 -> @failed. ] ]
+  ? @type==2 [ @number -> @room. ]
+  ? (@type==4)+(@type==6) [
+   ? @number>65535 [ 1 -> @failed. ] @net -> @target. ? @type==6 [ @net+16 -> @target. ]
+   !store8[@target+2|:shr[@number|8]]. !store8[@target+3|@number].
+  ]
+ ]
+ ? @failed [ "Choose role 1 or 2, a room number, two local IPv4 endpoints and ports 1..65535.\n" -> @status.
+  0 -> @i. ?? :load8[@status+@i] [ !put[:load8[@status+@i]]. @i+1 -> @i. ] !exit[64].
+ ] @type+1 -> @type.
+]
+? :load64[@net]==:load64[@net+16] [ !exit[64]. ]
+? @platform==1 [
+ :hostsyscall[41|2|0x80802|17|0|0|0] -> @udp. ? @udp>0x7fffffff [ !exit[69]. ]
+ :hostsyscall[49|@udp|@net|16|0|0|0] -> @result. ? @result [ !exit[69]. ]
+ :hostsyscall[42|@udp|@net+16|16|0|0|0] -> @result.
+] ~ [
+ ? @platform!=2 [ !exit[69]. ]
+ :hostlibrary["ws2_32.dll"] -> @d. ? @d==0 [ !exit[69]. ]
+ "WSAStartup socket ioctlsocket bind connect recv send closesocket WSACleanup" -> @address.
+ 0 -> @i. 0 -> @k. ?? @k<9 [
+  0 -> @j. ?? :load8[@address+@i]>32 [ !store8[@net+192+@j|:load8[@address+@i]]. @i+1 -> @i. @j+1 -> @j. ]
+  !store8[@net+192+@j|0]. :hostsymbol[@d|@net+192] -> @a. ? @a==0 [ !exit[69]. ]
+  !store64[@net+64+@k*8|@a]. @i+1 -> @i. @k+1 -> @k.
+ ]
+ :hostsymbol[:hostlibrary["kernel32.dll"]|"GetTickCount64"] -> @a. ? @a==0 [ !exit[69]. ] !store64[@net+144|@a].
+ :hostcall12[:load64[@net+64]|0x202|@net+256|0|0|0|0|0|0|0|0|0|0] -> @result. ? @result [ !exit[69]. ]
+ :hostcall12[:load64[@net+72]|2|2|17|0|0|0|0|0|0|0|0|0] -> @udp. ? @udp==-1 [ !exit[69]. ]
+ !store32[@net+152|1]. :hostcall12[:load64[@net+80]|@udp|0x8004667e|@net+152|0|0|0|0|0|0|0|0|0] -> @result. ? @result [ !exit[69]. ]
+ :hostcall12[:load64[@net+88]|@udp|@net|16|0|0|0|0|0|0|0|0|0] -> @result. ? @result [ !exit[69]. ]
+ :hostcall12[:load64[@net+96]|@udp|@net+16|16|0|0|0|0|0|0|0|0|0] -> @result.
+]
+? @result [ !exit[69]. ]

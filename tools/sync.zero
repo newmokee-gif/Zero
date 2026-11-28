@@ -1,0 +1,393 @@
+# Compare three exact editions of one named document in two selected sibling
+# directories. Every newly published object uses an unoccupied name. Retrying a partially applied plan
+# can accept exact existing output; it never replaces an owner's file.
+0 => @m. 0 => @args. 0 => @platform.
+0 => @err. 0 => @op. 0 => @str. 0 => @i. 0 => @j.
+0 => @n. 0 => @c. 0 => @x. 0 => @y. 0 => @z. 0 => @k.
+0 => @u. 0 => @v. 0 => @a. 0 => @b. 0 => @name.
+0 => @kind. 0 => @fd. 0 => @dir. 0 => @out. 0 => @cap.
+0 => @size. 0 => @done. 0 => @os. 0 => @r.
+0 => @kernel. 0 => @ntdll. 0 => @h.
+0 => @pid. 0 => @salt. 0 => @close.
+0 => @cmd. 0 => @argc. 0 => @mode. 0 => @idx. 0 => @p. 0 => @q.
+0 => @s. 0 => @d. 0 => @t. 0 => @head.
+0 => @stage. 0 => @side. 0 => @step. 0 => @limit.
+0 => @entry. 0 => @sig. 0 => @length. 0 => @result.
+0 => @eqBL. 0 => @eqBR. 0 => @eqLR.
+0 => @reply. 0 => @message. 0 => @dirs.
+0 => @doc. 0 => @newA. 0 => @newB. 0 => @expected.
+0 => @lib.
+# The native compiler exposes 64 local names. The worker uses a fixed zeroed
+# arena for its message, native records, snapshots, and independent stack.
+# Offsets in bytes
+# 0       command, directory, name, buffer, capacity, result and byte count
+# 128/256 parent and filesystem worker coroutine contexts
+# 1024    native function table
+# 2048    native call records; UTF-16 and normalized-name buffers follow
+# 8192    checked portable argument strings in 64-byte slots
+# 10000   pinned directory handles and identities
+# 11000   new base or plan header and exact contents
+# 220000  verification readback and initial second edition
+# 430000  live input to compare with a planned snapshot
+# 660000  encoded input base or plan
+# 870000  filesystem worker stack
+:hostalloc[1048576] -> @m. ? @m == 0 [ !exit[71]. ]
+:host[] -> @platform. @m -> @args.
+
+@m+10000 -> @dirs. @m+11000 -> @head.
+
+:argcount[] -> @argc.
+? @argc [ :argument[1] -> @cmd. 0 -> @idx. ?? @idx < 4 [
+ "base" -> @s. ? @idx == 1 [ "plan" -> @s. ] ? @idx == 2 [ "keep" -> @s. ] ? @idx == 3 [ "publish" -> @s. ]
+ 0 -> @i. ?? :load8[@s+@i]*(:load8[@s+@i] == :load8[@cmd+@i]) [ @i+1 -> @i. ]
+ ? :load8[@s+@i] == :load8[@cmd+@i] [ @idx+1 -> @mode. ] @idx+1 -> @idx.
+] ]
+? (@mode == 0)+((@mode == 1)*(@argc != 5))+((@mode == 2)*(@argc != 6))+((@mode == 3)*(@argc != 4))+((@mode == 4)*(@argc != 3)) [
+ "Usage: zero-sync base LEFT RIGHT DOC NEW-BASE | plan LEFT RIGHT DOC BASE NEW-PLAN | keep PLAN LEFT-NAME RIGHT-NAME | publish PLAN SHARED-NAME\n" -> @message. 64 -> @err.
+]
+# IO arguments: operation, directory handle, basename, byte buffer, byte count
+# or capacity. Result +40: 0 success, 2 absent, 3 name occupied, 1 refused.
+# +48 carries the directory handle or number of bytes read.
+? @err == 0 [
+ ? @platform == 2 [
+  :hostlibrary["kernel32.dll"] -> @kernel. :hostlibrary["ntdll.dll"] -> @ntdll.
+  "CreateFileW GetFileInformationByHandle GetFinalPathNameByHandleW ReadFile WriteFile CloseHandle FlushFileBuffers GetCurrentProcessId NtCreateFile NtSetInformationFile" -> @str.
+  0 -> @i. 0 -> @j. ?? @j < 10 [
+   0 -> @n. ?? :load8[@str+@i] > 32 [ !store8[(@m+2048)+@n|:load8[@str+@i]]. @i+1 -> @i. @n+1 -> @n. ]
+   !store8[(@m+2048)+@n|0]. @kernel -> @lib. ? @j >= 8 [ @ntdll -> @lib. ]
+   :hostsymbol[@lib|(@m+2048)] -> @r. ? @r == 0 [ !exit[69]. ]
+   !store64[(@m+1024)+@j*8|@r]. @i+1 -> @i. @j+1 -> @j.
+  ]
+  !store32[(@m+2048)|46]. :hostcall12[:load64[(@m+1024)+0]|(@m+2048)|0x1000a1|3|0|3|0x02200000|0|0|0|0|0|0] -> @fd. ? @fd == -1 [ !exit[66]. ]
+  !store64[@dirs|@fd]. :hostcall12[:load64[(@m+1024)+56]|0|0|0|0|0|0|0|0|0|0|0|0] -> @pid.
+ ] ~ [ ? @platform != 1 [ !exit[69]. ] !store64[@dirs|-100]. ]
+ :fork[(@m+256)|@m+870000|115000] -> @r.
+ ? @r == 1 [
+  ?? 1 [
+   :load64[@args] -> @op. :load64[@args+8] -> @dir. :load64[@args+16] -> @name.
+   :load64[@args+24] -> @out. :load64[@args+32] -> @cap.
+   0 -> @os. 0 -> @size. -1 -> @fd. 0 -> @close.
+   ? @op == 1 [
+    # A portable, single ASCII component. Reject DOS device names, punctuation
+    # aliases, uppercase names and the internal temporary namespace.
+    0 -> @i. ?? :load8[@name+@i]*(@i < 64) [
+     :load8[@name+@i] -> @c.
+     ? ((@c >= 97)*(@c <= 122)+(@c >= 48)*(@c <= 57)+(@c == 45)+(@c == 95)+(@c == 46)) == 0 [ 1 -> @os. ]
+     @i+1 -> @i.
+    ]
+    ? (@i == 0)+(@i > 63)+(:load8[@name] == 46) [ 1 -> @os. ]
+    ? @i [ ? :load8[@name+@i-1] == 46 [ 1 -> @os. ] ]
+    0 -> @j. ?? (@j < @i)*(:load8[@name+@j] != 46) [ @j+1 -> @j. ]
+    :bitand[:load32[@name]|0xffffff] -> @c.
+    ? @j == 3 [ ? (@c == 0x6e6f63)+(@c == 0x6e7270)+(@c == 0x787561)+(@c == 0x6c756e) [ 1 -> @os. ] ]
+    ? @j == 4 [ ? ((@c == 0x6d6f63)+(@c == 0x74706c))*(:load8[@name+3] >= 48)*(:load8[@name+3] <= 57) [ 1 -> @os. ] ]
+   ] ~ [
+
+    ? @platform == 1 [
+     ? @op <= 3 [
+      0x280000 -> @x. ? @op == 2 [ 0x2b0000 -> @x. ]
+      !store64[(@m+2048)|@x]. !store64[(@m+2048)+8|0]. !store64[(@m+2048)+16|15].
+      :hostsyscall[437|@dir|@name|(@m+2048)|24|0|0] -> @fd.
+      ? @fd > 0x7fffffff [ 1 -> @os. ? @fd == -2 [ 2 -> @os. ] ] ~ [
+       1 -> @close. :hostsyscall[5|@fd|(@m+2048)|0|0|0|0] -> @r. ? @r [ 1 -> @os. ]
+       ? @op == 2 [
+        ? :bitand[:load32[(@m+2048)+24]|0xf000] != 0x4000 [ 1 -> @os. ]
+        ? @os == 0 [ @fd -> @size. 0 -> @close. !store64[@args+56|:load64[(@m+2048)]]. !store64[@args+64|:load64[(@m+2048)+8]]. ]
+       ] ~ [
+        ? (:bitand[:load32[(@m+2048)+24]|0xf000] != 0x8000)+(:load64[(@m+2048)+16] != 1) [ 1 -> @os. ]
+        :load64[(@m+2048)+48] -> @size.
+        ? @os == 0 [
+         # Pin and identify the regular file before opening it for reading.
+         @fd -> @k. (@m+2048)+700 -> @str. !store8[@str|0]. @fd -> @x.
+         ?? (@x > 0)+(@str == (@m+2048)+700) [
+          :shr[@x*0xcccccccd|35] -> @y. @str-1 -> @str.
+          !store8[@str|48+@x-@y*10]. @y -> @x.
+         ] @str-14 -> @str. "/proc/self/fd/" -> @h. 0 -> @i.
+         ?? @i < 14 [ !store8[@str+@i|:load8[@h+@i]]. @i+1 -> @i. ]
+         :hostsyscall[257|-100|@str|0x80000|0|0|0] -> @fd. :hostsyscall[3|@k|0|0|0|0|0] -> @r.
+         ? @fd > 0x7fffffff [ 1 -> @os. 0 -> @close. ]
+        ]
+       ]
+      ]
+     ] ~ [
+      # O_TMPFILE creates an unnamed inode. Link its complete, flushed contents
+      # under the requested name without any replace operation.
+      :hostsyscall[257|@dir|"."|0x490002|384|0|0] -> @fd.
+      ? @fd > 0x7fffffff [ 1 -> @os. ] ~ [ 1 -> @close. ]
+     ]
+    ] ~ [
+     @name -> @str.
+     ? @op == 4 [
+      (@m+2048)+720 -> @str. ".zsync-" -> @h. 0 -> @i. ?? @i < 7 [ !store8[@str+@i|:load8[@h+@i]]. @i+1 -> @i. ]
+      @salt+1 -> @salt. @pid*65536+@salt -> @x. 0 -> @j.
+      ?? @j < 16 [ :bitand[@x|15] -> @y. !store8[@str+7+@j|97+@y]. :shr[@x|4] -> @x. @j+1 -> @j. ] !store8[@str+23|0].
+     ]
+     0 -> @i. ?? :load8[@str+@i] [ !store16[(@m+2368)+@i*2|:load8[@str+@i]]. @i+1 -> @i. ]
+     !store16[(@m+2368)+@i*2|0]. !store16[(@m+2048)|@i*2]. !store16[(@m+2048)+2|@i*2+2]. !store64[(@m+2048)+8|(@m+2368)].
+     !store64[(@m+2048)+32|48]. !store64[(@m+2048)+40|@dir]. !store64[(@m+2048)+48|(@m+2048)]. !store64[(@m+2048)+56|0x1040]. !store64[(@m+2048)+64|0]. !store64[(@m+2048)+72|0].
+     0x100081 -> @x. 1 -> @y. 1 -> @z. 0x200060 -> @k.
+     ? @op == 2 [ 0x1000a1 -> @x. 3 -> @y. 0x200021 -> @k. ]
+     ? @op == 4 [ 0x110103 -> @x. 0 -> @y. 2 -> @z. ]
+     :hostcall12[:load64[(@m+1024)+64]|(@m+2048)+80|@x|(@m+2048)+32|(@m+2048)+96|0|0|@y|@z|@k|0|0|0] -> @r. :bitand[@r|0xffffffff] -> @r.
+     ? @r [ 1 -> @os. ? (@r == 0xc0000034)+(@r == 0xc000003a) [ 2 -> @os. ] ] ~ [
+      :load64[(@m+2048)+80] -> @fd. 1 -> @close.
+      ? @op <= 3 [
+       :hostcall12[:load64[(@m+1024)+8]|@fd|(@m+2048)+112|0|0|0|0|0|0|0|0|0|0] -> @r.
+       ? (@r == 0)+:bitand[:load32[(@m+2048)+112]|0x400] [ 1 -> @os. ]
+       ? @op == 2 [ ? :bitand[:load32[(@m+2048)+112]|16] == 0 [ 1 -> @os. ] ] ~ [
+        ? :bitand[:load32[(@m+2048)+112]|16]+(:load32[(@m+2048)+152] != 1) [ 1 -> @os. ]
+        :load32[(@m+2048)+144]*0x100000000+:load32[(@m+2048)+148] -> @size.
+       ]
+       # A compatibility filesystem may expose link targets without the reparse
+       # attribute. Check the actual canonical names of both pinned handles.
+       :hostcall12[:load64[(@m+1024)+16]|@dir|(@m+3072)|1024|0|0|0|0|0|0|0|0|0] -> @u. :hostcall12[:load64[(@m+1024)+16]|@fd|(@m+3072)+2048|1024|0|0|0|0|0|0|0|0|0] -> @v.
+       ? (@u == 0)+(@u >= 1024)+(@v == 0)+(@v >= 1024) [ 1 -> @os. ] ~ [
+        ? :load16[(@m+3072)+(@u-1)*2] == 92 [ @u-1 -> @u. ]
+        ? @v != @u+1+@i [ 1 -> @os. ] 0 -> @j.
+        ?? (@j < @v)*(@os == 0) [
+         ? @j < @u [ :load16[(@m+3072)+2*@j] -> @a. ] ~ [ 92 -> @a. ? @j > @u [ :load8[@name+@j-@u-1] -> @a. ] ]
+         :load16[(@m+3072)+2048+2*@j] -> @b. ? (@a >= 65)*(@a <= 90) [ @a+32 -> @a. ] ? (@b >= 65)*(@b <= 90) [ @b+32 -> @b. ]
+         ? @a != @b [ 1 -> @os. ] @j+1 -> @j.
+        ]
+       ]
+       ? (@op == 2)*(@os == 0) [ 0 -> @close. @fd -> @size. !store64[@args+56|:load32[(@m+2048)+140]]. !store64[@args+64|:load32[(@m+2048)+156]*0x100000000+:load32[(@m+2048)+160]]. ]
+      ]
+     ]
+    ]
+    ? (@op == 3)*(@size > @cap) [ 1 -> @os. ]
+    ? (@op == 4)*(@os == 0) [ @cap -> @size. ]
+    ? (@op >= 3)*(@os == 0) [
+     0 -> @done. ?? (@done < @size)*(@os == 0) [
+      ? @platform == 1 [ @op-3 -> @x. :hostsyscall[@x|@fd|@out+@done|@size-@done|0|0|0] -> @r. ] ~ [
+       @op -> @x. :hostcall12[:load64[(@m+1024)+@x*8]|@fd|@out+@done|@size-@done|(@m+2048)+176|0|0|0|0|0|0|0|0] -> @r.
+       ? @r [ :load32[(@m+2048)+176] -> @r. ]
+      ]
+      ? (@r == 0)+(@r > @size-@done) [ 1 -> @os. ] ~ [ @done+@r -> @done. ]
+     ]
+     ? (@op == 3)*(@os == 0)*(@platform == 1) [
+      :hostsyscall[5|@fd|(@m+2048)+192|0|0|0|0] -> @r. ? @r+(:load64[(@m+2048)+48] != :load64[(@m+2048)+240])+(:load64[(@m+2048)+88] != :load64[(@m+2048)+280])+(:load64[(@m+2048)+96] != :load64[(@m+2048)+288])+(:load64[(@m+2048)+104] != :load64[(@m+2048)+296])+(:load64[(@m+2048)+112] != :load64[(@m+2048)+304]) [ 1 -> @os. ]
+     ]
+     ? (@op == 4)*(@os == 0) [
+      ? @platform == 1 [ :hostsyscall[74|@fd|0|0|0|0|0] -> @r. ? @r [ 1 -> @os. ] ~ [
+       :hostsyscall[265|@fd|""|@dir|@name|4096|0] -> @r. ? @r [ 1 -> @os. ? @r == -17 [ 3 -> @os. ] ] ~ [
+        :hostsyscall[257|@dir|"."|0x90000|0|0|0] -> @k.
+        ? @k > 0x7fffffff [ 1 -> @os. ] ~ [ :hostsyscall[74|@k|0|0|0|0|0] -> @r. ? @r [ 1 -> @os. ] :hostsyscall[3|@k|0|0|0|0|0] -> @r. ]
+       ]
+      ] ] ~ [
+       :hostcall12[:load64[(@m+1024)+48]|@fd|0|0|0|0|0|0|0|0|0|0|0] -> @r. ? @r == 0 [ 1 -> @os. ] ~ [
+        !store64[(@m+3072)|0]. !store64[(@m+3072)+8|@dir]. 0 -> @i. ?? :load8[@name+@i] [ !store16[(@m+3072)+20+2*@i|:load8[@name+@i]]. @i+1 -> @i. ]
+        !store32[(@m+3072)+16|2*@i]. :hostcall12[:load64[(@m+1024)+72]|@fd|(@m+2048)+96|(@m+3072)|20+@i*2|10|0|0|0|0|0|0|0] -> @r. :bitand[@r|0xffffffff] -> @r.
+        ? @r [ 1 -> @os. ? @r == 0xc0000035 [ 3 -> @os. ] ]
+       ]
+      ]
+     ]
+    ]
+    ? @close [
+     ? @platform == 1 [ :hostsyscall[3|@fd|0|0|0|0|0] -> @r. ] ~ [
+      ? (@op == 4)*(@os != 0) [ !store8[(@m+3072)|1]. :hostcall12[:load64[(@m+1024)+72]|@fd|(@m+2048)+96|(@m+3072)|1|13|0|0|0|0|0|0|0] -> @r. ]
+      :hostcall12[:load64[(@m+1024)+40]|@fd|0|0|0|0|0|0|0|0|0|0|0] -> @r.
+     ]
+    ]
+   ]
+   !store64[@args+40|@os]. !store64[@args+48|@size]. !switch[(@m+256)|(@m+128)].
+  ]
+ ]
+]
+# Fixed plan header: magic, kind, base/left/right lengths, checksum and three
+# 64-byte names. Payloads are raw bytes with no text or newline conversions.
+? @err == 0 [
+ 2 -> @idx. ?? (@idx <= @argc)*(@err == 0) [
+  :argument[@idx] -> @s. (@m+8192)+@idx*64 -> @d. 0 -> @i.
+  ?? :load8[@s+@i]*(@i < 63) [ !store8[@d+@i|:load8[@s+@i]]. @i+1 -> @i. ]
+  ? :load8[@s+@i] [ 64 -> @err. ]
+  !store64[@args|1].
+  !store64[@args+8|0].
+  !store64[@args+16|@d].
+  !store64[@args+24|0].
+  !store64[@args+32|0].
+  !switch[(@m+128)|(@m+256)].
+  ? :load64[@args+40] [ 64 -> @err. ] @idx+1 -> @idx.
+ ]
+ ? @err [ "Use distinct portable single-component names of up to 63 lowercase ASCII characters.\n" -> @message. ]
+]
+? (@mode >= 2)*(@err == 0) [
+ (@m+8192)+128 -> @s. 2 -> @kind. ? @mode == 2 [ (@m+8192)+320 -> @s. 1 -> @kind. ]
+ !store64[@args|3].
+ !store64[@args+8|:load64[@dirs]].
+ !store64[@args+16|@s].
+ !store64[@args+24|(@m+660000)].
+ !store64[@args+32|196864].
+ !switch[(@m+128)|(@m+256)].
+ :load64[@args+48] -> @length. ? :load64[@args+40] [ 66 -> @err. "Cannot read the chosen base or plan.\n" -> @message. ]
+ ? @err == 0 [
+  ? (@length < 256)+(:load64[(@m+660000)] != 0x313046434e59535a)+(:load64[(@m+660000)+8] != @kind) [ 65 -> @err. ]
+  :load64[(@m+660000)+16] -> @a. :load64[(@m+660000)+24] -> @b. :load64[(@m+660000)+32] -> @c.
+  ? (@a > 65536)+(@b > 65536)+(@c > 65536)+(@length != 256+@a+@b+@c)+((@kind == 1)*((@b != 0)+(@c != 0))) [ 65 -> @err. ]
+  ? @err == 0 [
+   0 -> @i. 0xcbf29ce484222325 -> @sig. ?? @i < @length [
+    ? (@i < 40)+(@i >= 48) [ :bitxor[@sig|:load8[(@m+660000)+@i]]*0x100000001b3 -> @sig. ] @i+1 -> @i.
+   ] ? @sig != :load64[(@m+660000)+40] [ 65 -> @err. ]
+   0 -> @idx. ?? (@idx < 3)*(@err == 0) [
+    (@m+660000)+48+@idx*64 -> @d.
+    !store64[@args|1].
+    !store64[@args+8|0].
+    !store64[@args+16|@d].
+    !store64[@args+24|0].
+    !store64[@args+32|0].
+    !switch[(@m+128)|(@m+256)].
+    ? :load64[@args+40]+(:load8[@d+63] != 0) [ 65 -> @err. ]
+    ? @mode == 2 [
+     (@m+8192)+128+@idx*64 -> @s. 0 -> @i. ?? :load8[@s+@i]*(:load8[@s+@i] == :load8[@d+@i]) [ @i+1 -> @i. ] :load8[@s+@i] == :load8[@d+@i] -> @result.
+     ? @result == 0 [ 65 -> @err. ]
+    ] @idx+1 -> @idx.
+   ]
+  ]
+  ? @err [ "Invalid or mismatched synchronization record.\n" -> @message. ]
+ ]
+]
+? @err == 0 [
+ ? @mode <= 2 [
+  !store64[@head|0x313046434e59535a]. !store64[@head+8|@mode].
+  0 -> @i. ?? @i < 192 [ !store8[@head+48+@i|:load8[(@m+8192)+128+@i]]. @i+1 -> @i. ]
+ ] ~ [ (@m+660000) -> @head. ]
+ @head+48 -> @s. @head+112 -> @d. 0 -> @i. ?? :load8[@s+@i]*(:load8[@s+@i] == :load8[@d+@i]) [ @i+1 -> @i. ] :load8[@s+@i] == :load8[@d+@i] -> @result.
+ ? @result [ 65 -> @err. "Choose two distinct sibling directories.\n" -> @message. ]
+ 0 -> @side. ?? (@side < 2)*(@err == 0) [
+  @head+48+@side*64 -> @d.
+  !store64[@args|2].
+  !store64[@args+8|:load64[@dirs]].
+  !store64[@args+16|@d].
+  !store64[@args+24|0].
+  !store64[@args+32|0].
+  !switch[(@m+128)|(@m+256)].
+  ? :load64[@args+40] [ 66 -> @err. "Cannot pin both distinct ordinary sibling directories.\n" -> @message. ] ~ [
+   !store64[@dirs+8+@side*8|:load64[@args+48]]. !store64[@dirs+40+@side*16|:load64[@args+56]]. !store64[@dirs+48+@side*16|:load64[@args+64]].
+  ]
+  @side+1 -> @side.
+ ]
+ ? (@err == 0)*(:load64[@dirs+40] == :load64[@dirs+56])*(:load64[@dirs+48] == :load64[@dirs+64]) [ 65 -> @err. "The selected directories overlap.\n" -> @message. ]
+ @head+176 -> @doc.
+]
+? (@mode == 2)*(@err == 0) [
+ :load64[(@m+660000)+16] -> @length. !store64[@head+16|@length].
+ 0 -> @i. ?? @i < @length [ !store8[@head+256+@i|:load8[(@m+660000)+256+@i]]. @i+1 -> @i. ]
+]
+? @err == 0 [
+ # Check the live, precisely named sources against their planned snapshots both
+ # before and after publication. The originals are never opened for writing.
+ 0 -> @step. ?? (@step < 2)*(@err == 0) [
+  0 -> @side. ?? (@side < 2)*(@err == 0) [
+   @head+256+:load64[@head+16] -> @p. ? @side [ @p+:load64[@head+24] -> @p. ]
+   (@m+430000) -> @q. ? (@mode <= 2)*(@step == 0) [ @p -> @q. ? @mode == 1 [ @head+256 -> @q. ? @side [ (@m+220000) -> @q. ] ] ]
+   !store64[@args|3].
+   !store64[@args+8|:load64[@dirs+8+@side*8]].
+   !store64[@args+16|@doc].
+   !store64[@args+24|@q].
+   !store64[@args+32|65536].
+   !switch[(@m+128)|(@m+256)].
+   :load64[@args+48] -> @length.
+   ? :load64[@args+40] [ 66 -> @err. "Cannot read a stable ordinary source document on both sides (maximum 65536 bytes).\n" -> @message. ] ~ [
+    ? (@mode <= 2)*(@step == 0) [
+     ? @mode == 1 [
+      ? @side == 0 [ !store64[@head+16|@length]. ] ~ [
+       :load64[@head+16] == @length -> @result. 0 -> @i. ?? (@i < :load64[@head+16])*@result [ ? :load8[@head+256+@i] != :load8[(@m+220000)+@i] [ 0 -> @result. ] @i+1 -> @i. ]
+       ? @result == 0 [ 65 -> @err. "A common base requires two byte-identical starting documents.\n" -> @message. ]
+      ]
+     ] ~ [ !store64[@head+24+@side*8|@length]. ]
+    ] ~ [
+     ? @mode == 1 [ @head+256 -> @p. :load64[@head+16] -> @expected. ] ~ [ :load64[@head+24+@side*8] -> @expected. ]
+     @expected == @length -> @result. 0 -> @i. ?? (@i < @expected)*@result [ ? :load8[@p+@i] != :load8[(@m+430000)+@i] [ 0 -> @result. ] @i+1 -> @i. ]
+     ? @result == 0 [ 73 -> @err. "Source changed. Keep the originals and prepare a fresh plan.\n" -> @message. ]
+    ]
+   ] @side+1 -> @side.
+  ]
+  ? (@step == 0)*(@err == 0) [
+   @head+256 -> @p. @p+:load64[@head+16] -> @q. @q+:load64[@head+24] -> @t.
+   :load64[@head+16] == :load64[@head+24] -> @result. 0 -> @i. ?? (@i < :load64[@head+16])*@result [ ? :load8[@p+@i] != :load8[@q+@i] [ 0 -> @result. ] @i+1 -> @i. ]
+   @result -> @eqBL.
+   :load64[@head+16] == :load64[@head+32] -> @result. 0 -> @i. ?? (@i < :load64[@head+16])*@result [ ? :load8[@p+@i] != :load8[@t+@i] [ 0 -> @result. ] @i+1 -> @i. ]
+   @result -> @eqBR.
+   :load64[@head+24] == :load64[@head+32] -> @result. 0 -> @i. ?? (@i < :load64[@head+24])*@result [ ? :load8[@q+@i] != :load8[@t+@i] [ 0 -> @result. ] @i+1 -> @i. ]
+   @result -> @eqLR.
+   ? @mode <= 2 [
+    256+:load64[@head+16]+:load64[@head+24]+:load64[@head+32] -> @length.
+    0 -> @i. 0xcbf29ce484222325 -> @sig. ?? @i < @length [
+     ? (@i < 40)+(@i >= 48) [ :bitxor[@sig|:load8[@head+@i]]*0x100000001b3 -> @sig. ] @i+1 -> @i.
+    ] !store64[@head+40|@sig].
+   ] ~ [
+    ? ((@mode == 3)*(@eqLR+@eqBL+@eqBR))+((@mode == 4)*(@eqLR+@eqBL+@eqBR == 0)) [ 65 -> @err. "Use keep for divergent versions and publish for an agreed or one-sided edition.\n" -> @message. ]
+    (@m+8192)+192 -> @newA. (@m+8192)+256 -> @newB.
+    0 -> @i. ?? :load8[@newA+@i]*(:load8[@newA+@i] == :load8[@doc+@i]) [ @i+1 -> @i. ] :load8[@newA+@i] == :load8[@doc+@i] -> @result.
+    ? @result [ 65 -> @err. ]
+    ? @mode == 3 [
+     0 -> @i. ?? :load8[@newB+@i]*(:load8[@newB+@i] == :load8[@doc+@i]) [ @i+1 -> @i. ] :load8[@newB+@i] == :load8[@doc+@i] -> @result.
+     ? @result [ 65 -> @err. ]
+     0 -> @i. ?? :load8[@newA+@i]*(:load8[@newA+@i] == :load8[@newB+@i]) [ @i+1 -> @i. ] :load8[@newA+@i] == :load8[@newB+@i] -> @result.
+     ? @result [ 65 -> @err. ]
+    ]
+    ? @err == 65 [ "Choose distinct new edition names and the matching plan action.\n" -> @message. ]
+    # Preflight all objects before making any new entry. On a retry, a complete
+    # existing byte-identical edition is accepted and never rewritten.
+    # The third pass reads back all published names before reporting success.
+    0 -> @stage. ?? (@stage < 3)*(@err == 0) [
+     2 -> @limit. ? @mode == 3 [ 4 -> @limit. ] 0 -> @entry.
+     ?? (@entry < @limit)*(@err == 0) [
+      :bitand[@entry|1] -> @side. @newA -> @d. @q -> @p. :load64[@head+24] -> @expected.
+      ? (@entry >= 2)+((@mode == 4)*@eqBL) [ @t -> @p. :load64[@head+32] -> @expected. ? @entry >= 2 [ @newB -> @d. ] ]
+      !store64[@args|3].
+      !store64[@args+8|:load64[@dirs+8+@side*8]].
+      !store64[@args+16|@d].
+      !store64[@args+24|(@m+220000)].
+      !store64[@args+32|65536].
+      !switch[(@m+128)|(@m+256)].
+      :load64[@args+40] -> @reply.
+      ? @reply == 0 [
+       @expected == :load64[@args+48] -> @result. 0 -> @i. ?? (@i < @expected)*@result [ ? :load8[@p+@i] != :load8[(@m+220000)+@i] [ 0 -> @result. ] @i+1 -> @i. ]
+       ? @result == 0 [ 73 -> @err. ]
+      ] ~ [
+       ? @reply != 2 [ 73 -> @err. ] ~ [
+        ? @stage == 2 [ 73 -> @err. ]
+        ? @stage == 1 [
+         !store64[@args|4].
+         !store64[@args+8|:load64[@dirs+8+@side*8]].
+         !store64[@args+16|@d].
+         !store64[@args+24|@p].
+         !store64[@args+32|@expected].
+         !switch[(@m+128)|(@m+256)].
+         ? :load64[@args+40] [ 73 -> @err. ]
+        ]
+       ]
+      ]
+      ? @err [ "An output is occupied or changed. Originals are intact. A retry can reuse matching editions.\n" -> @message. ]
+      @entry+1 -> @entry.
+     ] @stage+1 -> @stage.
+    ]
+   ]
+  ]
+  @step+1 -> @step.
+ ]
+]
+? (@err == 0)*(@mode <= 2) [
+ (@m+8192)+320 -> @d. ? @mode == 2 [ (@m+8192)+384 -> @d. ]
+ 256+:load64[@head+16]+:load64[@head+24]+:load64[@head+32] -> @length.
+ !store64[@args|4].
+ !store64[@args+8|:load64[@dirs]].
+ !store64[@args+16|@d].
+ !store64[@args+24|@head].
+ !store64[@args+32|@length].
+ !switch[(@m+128)|(@m+256)].
+ ? :load64[@args+40] [ 73 -> @err. "The new record name is occupied, or the filesystem cannot publish it atomically.\n" -> @message. ]
+]
+? @err == 0 [
+ "Agreed edition available in both directories.\n" -> @message.
+ ? @mode == 1 [ "Common ancestor saved. Both starting editions are byte-identical.\n" -> @message. ]
+ ? @mode == 2 [
+  "Conflict: both sides independently changed the document. Use keep PLAN LEFT-NAME RIGHT-NAME.\n" -> @message.
+  ? @eqBL [ "Right edition selected. Use publish PLAN NEW-NAME.\n" -> @message. ]
+  ? @eqBR [ "Left edition selected. Use publish PLAN NEW-NAME.\n" -> @message. ]
+  ? @eqLR [ "Both editions agree. Use publish PLAN NEW-NAME.\n" -> @message. ]
+ ]
+ ? @mode == 3 [ "Both named conflict editions are available in both directories.\n" -> @message. ]
+]
+0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+!exit[@err].

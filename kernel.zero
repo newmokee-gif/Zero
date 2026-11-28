@@ -480,6 +480,12 @@
      ? :load64[@console+2416] == 3 [
       ? @ready == 2 [ "ZERO+EZERO" -> @message. ] ? @ready == 4 [ "CODE EDITOR" -> @message. ]
      ]
+     ? :load64[@console+2416] == 4 [
+      ? @ready == 0 [ "ZERO / PICTURE" -> @message. ]
+      ? @ready == 2 [ "ZPIX" -> @message. ]
+      ? @ready == 3 [ "ESC CLOSE" -> @message. ]
+      ? @ready == 4 [ "PICTURE VIEWER" -> @message. ]
+     ]
      ? (@ready == 4)*:load64[@console+136] [
       "ONE-HAND KEYS: READY" -> @message.
       ? :load64[@console+144] [ "SHIFT: NEXT KEY" -> @message. ]
@@ -599,6 +605,7 @@
      ? @command >= @operation [ @command - @operation -> @command. ]
      ~ [ @command + 7168 - @operation -> @command. ]
      ? :load64[@console + 2416] [ 0 -> @command. 552 -> @operation. ? :load64[@console+2416] >= 2 [ 1295 -> @operation. ]
+      ? :load64[@console+2416] == 4 [ 0 -> @operation. ]
       ? :load64[@console+2416] == 3 [
        ? :load64[:load64[@console+2400]+163848] == 2 [ 552 -> @operation. ]
       ]
@@ -654,6 +661,7 @@
      ]
      ? :load64[@console+2416] >= 2 [
       "ZERO BROWSER" -> @message. ? :load64[@console+2416] == 3 [ "ZERO STUDIO " -> @message. ]
+      ? :load64[@console+2416] == 4 [ "ZERO PICTURE" -> @message. ]
       0 -> @i. ?? @i < 13 [ !store8[@console+2336+@i|:load8[@message+@i]]. @i+1 -> @i. ]
      ]
      ? :load64[@console] == 2 [
@@ -685,6 +693,35 @@
        ]
        @j + 1 -> @j.
       ]
+      # A verified RGB thumbnail is private to this active modal. Keep its
+      # integer magnification inside the same bounds as the owning window.
+      ? (:load64[@console+2416] == 4)*(@valid == 0) [
+       :load64[@console+2400]+163840 -> @c0. :load64[@c0] -> @c1. :load64[@c0+8] -> @c2. @c0+8192 -> @c0.
+       8 -> @ready. 3 -> @c3.
+       ?? (@ready > 1)*((@c1*@ready > @io_count-32)+(@c2*@ready > @io_write-92)) [
+        :shr[@ready|1] -> @ready. @c3-1 -> @c3.
+       ]
+       @io_lba+:shr[@io_count-@c1*@ready|1] -> @c4.
+       @io_buffer+35+:shr[@io_write-60-@c2*@ready|1] -> @c5.
+       0 -> @j.
+       ?? (@j < @c2*@ready)*(@valid == 0) [
+        ? :load64[@console+2088] != @current [ 1 -> @valid. ] ~ [
+         0 -> @i.
+         ?? @i < @c1*@ready [
+          @c0+(:shr[@j|@c3]*@c1+:shr[@i|@c3])*3 -> @temporary.
+          :load8[@temporary]*65536+:load8[@temporary+1]*256+:load8[@temporary+2] -> @checksum.
+          ? @free_file == 0 [ :load8[@temporary+2]*65536+:load8[@temporary+1]*256+:load8[@temporary] -> @checksum. ]
+          @file+((@c5+@j)*@slot+@c4+@i)*@command_status*4 -> @temporary.
+          ? @command_status == 1 [ !store32[@temporary|@checksum]. ] ~ [
+           !store64[@temporary|@checksum+@checksum*4294967296]. !store64[@temporary+@slot*4|@checksum+@checksum*4294967296].
+          ]
+          @i+1 -> @i.
+         ]
+         !switch[@console+608|@console+512].
+        ]
+        @j+1 -> @j.
+       ]
+      ]
       # Header, body rows and footer share the same clipped glyph path.
       0 -> @ready.
       ?? (@ready < @text_length + 2) * (@valid == 0) [
@@ -692,6 +729,7 @@
        ? :load64[@console + 2416] [ "WIFI CONNECTION" -> @message. 15 -> @name_length. ? :load64[@console+2472] [ "APPLICATION" -> @message. 11 -> @name_length. ] ]
        ? :load64[@console+2416] == 2 [ "ZERO BROWSER" -> @message. 12 -> @name_length. ]
        ? :load64[@console+2416] == 3 [ "ZERO STUDIO" -> @message. 11 -> @name_length. ]
+       ? :load64[@console+2416] == 4 [ "ZERO PICTURE" -> @message. 12 -> @name_length. ]
        @io_buffer + 10 -> @j. 0x8596af -> @checksum.
        ? @sector_index == @disk_select [ 0xdce3ef -> @checksum. ]
        ? (@ready > 0) * (@ready <= @text_length) [
@@ -1891,7 +1929,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.31.0 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.32.0 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -3203,7 +3241,7 @@
    :load64[@c2+120] -> @fs_ready. :load64[@c2+128] -> @active_bank.
    :load64[@console+2400]+163840 -> @c5.
    :load64[@c2+72] -> @status. !store64[@c5+64|4].
-   ? (:load64[@c2+80] == 2)*((@status == 0)+((@status == 4)*(:load64[@c5+80] == 1))) [
+   ? (:load64[@c2+80] == 2)*((@status == 0)+((@status == 4)*(:load64[@c5+80] == 1)*(:load64[@console+3056] != 2055))) [
     ? :load64[@c5+80] == 1 [
      0 -> @j. ? @status == 0 [ :load64[@c2+64] -> @j. ]
      @j <= 400 -> @valid. 0 -> @i.
@@ -3231,7 +3269,7 @@
    ]
   ]
  ] ~ [ !store64[@c5+64|6]. ]
- ? @boot_information [ !store64[@c5+80|0]. !store64[@c5+56|1]. ]
+ ? @boot_information [ ? :load64[@console+3056] == 2055 [ !store64[@console+3056|0]. ] !store64[@c5+80|0]. !store64[@c5+56|1]. ]
 ]
  ? @boot_information*(:load64[@console+2416] == 3) [
   :load64[@console+2400]+163840 -> @c5.
@@ -3461,6 +3499,66 @@
    ]
   ]
   !store64[@console+3056|0].
+  # Typed create preserves the existing plain create NAME and create dir.
+  ? @operation == 10 [
+   ? (:load32[@arguments] == 0x65746f6e)*(:load8[@arguments+4] == 32) [ 50 -> @operation. @arguments+5 -> @arguments. ]
+   ? (:load64[@arguments] == 0x2065727574636970)*(@operation == 10) [ 51 -> @operation. @arguments+8 -> @arguments. ]
+   ? (:load64[@arguments] == 0x206d6172676f7270)*(@operation == 10) [ 52 -> @operation. @arguments+8 -> @arguments. ]
+  ]
+  ? (:load32[@command] == 0x6e65706f)*(:load8[@command+4] == 0) [ 53 -> @operation. ]
+  ? (@operation >= 50)*(@operation <= 53) [
+   ?? :load8[@arguments] == 32 [ @arguments+1 -> @arguments. ]
+   ? @operation == 50 [
+    # Keep the original terminal text in place when the name needs a suffix.
+    !store64[@console+3064|0]. :load64[@console+2400] -> @c0.
+    ? @c0 [
+     0 -> @i. ?? (:load8[@arguments+@i] != 0)*(:load8[@arguments+@i] != 32)*(@i < 35) [ @i+1 -> @i. ]
+     ? (@i > 0)*(@i < 35)*(:load8[@arguments+@i] == 32) [
+      @c0+163840+28672 -> @c0. 0 -> @j. ?? @j < @i [ !store8[@c0+@j|:load8[@arguments+@j]]. @j+1 -> @j. ]
+      !store8[@c0+@j|0]. @arguments+@i+1 -> @pointer. !store64[@console+3064|@pointer].
+      @c0 -> @arguments.
+     ]
+    ]
+   ]
+   @arguments -> @name. 1 -> @valid.
+   ? :load8[@name+1] == 58 [
+    :load8[@name] -> @character.
+    ? (((@character >= 65)*(@character <= 90))+((@character >= 97)*(@character <= 122)) == 0)+(:load8[@name+2] != 124) [ 0 -> @valid. ]
+    @name+3 -> @name.
+   ]
+   0 -> @i. 0 -> @j.
+   ?? (:load8[@name+@i] != 0)*(@i <= 31) [
+    :load8[@name+@i] -> @character.
+    ? @character == 46 [ @i+1 -> @j. ]
+    ? (((@character >= 65)*(@character <= 90))+((@character >= 97)*(@character <= 122))+((@character >= 48)*(@character <= 57))+(@character == 46)+(@character == 45)+(@character == 95)) == 0 [ 0 -> @valid. ]
+    @i+1 -> @i.
+   ]
+   ? (@i == 0)+(@i > 31)+(@j == 1) [ 0 -> @valid. ]
+   0 -> @k.
+   ? @j [
+    ? (@i-@j == 5)*(:load32[@name+@j] == 0x7865747a)*(:load8[@name+@j+4] == 116) [ 50 -> @k. ]
+    ? (@i-@j == 4)*(:load32[@name+@j] == 0x7869707a) [ 51 -> @k. ]
+    ? (@i-@j == 5)*(:load32[@name+@j] == 0x72657a65)*(:load8[@name+@j+4] == 111) [ 52 -> @k. ]
+   ]
+   ? @operation == 53 [
+    ? (@k == 0)+(@valid == 0) [ 54 -> @operation. ] ~ [
+     ? @k == 50 [ 7 -> @operation. ]
+     ? @k == 52 [ !store64[@console+3056|2055]. 34 -> @operation. ]
+    ]
+   ] ~ [
+    ? (@j != 0)*(@k != @operation) [ 0 -> @valid. ]
+    ? @j == 0 [
+     ".ztext" -> @wanted. ? @operation == 51 [ ".zpix" -> @wanted. ] ? @operation == 52 [ ".ezero" -> @wanted. ]
+     0 -> @j. ?? :load8[@wanted+@j] [ @j+1 -> @j. ]
+     ? (@i+@j > 31)+(((@operation != 50)+(:load64[@console+3064] == 0))*(@name+@i+@j-@line >= 480)) [ 0 -> @valid. ]
+     ? @valid [
+      0 -> @j. ?? :load8[@wanted+@j] [ !store8[@name+@i+@j|:load8[@wanted+@j]]. @j+1 -> @j. ]
+      !store8[@name+@i+@j|0].
+     ]
+    ]
+    ? @valid == 0 [ 54 -> @operation. ]
+   ]
+  ]
   # The shared command thread owns offsets 3056/3064, between the mouse
   # pixel scratch and the display grid. Only terminal reads set these bounds.
   ? @operation == 7 [
@@ -3667,6 +3765,7 @@
  ? (@c0 == 0)+(:load64[@console+2048] == 0) [ "Editor unavailable: no safe session memory.\r\n" -> @message. ] ~ [
   @c0+163840 -> @c5. 0 -> @i.
   ?? @i < 8192 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+  ? :load64[@console+3056] == 2055 [ !store64[@c5+48|1]. ]
   !store64[@c5|0x3130524f54494445]. !store64[@c5+56|1]. !store64[@c5+112|-1].
   0 -> @i. ?? (:load8[@arguments+@i] != 0)*(@i < 35) [ !store8[@c5+192+@i|:load8[@arguments+@i]]. @i+1 -> @i. ]
   !store8[@c5+192+@i|0]. !store64[@c5+72|@i].
@@ -3875,7 +3974,7 @@
    ]
   ]
   ? @operation == 1 [
-   "help | info | devices | disks | tasks | windows | clear\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\nwifi - wireless connection interface\r\nsettings - display settings (arrows, Enter, Esc)\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\nprint [B:|]NAME - LPT1\r\nfatfiles / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
+   "help | info | devices | disks | tasks | windows | clear\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\nwifi - wireless connection interface\r\nsettings - display settings (arrows, Enter, Esc)\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nprint [B:|]NAME - LPT1\r\nfatfiles / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
   ]
   ? @operation == 2 [
    "x86-64 monolithic kernel, entirely Zero.\r\n3 cooperative native threads; private stacks.\r\nTerminal sessions share one command engine.\r\n32-bit pixel colors; animated status indicators.\r\nATA volumes: ZeroFS, ext4, NTFS, Btrfs.\r\nBounded file profiles; roots A:| through Z:|.\r\nSingle CPU; automatic PCnet IPv4 networking.\r\n" -> @message.
@@ -3891,6 +3990,8 @@
   ]
   ? @operation == 4 [ @arguments -> @message. 12 -> @state. ]
   ? @operation == 48 [ 120 -> @state. ]
+  ? (@operation >= 50)*(@operation <= 53) [ 120 -> @state. ]
+  ? @operation == 54 [ "Use create note|picture|program NAME, or open FILE.ztext|.zpix|.ezero.\r\n" -> @message. ]
   ? @operation == 49 [ "Use space [#PAGE] [B:|FOLDER], pages start at 1.\r\n" -> @message. ]
   ? @operation == 46 [ 120 -> @state. ]
   ? (@operation == 5)+(@operation == 31)+(@operation == 35) [ 120 -> @state. ]
@@ -4714,6 +4815,9 @@
      !store64[@memory+26224|@k].
      ? :load8[@pointer+17] != 1 [ 0 -> @valid. ]
     ]
+    ? (@operation >= 50)*(@operation <= 53) [
+     ? (:load8[@pointer+17] != 1)+(:load64[@console+2400] == 0)+(:load64[@console+2048] == 0) [ 0 -> @valid. ]
+    ]
     ? @operation == 46 [
      # Only the dedicated ZeroFS disk implements the two-bank commit below.
      ? (:load8[@pointer+17] != 4)+(:load8[@pointer+16] != 0)+(:load64[@pointer] != 0)+:load8[@pointer+19] [ 0 -> @valid. ]
@@ -4729,6 +4833,7 @@
      "watch accepts only a volume root.\r\n" -> @message.
      ? @c5 == 255 [ "Search size supports ZeroFS and ext4; modified dates require ext4. Recursive directories require ext4.\r\n" -> @message. ]
      ? @operation == 38 [ "Use create dir [B:|]NAME[|NAME...] on ext4, 1..8 components.\r\n" -> @message. ]
+     ? (@operation >= 50)*(@operation <= 53) [ "Template and picture operations require a supported ext4 volume and session workspace.\r\n" -> @message. ]
      ? @operation == 46 [ "write replace requires a writable ZeroFS volume. No file changed.\r\n" -> @message. ]
      ? @operation == 48 [ "Use space [#PAGE] [B:|FOLDER] on a supported ext4 volume.\r\n" -> @message. ]
      ? @operation == 35 [ "Run requires an ext4 volume.\r\n" -> @message. ]
@@ -4751,6 +4856,8 @@
     ? @operation == 10 [ 3 -> @temporary. ]
     ? @operation == 38 [ 6 -> @temporary. ]
     ? @operation == 6 [ 4 -> @temporary. ]
+    ? (@operation >= 50)*(@operation <= 52) [ 4 -> @temporary. ]
+    ? @operation == 53 [ 2 -> @temporary. ]
     ? @operation == 8 [ 5 -> @temporary. ]
     ? (@temporary >= 3) * :load8[@pointer + 19] [
      "Volume is read-only or writes are blocked after a failure.\r\n" -> @message.
@@ -4869,12 +4976,22 @@
   ? (@status == 0) * (@current == 767) [
    !store64[@memory+24576|2]. !store64[@memory+24648|768]. 0 -> @message. 200 -> @state.
   ]
-  ? (@status == 0) * (@current == 768) [
+  ? (@status == 0) * (@current == 768) * (:load64[@console+3056] != 2053) [
    :load64[@memory+24632] == :load64[@memory+24608] -> @valid. 0 -> @i.
    ?? @valid*(@i < :load64[@memory+24608]) [
     ? :load8[:load64[@memory+24600]+@i] != :load8[:load64[@memory+24616]+@i] [ 0 -> @valid. ] @i+1 -> @i.
    ]
    9 -> @state. "FAT32 copy verified and flushed.\r\n" -> @message.
+   ? :load64[@console+3056] == 2052 [
+    "Template created and verified. Use open " -> @text. @listing -> @message. 0 -> @j.
+    ?? :load8[@text+@j] [ !store8[@listing+@j|:load8[@text+@j]]. @j+1 -> @j. ]
+    !store8[@listing+@j|65+:load64[@memory+24696]]. !store16[@listing+@j+1|0x7c3a].
+    @j+3 -> @j. 0 -> @i.
+    ?? @i < :load64[@memory+24592] [
+     !store8[@listing+@j|:load8[:load64[@memory+24584]+@i]]. @i+1 -> @i. @j+1 -> @j.
+    ]
+    !store16[@listing+@j|0x0a0d]. !store8[@listing+@j+2|0].
+   ]
    ? @valid == 0 [ !store8[@pointer+19|1]. "Read-back mismatch; destination writes blocked.\r\n" -> @message. ]
   ]
   ? @status == 1 [ "Filesystem feature/profile is not supported. No operation performed.\r\n" -> @message. ]
@@ -4887,8 +5004,131 @@
   ? @status == 8 [ "File/listing exceeds the supported size.\r\n" -> @message. ]
   ? @status == 9 [ "Volume needs recovery; further writes blocked.\r\n" -> @message. ]
   ? @status == 10 [ "Filesystem signature no longer matches.\r\n" -> @message. ]
-  ? (@current == 768)*(@status != 0) [ "Copy was published; destination read-back failed. Check the disk.\r\n" -> @message. ]
+  ? (@status == 0)*(@current == 768)*(:load64[@console+3056] == 2053) [
+   :load64[@console+2400]+163840 -> @c5. !store64[@c5+32|:load64[@memory+24632]]. 0 -> @message. 810 -> @state.
+  ]
+  ? (@current == 768)*(@status != 0)*(:load64[@console+3056] != 2053) [ "Copy was published; destination read-back failed. Check the disk.\r\n" -> @message. ]
  ]
+# The template writer uses the same exclusive, verified ext4 publication
+# as the FAT32 importer. The terminal owns these modal buffers until return.
+? @boot_information*(@current == 121)*(@state == 200)*(@operation >= 50)*(@operation <= 53) [
+ :load64[@console+2400]+163840 -> @c5.
+ !store64[@memory+24616|@c5+32768]. !store64[@memory+24624|4097].
+ ? @operation == 53 [
+  !store64[@console+3056|2053]. !store64[@memory+24648|768].
+ ] ~ [
+  @c5+24576 -> @text. 0 -> @text_length.
+  ? @operation == 50 [
+   :load64[@console+3064] -> @wanted. ? @wanted == 0 [ "New note\n" -> @wanted. ]
+   2166136261 -> @checksum. 0 -> @i. 1 -> @valid.
+   ?? (:load8[@wanted+@i] != 0)*(@i <= 368) [
+    :load8[@wanted+@i] -> @character. !store8[@text+32+@i|@character].
+    ? ((@character < 32)*(@character != 10)*(@character != 9)*(@character != 13))+(@character > 126) [ 0 -> @valid. ]
+    :bitand[:bitxor[@checksum|@character]*16777619|4294967295] -> @checksum. @i+1 -> @i.
+   ]
+   @i+32 -> @text_length. !store64[@text|0x313030545845545a].
+   !store64[@text+24|0x0a30303030303030]. "0123456789abcdef" -> @wanted.
+   0 -> @j. ?? @j < 8 [
+    !store8[@text+15-@j|:load8[@wanted+:bitand[:shr[@i|@j*4]|15]]].
+    !store8[@text+23-@j|:load8[@wanted+:bitand[:shr[@checksum|@j*4]|15]]]. @j+1 -> @j.
+   ]
+
+  ]
+  ? @operation == 52 [
+   # Nonempty source without statements. Studio opens a real blank line.
+   !store8[@text|10]. 1 -> @text_length.
+  ]
+  ? @operation == 51 [
+   # Original 16x12 landscape, encoded as genuine Zpix RGB runs.
+   0 -> @i. ?? @i < 64 [ !store64[@text+@i|0]. @i+8 -> @i. ]
+   !store64[@text|0x313030305849505a]. !store32[@text+8|16]. !store32[@text+12|12].
+   !store32[@text+16|3]. !store32[@text+20|1]. !store64[@text+24|192].
+   64 -> @text_length. 2166136261 -> @checksum. 0 -> @j. 0 -> @slot.
+   ?? @j < 12 [
+    0 -> @i.
+    ?? @i < 16 [
+     0x4787bd -> @c0.
+     ? (@i >= 10)*(@i <= 12)*(@j >= 2)*(@j <= 4) [ 0xf2cd69 -> @c0. ]
+     ? @j >= 7 [ 0x4c8868 -> @c0. ]
+     ? @j >= 9 [ 0x305d53 -> @c0. ]
+     ? (@j >= 4)*(@j <= 9)*(@i+@j >= 8)*(@i <= @j+1) [ 0x4c626b -> @c0. ]
+     ? (@j >= 6)*(@j <= 9)*(@i >= 3)*(@i <= 6) [ 0xecab73 -> @c0. ]
+     ? (@j >= 8)*(@j <= 9)*(@i == 5) [ 0x493e48 -> @c0. ]
+     ? (@i == 0)*(@j == 0) [ 0x75add2 -> @c0. ]
+     ? (@i == 15)*(@j == 11) [ 0x87a36b -> @c0. ]
+     ? (@slot == 0)+(@c0 != @c1) [
+      @text+@text_length -> @slot. @text_length+4 -> @text_length.
+      !store8[@slot|0]. !store8[@slot+1|:shr[@c0|16]].
+      !store8[@slot+2|:shr[@c0|8]]. !store8[@slot+3|@c0]. @c0 -> @c1.
+     ]
+     !store8[@slot|:load8[@slot]+1].
+     1 -> @k. ?? @k <= 3 [
+      :bitand[:bitxor[@checksum|:load8[@slot+@k]]*16777619|4294967295] -> @checksum.
+      @k+1 -> @k.
+     ]
+     @i+1 -> @i.
+    ]
+    @j+1 -> @j.
+   ]
+   !store64[@text+32|@text_length-64]. !store32[@text+40|@checksum]. !store64[@text+48|@text_length].
+  ]
+  !store64[@memory+24600|@text]. !store64[@memory+24608|@text_length].
+  !store64[@memory+24648|767]. !store64[@console+3056|2052].
+  ? (@operation == 50)*(@valid == 0) [ "The note requires displayable guest text. No file created.\r\n" -> @message. 9 -> @state. ]
+  ? (@operation == 50)*(@text_length > 400) [ "A note holds at most 368 text bytes. No file created.\r\n" -> @message. 9 -> @state. ]
+ ]
+]
+# Guest Zpix thumbnail viewer. State 810 receives an already-read binary file.
+# The active modal owns network_base+163840..229375. Offset 32 holds the exact
+# length, offset 32768 the input, offset 8192 the unpublished RGB raster.
+? @boot_information*(@current == 810) [
+ 9 -> @state. "Picture viewer needs an active graphical display.\r\n" -> @message.
+ :load64[@console+2400] -> @c5.
+ ? (@c5 != 0)*(:load64[@console+2048] != 0)*(:load64[@console] == 2)*(:load64[@console+264] == 1) [
+  @c5+163840 -> @c5. @c5+32768 -> @text. :load64[@c5+32] -> @text_length.
+  "Invalid Zpix picture.\r\n" -> @message.
+  ? (@text_length >= 68)*(@text_length <= 4096) [
+   :load32[@text+8] -> @c1. :load32[@text+12] -> @c2.
+   (:load32[@text] == 0x5849505a)*(:load32[@text+4] == 0x31303030)*(@c1 > 0)*(@c2 > 0) -> @valid.
+   ? (@c1 > 96)+(@c2 > 64) [ 0 -> @valid. "Picture exceeds the 96 x 64 viewer limit.\r\n" -> @message. ]
+   ? @valid [
+    # Check every high word before multiplying, on both 32- and 64-bit kernels.
+    @c1*@c2 -> @c3. @text_length-64 -> @c4.
+    (:load32[@text+16] == 3)*(:load32[@text+20] == 1)*(:load32[@text+24] == @c3)*(:load32[@text+28] == 0)*(:load32[@text+32] == @c4)*(:load32[@text+36] == 0) -> @valid.
+    ? (:bitand[@c4|3] != 0)+(:load32[@text+44] != 0)+(:load32[@text+48] != @text_length)+(:load32[@text+52] != 0)+(:load32[@text+56] != 0)+(:load32[@text+60] != 0) [ 0 -> @valid. ]
+    64 -> @i. 0 -> @j. 2166136261 -> @checksum. @c5+8192 -> @pointer.
+    ?? (@i < @text_length)*@valid [
+     :load8[@text+@i] -> @ready.
+     ? (@ready == 0)+(@ready > @c3-@j) [ 0 -> @valid. ] ~ [
+      :load8[@text+@i+1] -> @name_length. :load8[@text+@i+2] -> @character. :load8[@text+@i+3] -> @temporary.
+      0 -> @k.
+      ?? @k < @ready [
+       !store8[@pointer|@name_length]. !store8[@pointer+1|@character]. !store8[@pointer+2|@temporary]. @pointer+3 -> @pointer.
+       :bitand[:bitxor[@checksum|@name_length]*16777619|4294967295] -> @checksum.
+       :bitand[:bitxor[@checksum|@character]*16777619|4294967295] -> @checksum.
+       :bitand[:bitxor[@checksum|@temporary]*16777619|4294967295] -> @checksum.
+       @k+1 -> @k.
+      ]
+      @j+@ready -> @j. @i+4 -> @i.
+     ]
+    ]
+    ? @valid*(@j == @c3)*(@checksum == :load32[@text+40]) [
+     !store64[@c5|@c1]. !store64[@c5+8|@c2].
+     !store64[@console+2424|:load64[@console+2064]]. !store64[@console+2448|0].
+     !store64[@console+2416|4]. !store64[@console+2088|:load64[@console+2088]+1].
+     0 -> @line_length. 0 -> @overflow. 10 -> @state. "Zpix picture opened. Esc closes.\r\n" -> @message.
+    ]
+   ]
+  ]
+ ]
+]
+? @boot_information*(@current == 10)*(:load64[@console+2416] == 4) [
+ :load64[@console+2448] -> @character. !store64[@console+2448|0].
+ ? @character == 27 [
+  !store64[@console+2416|0]. !store64[@console+2424|0].
+  !store64[@console+2088|:load64[@console+2088]+1]. 9 -> @state.
+ ]
+]
 # Read-only ext4 space map. All requests use the audited directory walker.
 # Private region: 64-byte header, 512 records of 288 bytes starting at 256,
 # 512 summary rows of 48 bytes at 148480, decimal powers at 176000,

@@ -1,0 +1,104 @@
+# Printable pattern ruler and a two-pack reconstruction puzzle.
+number :: token | high [
+    0 => i
+    (high + 1) => repeat [token == (empty + i) => when [i => return]
+        i + 1 => i]
+    high + 1 => return
+]
+
+divide :: n | d [
+    n < d => when [[0 | n] => return]
+    divide(n | d + d) => pair
+    pair[2] >= d => when [[pair[1] * 2 + 1 | pair[2] - d] => return]
+    [pair[1] * 2 | pair[2]] => return
+]
+
+rule :: a | b | c | length | output [
+    ((a < 1) + (a > 20) + (b < 1) + (b > 20) + (c < 1) + (c > 20) + (length < 1) + (length > 30) + (size(output) == 0)) => when [
+        "Use ruler A B C LENGTH NEWFILE. Periods 1..20; length 1..30." => show
+        0 => return]
+    fileexists(output) => when ["Choose an unused output name." => show
+        0 => return]
+    empty => digits
+    empty => tens
+    empty => one
+    empty => two
+    empty => three
+    empty => both
+    1 => i
+    length => repeat [
+        divide(i | 10) => label
+        digits + label[2] => digits
+        label[1] => when [tens + label[1] => tens] ~ [tens + " " => tens]
+        divide(i | a)[2] == 0 => hitA
+        divide(i | b)[2] == 0 => hitB
+        divide(i | c)[2] == 0 => hitC
+        hitA => when [one + "*" => one] ~ [one + "." => one]
+        hitB => when [two + "*" => two] ~ [two + "." => two]
+        hitC => when [three + "*" => three] ~ [three + "." => three]
+        hitA + hitB + hitC => count
+        count == 3 => when [both + "*" => both] ~ [
+            count == 2 => when [both + "+" => both] ~ [both + "." => both] ]
+        i + 1 => i
+    ]
+    ["ZERO PATTERN RULER" | ("A " + a + " | B " + b + " | C " + c) |
+     ("     " + tens) | ("Pos  " + digits) | ("A    " + one) | ("B    " + two) |
+     ("C    " + three) | ("Meet " + both) | "Meet: + two, * three. Position 1 is on the left."] => rows
+    join(rows | "\n") + "\n" => page
+    writefile(output | page) => bytes
+    bytes == size(page) => when [("Saved ruler: " + output + " | bytes " + bytes) => show] ~ [
+        "Could not save the complete ruler." => show]
+]
+
+bounds :: a | b | limit [
+    ((a >= 2) * (a <= 24) * (b >= 2) * (b <= 24) * (a != b) * (limit >= 1) * (limit <= 120)) => return
+]
+
+puzzle :: hidden | a | b | limit [
+    (bounds(a | b | limit) == 0) + (hidden < 1) + (hidden > limit) => when [
+        "Use puzzle COUNT PACK1 PACK2 LIMIT. Count 1..limit; distinct packs 2..24; limit 1..120." => show
+        0 => return]
+    ("Find every possible count from 1 to " + limit + ".") => show
+    ("Pack " + a + " leaves " + divide(hidden | a)[2] + ".") => show
+    ("Pack " + b + " leaves " + divide(hidden | b)[2] + ".") => show
+]
+
+solve :: a | leftA | b | leftB | limit [
+    (bounds(a | b | limit) == 0) + (leftA >= a) + (leftB >= b) => when [
+        "Use solve PACK1 LEFT1 PACK2 LEFT2 LIMIT with valid remainders." => show
+        0 => return]
+    [] => choices
+    1 => i
+    limit => repeat [
+        (divide(i | a)[2] == leftA) * (divide(i | b)[2] == leftB) => when [
+            choices + [empty + i] => choices]
+        i + 1 => i
+    ]
+    size(choices) => when [("Possible counts: " + join(choices | ", ")) => show] ~ ["No count fits both clues." => show]
+]
+
+cards :: args [
+    size(args) => n
+    n > 0 => when [
+        (args[1] == "ruler") * (n == 6) => when [
+            rule(number(args[2] | 20) | number(args[3] | 20) | number(args[4] | 20) | number(args[5] | 30) | args[6]) => return]
+        (args[1] == "puzzle") * (n == 5) => when [
+            puzzle(number(args[2] | 120) | number(args[3] | 24) | number(args[4] | 24) | number(args[5] | 120)) => return]
+        (args[1] == "solve") * (n == 6) => when [
+            solve(number(args[2] | 24) | number(args[3] | 24) | number(args[4] | 24) | number(args[5] | 24) | number(args[6] | 120)) => return]
+    ]
+    "Pattern cards: ruler, puzzle or solve. Read divisibility.ztext." => show
+]
+
+guestArgs :: path [
+    fileexists(path) == 0 => when [[] => return]
+    lines(read(path)) => rows
+    size(rows) => n
+    n => when [rows[n] == empty => when [n - 1 => n]]
+    [] => args
+    1 => i
+    n => repeat [args + [rows[i]] => args
+        i + 1 => i]
+    args => return
+]
+host() => when [cards(arguments()) => done] ~ [cards(guestArgs(pattern.in)) => done]

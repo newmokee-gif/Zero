@@ -42,13 +42,13 @@
 0 => @error.
 0 => @message.
 -1 => @handle.
-"Usage: zero-picture make INPUT.ppm NEW.zpix | verify FILE.zpix\n       zero-picture read FILE.zpix NEW.ppm | raw FILE.zpix NEW.rgb\nRGB images: width 1..3840, height 1..2160; P6 input must use maxval 255.\n" -> @message.
+"Usage: zero-picture make INPUT.ppm NEW.zpix | verify FILE.zpix | corners FILE.zpix\n       zero-picture read FILE.zpix NEW.ppm | raw FILE.zpix NEW.rgb\nRGB images: width 1..3840, height 1..2160; P6 input must use maxval 255.\n" -> @message.
 ? (:argcount[] < 2)+(:argcount[] > 3) [ 64 -> @error. ]
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @option. 1 -> @phase.
- ?? @phase <= 4 [
-  "make" -> @literal. ? @phase == 2 [ "read" -> @literal. ] ? @phase == 3 [ "verify" -> @literal. ] ? @phase == 4 [ "raw" -> @literal. ]
+ ?? @phase <= 5 [
+  "make" -> @literal. ? @phase == 2 [ "read" -> @literal. ] ? @phase == 3 [ "verify" -> @literal. ] ? @phase == 4 [ "raw" -> @literal. ] ? @phase == 5 [ "corners" -> @literal. ]
   0 -> @i. 1 -> @same.
   ?? :load8[@literal+@i]*@same [
    ? :load8[@option+@i] != :load8[@literal+@i] [ 0 -> @same. ] ~ [ @i+1 -> @i. ]
@@ -56,8 +56,9 @@
   ? @same [ ? :load8[@option+@i] == 0 [ @phase -> @mode. ] ]
   @phase+1 -> @phase.
  ]
- ? (@mode == 0)+((@mode == 3)*(:argcount[] != 2))+((@mode != 3)*(:argcount[] != 3)) [ 64 -> @error. ]
- :argument[2] -> @source. ? @mode != 3 [ :argument[3] -> @destination. ]
+ 3 -> @n. ? (@mode == 3)+(@mode == 5) [ 2 -> @n. ]
+ ? (@mode == 0)+(:argcount[] != @n) [ 64 -> @error. ]
+ :argument[2] -> @source. ? @n == 3 [ :argument[3] -> @destination. ]
 ]
 ? @error == 0 [
  :hostalloc[67112960] -> @work.
@@ -202,7 +203,7 @@
 ? (@mode != 1)*(@error == 0) [
  ? @error == 0 [
   @output+64 -> @output. @pixels*3 -> @bytes.
-  ? @mode == 2 [
+  ? (@mode == 2)+(@mode == 5) [
    !store8[@scratch|80]. !store8[@scratch+1|54]. !store8[@scratch+2|10]. 3 -> @length. 0 -> @phase.
    ?? @phase < 2 [
     @width -> @value. ? @phase == 1 [ @height -> @value. ]
@@ -216,13 +217,31 @@
     32 -> @c. ? @phase == 1 [ 10 -> @c. ] !store8[@scratch+@length|@c]. @length+1 -> @length.
     @phase+1 -> @phase.
    ]
-   "255\n" -> @literal. 0 -> @i. ?? @i < 4 [ !store8[@scratch+@length|:load8[@literal+@i]]. @length+1 -> @length. @i+1 -> @i. ]
-   @output-@length -> @output. @bytes+@length -> @bytes. 0 -> @i.
-   ?? @i < @length [ !store8[@output+@i|:load8[@scratch+@i]]. @i+1 -> @i. ]
+   ? @mode == 2 [
+    "255\n" -> @literal. 0 -> @i. ?? @i < 4 [ !store8[@scratch+@length|:load8[@literal+@i]]. @length+1 -> @length. @i+1 -> @i. ]
+    @output-@length -> @output. @bytes+@length -> @bytes. 0 -> @i.
+    ?? @i < @length [ !store8[@output+@i|:load8[@scratch+@i]]. @i+1 -> @i. ]
+   ] ~ [
+    # The P6 dimension line already holds WIDTH, a space and HEIGHT.
+    "Size " -> @literal. 0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
+    3 -> @i. ?? @i < @length [ :load8[@scratch+@i] -> @c. !put[@c]. ? @c == 32 [ !put[120]. !put[32]. ] @i+1 -> @i. ]
+    0 -> @phase. ?? @phase < 4 [
+     "Top left" -> @literal. 0 -> @position.
+     ? @phase == 1 [ "Top right" -> @literal. @width-1 -> @position. ]
+     ? @phase == 2 [ "Bottom left" -> @literal. @pixels-@width -> @position. ]
+     ? @phase == 3 [ "Bottom right" -> @literal. @pixels-1 -> @position. ]
+     0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ] !put[32]. !put[35].
+     "0123456789abcdef" -> @literal. @output+@position*3 -> @raster. 0 -> @i.
+     ?? @i < 3 [
+      :load8[@raster+@i] -> @c. !put[:load8[@literal+:shr[@c|4]]]. !put[:load8[@literal+:bitand[@c|15]]]. @i+1 -> @i.
+     ]
+     !put[10]. @phase+1 -> @phase.
+    ]
+   ]
   ]
  ]
 ]
-? (@error == 0)*(@mode != 3) [
+? (@error == 0)*((@mode == 1)+(@mode == 2)+(@mode == 4)) [
  :fileopen[@destination|1] -> @handle.
  ? @handle == -1 [ "Cannot create output; existing files are preserved.\n" -> @message. 73 -> @error. ] ~ [ 1 -> @created. ]
  0 -> @count.
@@ -240,7 +259,7 @@
  :filedelete[@destination] -> @status.
  ? @status != 0 [ "Partial picture output could not be removed.\n" -> @message. ]
 ]
-? @error == 0 [ "ZPIX0001 operation completed.\n" -> @message. ]
+? @error == 0 [ "ZPIX0001 operation completed.\n" -> @message. ? @mode == 5 [ "" -> @message. ] ]
 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
 ? @work [ :hostfree[@work|67112960] -> @status. ]
 !exit[@error].

@@ -1,0 +1,172 @@
+# Divisibility workbench. Item counts can be zero; seats on a ruler begin at one.
+number :: token | limit [
+    0 => n
+    (limit + 1) => repeat [ token == (empty + n) => when [n => return]
+        n + 1 => n ]
+    limit + 1 => return
+]
+
+# Returns the whole quotient and the remainder. Every caller supplies d > 0.
+divide :: n | d [
+    n < d => when [ [0 | n] => return ]
+    divide(n | d + d) => pair
+    pair[2] >= d => when [ [pair[1] * 2 + 1 | pair[2] - d] => return ]
+    [pair[1] * 2 | pair[2]] => return
+]
+
+gcd :: a | b [
+    b == 0 => when [a => return]
+    gcd(b | divide(a | b)[2]) => return
+]
+
+marks :: count | symbol [
+    empty => text
+    count => repeat [ text + symbol => text ]
+    text => return
+]
+
+tiles :: count | width [
+    divide(count | width) => pair
+    ("Complete rows: " + pair[1] + " | columns: " + width) => show
+    pair[1] => repeat [ marks(width | "#") => show ]
+    ("Remainder: " + pair[2]) => show
+    pair[2] => when [ (marks(pair[2] | "#") + marks(width - pair[2] | ".")) => show ]
+]
+
+table :: w | h [
+    ("Factor table | " + h + " rows x " + w + " columns") => show
+    1 => y
+    h => repeat [
+        [] => row
+        1 => x
+        w => repeat [ row + [empty + (x * y)] => row
+            x + 1 => x ]
+        (empty + y + " | " + join(row | " ")) => show
+        y + 1 => y
+    ]
+]
+
+floorTiles :: w | h [
+    [] => sides
+    1 => edge
+    gcd(w | h) => common
+    common => repeat [ divide(common | edge)[2] == 0 => when [sides + [empty + edge] => sides]
+        edge + 1 => edge ]
+    ("Square sides that tile " + w + " x " + h + ": " + join(sides | ", ")) => show
+]
+
+cardCount :: n [
+    0 => total
+    1 => edge
+    n => repeat [
+        edge * edge > n => when [total => return]
+        divide(n | edge)[2] == 0 => when [total + 1 => total
+            edge * edge != n => when [total + 1 => total] ]
+        edge + 1 => edge
+    ]
+    total => return
+]
+
+cards :: first | last [
+    [] => counts
+    0 => maximum
+    first => k
+    (last - first + 1) => repeat [
+        cardCount(k) => count
+        counts + [count] => counts
+        count > maximum => when [count => maximum]
+        k + 1 => k
+    ]
+    1 => count
+    maximum => repeat [
+        [] => group
+        first => k
+        counts => each value [
+            value == count => when [group + [empty + k] => group]
+            k + 1 => k
+        ]
+        size(group) => when [("Divisors " + count + " | cards " + join(group | ", ")) => show]
+        count + 1 => count
+    ]
+]
+
+guess :: trial | first | second | third [
+    ((second <= first) + (third <= second)) => when ["Use three increasing consecutive highlights." => show
+        0 => return]
+    second - first => gap
+    ((third - second != gap) + (divide(first | gap)[2] != 0)) => when [
+        "These highlights do not fit one consecutive pattern." => show
+        0 => return]
+    empty => row
+    1 => pos
+    third => repeat [
+        ((pos == first) + (pos == second) + (pos == third)) => when [row + "*" => row] ~ [row + "." => row]
+        pos + 1 => pos
+    ]
+    ("Positions 1.." + third + " | " + row) => show
+    trial == 0 => when ["Which divisor fits these stars?" => show
+        1 => return]
+    trial == gap => when [("Correct divisor: " + trial) => show] ~ ["Try again. Compare the spaces between stars." => show]
+]
+
+lab :: a [
+    size(a) => n
+    n >= 3 => when [
+        a[1] => cmd
+        number(a[2] | 60) => x
+        number(a[3] | 60) => y
+        (x <= 60) * (y >= 1) * (y <= 60) => when [
+            n == 3 => when [
+                (cmd == "tiles") * (y <= 12) => when [tiles(x | y) => return]
+                (cmd == "turn") * (x > 0) * (x <= 8) * (y <= 8) => when [
+                    table(x | y) => ignored
+                    "Turn the rectangle a quarter turn." => show
+                    table(y | x) => return]
+                (cmd == "floor") * (x > 0) => when [floorTiles(x | y) => return]
+                (cmd == "border") * (x > 0) => when [
+                    divide(x | gcd(x | y))[1] * y => meet
+                    ("First shared finish: " + meet + " | repeats " + divide(meet | x)[1] + " and " + divide(meet | y)[1]) => show
+                    1 => return]
+                (cmd == "cards") * (x >= 1) * (x <= y) * (y <= x + 23) => when [cards(x | y) => return]
+                cmd == "fill" => when [
+                    divide(x | y) => parts
+                    0 => missing
+                    parts[2] => when [y - parts[2] => missing]
+                    ("Add " + missing + " | total " + (x + missing) + " | full packs " + divide(x + missing | y)[1]) => show
+                    1 => return]
+            ]
+            (n == 4) * (cmd == "stars") * (x >= 1) => when [
+                number(a[4] | 60) => end
+                end <= 60 => when [guess(0 | x | y | end) => return]
+            ]
+            (n == 4) * (cmd == "compare") => when [
+                number(a[4] | 60) => b
+                (b >= 1) * (b <= 60) * (b != y) => when [
+                    divide(x | y) => p
+                    divide(x | b) => q
+                    ("Pack " + y + " | full " + p[1] + " | left " + p[2]) => show
+                    ("Pack " + b + " | full " + q[1] + " | left " + q[2]) => show
+                    p[2] == q[2] => when ["Same remainder." => show] ~ ["Different remainders." => show]
+                    1 => return]
+            ]
+            (n == 5) * (cmd == "guess") * (x >= 1) => when [
+                number(a[4] | 60) => mid
+                number(a[5] | 60) => end
+                (mid <= 60) * (end <= 60) => when [guess(x | y | mid | end) => return]
+            ]
+        ]
+    ]
+    "Divisibility: tiles, turn, floor, border, cards, fill, stars, guess or compare. Read divisibility.ztext." => show
+]
+guestArgs :: path [
+    fileexists(path) == 0 => when [[] => return]
+    lines(read(path)) => rows
+    size(rows) => n
+    n => when [rows[n] == empty => when [n - 1 => n]]
+    [] => args
+    1 => pos
+    n => repeat [args + [rows[pos]] => args
+        pos + 1 => pos]
+    args => return
+]
+host() => when [lab(arguments()) => done] ~ [lab(guestArgs(divide.in)) => done]

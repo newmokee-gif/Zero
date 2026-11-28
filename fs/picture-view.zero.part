@@ -1,0 +1,51 @@
+# Guest Zpix thumbnail viewer. State 810 receives an already-read binary file.
+# The active modal owns network_base+163840..229375. Offset 32 holds the exact
+# length, offset 32768 the input, offset 8192 the unpublished RGB raster.
+? @boot_information*(@current == 810) [
+ 9 -> @state. "Picture viewer needs an active graphical display.\r\n" -> @message.
+ :load64[@console+2400] -> @c5.
+ ? (@c5 != 0)*(:load64[@console+2048] != 0)*(:load64[@console] == 2)*(:load64[@console+264] == 1) [
+  @c5+163840 -> @c5. @c5+32768 -> @text. :load64[@c5+32] -> @text_length.
+  "Invalid Zpix picture.\r\n" -> @message.
+  ? (@text_length >= 68)*(@text_length <= 4096) [
+   :load32[@text+8] -> @c1. :load32[@text+12] -> @c2.
+   (:load32[@text] == 0x5849505a)*(:load32[@text+4] == 0x31303030)*(@c1 > 0)*(@c2 > 0) -> @valid.
+   ? (@c1 > 96)+(@c2 > 64) [ 0 -> @valid. "Picture exceeds the 96 x 64 viewer limit.\r\n" -> @message. ]
+   ? @valid [
+    # Check every high word before multiplying, on both 32- and 64-bit kernels.
+    @c1*@c2 -> @c3. @text_length-64 -> @c4.
+    (:load32[@text+16] == 3)*(:load32[@text+20] == 1)*(:load32[@text+24] == @c3)*(:load32[@text+28] == 0)*(:load32[@text+32] == @c4)*(:load32[@text+36] == 0) -> @valid.
+    ? (:bitand[@c4|3] != 0)+(:load32[@text+44] != 0)+(:load32[@text+48] != @text_length)+(:load32[@text+52] != 0)+(:load32[@text+56] != 0)+(:load32[@text+60] != 0) [ 0 -> @valid. ]
+    64 -> @i. 0 -> @j. 2166136261 -> @checksum. @c5+8192 -> @pointer.
+    ?? (@i < @text_length)*@valid [
+     :load8[@text+@i] -> @ready.
+     ? (@ready == 0)+(@ready > @c3-@j) [ 0 -> @valid. ] ~ [
+      :load8[@text+@i+1] -> @name_length. :load8[@text+@i+2] -> @character. :load8[@text+@i+3] -> @temporary.
+      0 -> @k.
+      ?? @k < @ready [
+       !store8[@pointer|@name_length]. !store8[@pointer+1|@character]. !store8[@pointer+2|@temporary]. @pointer+3 -> @pointer.
+       :bitand[:bitxor[@checksum|@name_length]*16777619|4294967295] -> @checksum.
+       :bitand[:bitxor[@checksum|@character]*16777619|4294967295] -> @checksum.
+       :bitand[:bitxor[@checksum|@temporary]*16777619|4294967295] -> @checksum.
+       @k+1 -> @k.
+      ]
+      @j+@ready -> @j. @i+4 -> @i.
+     ]
+    ]
+    ? @valid*(@j == @c3)*(@checksum == :load32[@text+40]) [
+     !store64[@c5|@c1]. !store64[@c5+8|@c2].
+     !store64[@console+2424|:load64[@console+2064]]. !store64[@console+2448|0].
+     !store64[@console+2416|4]. !store64[@console+2088|:load64[@console+2088]+1].
+     0 -> @line_length. 0 -> @overflow. 10 -> @state. "Zpix picture opened. Esc closes.\r\n" -> @message.
+    ]
+   ]
+  ]
+ ]
+]
+? @boot_information*(@current == 10)*(:load64[@console+2416] == 4) [
+ :load64[@console+2448] -> @character. !store64[@console+2448|0].
+ ? @character == 27 [
+  !store64[@console+2416|0]. !store64[@console+2424|0].
+  !store64[@console+2088|:load64[@console+2088]+1]. 9 -> @state.
+ ]
+]

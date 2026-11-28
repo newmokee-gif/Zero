@@ -1,0 +1,47 @@
+# ROLE 1 and ROLE 2 each own one immutable, ordered list of 64 endpoint pairs.
+# Advertise the complete local list periodically. A receiver accepts only a
+# valid extension of its current copy; duplicate, truncated and old snapshots
+# cannot append a second stroke or erase existing work during a link outage.
+? @platform==1 [
+ :hostsyscall[228|1|@net+160|0|0|0|0] -> @a.
+ :load64[@net+160]*1000+:shr[:load64[@net+168]*1099512|40] -> @now.
+] ~ [ :hostcall12[:load64[@net+144]|0|0|0|0|0|0|0|0|0|0|0|0] -> @now. ]
+? (@sent==0)+(@now>=@sent+200) [
+ @net+3072 -> @target.
+ !store64[@target|0x314452414f425a]. !store32[@target+8|@room].
+ !store8[@target+12|@role]. !store8[@target+13|@localCount]. !store16[@target+14|0].
+ 0 -> @i. ?? @i<@localCount [
+  !store64[@target+16+@i*8|:load64[@net+1024+@i*8]]. @i+1 -> @i.
+ ]
+ 16+@localCount*8 -> @n.
+ ? @platform==1 [ :hostsyscall[44|@udp|@target|@n|16384|0|0] -> @a. ] ~ [
+  :hostcall12[:load64[@net+112]|@udp|@target|@n|0|0|0|0|0|0|0|0|0] -> @a.
+ ] @now -> @sent.
+]
+0 -> @step. ?? @step<8 [
+ @net+2048 -> @target.
+ # The extra byte makes oversized UDP datagrams detectably different even
+ # when recv truncates them to the supplied buffer.
+ ? @platform==1 [ :hostsyscall[45|@udp|@target|529|64|0|0] -> @result. ] ~ [
+  :hostcall12[:load64[@net+104]|@udp|@target|529|0|0|0|0|0|0|0|0|0] -> @result.
+ ]
+ ? @result>529 [ 8 -> @step. ] ~ [
+  :load8[@target+13] -> @number. 1 -> @ready.
+  ? (@result<16)+(@number>64)+(@result!=16+@number*8)+(:load64[@target]!=0x314452414f425a)+(:load32[@target+8]!=@room)+(:load8[@target+12]!=3-@role)+(:load16[@target+14]!=0)+(@number<@peerCount) [ 0 -> @ready. ]
+  0 -> @i. ?? (@i<@number)*@ready [
+   @target+16+@i*8 -> @a.
+   ? (:load16[@a]>=768)+(:load16[@a+2]>=576)+(:load16[@a+4]>=768)+(:load16[@a+6]>=576) [ 0 -> @ready. ]
+   ? (@i<@peerCount)*(:load64[@a]!=:load64[@net+1536+@i*8]) [ 0 -> @ready. ]
+   @i+1 -> @i.
+  ]
+  ? @ready [
+   @now -> @heard.
+   ? @number>@peerCount [
+    @peerCount -> @i. ?? @i<@number [ !store64[@net+1536+@i*8|:load64[@target+16+@i*8]]. @i+1 -> @i. ]
+    @number -> @peerCount. 1 -> @dirty.
+   ]
+  ]
+ ] @step+1 -> @step.
+]
+(@heard!=0)*(@now<@heard+1500) -> @ready.
+? @ready!=:load64[@net+4000] [ !store64[@net+4000|@ready]. 1 -> @dirty. ]
