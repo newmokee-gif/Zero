@@ -330,6 +330,9 @@
 # The renderer owns its own 64 KiB arena. Publish its cursor backing once.
 !store64[@console+2656|:reserve[6144]].
 !store64[@console+2888|:reserve[12288]].
+# bank_b is private to the window worker. Up to 10x4 physical pixels of
+# the terminal underline are retained independently of the mouse save area.
+:reserve[224] -> @bank_b. !store64[@console+2936|@bank_b]. !store64[@bank_b+24|0].
 -1 -> @status. -1 -> @timeout. -1 -> @line. !store64[@console + 2384 | 2].
 ?? 1 [
 # Worker outer-loop start: preserve the overlay during genuinely idle frames.
@@ -337,8 +340,6 @@
 ? :load64[@console + 2584] * (:load64[@console] == 2) [
  ((:load64[@console + 440] < :load64[@console + 2616]) != (:load64[@console + 2584] == 3)) -> @c4.
  ? (:load64[@console + 2576] != :load64[@console + 2608]) + (:load64[@console + 2088] != @status) + (:load64[@console + 336] != @timeout) + (:load64[@console + 328] == 0) [ 1 -> @c4. ]
- 1 -> @c0. ? :load64[@console + 320] [ 1 - :bitand[:shr[:load64[@console + 440]|2]|1] -> @c0. ]
- ? (@c0 != :load64[@console + 2384]) * (:load64[@console + 2416] == 0) [ 1 -> @c4. ]
  # If layout generation is unchanged, prior focus ordinals remain valid.
  # Inspect every visible ring; hidden dirty windows must not erase the cursor.
  0 -> @i. 0 -> @j.
@@ -400,17 +401,17 @@
    :load64[@console+8]+((:load64[@console+2600]+@i)*:load64[@console+32]+:load64[@console+2592]+@j)*4 -> @c2.
    :load64[@console+2656]+(@i*32+@j)*4 -> @c3.
    ? @k [
-    !store32[@c3|:load32[@c2]].
-# c2 points to the original framebuffer pixel, c4 to its mask color.
+    :load32[@c2] -> @c5. !store32[@c3|@c5].
+# c5 holds the underlying native pixel, c4 its pointer mask color.
 # Only the rim samples the surface. The RGB/BGR shifts are set at boot.
 ? @c4 == 1 [
- :load32[@c2] -> @c5.
  :load16[@console+2704+:bitand[:shr[@c5|:load8[@console+2768]]|31]*2]*54 +
  :load16[@console+2704+:bitand[:shr[@c5|11]|31]*2]*183 +
  :load16[@console+2704+:bitand[:shr[@c5|:load8[@console+2769]]|31]*2]*19 -> @c5.
  ? @c5 < 48405 [ 5 -> @c4. ]
 ]
-!store32[@c2|:load32[@console+2896+@c4*4]].
+:load32[@console+2896+@c4*4] -> @c5.
+    !store32[@c2|@c5].
    ] ~ [ !store32[@c2|:load32[@c3]]. ]
   ]
   @j+1 -> @j.
@@ -420,7 +421,7 @@
  !store64[@console + 2584|0].
  ]
 ]
- 0 -> @valid. 0 -> @done.
+ 0 -> @valid. 0 -> @done. 0 -> @bank_a.
  :load64[@console + 2048] -> @validate_ptr.
  :load64[@console + 2056] -> @validate_good.
  :load64[@console + 2088] -> @current.
@@ -450,6 +451,7 @@
  # Returning from a fullscreen editor dialog also changes the tile geometry.
  0 -> @state. ? @line!=@io_ok [ 1 -> @state. ]
  ? (@current != @status) + (@fs_ready != @timeout) + (:load64[@console + 328] == 0) [ 1 -> @state. ]
+ ? @state [ !store64[@bank_b+24|0]. !store64[@bank_b+48|0]. ]
  ? (@validate_ptr != 0) * (@validate_good > 0) [
   :load64[@console + 8] -> @file. :load64[@console + 16] -> @wanted.
   :load64[@console + 24] -> @name. :load64[@console + 32] -> @slot.
@@ -613,7 +615,7 @@
      0 -> @equal. ? @sector_index == :load64[@console + 2424] [ 1 -> @equal. ]
     ]
     :load64[@pointer + 64] -> @validate_return.
-    ? @equal * ((@state != 0) + (@validate_return != :load64[@pointer + 72]) + ((@pointer!=@disk_ready)*(@sector_index == @disk_select) * :load64[@console + 2376] * (@io_ok == 0))) [
+    ? @equal * ((@state != 0) + (@validate_return != :load64[@pointer + 72]) + ((:load64[@console]==1)*(@pointer!=@disk_ready)*(@sector_index == @disk_select) * :load64[@console + 2376] * (@io_ok == 0))) [
      # Compute the readable grid with the same layout at the largest supported
      # scale, then compute its actual rendering geometry. A waiting page
      # therefore fits even if F11 changes the scale before the next key.
@@ -740,7 +742,20 @@
       ]
       ? :load64[@work+40]*(@i<@line_length) [ !store8[@console+3072+@i|42]. ]
      ]
-     ? (@pointer!=@disk_ready)*(@sector_index == @disk_select) * (@ignore_lf < @line_length) * :load64[@console + 2368] * (@io_ok == 0) [
+     ? (@sector_index==@disk_select)*(:load64[@console]==2) [
+      !store64[@bank_b+24|0]. !store64[@bank_b+48|0].
+      ? (@pointer!=@disk_ready)*(@io_ok==0)*(@ignore_lf<@line_length) [
+       # A focused framebuffer terminal is never the cropped neighbouring tile.
+       16+@ignore_lf*8 -> @i. @io_buffer+62+@arguments*16 -> @j.
+       ? (@i>=@io_return)*(@i+5<=@io_count-8)*(@io_lba+@i-@io_return+5<=@wanted)*(@j+2<=@name) [
+        !store64[@bank_b+8|(@io_lba+@i-@io_return)*@command_status]. !store64[@bank_b+16|@j*@command_status].
+        !store64[@bank_b+24|5*@command_status]. !store64[@bank_b+32|2*@command_status].
+        0xdce3ef -> @c0. ? @free_file==0 [ 0xefe3dc -> @c0. ] !store32[@bank_b+56|@c0].
+        1 -> @bank_a.
+       ]
+      ]
+     ]
+     ? (:load64[@console]==1)*(@pointer!=@disk_ready)*(@sector_index == @disk_select) * (@ignore_lf < @line_length) * :load64[@console + 2368] * (@io_ok == 0) [
       @overflow + @arguments -> @i. ? @i >= @text_length [ @i - @text_length -> @i. ]
       !store8[@console + 3072 + @i * @line_length + @ignore_lf | 95].
      ]
@@ -822,17 +837,17 @@
            ? (@i >= 40)*(@i < 56)*(@j >= 9)*(@j < 33) [
             :load8[:load64[@console+2792+:load64[@console+2776]*8]+(@j-9)*16+@i-40]-48 -> @c4.
             ? @c4 [
-             @temporary -> @c2.
-# c2 points to the original framebuffer pixel, c4 to its mask color.
+             :load32[@temporary] -> @c5.
+# c5 holds the underlying native pixel, c4 its pointer mask color.
 # Only the rim samples the surface. The RGB/BGR shifts are set at boot.
 ? @c4 == 1 [
- :load32[@c2] -> @c5.
  :load16[@console+2704+:bitand[:shr[@c5|:load8[@console+2768]]|31]*2]*54 +
  :load16[@console+2704+:bitand[:shr[@c5|11]|31]*2]*183 +
  :load16[@console+2704+:bitand[:shr[@c5|:load8[@console+2769]]|31]*2]*19 -> @c5.
  ? @c5 < 48405 [ 5 -> @c4. ]
 ]
-!store32[@c2|:load32[@console+2896+@c4*4]].
+:load32[@console+2896+@c4*4] -> @c5.
+             !store32[@temporary|@c5].
             ]
            ]
            ? @command_status == 2 [
@@ -1117,6 +1132,51 @@
  ]
  ? (@valid == 0) * (:load64[@console + 2088] == @current) [
   @io_ok -> @line. @current -> @status. @fs_ready -> @timeout. !store64[@console + 328 | 1].
+# bank_a requests a fresh sample after a complete focused terminal paint.
+# The underline has no cooperative yield and modifies only its 5x2 logical
+# pixels. Surface writes preserve the pointer, its backing and any F12 ring.
+? (:load64[@bank_b+24]!=0)*((@bank_a!=0)+(:load64[@console+2368]!=:load64[@bank_b+48])) [
+ 0 -> @arguments.
+ ?? @arguments<:load64[@bank_b+32] [
+  0 -> @ignore_lf.
+  ?? @ignore_lf<:load64[@bank_b+24] [
+   :load64[@bank_b+8]+@ignore_lf -> @i. :load64[@bank_b+16]+@arguments -> @j.
+   @bank_b+64+(@arguments*10+@ignore_lf)*4 -> @operation.
+   ? @bank_a [ !store32[@operation|:load32[@file+(@j*@slot+@i)*4]]. ]
+   :load32[@operation] -> @c3. ? :load64[@console+2368] [ :load32[@bank_b+56] -> @c3. ]
+# Write one physical surface pixel (i=x, j=y, c3=native background).
+# Composite both overlays first so the hardware never sees the erased arrow.
+:load64[@console+8]+(@j*:load64[@console+32]+@i)*4 -> @c2. @c3 -> @c5.
+? :load64[@console+2584] [
+ @i-:load64[@console+2592] -> @k. @j-:load64[@console+2600] -> @temporary.
+ :load64[@console+2664] -> @c0. 1+@c0 -> @c1.
+ ? (@k<16*@c1)*(@temporary<24*@c1) [
+  :load8[:load64[@console+2648]+:shr[@temporary|@c0]*16+:shr[@k|@c0]]-48 -> @c4.
+  ? @c4 [
+   !store32[:load64[@console+2656]+(@temporary*32+@k)*4|@c3].
+# c5 holds the underlying native pixel, c4 its pointer mask color.
+# Only the rim samples the surface. The RGB/BGR shifts are set at boot.
+? @c4 == 1 [
+ :load16[@console+2704+:bitand[:shr[@c5|:load8[@console+2768]]|31]*2]*54 +
+ :load16[@console+2704+:bitand[:shr[@c5|11]|31]*2]*183 +
+ :load16[@console+2704+:bitand[:shr[@c5|:load8[@console+2769]]|31]*2]*19 -> @c5.
+ ? @c5 < 48405 [ 5 -> @c4. ]
+]
+:load32[@console+2896+@c4*4] -> @c5.
+  ]
+ ]
+ ? :load64[@console+2584]==3 [
+  @k*@k+@temporary*@temporary -> @k.
+  ? (@k>=676)*(@k<=784) [ :bitxor[@c5|0x808080] -> @c5. ]
+ ]
+]
+!store32[@c2|@c5].
+   @ignore_lf+1 -> @ignore_lf.
+  ]
+  @arguments+1 -> @arguments.
+ ]
+ !store64[@bank_b+48|:load64[@console+2368]]. 1 -> @done.
+]
   !store64[@console + 2384 | :load64[@console + 2368]].
   ? @done [ !store64[@console + 280 | :load64[@console + 280] + 1]. ]
  ]
@@ -1159,17 +1219,17 @@
    :load64[@console+8]+((:load64[@console+2600]+@i)*:load64[@console+32]+:load64[@console+2592]+@j)*4 -> @c2.
    :load64[@console+2656]+(@i*32+@j)*4 -> @c3.
    ? @k [
-    !store32[@c3|:load32[@c2]].
-# c2 points to the original framebuffer pixel, c4 to its mask color.
+    :load32[@c2] -> @c5. !store32[@c3|@c5].
+# c5 holds the underlying native pixel, c4 its pointer mask color.
 # Only the rim samples the surface. The RGB/BGR shifts are set at boot.
 ? @c4 == 1 [
- :load32[@c2] -> @c5.
  :load16[@console+2704+:bitand[:shr[@c5|:load8[@console+2768]]|31]*2]*54 +
  :load16[@console+2704+:bitand[:shr[@c5|11]|31]*2]*183 +
  :load16[@console+2704+:bitand[:shr[@c5|:load8[@console+2769]]|31]*2]*19 -> @c5.
  ? @c5 < 48405 [ 5 -> @c4. ]
 ]
-!store32[@c2|:load32[@console+2896+@c4*4]].
+:load32[@console+2896+@c4*4] -> @c5.
+    !store32[@c2|@c5].
    ] ~ [ !store32[@c2|:load32[@c3]]. ]
   ]
   @j+1 -> @j.
@@ -2281,7 +2341,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.36.0 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.37.0 CURSOR PREVIEW / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -5144,43 +5204,45 @@
     :load64[@console + 1040] -> @c0. :load64[@console + 1048] -> @c1. :load64[@console + 1056] -> @c2.
     @c0 * 65536 + @c1 * 256 + @c2 -> @c3.
     ? :load64[@console + 40] == 0 [ @c2 * 65536 + @c1 * 256 + @c0 -> @c3. ]
-    !store32[:load64[@console + 8] + ((:load64[@console + 1032] - 1) * :load64[@console + 32] + :load64[@console + 1024] - 1) * 4| @c3].
     # BEGIN MOUSE PIXEL
-# Preserve a terminal pixel write behind the pointer at its last drawn
-# position. Coordinate subtraction outside the overlay wraps out of range.
+# Keep explicit pixel writes beneath a blinking underline, including writes
+# made while the underline is visible. Coordinates from the terminal are one-based.
+:load64[@console+1024]-1 -> @i. :load64[@console+1032]-1 -> @j.
+:load64[@console+2936] -> @c0.
+? @c0 [
+ @i-:load64[@c0+8] -> @k. @j-:load64[@c0+16] -> @temporary.
+ ? (@k<:load64[@c0+24])*(@temporary<:load64[@c0+32]) [
+  !store32[@c0+64+(@temporary*10+@k)*4|@c3].
+  ? :load64[@c0+48] [ :load32[@c0+56] -> @c3. ]
+ ]
+]
+# Write one physical surface pixel (i=x, j=y, c3=native background).
+# Composite both overlays first so the hardware never sees the erased arrow.
+:load64[@console+8]+(@j*:load64[@console+32]+@i)*4 -> @c2. @c3 -> @c5.
 ? :load64[@console+2584] [
- :load64[@console+1024]-1-:load64[@console+2592] -> @j.
- :load64[@console+1032]-1-:load64[@console+2600] -> @i.
+ @i-:load64[@console+2592] -> @k. @j-:load64[@console+2600] -> @temporary.
  :load64[@console+2664] -> @c0. 1+@c0 -> @c1.
- ? (@j < 16*@c1)*(@i < 24*@c1) [
-  :load8[:load64[@console+2648]+:shr[@i|@c0]*16+:shr[@j|@c0]]-48 -> @c4.
+ ? (@k<16*@c1)*(@temporary<24*@c1) [
+  :load8[:load64[@console+2648]+:shr[@temporary|@c0]*16+:shr[@k|@c0]]-48 -> @c4.
   ? @c4 [
-   !store32[:load64[@console+2656]+(@i*32+@j)*4|@c3].
-   :load64[@console+8]+((:load64[@console+1032]-1)*:load64[@console+32]+:load64[@console+1024]-1)*4 -> @c2.
-# c2 points to the original framebuffer pixel, c4 to its mask color.
+   !store32[:load64[@console+2656]+(@temporary*32+@k)*4|@c3].
+# c5 holds the underlying native pixel, c4 its pointer mask color.
 # Only the rim samples the surface. The RGB/BGR shifts are set at boot.
 ? @c4 == 1 [
- :load32[@c2] -> @c5.
  :load16[@console+2704+:bitand[:shr[@c5|:load8[@console+2768]]|31]*2]*54 +
  :load16[@console+2704+:bitand[:shr[@c5|11]|31]*2]*183 +
  :load16[@console+2704+:bitand[:shr[@c5|:load8[@console+2769]]|31]*2]*19 -> @c5.
  ? @c5 < 48405 [ 5 -> @c4. ]
 ]
-!store32[@c2|:load32[@console+2896+@c4*4]].
+:load32[@console+2896+@c4*4] -> @c5.
   ]
  ]
-]
-# A terminal pixel update can land on the displayed locator between frames.
-? :load64[@console + 2584] == 3 [
- :load64[@console + 1024] - 1 -> @i. :load64[@console + 1032] - 1 -> @j.
- @i - :load64[@console + 2592] -> @k.
- @j - :load64[@console + 2600] -> @temporary.
- @k * @k + @temporary * @temporary -> @k.
- ? (@k >= 676) * (@k <= 784) [
-  :load64[@console+8]+(@j*:load64[@console+32]+@i)*4 -> @c2.
-  !store32[@c2|:bitxor[:load32[@c2]|0x808080]].
+ ? :load64[@console+2584]==3 [
+  @k*@k+@temporary*@temporary -> @k.
+  ? (@k>=676)*(@k<=784) [ :bitxor[@c5|0x808080] -> @c5. ]
  ]
 ]
+!store32[@c2|@c5].
     # END MOUSE PIXEL
     "Pixel written.\r\n" -> @message.
    ] ~ [ "Use pixel X Y R G B; X1..width, Y1..height, RGB0..255.\r\n" -> @message. ]

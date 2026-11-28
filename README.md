@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## System cursor preview
+
+This branch contains a focused desktop update to the 0.36 preview. Its boot banner reads `0.37.0 CURSOR PREVIEW`. The blinking terminal caret updates its own pixels while the mouse pointer stays visible. The original mint and lavender design, the three pointer weights and the click position remain available.
+
+[Bootable BIOS and UEFI ISO](distributions/zero-os-0.37-cursor-preview.iso) | [Desktop capture](distributions/desktop-cursor-0.37-preview.zpix) | [Verification](verification/cursor-preview-0.37.ztext)
+
 ## Download
 
 The 0.36 preview includes the system image, native Linux and Windows kits,
