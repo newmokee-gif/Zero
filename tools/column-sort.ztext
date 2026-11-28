@@ -1,0 +1,64 @@
+ZTEXT00100000e30fcbea44e0000000
+Column sorting for aligned Ztext records
+Idea 2204 in the Zero OS catalogue, batch 2155-3154, dated 2026-11-28.
+
+  zero-column-sort INPUT.ztext FIRST LAST NEW.ztext
+
+This command takes a validated ZTEXT001 document and sorts its complete rows
+in ascending order by a range of positions. FIRST and LAST are inclusive
+decimal Unicode scalar positions, starting at 1. For example, use 5 8 for a
+field occupying positions five through eight. The two positions must satisfy
+1 <= FIRST <= LAST <= 1048576. Spaces and punctuation in the field participate
+in sorting. A tab counts as one scalar. A combining mark counts separately.
+Fields with wide glyphs or tabs should use scalar positions when aligning data.
+
+Short records use whatever part of the field is present. Missing fields have
+an empty key and sort first. A shorter prefix sorts before its extension.
+Keys compare by Unicode scalar values. Equal keys keep their original order.
+The sort retains every byte of each record body and the final terminator policy.
+The output has the same byte length as the input.
+
+Recognized line endings are LF, CR and CRLF. Each line ending stays at its
+original output position while the record bodies move. There is one adjustment
+for mixed endings. If an empty sorted row would place a bare LF directly after
+a bare CR, the LF is emitted as CR. This preserves two distinct logical row
+boundaries and the same byte length. An empty input produces an empty envelope.
+A final unterminated record remains unterminated.
+
+The input envelope must use the Ztext header, canonical lower-case hex fields,
+a payload length of at most one MiB, valid UTF-8 without NUL and the declared
+FNV-1a checksum. The program stages the full input and checks EOF, size and
+close. For each row it stores the byte bounds of the body and key. It stably
+merge-sorts two arrays of row indices, then writes bodies and positional line
+endings and computes the new checksum. Its indexed sort uses O(R log R) key
+comparisons for R rows. Memory consists of two document buffers and 24 bytes
+per row plus 16 sentinel bytes, up to approximately 27 MB of host allocations.
+
+The destination must be new. The program creates a private working file named
+NEW.ztext.zcol-tmp beside it, flushes and closes it, opens it for byte-for-byte
+verification, then publishes it with the original no-replace filemove. Paths up
+to 4086 destination bytes fit the working name. Host path limits also apply.
+Existing working files or destinations cause an error. An interrupted process
+can leave its temporary for inspection. In-place sorting requires a new
+filename followed by an explicit replacement of the old document by its owner.
+
+Exit codes are 0 for success, 64 for arguments, 65 for damaged or unsupported
+input, 66 when opening the input fails, 70 for an internal record mismatch,
+71 for allocation failure, 73 when the temporary or destination cannot be
+created, and 74 for I/O failure or failed cleanup.
+
+The reference input exercises a missing field, an empty row, equal keys in
+different multibyte records, mixed endings and a final record without a newline.
+An expected result accompanies it. Run from the source directory:
+
+  zero-column-sort tools/column-sort-input.ztext 2 2 example.ztext
+  zero-text verify example.ztext
+  zero-sha256 example.ztext
+  zero-sha256 tools/column-sort-expected.ztext
+
+Both hashes should be
+7492a50f595a7fcac3e1e6a2b69b598ee356d7b6d0eeb27865364c7f688d0d58.
+
+Build tools/column-sort.zero using the project's Zero compiler on its --host
+or --windows target. The implementation runs as a native Linux x86-64 or
+Windows x64 program. License GPL-3.0-only.

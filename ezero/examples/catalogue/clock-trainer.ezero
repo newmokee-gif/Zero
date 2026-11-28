@@ -1,0 +1,112 @@
+# Catalogue 4152. Each observation is a simultaneous pair of clock readings.
+field :: spelling | aLimit [
+    0 => n
+    (aLimit + 1) => repeat [
+        (empty + n) == spelling => when [n => return]
+        n < 10 => when [("0" + n) == spelling => when [n => return]]
+        n + 1 => n
+    ]
+    100 => return
+]
+
+stamp :: args | first [
+    field(args[first] | 23) => hours
+    field(args[first + 1] | 59) => minutes
+    field(args[first + 2] | 59) => seconds
+    (hours == 100) + (minutes == 100) + (seconds == 100) => when [86400 => return]
+    hours * 3600 + minutes * 60 + seconds => return
+]
+
+forward :: previous | current [
+    current >= previous => when [ current - previous => return ]
+    86400 - previous + current => return
+]
+
+quotient :: amount | divisor [
+    # Unsigned long division by successively doubled chunks.
+    [] => chunks
+    [] => weights
+    divisor => chunk
+    1 => weight
+    32 => repeat [
+        chunk <= amount => when [
+            [chunk] + chunks => chunks
+            [weight] + weights => weights
+            chunk + chunk => chunk
+            weight + weight => weight
+        ]
+    ]
+    0 => answer
+    1 => index
+    chunks => each item [
+        amount >= item => when [
+            amount - item => amount
+            answer + weights[index] => answer
+        ]
+        index + 1 => index
+    ]
+    answer => return
+]
+
+offset :: reference | watchTime [
+    forward(reference | watchTime) => ahead
+    ahead == 0 => when ["in sync" => return]
+    ahead == 43200 => when ["12 hours apart" => return]
+    ahead < 43200 => when [("ahead by " + ahead + " s") => return]
+    ("behind by " + (86400 - ahead) + " s") => return
+]
+
+run :: args [
+    size(args) < 12 => when [
+        "Usage: clock-trainer REF_H M S WATCH_H M S REF_H M S WATCH_H M S [...]" => show
+        "Enter at least two paired readings, at most 12 hours apart." => show
+        0 => return
+    ]
+    [] => referenceTimes
+    [] => watchTimes
+    1 => next
+    size(args) => repeat [
+        next <= size(args) => when [
+            next + 5 > size(args) => when ["Incomplete pair of readings." => show
+                0 => return]
+            stamp(args | next) => reference
+            stamp(args | next + 3) => watchTime
+            (reference == 86400) + (watchTime == 86400) => when [
+                "Invalid time. Hours are 0..23, minutes and seconds 0..59." => show
+                0 => return
+            ]
+            size(referenceTimes) > 0 => when [
+                forward(referenceTimes[size(referenceTimes)] | reference) => gap
+                forward(watchTimes[size(watchTimes)] | watchTime) => watchGap
+                (gap == 0) + (gap > 43200) + (watchGap > 43200) => when [
+                    "Check observation order. Reference intervals must be positive and at most 12 hours." => show
+                    0 => return
+                ]
+            ]
+            referenceTimes + [reference] => referenceTimes
+            watchTimes + [watchTime] => watchTimes
+            next + 6 => next
+        ]
+    ]
+    1 => i
+    0 => elapsed
+    0 => measured
+    referenceTimes => each mark [
+        ("Reading " + i + ": " + offset(mark | watchTimes[i])) => show
+        i > 1 => when [
+            elapsed + forward(referenceTimes[i - 1] | mark) => elapsed
+            measured + forward(watchTimes[i - 1] | watchTimes[i]) => measured
+        ]
+        i + 1 => i
+    ]
+    ("Reference elapsed: " + elapsed + " s") => show
+    measured == elapsed => when ["No measured drift over this session." => show
+        1 => return]
+    measured > elapsed => when [measured - elapsed => difference
+        "gains" => trend] ~ [elapsed - measured => difference
+        "loses" => trend]
+    quotient(difference * 86400 | elapsed) => perDay
+    ("Watch " + trend + " " + difference + " s over this session.") => show
+    ("At this rate the watch " + trend + " about " + perDay + " whole s per day.") => show
+]
+run(arguments()) => finished

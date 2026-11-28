@@ -1,0 +1,326 @@
+# Stable fixed-column sorting for native ZTEXT001 documents.
+# Row and key boundaries are byte offsets into validated original UTF-8.
+0 => @source.
+0 => @destination.
+:reserve[4096] => @tempPath.
+:reserve[4096] => @verifyBuffer.
+0 => @madeTemp.
+0 => @argumentIndex.
+0 => @arg.
+0 => @first.
+0 => @last.
+0 => @value.
+0 => @i.
+0 => @j.
+0 => @n.
+0 => @byte.
+0 => @next.
+0 => @extra.
+0 => @buffer.
+0 => @output.
+0 => @payload.
+0 => @size.
+0 => @length.
+0 => @hash.
+0 => @declaredHash.
+0 => @field.
+0 => @rows.
+0 => @rowStart.
+0 => @column.
+0 => @keyStart.
+0 => @keyEnd.
+0 => @row.
+0 => @entry.
+0 => @table.
+0 => @tableBytes.
+0 => @order.
+0 => @merged.
+0 => @width.
+0 => @group.
+0 => @middle.
+0 => @limit.
+0 => @left.
+0 => @right.
+0 => @cursor.
+0 => @takeLeft.
+0 => @lkey.
+0 => @rkey.
+0 => @llen.
+0 => @rlen.
+0 => @offset.
+0 => @ending.
+0 => @taken.
+0 => @stage.
+0 => @status.
+0 => @error.
+0 => @message.
+-1 => @handle.
+"Usage: zero-column-sort INPUT.ztext FIRST LAST NEW.ztext\n" -> @message.
+? (:argcount[] != 4)+((:host[] != 1)*(:host[] != 2)) [ 64 -> @error. ]
+? @error == 0 [
+ :argument[1] -> @source.
+ :argument[4] -> @destination.
+ 2 -> @argumentIndex.
+ ?? (@argumentIndex <= 3)*(@error == 0) [
+  :argument[@argumentIndex] -> @arg.
+  0 -> @i. 0 -> @value.
+  ?? :load8[@arg+@i]*(@error == 0) [
+   :load8[@arg+@i] -> @byte.
+   ? (@byte < 48)+(@byte > 57) [ 64 -> @error. ] ~ [
+    @value*10+@byte-48 -> @value.
+    ? @value > 1048576 [ 64 -> @error. ]
+   ]
+   @i+1 -> @i.
+  ]
+  ? @value == 0 [ 64 -> @error. ]
+  ? @argumentIndex == 2 [ @value -> @first. ] ~ [ @value -> @last. ]
+  @argumentIndex+1 -> @argumentIndex.
+ ]
+ ? @last < @first [ 64 -> @error. ]
+]
+# Leave space for our temporary suffix and terminator.
+? @error == 0 [
+ 0 -> @i.
+ ?? (:load8[@destination+@i] != 0)*(@i < 4086) [
+  !store8[@tempPath+@i|:load8[@destination+@i]]. @i+1 -> @i.
+ ]
+ ? (@i == 0)+(:load8[@destination+@i] != 0) [ 64 -> @error. ] ~ [
+  ".zcol-tmp" -> @arg.
+  0 -> @j.
+  ?? @j < 10 [ !store8[@tempPath+@i+@j|:load8[@arg+@j]]. @j+1 -> @j. ]
+ ]
+]
+? @error == 0 [
+ :fileopen[@source|0] -> @handle.
+ ? @handle == -1 [ "Cannot open the input.\n" -> @message. 66 -> @error. ]
+]
+? @error == 0 [
+ :filesize[@handle] -> @size.
+ ? @size == -1 [ "Cannot measure the input.\n" -> @message. 74 -> @error. ] ~ [
+  ? (@size < 32)+(@size > 1048608) [ "Invalid Ztext file size.\n" -> @message. 65 -> @error. ]
+ ]
+]
+? @error == 0 [
+ :hostalloc[@size*2] -> @buffer.
+ ? @buffer == 0 [ "Cannot allocate document memory.\n" -> @message. 71 -> @error. ] ~ [
+  @buffer+32 -> @payload. @buffer+@size -> @output. @size-32 -> @length.
+ ]
+]
+? @error == 0 [
+ "Incomplete or unstable input.\n" -> @message.
+ 0 -> @i.
+ ?? (@i < @size)*(@error == 0) [
+  :fileread[@handle|@buffer+@i|@size-@i] -> @n.
+  ? (@n == 0)+(@n > @size-@i) [ 74 -> @error. ] ~ [ @i+@n -> @i. ]
+ ]
+ ? @error == 0 [
+  ? (:fileread[@handle|@verifyBuffer|1] != 0)+(:filesize[@handle] != @size) [ 74 -> @error. ]
+ ]
+]
+? @handle != -1 [
+ :fileclose[@handle] -> @status. -1 -> @handle.
+ ? (@status != 0)*(@error == 0) [ "Cannot close input.\n" -> @message. 74 -> @error. ]
+]
+? @error == 0 [
+ "Invalid Ztext header, length or hexadecimal field.\n" -> @message.
+ ? (:load64[@buffer] != 0x313030545845545a)+(:load64[@buffer+24] != 0x0a30303030303030) [ 65 -> @error. ]
+ 0 -> @field.
+ ?? (@field < 2)*(@error == 0) [
+  0 -> @i. 0 -> @value.
+  ?? @i < 8 [
+   :load8[@buffer+8+@field*8+@i] -> @byte.
+   ? (@byte >= 48)*(@byte <= 57) [ @byte-48 -> @n. ] ~ [
+    ? (@byte >= 97)*(@byte <= 102) [ @byte-87 -> @n. ] ~ [ 65 -> @error. 0 -> @n. ]
+   ]
+   @value*16+@n -> @value. @i+1 -> @i.
+  ]
+  ? @field == 0 [ ? @value != @length [ 65 -> @error. ] ] ~ [ @value -> @declaredHash. ]
+  @field+1 -> @field.
+ ]
+]
+# Validate all scalars and count logical records before allocating their metadata.
+? @error == 0 [
+ "Invalid UTF-8 or NUL in the input.\n" -> @message.
+ 2166136261 -> @hash. 0 -> @i.
+ ?? (@i < @length)*(@error == 0) [
+  :load8[@payload+@i] -> @byte. 0 -> @extra.
+  ? @byte == 0 [ 65 -> @error. ]
+  ? @byte >= 128 [
+   ? (@byte >= 194)*(@byte <= 223) [ 1 -> @extra. ] ~ [
+    ? (@byte >= 224)*(@byte <= 239) [ 2 -> @extra. ] ~ [
+     ? (@byte >= 240)*(@byte <= 244) [ 3 -> @extra. ] ~ [ 65 -> @error. ]
+    ]
+   ]
+  ]
+  ? @extra >= @length-@i [ 65 -> @error. ]
+  ? @extra*(@error == 0) [
+   :load8[@payload+@i+1] -> @next.
+   ? ((@byte == 224)*(@next < 160))+((@byte == 237)*(@next > 159))+((@byte == 240)*(@next < 144))+((@byte == 244)*(@next > 143)) [ 65 -> @error. ]
+  ]
+  0 -> @j.
+  ?? (@j <= @extra)*(@error == 0) [
+   :load8[@payload+@i+@j] -> @next.
+   ? @j [ ? (@next < 128)+(@next > 191) [ 65 -> @error. ] ]
+   :bitand[:bitxor[@hash|@next]*16777619|4294967295] -> @hash.
+   @j+1 -> @j.
+  ]
+  ? (@byte == 10)+(@byte == 13) [
+   1 -> @n.
+   ? (@byte == 10)*(@i > 0) [ ? :load8[@payload+@i-1] == 13 [ 0 -> @n. ] ]
+   @rows+@n -> @rows. @i+1 -> @rowStart.
+  ]
+  @i+@extra+1 -> @i.
+ ]
+ ? @rowStart < @length [ @rows+1 -> @rows. ]
+ ? (@error == 0)*(@hash != @declaredHash) [ "Ztext checksum mismatch.\n" -> @message. 65 -> @error. ]
+]
+? @error == 0 [
+ # Each row has four u32 offsets (start/end, key start/end), and two u32
+ # order vectors for alternating merges. End-of-input has a sentinel offset.
+ @rows*24+16 -> @tableBytes. :hostalloc[@tableBytes] -> @table.
+ ? @table == 0 [ "Cannot allocate the row index.\n" -> @message. 71 -> @error. ] ~ [
+  @table+@rows*16+16 -> @order. @order+@rows*4 -> @merged.
+ ]
+]
+? @error == 0 [
+ 0 -> @i. 0 -> @row.
+ ?? @row < @rows [
+  @i -> @rowStart. 1 -> @column. @length -> @keyStart. @length -> @keyEnd.
+  ?? (@i < @length)*(:load8[@payload+@i] != 10)*(:load8[@payload+@i] != 13) [
+   ? @column == @first [ @i -> @keyStart. ]
+   :load8[@payload+@i] -> @byte. @i+1 -> @i.
+   ? @byte >= 194 [ @i+1 -> @i. ]
+   ? @byte >= 224 [ @i+1 -> @i. ]
+   ? @byte >= 240 [ @i+1 -> @i. ]
+   ? @column == @last [ @i -> @keyEnd. ]
+   @column+1 -> @column.
+  ]
+  ? @keyStart > @i [ @i -> @keyStart. ]
+  ? @keyEnd > @i [ @i -> @keyEnd. ]
+  @table+@row*16 -> @entry.
+  !store32[@entry|@rowStart]. !store32[@entry+4|@i].
+  !store32[@entry+8|@keyStart]. !store32[@entry+12|@keyEnd].
+  !store32[@order+@row*4|@row].
+  ? @i < @length [
+   :load8[@payload+@i] -> @byte. @i+1 -> @i.
+   ? (@byte == 13)*(@i < @length) [ ? :load8[@payload+@i] == 10 [ @i+1 -> @i. ] ]
+  ]
+  @row+1 -> @row.
+ ]
+ !store32[@table+@rows*16|@length].
+ # Merge whole keys lexicographically. UTF-8 byte order is scalar order for
+ # validated UTF-8. Equal keys take the left row to preserve original order.
+ 1 -> @width.
+ ?? @width < @rows [
+  0 -> @group.
+  ?? @group < @rows [
+   @group+@width -> @middle. ? @middle > @rows [ @rows -> @middle. ]
+   @middle+@width -> @limit. ? @limit > @rows [ @rows -> @limit. ]
+   @group -> @left. @middle -> @right. @group -> @cursor.
+   ?? @cursor < @limit [
+    0 -> @takeLeft.
+    ? @right == @limit [ 1 -> @takeLeft. ] ~ [
+     ? @left < @middle [
+      @table+:load32[@order+@left*4]*16 -> @entry.
+      :load32[@entry+8] -> @lkey. :load32[@entry+12]-@lkey -> @llen.
+      @table+:load32[@order+@right*4]*16 -> @entry.
+      :load32[@entry+8] -> @rkey. :load32[@entry+12]-@rkey -> @rlen.
+      0 -> @j. @llen -> @n. ? @rlen < @n [ @rlen -> @n. ]
+      ?? (@j < @n)*(:load8[@payload+@lkey+@j] == :load8[@payload+@rkey+@j]) [ @j+1 -> @j. ]
+      ? @j == @n [ @llen <= @rlen -> @takeLeft. ] ~ [
+       :load8[@payload+@lkey+@j] < :load8[@payload+@rkey+@j] -> @takeLeft.
+      ]
+     ]
+    ]
+    ? @takeLeft [
+     !store32[@merged+@cursor*4|:load32[@order+@left*4]]. @left+1 -> @left.
+    ] ~ [
+     !store32[@merged+@cursor*4|:load32[@order+@right*4]]. @right+1 -> @right.
+    ]
+    @cursor+1 -> @cursor.
+   ]
+   @limit -> @group.
+  ]
+  @order -> @arg. @merged -> @order. @arg -> @merged. @width*2 -> @width.
+ ]
+ # Move row content. Keep each original terminator in its output slot so
+ # sorting an unterminated final record never joins it with the next row.
+ 0 -> @row. 32 -> @cursor.
+ ?? @row < @rows [
+  @table+:load32[@order+@row*4]*16 -> @entry.
+  0 -> @stage.
+  ?? @stage < 2 [
+   :load32[@entry] -> @offset. :load32[@entry+4] -> @ending.
+   ? @stage == 1 [
+    :load32[@table+@row*16+4] -> @offset. :load32[@table+@row*16+16] -> @ending.
+    # An empty row can put two previously separate CR and LF terminators
+    # side by side. Encode the second as a bare CR to keep two records.
+    ? (@cursor > 32)*(@ending == @offset+1)*(:load32[@entry] == :load32[@entry+4]) [
+     ? (:load8[@output+@cursor-1] == 13)*(:load8[@payload+@offset] == 10) [
+      !store8[@output+@cursor|13]. @cursor+1 -> @cursor. @offset+1 -> @offset.
+     ]
+    ]
+   ]
+   ?? @offset < @ending [
+    !store8[@output+@cursor|:load8[@payload+@offset]]. @cursor+1 -> @cursor. @offset+1 -> @offset.
+   ]
+   @stage+1 -> @stage.
+  ]
+  @row+1 -> @row.
+ ]
+ ? @cursor != @size [ "Internal record length mismatch.\n" -> @message. 70 -> @error. ]
+]
+? @error == 0 [
+ 0 -> @i. ?? @i < 32 [ !store8[@output+@i|:load8[@buffer+@i]]. @i+1 -> @i. ]
+ 2166136261 -> @hash. 32 -> @i.
+ ?? @i < @size [
+  :bitand[:bitxor[@hash|:load8[@output+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i.
+ ]
+ "0123456789abcdef" -> @arg. 0 -> @i.
+ ?? @i < 8 [
+  :bitand[:shr[@hash|(7-@i)*4]|15] -> @n.
+  !store8[@output+16+@i|:load8[@arg+@n]]. @i+1 -> @i.
+ ]
+ # Verify a private sibling before the exclusive final publication.
+ :fileopen[@tempPath|1] -> @handle.
+ ? @handle == -1 [ "Cannot create the temporary sibling.\n" -> @message. 73 -> @error. ] ~ [ 1 -> @madeTemp. ]
+]
+? @error == 0 [
+ "Cannot write complete output.\n" -> @message. 0 -> @i.
+ ?? (@i < @size)*(@error == 0) [
+  :filewrite[@handle|@output+@i|@size-@i] -> @n.
+  ? (@n == 0)+(@n > @size-@i) [ 74 -> @error. ] ~ [ @i+@n -> @i. ]
+ ]
+ ? :filesync[@handle] != 0 [ 74 -> @error. ]
+ ? :fileclose[@handle] != 0 [ 74 -> @error. ] -1 -> @handle.
+]
+? @error == 0 [
+ "Cannot verify written output.\n" -> @message. :fileopen[@tempPath|0] -> @handle.
+ ? @handle == -1 [ 74 -> @error. ] ~ [
+  0 -> @i.
+  ?? (@i < @size)*(@error == 0) [
+   @size-@i -> @taken. ? @taken > 4096 [ 4096 -> @taken. ]
+   :fileread[@handle|@verifyBuffer|@taken] -> @n.
+   ? (@n == 0)+(@n > @taken) [ 74 -> @error. ] ~ [
+    0 -> @j.
+    ?? (@j < @n)*(@error == 0) [
+     ? :load8[@verifyBuffer+@j] != :load8[@output+@i+@j] [ 74 -> @error. ]
+     @j+1 -> @j.
+    ]
+    @i+@n -> @i.
+   ]
+  ]
+  ? (:fileread[@handle|@verifyBuffer|1] != 0)+(:filesize[@handle] != @size) [ 74 -> @error. ]
+  ? :fileclose[@handle] != 0 [ 74 -> @error. ] -1 -> @handle.
+ ]
+]
+? @error == 0 [
+ ? :filemove[@tempPath|@destination] != 0 [
+  "Cannot publish output. Choose a new destination.\n" -> @message. 73 -> @error.
+ ] ~ [ 0 -> @madeTemp. ]
+]
+? @madeTemp [ ? :filedelete[@tempPath] != 0 [ "Cannot remove incomplete temporary.\n" -> @message. 74 -> @error. ] ]
+? @table [ :hostfree[@table|@tableBytes] -> @status. ]
+? @buffer [ :hostfree[@buffer|@size*2] -> @status. ]
+? @error [ 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] ]
+!exit[@error].

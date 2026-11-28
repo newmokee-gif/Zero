@@ -10,7 +10,7 @@ The official license text is also available in our own [LICENSE.ztext](LICENSE.z
 
 ## Download
 
-Use the [release page](https://github.com/newmokee-gif/Zero/releases/tag/v0.17.0-preview.1)
+Use the [release page](https://github.com/newmokee-gif/Zero/releases/tag/v0.18.0-preview.1)
 for the system image, native Linux/Windows kits, guest programs and complete
 corresponding source. The release is a preview, not a production-ready system.
 
@@ -18,10 +18,10 @@ corresponding source. The release is a preview, not a production-ready system.
 | --- | --- |
 | `zero-os-0.14.zmedia` | Own system-media container, written with Zero Flash |
 | `zero-os-0.14.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
-| `zero-native-linux-x64-0.17.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
-| `zero-native-windows-x64-0.17.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
+| `zero-native-linux-x64-0.18.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
+| `zero-native-windows-x64-0.18.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
 | `zero-programs-0.15.zpack` | Guest compiler/reader applications and UEFI utilities |
-| `zero-source-0.17-preview.zpack` | Complete corresponding source, seed and own tests |
+| `zero-source-0.18-preview.zpack` | Complete corresponding source, seed and own tests |
 | `zero-archive` / `zero-archive.exe` | Standalone original unpacker for the `.zpack` downloads |
 | `zero-text` / `zero-text.exe` | Standalone original reader for `.ztext` documentation |
 
@@ -30,7 +30,7 @@ directory name in the current directory**, preserving its `lib` subdirectory:
 
 ```console
 chmod +x zero-archive
-./zero-archive read zero-native-linux-x64-0.17.zpack zero-tools
+./zero-archive read zero-native-linux-x64-0.18.zpack zero-tools
 cd zero-tools
 ./zero-text read README.ztext
 ./zero examples/hello.zero hello
@@ -42,7 +42,7 @@ cd zero-tools
 On Windows, use the corresponding `.exe` programs and Windows kit:
 
 ```console
-zero-archive.exe read zero-native-windows-x64-0.17.zpack zero-tools
+zero-archive.exe read zero-native-windows-x64-0.18.zpack zero-tools
 cd zero-tools
 zero-text.exe read README.ztext
 zero.exe examples/hello.zero hello.exe
@@ -95,12 +95,28 @@ lock or a guarantee against every concurrent writer. Windows saves use Unicode
 paths; Windows F5 currently requires an ASCII source path. Use the native
 compiler CLI for Unicode build paths.
 
-Ideas **723 and 898** came from the older interface spreadsheet. The newly
-found [Drive folder](https://drive.google.com/drive/folders/1gbAHQt1-PtcYJadwqy8WHOLgC4yXUQno)
-contains 84 idea files. Three full batches, **1155–4154**, have been read and
-their numbering verified. The two 0.17 changes implement **1985 and 3208** from
-those files. Other ideas remain proposals. Numbers belong to their source
-collection; see `IDEAS.ztext` for exact documents and scope.
+Version 0.18 adds four native tools. Commands and worked examples are in
+[tools](tools).
+
+| Command | What it shows |
+| --- | --- |
+| `zero-build-sizes OLD_BUILD NEW_BUILD` | Size changes grouped by source module |
+| `zero-size-bands FOLDER` | Distribution of immediate files by size |
+| `zero-column-sort INPUT.ztext FIRST LAST NEW.ztext` | Stable ordering by one-based Unicode columns |
+| `zero-text-patterns period LINE` | Shortest repeating unit. The same tool traces search and maps palindromes |
+
+In native Zero Studio, **F6** highlights the token at the caret and opens
+the stack of syntax constructs. **F7** pages through a deep stack. The
+[Ezero examples](ezero/examples/catalogue) include an island editor that
+measures coastline, a clock accuracy trainer and a printable riddle wheel.
+
+The 28 November Drive snapshot contains **85,148** distinct proposals across
+86 documents. The catalogue leaves numbers 1149 through 1154 unused. Twelve
+entries have implementations in 0.18 and two in 0.17. [IDEAS.ztext](IDEAS.ztext)
+lists their source lines, components and delivery scope. The existing guest shell also passed a new check for idea 396.
+A second terminal panel inherits the active volume root and can switch volumes
+independently. The older interface
+spreadsheet uses independent numbering.
 
 This is **not** a complete Chromium rewrite or an all-sites browser. The new
 engine has no URL fetching, TLS/HTTPS, complete HTML5/ECMAScript, flex/grid,
@@ -122,20 +138,15 @@ zero-build PROJECT_DIRECTORY NEW_BUILD_DIRECTORY
 ```
 
 It uses the included original compiler seed and checks its self-hosted fixed
-point. The current build produces **84 artifacts in 88 stages**. It does not
+point. The current build produces **92 artifacts in 96 stages**. It does not
 invoke a foreign compiler, assembler, linker or shell. Read `tools/build.ztext`
 with `zero-text` for the raw compiler entry point and full build contracts.
 
-All new implementation and shipped tests are Zero. The picture comparison
-passes **7985 own checks and 41 CLI cases on each host**. Studio's file checks
-pass **59 state/I/O steps across 31 scenarios** on Linux and Windows/Wine;
-Linux fault injection also exercises read, write, close and publication failures.
-Module documentation records exact contracts, GUI checks and their limits.
-Rebuilding with the freshly built builder reproduced all **84 artifacts**
-byte-for-byte. All 74 previous outputs except the builder/Studio pairs are
-unchanged, including the ISO, kernels, guest programs, compilers and browser.
-Earlier DOM/CSS/JavaScript and format-header checks remain documented in their
-modules. These are bounded test results, not a guarantee of perfect behavior.
+The implementation and distributed tests use Zero and Ezero. The native tool
+manuals describe inputs, format boundaries and error conditions. Platform
+checks exercise Linux x86-64 and Windows x64 through Wine. The compiler
+fixed point and full output set can be checked from the source package by
+rebuilding into another empty directory and comparing the files.
 
 Boot validation for the unchanged system payload was performed in QEMU across
 BIOS/UEFI32/64. Native Windows hardware, physical flash drives and VirtualBox are

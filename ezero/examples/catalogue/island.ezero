@@ -1,0 +1,147 @@
+# Catalogue 4150. An editable 8 by 8 map. West is the high bit of each row.
+[128 | 64 | 32 | 16 | 8 | 4 | 2 | 1] => powers
+
+drawRow :: mask [
+    empty => picture
+    powers => each weight [
+        mask >= weight => when [
+            picture + "#" => picture
+            mask - weight => mask
+        ] ~ [
+            picture + "." => picture
+        ]
+    ]
+    picture => return
+]
+
+cell :: mask | column [
+    1 => position
+    powers => each weight [
+        position == column => when [
+            mask >= weight => return
+        ]
+        mask >= weight => when [mask - weight => mask]
+        position + 1 => position
+    ]
+    0 => return
+]
+
+decodeMap :: path [
+    lines(read(path)) => records
+    size(records) != 9 => when [ [] => return ]
+    records[1] != "ZISLAND1" => when [ [] => return ]
+    # All 256 legal rows have distinct spellings. Reject any other row.
+    [] => shapes
+    0 => mask
+    256 => repeat [
+        shapes + [drawRow(mask)] => shapes
+        mask + 1 => mask
+    ]
+    [] => board
+    2 => row
+    8 => repeat [
+        0 => matches
+        0 => candidate
+        shapes => each shape [
+            shape == records[row] => when [
+                board + [candidate] => board
+                1 => matches
+            ]
+            candidate + 1 => candidate
+        ]
+        matches == 0 => when [ [] => return ]
+        row + 1 => row
+    ]
+    board => return
+]
+
+storeMap :: board | path [
+    ["ZISLAND1"] => records
+    board => each mask [ records + [drawRow(mask)] => records ]
+    writefile(path | join(records | "\n")) => return
+]
+
+displayMap :: board [
+    "    12345678" => show
+    1 => row
+    0 => area
+    0 => borders
+    board => each mask [
+        (empty + row + "   " + drawRow(mask)) => show
+        1 => column
+        8 => repeat [
+            cell(mask | column) => when [
+                area + 1 => area
+                column > 1 => when [ borders + cell(mask | column - 1) => borders ]
+                row > 1 => when [ borders + cell(board[row - 1] | column) => borders ]
+            ]
+            column + 1 => column
+        ]
+        row + 1 => row
+    ]
+    ("Land cells: " + area) => show
+    ("Coastline in cell edges: " + (4 * area - 2 * borders)) => show
+]
+
+coordinate :: token [
+    1 => index
+    8 => repeat [
+        (empty + index) == token => when [index => return]
+        index + 1 => index
+    ]
+    0 => return
+]
+
+run :: args [
+    size(args) == 2 => when [
+        args[1] == "new" => when [
+            [0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] => ocean
+            storeMap(ocean | args[2]) => written
+            displayMap(ocean) => finished
+            1 => return
+        ]
+        args[1] == "show" => when [
+            decodeMap(args[2]) => board
+            size(board) == 0 => when ["Invalid ZISLAND1 map." => show] ~ [displayMap(board) => finished]
+            1 => return
+        ]
+    ]
+    size(args) >= 6 => when [
+        args[1] == "edit" => when [
+            decodeMap(args[2]) => board
+            size(board) == 0 => when ["Invalid ZISLAND1 map." => show
+                1 => return]
+            4 => next
+            size(args) => repeat [
+                next <= size(args) => when [
+                    next + 2 > size(args) => when ["Each edit needs ROW COLUMN land|sea." => show
+                        1 => return]
+                    coordinate(args[next]) => r
+                    coordinate(args[next + 1]) => c
+                    args[next + 2] => tile
+                    (r == 0) + (c == 0) => when ["Rows and columns must be 1 through 8." => show
+                        1 => return]
+                    (tile != "land") * (tile != "sea") => when ["Tile must be land or sea." => show
+                        1 => return]
+                    cell(board[r] | c) => wasLand
+                    board[r] => newMask
+                    (tile == "land") * (wasLand == 0) => when [newMask + powers[c] => newMask]
+                    (tile == "sea") * wasLand => when [newMask - powers[c] => newMask]
+                    [] => nextBoard
+                    1 => i
+                    board => each oldMask [
+                        i == r => when [nextBoard + [newMask] => nextBoard] ~ [nextBoard + [oldMask] => nextBoard]
+                        i + 1 => i
+                    ]
+                    nextBoard => board
+                    next + 3 => next
+                ]
+            ]
+            storeMap(board | args[3]) => written
+            displayMap(board) => finished
+            1 => return
+        ]
+    ]
+    "Usage: island new NEW | show MAP | edit MAP NEW ROW COLUMN land|sea [ROW COLUMN land|sea ...]" => show
+]
+run(arguments()) => finished

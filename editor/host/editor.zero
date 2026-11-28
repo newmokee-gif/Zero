@@ -59,11 +59,17 @@
 0 => @argc.
 0 => @quit.
 0 => @failed.
+0 => @inspection.
+0 => @tokenStart.
+0 => @tokenEnd.
+0 => @openCount.
+0 => @scanPos.
 :host[] -> @platform.
 :hostalloc[1048576] -> @e.
 :hostalloc[4194304] -> @pixels.
 :hostalloc[262144] -> @wire.
 ? (@e == 0) + (@pixels == 0) + (@wire == 0) [ !exit[1]. ]
+@e + 620000 -> @inspection. !store64[@inspection | 0]. !store64[@inspection + 8 | 0].
 @e + 4096 -> @text. @e + 512 -> @path. @e + 1024 -> @prompt.
 @e + 2048 -> @api. @e + 76800 -> @message. @e + 131072 -> @keys.
 !store64[@e + 400 | 0]. !store64[@e + 408 | 0].
@@ -314,6 +320,7 @@
     ? @c == 65360 [ 5 -> @key. ] ? @c == 65367 [ 6 -> @key. ] ? @c == 65365 [ 7 -> @key. ] ? @c == 65366 [ 8 -> @key. ]
     ? @c == 65535 [ 9 -> @key. ] ? @c == 65288 [ 10 -> @key. ] ? @c == 65293 [ 11 -> @key. ] ? @c == 65289 [ 12 -> @key. ]
     ? @c == 65307 [ 1006 -> @key. ] ? @c == 65474 [ 1003 -> @key. ]
+    ? @c == 65475 [ 1007 -> @key. ] ? @c == 65476 [ 1008 -> @key. ]
     ? :bitand[@mod | 4] [
      0 -> @key. ? (@c == 111) + (@c == 79) [ 1001 -> @key. ] ? (@c == 115) + (@c == 83) [ 1002 -> @key. ] ? (@c == 113) + (@c == 81) [ 1004 -> @key. ]
     ]
@@ -331,6 +338,7 @@
    ? @c == 37 [ 1 -> @key. ] ? @c == 39 [ 2 -> @key. ] ? @c == 38 [ 3 -> @key. ] ? @c == 40 [ 4 -> @key. ]
    ? @c == 36 [ 5 -> @key. ] ? @c == 35 [ 6 -> @key. ] ? @c == 33 [ 7 -> @key. ] ? @c == 34 [ 8 -> @key. ]
    ? @c == 46 [ 9 -> @key. ] ? @c == 27 [ 1006 -> @key. ] ? @c == 116 [ 1003 -> @key. ]
+   ? @c == 117 [ 1007 -> @key. ] ? @c == 118 [ 1008 -> @key. ]
    ? @mod != 0 [
     ? @c == 79 [ 1001 -> @key. ] ? @c == 83 [ 1002 -> @key. ] ? @c == 81 [ 1004 -> @key. ]
    ]
@@ -363,6 +371,10 @@
   2 -> @mode. 0 -> @plen.
   ?? :load8[@path + @plen] [ !store8[@prompt + @plen | :load8[@path + @plen]]. @plen + 1 -> @plen. ]
   !store8[@prompt + @plen | 0]. "Save path: Enter checks for external edits; new paths must not exist." -> @status.
+ ]
+ ? (@mode == 0) * (@key == 1007) [ !store64[@inspection | :load64[@inspection] == 0]. ]
+ ? @key != 1008 [ !store64[@inspection + 8 | 0]. ] ~ [
+  ? (@mode == 0) * :load64[@inspection] [ !store64[@inspection + 8 | :load64[@inspection + 8] + 1]. ]
  ]
  ? @key == 1003 [ ? @mode == 0 [ 3 -> @phase. ] ]
  ? @mode != 0 [
@@ -422,7 +434,7 @@
     ]
    ]
   ]
-  @i -> @caret. 1 -> @dirty.
+  @i -> @caret. !store64[@inspection + 8 | 0]. 1 -> @dirty.
  ]
 ]
 # Open commits only a complete, stable-size, closed and validated source.
@@ -723,9 +735,112 @@
  0 -> @phase. 1 -> @dirty.
 ]
 ? @dirty [
+# F6 inspection runs inside the repaint branch. Scratch at editor+620000:
+# enabled(0), page(8), kind pointer(16), invalid nesting(24), header(64),
+# cell mask(256..4919), delimiter stack(8192..73726). Caret is an insertion
+# point, so an opener under it is highlighted but is not on its stack yet.
+0 -> @tokenStart. 0 -> @tokenEnd. 0 -> @openCount.
+? :load64[@inspection] * (@mode == 0) [
+ 0 -> @i. ?? :load8[@path + @i] [ @i + 1 -> @i. ]
+ 0 -> @b.
+ ? @i >= 6 [
+  ".ezero" -> @a. 1 -> @b. 0 -> @j.
+  ?? @j < 6 [ ? :load8[@path + @i - 6 + @j] != :load8[@a + @j] [ 0 -> @b. ] @j + 1 -> @j. ]
+ ]
+ !store64[@inspection + 24 | 0].
+ ? @b [
+  "Ezero document. F6 inspects Zero syntax." -> @a. 0 -> @j.
+  ?? :load8[@a + @j] [ !store8[@inspection + 64 + @j | :load8[@a + @j]]. @j + 1 -> @j. ]
+  !store8[@inspection + 64 + @j | 0].
+ ] ~ [
+  !store64[@inspection + 16 | "End of source"].
+  0 -> @scanPos. 0 -> @k.
+  # k tracks a colon/bang (1), then an operation name (2). Comments and
+  # whitespace between them are discarded by the compiler's lexer.
+  ?? (@scanPos < @length) * (@scanPos <= @caret) [
+   @scanPos -> @i. :load8[@text + @scanPos] -> @c.
+   @scanPos + 1 -> @scanPos. 0 -> @x. "Punctuation" -> @a.
+   ? @c <= 32 [ 1 -> @x. "Whitespace" -> @a. ]
+   ? @c == 35 [
+    1 -> @x. "Comment" -> @a.
+    ?? (@scanPos < @length) * (:load8[@text + @scanPos] != 10) [ @scanPos + 1 -> @scanPos. ]
+   ]
+   ? @c == 34 [
+    "String" -> @a. 0 -> @j.
+    ?? (@scanPos < @length) * (@j == 0) [
+     :load8[@text + @scanPos] -> @d.
+     ? @d < 32 [ 2 -> @j. ] ~ [
+      @scanPos + 1 -> @scanPos.
+      ? @d == 34 [ 1 -> @j. ]
+      ? @d == 92 [
+       ? (@scanPos < @length) * (:load8[@text + @scanPos] >= 32) [ @scanPos + 1 -> @scanPos. ]
+      ]
+     ]
+    ]
+    ? @j != 1 [ "Unclosed string" -> @a. ]
+   ]
+   ? (@c == 95) + ((@c >= 65) * (@c <= 90)) + ((@c >= 97) * (@c <= 122)) [
+    2 -> @x. "Name" -> @a. 1 -> @j.
+    ?? (@scanPos < @length) * @j [
+     :load8[@text + @scanPos] -> @d.
+     (@d == 95) + ((@d >= 65) * (@d <= 90)) + ((@d >= 97) * (@d <= 122)) + ((@d >= 48) * (@d <= 57)) -> @j.
+     ? @j [ @scanPos + 1 -> @scanPos. ]
+    ]
+   ]
+   ? (@c >= 48) * (@c <= 57) [
+    "Integer" -> @a. 0 -> @y.
+    ? (@c == 48) * (:load8[@text + @scanPos] == 120) [ 1 -> @y. @scanPos + 1 -> @scanPos. ]
+    1 -> @j. ?? (@scanPos < @length) * @j [
+     :load8[@text + @scanPos] -> @d.
+     ((@d >= 48) * (@d <= 57)) + @y * (((@d >= 65) * (@d <= 70)) + ((@d >= 97) * (@d <= 102))) -> @j.
+     ? @j [ @scanPos + 1 -> @scanPos. ]
+    ]
+   ]
+   ? (@c == 61) + (@c == 33) + (@c == 60) + (@c == 62) + (@c == 45) + (@c == 63) [
+    :load8[@text + @scanPos] -> @d.
+    ? (((@c == 61) + (@c == 33) + (@c == 60) + (@c == 62)) * (@d == 61)) + (((@c == 61) + (@c == 45)) * (@d == 62)) + ((@c == 63) * (@d == 63)) [
+     @scanPos + 1 -> @scanPos. "Operator" -> @a.
+    ]
+   ]
+   ? (@i <= @caret) * (@caret < @scanPos) [
+    !store64[@inspection + 16 | @a].
+    ? @x != 1 [ @i -> @tokenStart. @scanPos -> @tokenEnd. ]
+   ]
+   ? (@i < @caret) * (@x != 1) [
+    ? (@c == 40) + (@c == 91) [
+     71 -> @d. ? @c == 91 [ 66 -> @d. ? @k == 2 [ 65 -> @d. ] ]
+     !store8[@inspection + 8192 + @openCount | @d]. @openCount + 1 -> @openCount.
+    ]
+    ? (@c == 41) + (@c == 93) [
+     0 -> @d. ? @openCount [ :load8[@inspection + 8192 + @openCount - 1] -> @d. ]
+     ? ((@c == 41) * (@d == 71)) + ((@c == 93) * ((@d == 65) + (@d == 66))) [ @openCount - 1 -> @openCount. ] ~ [ !store64[@inspection + 24 | 1]. ]
+    ]
+    ? (@x == 2) * (@k == 1) [ 2 -> @k. ] ~ [
+     0 -> @k. ? ((@c == 58) + (@c == 33)) * (@scanPos == @i + 1) [ 1 -> @k. ]
+    ]
+   ]
+  ]
+  # Show stack from outer to inner. F7 steps backwards through 40-frame
+  # pages, starting with the innermost page. Never truncate silently.
+  @inspection + 64 -> @b. 0 -> @j. :load64[@inspection + 16] -> @a.
+  0 -> @i. ?? :load8[@a + @i] [ !store8[@b + @j | :load8[@a + @i]]. @j + 1 -> @j. @i + 1 -> @i. ]
+  "  Open (B block, A args, G group): " -> @a.
+  ? :load64[@inspection + 24] [ "  Mismatched closing delimiter before caret" -> @a. ]
+  0 -> @i. ?? :load8[@a + @i] [ !store8[@b + @j | :load8[@a + @i]]. @j + 1 -> @j. @i + 1 -> @i. ]
+  ? :load64[@inspection + 24] == 0 [
+   ? @openCount == 0 [ !store8[@b + @j | 45]. @j + 1 -> @j. !store64[@inspection + 8 | 0]. ] ~ [
+    :load64[@inspection + 8] -> @a. ? @a * 40 >= @openCount [ 0 -> @a. !store64[@inspection + 8 | 0]. ]
+    @openCount - @a * 40 -> @y. 0 -> @i. ? @y > 40 [ @y - 40 -> @i. !store8[@b + @j | 60]. @j + 1 -> @j. ]
+    ?? @i < @y [ !store8[@b + @j | :load8[@inspection + 8192 + @i]]. @j + 1 -> @j. @i + 1 -> @i. ]
+    ? @a [ !store8[@b + @j | 62]. @j + 1 -> @j. ]
+   ]
+  ]
+  !store8[@b + @j | 0].
+ ]
+]
 # Character grid, original 5x7 glyphs, 2x scale. No imported font or assets.
 @e + 262144 -> @render.
-0 -> @i. ?? @i < 4664 [ !store8[@render + @i | 32]. @i + 1 -> @i. ]
+0 -> @i. ?? @i < 4664 [ !store8[@render + @i | 32]. !store8[@inspection + 256 + @i | 0]. @i + 1 -> @i. ]
 # Keep caret in the visible page. Long source lines wrap at 98 columns.
 ? @caret < @top [ @caret -> @top. ]
 @top -> @i. 0 -> @row. 0 -> @col.
@@ -746,7 +861,11 @@
   :load8[@text + @i] -> @c.
   ? @c == 10 [ @row + 1 -> @row. 6 -> @col. ] ~ [
    ? @c == 9 [ @col + 4 -> @col. ] ~ [
-    ? @c != 13 [ !store8[@render + @row * 106 + @col | @c]. @col + 1 -> @col. ]
+    ? @c != 13 [
+     !store8[@render + @row * 106 + @col | @c].
+     ? (@tokenStart <= @i) * (@i < @tokenEnd) [ !store8[@inspection + 256 + @row * 106 + @col | 1]. ]
+     @col + 1 -> @col.
+    ]
    ]
    ? @col >= 104 [ @row + 1 -> @row. 6 -> @col. ]
   ]
@@ -760,11 +879,13 @@
  ? @k == 1 [ @path -> @a. ? :load8[@path] == 0 [ "Untitled.zero" -> @a. ] 320 -> @b. ]
  ? @k == 2 [ @status -> @a. 4348 -> @b. ]
  ? @k == 3 [
-  "Ctrl+O  OPEN    Ctrl+S  SAVE    F5  BUILD    Ctrl+Q  QUIT" -> @a. 4454 -> @b.
+  "Ctrl+O OPEN    Ctrl+S SAVE    F5 BUILD    F6 INSPECT    Ctrl+Q QUIT" -> @a. 4454 -> @b.
+  ? :load64[@inspection] [ "Ctrl+O OPEN    Ctrl+S SAVE    F5 BUILD    F6 INSPECT OFF    F7 STACK PAGE    Ctrl+Q QUIT" -> @a. ]
   ? @mode != 0 [ @prompt -> @a. ]
  ]
  ? @k == 4 [
   "SOURCE   |   1-based cursor   |   ASCII / 65535 bytes" -> @a. 426 -> @b.
+  ? :load64[@inspection] * (@mode == 0) [ @inspection + 64 -> @a. ]
  ]
  0 -> @i. ?? (:load8[@a + @i] != 0) * (@i < 100) [ !store8[@render + @b + @i | :load8[@a + @i]]. @i + 1 -> @i. ]
  @k + 1 -> @k.
@@ -790,6 +911,13 @@
 ]
 0 -> @row. ?? @row < 44 [
  0 -> @col. ?? @col < 106 [
+  ? :load8[@inspection + 256 + @row * 106 + @col] [
+   0 -> @y. ?? @y < 18 [
+    @pixels + ((@row * 18 + @y) * 1280 + @col * 12) * 4 -> @a.
+    0 -> @x. ?? @x < 48 [ !store64[@a + @x | 0x0031526e0031526e]. @x + 8 -> @x. ]
+    @y + 1 -> @y.
+   ]
+  ]
   :load8[@render + @row * 106 + @col] -> @c.
   ? (@c >= 33) * (@c <= 126) [
    0xd9e4f0 -> @color. ? @row < 5 [ 0x68dfc7 -> @color. ] ? @row >= 41 [ 0xa9bdd5 -> @color. ]

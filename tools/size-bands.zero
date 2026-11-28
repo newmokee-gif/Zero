@@ -1,0 +1,144 @@
+# Shows a relative histogram of logical file sizes in one folder.
+# watch returns NUL-terminated basenames (at most 65536 bytes in total).
+0 => @error.
+0 => @message.
+:reserve[65537] => @names.
+:reserve[48] => @counts.
+0 => @folder.
+0 => @listlen.
+0 => @offset.
+0 => @start.
+0 => @handle.
+0 => @size.
+0 => @count.
+0 => @group.
+0 => @peak.
+0 => @measured.
+0 => @unavailable.
+0 => @index.
+0 => @label.
+0 => @row.
+0 => @number.
+0 => @place.
+0 => @digit.
+0 => @started.
+0 => @scaled.
+
+? :argcount[] != 1 [
+ 64 -> @error.
+ "Usage: zero-size-bands FOLDER\n" -> @message.
+]
+? @error == 0 [
+ :argument[1] -> @folder.
+ ? :go[@folder] != 0 [
+  66 -> @error.
+  "Cannot open the requested folder.\n" -> @message.
+ ]
+]
+? @error == 0 [
+ # Working in the selected directory also permits long parent paths.
+ :watch["."|@names|65536] -> @listlen.
+ ? @listlen > 65536 [
+  74 -> @error.
+  "Cannot list the folder within the 65536-byte file name limit.\n" -> @message.
+ ]
+]
+0 -> @group.
+?? @group < 6 [
+ !store64[@counts+@group*8|0].
+ @group+1 -> @group.
+]
+?? (@offset < @listlen) * (@error == 0) [
+ @offset -> @start.
+ ?? (@offset < @listlen) * (:load8[@names+@offset] != 0) [
+  @offset+1 -> @offset.
+ ]
+ ? (@offset >= @listlen) + (@offset == @start) [
+  74 -> @error.
+  "Incomplete file name returned by directory listing.\n" -> @message.
+ ] ~ [
+  -1 -> @size.
+  :fileopen[@names+@start|0] -> @handle.
+  ? @handle != -1 [
+   :filesize[@handle] -> @size.
+   ? :fileclose[@handle] != 0 [ -1 -> @size. ]
+  ]
+  ? @size == -1 [
+   @unavailable+1 -> @unavailable.
+  ] ~ [
+   # Empty, <1 KiB, <64 KiB, <1 MiB, <1 GiB, and >=1 GiB.
+   (@size > 0) + (@size >= 1024) + (@size >= 65536) +
+    (@size >= 1048576) + (@size >= 1073741824) -> @group.
+   :load64[@counts+@group*8]+1 -> @count.
+   !store64[@counts+@group*8|@count].
+   ? @count > @peak [ @count -> @peak. ]
+   @measured+1 -> @measured.
+  ]
+  @offset+1 -> @offset.
+ ]
+]
+? @error == 0 [
+ "File sizes (logical bytes). Bars are relative to the largest group.\n" -> @label.
+ 0 -> @index.
+ ?? :load8[@label+@index] [
+  !put[:load8[@label+@index]].
+  @index+1 -> @index.
+ ]
+ 1 -> @row.
+ ?? @row <= 8 [
+  ? @row == 1 [ "1. Empty              " -> @label. ]
+  ? @row == 2 [ "2. 1 B to <1 KiB      " -> @label. ]
+  ? @row == 3 [ "3. 1 KiB to <64 KiB   " -> @label. ]
+  ? @row == 4 [ "4. 64 KiB to <1 MiB   " -> @label. ]
+  ? @row == 5 [ "5. 1 MiB to <1 GiB    " -> @label. ]
+  ? @row == 6 [ "6. 1 GiB and larger   " -> @label. ]
+  ? @row == 7 [ "Measured files: " -> @label. ]
+  ? @row == 8 [ "Unavailable files: " -> @label. ]
+  0 -> @index.
+  ?? :load8[@label+@index] [
+   !put[:load8[@label+@index]].
+   @index+1 -> @index.
+  ]
+  ? @row <= 6 [
+   :load64[@counts+(@row-1)*8] -> @count.
+   # Ceil(20*count/peak) without division. Empty bins print no marks.
+   @count*20 -> @scaled.
+   0 -> @index.
+   ?? @index < 20 [
+    ? @scaled > 0 [
+     !put[35].
+     ? @scaled >= @peak [ @scaled-@peak -> @scaled. ] ~ [ 0 -> @scaled. ]
+    ] ~ [ !put[32]. ]
+    @index+1 -> @index.
+   ]
+   !put[32].
+  ] ~ [
+   @measured -> @count.
+   ? @row == 8 [ @unavailable -> @count. ]
+  ]
+  # The listing can contain at most 32768 names (name byte + terminator).
+  @count -> @number. 0 -> @started.
+  0 -> @index.
+  ?? @index < 5 [
+   10000 -> @place.
+   ? @index == 1 [ 1000 -> @place. ]
+   ? @index == 2 [ 100 -> @place. ]
+   ? @index == 3 [ 10 -> @place. ]
+   ? @index == 4 [ 1 -> @place. ]
+   0 -> @digit.
+   ?? @number >= @place [ @number-@place -> @number. @digit+1 -> @digit. ]
+   ? @started + @digit + (@place == 1) [ !put[48+@digit]. 1 -> @started. ]
+   @index+1 -> @index.
+  ]
+  !put[10]. @row+1 -> @row.
+ ]
+ ? @unavailable > 0 [ 74 -> @error. ]
+]
+0 -> @index.
+? @message != 0 [
+ ?? :load8[@message+@index] [
+  !put[:load8[@message+@index]].
+  @index+1 -> @index.
+ ]
+]
+!exit[@error].
