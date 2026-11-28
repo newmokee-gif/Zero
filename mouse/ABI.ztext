@@ -1,4 +1,4 @@
-ZTEXT00100000e817e429fa70000000
+ZTEXT0010000123b5e85fe640000000
 ZERO PS/2 POINTER ABI 1
 
 Implementation: original Zero only. A standard PS/2 auxiliary device produces three-byte relative packets. The keyboard remains translated set 1 and polled; mouse IRQs are not required. USB-only pointer devices are not implemented.
@@ -14,11 +14,11 @@ Console fields, unsigned 64-bit unless noted:
 2560 current Y
 2568 current button bits: 1 left, 2 right, 4 middle
 2576 completed packet generation
-2584 saved cursor background valid
+2584 overlay flags: 0 hidden, 1 saved arrow, 3 saved arrow plus locator ring
 2592 last drawn X
 2600 last drawn Y
 2608 last drawn packet generation
-2616 reserved
+2616 end of the current locator interval in 100 ms scheduler ticks
 2624 left-button press generation
 2632 captured left-button press X
 2640 captured left-button press Y
@@ -37,3 +37,19 @@ pixel.zero.part: after the terminal pixel command writes the framebuffer, with c
 The polling parser drops parity/timeout-corrupt packets, resynchronizes on the mandatory first-byte bit, and ignores movement in overflow packets while retaining button state. AUX bytes cannot become keyboard characters. The GUI compares press generation with its previous value; a held button does not repeatedly emit press events.
 
 Validation: the original native Zero compiler built an executable which passed signed relative movement, both clipping directions, overflow handling, button-edge capture, keyboard-byte isolation, controller-error reset, exact background restoration, edge-clipped restoration, and explicit pixel writes underneath the cursor. Actual device initialization, framebuffer display and relative movement passed BIOS64, BIOS32 without long mode, UEFI64 and UEFI32 VM verification. Release ISO SHA256 a95ac7d301c08e4e4dd100cdd4c6e4d1786635199bb1d0f60319aa95eb90dac5. The focused regression also verified four stable idle captures, both screen corners, clipped background restoration, a user pixel written while rendering was paused and preserved after resume and movement, and window/focus/theme changes. These are QEMU device tests, not a claim of testing every physical PS/2 controller.
+
+F12 pointer locator (0.29)
+
+A translated set-1 F12 press restarts a 15-tick interval. The renderer
+draws a two-pixel-wide ring at distances 26 through 28 from the mouse
+hotspot, in physical framebuffer pixels. It clips each pixel at all four
+screen edges. The ring follows a moving mouse. Text-mode firmware and
+sessions without a working PS/2 pointer have no pointer overlay.
+
+Toggling bit 7 of each RGB channel reversibly changes every covered pixel.
+The fourth byte is preserved. The renderer removes the old ring and arrow
+before repainting the scene and applies the new overlays only after a full
+frame. A terminal pixel write under a displayed ring also applies the
+overlay to its new color, so a later redraw or expiry reveals the new pixel.
+Timing uses the guest scheduler clock. A paused renderer shows its last
+drawn frame until rendering resumes.

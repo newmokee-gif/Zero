@@ -297,7 +297,7 @@
 # Worker outer-loop start: preserve the overlay during genuinely idle frames.
 # No cooperative switch may occur inside save/restore/draw cursor operations.
 ? :load64[@console + 2584] * (:load64[@console] == 2) [
- 0 -> @c4.
+ ((:load64[@console + 440] < :load64[@console + 2616]) != (:load64[@console + 2584] == 3)) -> @c4.
  ? (:load64[@console + 2576] != :load64[@console + 2608]) + (:load64[@console + 2088] != @status) + (:load64[@console + 336] != @timeout) + (:load64[@console + 328] == 0) [ 1 -> @c4. ]
  1 -> @c0. ? :load64[@console + 320] [ 1 - :bitand[:shr[:load64[@console + 440]|2]|1] -> @c0. ]
  ? (@c0 != :load64[@console + 2384]) * (:load64[@console + 2416] == 0) [ 1 -> @c4. ]
@@ -323,6 +323,30 @@
   @i + 1 -> @i.
  ]
  ? @c4 [
+ ? :load64[@console + 2584] == 3 [
+# Toggle the low 24 bits' channel high bits in the ring around the saved
+# cursor. The same operation restores every framebuffer format exactly.
+0 -> @i.
+?? @i < 57 [
+ :load64[@console + 2600] + @i - 28 -> @c1.
+ ? @c1 < :load64[@console + 24] [
+  (@i - 28) * (@i - 28) -> @c2.
+  0 -> @j.
+  ?? @j < 57 [
+   (@j - 28) * (@j - 28) + @c2 -> @c3.
+   ? (@c3 >= 676) * (@c3 <= 784) [
+    :load64[@console + 2592] + @j - 28 -> @c0.
+    ? @c0 < :load64[@console + 16] [
+     :load64[@console + 8] + (@c1 * :load64[@console + 32] + @c0) * 4 -> @c4.
+     !store32[@c4 | :bitxor[:load32[@c4] | 0x808080]].
+    ]
+   ]
+   @j + 1 -> @j.
+  ]
+ ]
+ @i + 1 -> @i.
+]
+ ]
  0 -> @i. 0 -> @c5.
  ?? @i < 17 [
   0 -> @j.
@@ -724,6 +748,31 @@
  ]
  !store64[@console + 2608|:load64[@console + 2576]].
  !store64[@console + 2584|1].
+ ? :load64[@console + 440] < :load64[@console + 2616] [
+# Toggle the low 24 bits' channel high bits in the ring around the saved
+# cursor. The same operation restores every framebuffer format exactly.
+0 -> @i.
+?? @i < 57 [
+ :load64[@console + 2600] + @i - 28 -> @c1.
+ ? @c1 < :load64[@console + 24] [
+  (@i - 28) * (@i - 28) -> @c2.
+  0 -> @j.
+  ?? @j < 57 [
+   (@j - 28) * (@j - 28) + @c2 -> @c3.
+   ? (@c3 >= 676) * (@c3 <= 784) [
+    :load64[@console + 2592] + @j - 28 -> @c0.
+    ? @c0 < :load64[@console + 16] [
+     :load64[@console + 8] + (@c1 * :load64[@console + 32] + @c0) * 4 -> @c4.
+     !store32[@c4 | :bitxor[:load32[@c4] | 0x808080]].
+    ]
+   ]
+   @j + 1 -> @j.
+  ]
+ ]
+ @i + 1 -> @i.
+]
+  !store64[@console + 2584|3].
+ ]
 ]
  !switch[@console + 608 | @console + 512].
 ]
@@ -854,6 +903,12 @@
     !store64[@work + 48|0]. !store64[@work + 248|0].
    ]
   ]
+  # Keep the saved manual profile during a physical disconnect. Restore its
+  # four fields before processing any inbound packets after link recovery.
+  ? :load64[@work+752]*:load64[@work+144]*(:load64[@work] == 3) [
+   0 -> @i. ?? @i < 32 [ !store64[@work+64+@i|:load64[@work+760+@i]]. @i+8 -> @i. ]
+   !store64[@work|4]. !store64[@work+32|4]. !store64[@work+224|0]. !store64[@work+248|0]. !store64[@work+23552|0].
+  ]
   # At most four complete receive descriptors are processed per poll.
   0 -> @sector_index.
   ?? @sector_index < 4 [
@@ -898,7 +953,7 @@
        ?? @checksum > 65535 [ :bitand[@checksum|65535] + :shr[@checksum|16] -> @checksum. ]
        ? @checksum != 65535 [ 0 -> @valid. ]
       ]
-      ? @valid * (:load8[@io_buffer + 23] == 17) * (@text_length >= @name_length + 248) [
+      ? (:load64[@work+752] == 0) * @valid * (:load8[@io_buffer + 23] == 17) * (@text_length >= @name_length + 248) [
        @io_buffer + 14 + @name_length -> @pointer.
        :load8[@pointer + 4] * 256 + :load8[@pointer + 5] -> @line_length.
        ? (@line_length < 248) + (@line_length > @text_length - @name_length) + (:load16[@pointer] != 0x4300) + (:load16[@pointer + 2] != 0x4400) [ 0 -> @valid. ]
@@ -1142,7 +1197,7 @@
     !store64[@work + 24|:bitand[@slot + 1|7]]. @sector_index + 1 -> @sector_index.
    ]
   ]
-  ? (:load64[@work] == 4) * (@current >= :load64[@work + 112]) [
+  ? (:load64[@work+752] == 0) * (:load64[@work] == 4) * (@current >= :load64[@work + 112]) [
    64 -> @i. ?? @i <= 112 [ !store64[@work + @i|0]. @i + 8 -> @i. ]
    !store64[@work|3]. !store64[@work + 32|3]. !store64[@work + 40|0]. !store64[@work + 248|0].
   ]
@@ -1657,7 +1712,7 @@
 ]
 # END NET CLIENT POLL
   # Automatic DHCP discovery/request/renewal, with bounded retry pacing.
-  ? :load64[@work + 144] * (:load64[@work + 232] == 0) * (:load64[@work + 208] == 0) [
+  ? (:load64[@work+752] == 0) * :load64[@work + 144] * (:load64[@work + 232] == 0) * (:load64[@work + 208] == 0) [
    0 -> @ready.
    ? (:load64[@work] == 3) * (@current >= :load64[@work + 40]) [ 1 -> @ready. ]
    ? (:load64[@work] == 4) * (@current >= :load64[@work + 184]) [ 1 -> @ready. ]
@@ -1746,7 +1801,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.28.0 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.29.0 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -1948,6 +2003,10 @@
      # BEGIN MOUSE POLL
 # Insert immediately after the shared 8042 data read: c0=status, c1=byte.
 # Preserve both c0/c1 and character; keyboard consumes only non-AUX bytes.
+# F12 restarts the locator for fifteen 100 ms scheduler ticks.
+? (@c0 < 32) * (@c1 == 88) * (:load64[@console + 112] == 0) * (:load64[@console + 168] == 0) * :load64[@console + 2520] [
+ !store64[@console + 2616 | :load64[@console + 440] + 15].
+]
 ? :bitand[@c0|32] * :load64[@console + 2520] [
  ? :bitand[@c0|192] [ !store64[@console + 2528|0]. ] ~ [
   :load64[@console + 2528] -> @c2.
@@ -2209,9 +2268,13 @@
 ] ~ [
 :load64[@console+2408] -> @c0.
 ? @character == 27 [ !store64[@c0+16|0]. !store64[@console+2472|0]. ] ~ [
- ? @character == 8 [ !store64[@console+2472|1]. !store64[@console+2480|1]. ]
+ ? @character == 8 [
+  1 -> @i. ? :load64[@console+2472] == 6 [ 5 -> @i. ]
+  !store64[@console+2472|1]. !store64[@console+2480|@i].
+ ]
  :load64[@console+2472] -> @c4. 1 -> @c5.
- ? @c4 == 1 [ 4 -> @c5. ]
+ ? @c4 == 1 [ 5 -> @c5. ]
+ ? @c4 == 6 [ 2 -> @c5. ]
  ? @c4 == 3 [ :load64[@memory+24704] -> @c5. ]
  :load64[@console+2480] -> @i.
  ? (@character == 256)*(@i > 1) [ @i-1 -> @i. ]
@@ -2219,13 +2282,20 @@
  !store64[@console+2480|@i].
  ? (@character == 10)+(@character == 13) [
   ? @c4 == 1 [ !store64[@console+2472|@i+1]. !store64[@console+2480|1]. ]
+  ? @c4 == 6 [
+   ? @i == 1 [ !store64[@console+320|1-:load64[@console+320]]. ]
+   ? @i == 2 [ !store64[@console+336|1-:load64[@console+336]]. ]
+   !store64[@console+304|:load64[@console+304]+1].
+   !store64[@console+2088|:load64[@console+2088]+1].
+  ]
   ? @c4 == 2 [ !store64[@console+272|3-:load64[@console+272]]. ]
   ? (@c4 == 3)*(@i <= @c5) [ !store64[@memory+24688|@i-1]. ]
   ? (@c4 == 4)+((@c4 == 1)*(@i == 4)) [
    !store64[@console+2472|0]. !store64[@c0+16|7].
   ]
  ]
- ? (@character != 0)+(:load64[@console+2488] != :shr[:load64[@console+440]|3]) [
+ # Only the live status screens require periodic redraws.
+ ? (@character != 0)+((@c4 != 1)*(@c4 != 6)*(:load64[@console+2488] != :shr[:load64[@console+440]|3])) [
   !store64[@c0+72|1]. !store64[@console+2488|:shr[:load64[@console+440]|3]].
  ]
 ]
@@ -2339,6 +2409,7 @@
  "" -> @c3.
  ? @i == 1 [
   "ZERO / APPLICATIONS" -> @c3.
+  ? :load64[@console+2472] == 6 [ "ZERO / DISPLAY SETTINGS" -> @c3. ]
   ? :load64[@console+2472] == 2 [ "ZERO / SYSTEM MONITOR" -> @c3. ]
   ? :load64[@console+2472] == 3 [ "ZERO / STORAGE" -> @c3. ]
   ? :load64[@console+2472] == 4 [ "ZERO / NETWORK" -> @c3. ]
@@ -2351,6 +2422,7 @@
   ? @i == 5 [ "  2 Storage and volume selection" -> @c3. ]
   ? @i == 6 [ "  3 Wired network status" -> @c3. ]
   ? @i == 7 [ "  4 WiFi setup" -> @c3. ]
+  ? @i == 8 [ "  5 Display settings" -> @c3. ]
   ? @i == 9 [ "Up/Down choose   Enter open" -> @c3. ]
  ]
  ? :load64[@console+2472] == 2 [
@@ -2359,6 +2431,17 @@
   ? @i == 5 [ "  3 Computation: running" -> @c3. ? :load64[@console+272] == 2 [ "  3 Computation: paused" -> @c3. ] ]
   ? @i == 7 [ "Network polling continues while paused." -> @c3. ]
   ? @i == 9 [ "Enter pause/resume computation" -> @c3. ]
+ ]
+ ? :load64[@console+2472] == 6 [
+  ? @i == 2 [ "Display preferences for this session" -> @c3. ]
+  ? @i == 4 [ "  1 Caret animation: Off" -> @c3.
+   ? :load64[@console+320] [ "  1 Caret animation: On" -> @c3. ]
+  ]
+  ? @i == 5 [ "  2 Color theme: Violet" -> @c3.
+   ? :load64[@console+336] [ "  2 Color theme: Teal" -> @c3. ]
+  ]
+  ? @i == 7 [ "F12 locates the pointer." -> @c3. ]
+  ? @i == 9 [ "Up/Down choose   Enter toggle" -> @c3. ]
  ]
  ? :load64[@console+2472] == 3 [
   ? @i == 3 [ "Select the terminal's volume root:" -> @c3. ]
@@ -2389,13 +2472,16 @@
   ? @i == 5 [ "Mask: " -> @c3. ]
   ? @i == 6 [ "Gateway: " -> @c3. ]
   ? @i == 7 [ "DNS: " -> @c3. ]
-  ? @i == 9 [ "Automatic connection   Enter WiFi" -> @c3. ]
+  ? @i == 9 [
+   "Automatic connection   Enter WiFi" -> @c3.
+   ? :load64[:load64[@console+2400]+752] [ "Manual wired profile   Enter WiFi" -> @c3. ]
+  ]
  ]
 ]
    0 -> @j.
    ?? (@j < 41) * (:load8[@c3 + @j] != 0) [ !store8[@c5 + @j| :load8[@c3 + @j]]. @j + 1 -> @j. ]
 ? :load64[@console+2472] [
- ? (:load64[@console+2472] == 1)*(@i == :load64[@console+2480]+3) [ !store8[@c5|62]. ]
+ ? ((:load64[@console+2472] == 1)+(:load64[@console+2472] == 6))*(@i == :load64[@console+2480]+3) [ !store8[@c5|62]. ]
  ? (:load64[@console+2472] == 3)*(@i >= 4)*(@i <= 7) [
   @i-3 -> @c4. ? :load64[@console+2480] > 4 [ @c4+:load64[@console+2480]-4 -> @c4. ]
   ? @c4 <= :load64[@memory+24704] [
@@ -2709,7 +2795,7 @@
  ]
 ]
 ? @valid [
- ? :load64[@c0+32] != 4 [ 0 -> @valid. "Network is not connected. DHCP continues automatically." -> @text. ]
+ ? :load64[@c0+32] != 4 [ 0 -> @valid. "Network is not connected. Check net for the current link." -> @text. ]
 ] ~ [ "Unsupported or invalid address. HTTP only; no HTTPS or active schemes." -> @text. ]
 ? @valid [
  0 -> @i. ?? @i <= @j [
@@ -3062,7 +3148,7 @@
    ?? :load8[@arguments] == 32 [ @arguments + 1 -> @arguments. ]
   ]
   # One-based operation numbers retain the original order of the shell commands.
-  "help|info|clear|write|watch|save|read|rm|format|create|tasks|pause|resume|windows|animate|theme|pixel|reset|disks|go|window|wifi|net|fetch|zero|ezero|apps|system|storage|network|search|del|browser|edit|run|fatfiles|fatcopy|devices|print|" -> @wanted.
+  "help|info|clear|write|watch|save|read|rm|format|create|tasks|pause|resume|windows|animate|theme|pixel|reset|disks|go|window|wifi|net|fetch|zero|ezero|apps|system|storage|network|search|del|browser|edit|run|fatfiles|fatcopy|devices|print|settings|" -> @wanted.
   0 -> @operation. 1 -> @k.
   ?? :load8[@wanted] * (@operation == 0) [
    0 -> @i. 1 -> @equal.
@@ -3073,6 +3159,7 @@
    ? @equal [ ? :load8[@command + @i] == 0 [ @k -> @operation. ] ]
    @wanted + 1 -> @wanted. @k + 1 -> @k.
   ]
+  ? @operation == 40 [ 45 -> @operation. ]
   ? (@operation >= 36)*(@operation <= 39) [ @operation+3 -> @operation. ]
   # Shell-only search predicates: flags, exact bytes, UTC day start.
   !store64[@memory+24728|0]. !store64[@memory+24752|1].
@@ -3178,8 +3265,8 @@
   ? @operation == 42 [ !store64[@console+3056|2046]. 7 -> @operation. ]
 # BEGIN NET COMMANDS
 # Native network and modal WiFi commands. Filesystems are not modified.
-? (@operation == 22)+((@operation >= 27)*(@operation <= 30)) [
- ? :load8[@arguments] [ "Use apps, system, storage, network or wifi without arguments.\r\n" -> @message. ] ~ [
+? (@operation == 22)+((@operation >= 27)*(@operation <= 30))+(@operation == 45) [
+ ? :load8[@arguments] [ "Use apps, system, storage, network or wifi without arguments.\r\n" -> @message. ? @operation == 45 [ "Use settings without arguments.\r\n" -> @message. ] ] ~ [
   ? (:load64[@console + 2408] != 0) * (:load64[@console + 2048] != 0) [
    !store64[@console + 2416|1].
    !store64[@console + 2424|:load64[@console + 2064]].
@@ -3198,7 +3285,9 @@
  0 -> @i. ?? @i < 64 [ !store8[@c0 + 128 + @i| 0]. @i + 1 -> @i. ]
 ]
 !store64[@console+2472|0]. !store64[@console+2480|1]. !store64[@console+2488|-1].
-? @operation >= 27 [ !store64[@console+2472|@operation-26]. !store64[@c0+16|8]. ]
+? @operation >= 27 [ !store64[@console+2472|@operation-26]. !store64[@c0+16|8].
+ ? @operation == 45 [ !store64[@console+2472|6]. ]
+]
   ] ~ [ "WiFi interface unavailable: no safe session memory.\r\n" -> @message. ]
  ]
 ]
@@ -3210,7 +3299,31 @@
  ? @i == 6 [ @arguments + 6 -> @arguments. ?? :load8[@arguments] == 32 [ @arguments + 1 -> @arguments. ] 43 -> @operation. ]
 ]
 ? @operation == 23 [
- ? :load8[@arguments] [ "Use net or net check HOST[:PORT][/PATH].\r\n" -> @message. ] ~ [
+ "profile " -> @pointer. 0 -> @i.
+ ?? (@i < 8)*(:load8[@arguments+@i] == :load8[@pointer+@i]) [ @i+1 -> @i. ]
+ ? @i == 8 [
+  @arguments+8 -> @arguments. ?? :load8[@arguments] == 32 [ @arguments+1 -> @arguments. ]
+  44 -> @operation. :load64[@console+2400] -> @c0.
+  ? @c0 [
+   0 -> @i. ?? (:load8[@arguments+@i] > 32)*(@i < 35) [ @i+1 -> @i. ]
+   ? (@i > 0)*(@i <= 34)*(:load8[@arguments+@i] == 0) [
+    0 -> @j. ?? @j <= @i [ !store8[@c0+23872+@j|:load8[@arguments+@j]]. @j+1 -> @j. ]
+    !store64[@console+3056|2047]. 7 -> @operation.
+   ] ~ [ "Use net profile [B:|]NAME.\r\n" -> @message. ]
+  ] ~ [ "Network unavailable.\r\n" -> @message. ]
+ ] ~ [
+  ? (:load32[@arguments] == 0x6f747561)*(:load8[@arguments+4] == 0) [
+   44 -> @operation. :load64[@console+2400] -> @c0.
+   ? @c0 [
+    ? :load64[@c0+752] [
+     !store64[@c0+800|0]. !store64[@c0+808|:load64[@console+440]+30]. 788 -> @state.
+    ] ~ [ "Automatic DHCP already selected.\r\n" -> @message. ]
+   ] ~ [ "Network unavailable.\r\n" -> @message. ]
+  ]
+ ]
+]
+? @operation == 23 [
+ ? :load8[@arguments] [ "Use net or net check HOST[:PORT][/PATH], net profile [B:|]NAME, net auto.\r\n" -> @message. ] ~ [
   :load64[@console + 2400] -> @c0.
   ? @c0 == 0 [ "Network unavailable: no safe DMA memory.\r\n" -> @message. ] ~ [
    0 -> @i. 0 -> @j.
@@ -3220,9 +3333,15 @@
    ? @status == 2 [ "Network: cable disconnected; automatic retry" -> @pointer. ]
    ? @status == 3 [ "Network: requesting DHCP automatically" -> @pointer. ]
    ? @status == 4 [ "Network: connected (DHCP)" -> @pointer. ]
+   ? (@status == 4)*:load64[@c0+752] [ "Network: connected (profile)" -> @pointer. ]
    ? @status == 5 [ "Network: adapter error; automatic retry" -> @pointer. ]
    ?? :load8[@pointer + @j] [ !store8[@listing + @i|:load8[@pointer + @j]]. @i + 1 -> @i. @j + 1 -> @j. ]
    !store8[@listing + @i|13]. !store8[@listing + @i + 1|10]. @i + 2 -> @i.
+   ? :load64[@c0+752] [
+    "Profile: " -> @pointer. 0 -> @j. ?? :load8[@pointer+@j] [ !store8[@listing+@i|:load8[@pointer+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+    0 -> @j. ?? :load8[@c0+23832+@j] [ !store8[@listing+@i|:load8[@c0+23832+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+    !store16[@listing+@i|0x0a0d]. @i+2 -> @i.
+   ]
    0 -> @k.
    ?? @k < 4 [
     "IP: " -> @pointer. ? @k == 1 [ "Mask: " -> @pointer. ]
@@ -3254,6 +3373,7 @@
   ? @ready [ "Use net check HOST[:PORT][/PATH], at most255 bytes.\r\n" -> @message. ] ] ~ [
   ? @c0 == 0 [ "Network unavailable. Type net.\r\n" -> @message. ? @ready [ "1 NIC unavailable (no DMA).\r\n" -> @message. ] ] ~ [
    ? :load64[@c0 + 32] != 4 [ "Network is not connected yet. Automatic DHCP continues; type net.\r\n" -> @message.
+    ? :load64[@c0+752] [ "Network profile is offline. Type net.\r\n" -> @message. ]
     ? @ready [
      :load64[@c0 + 32] -> @status.
      "1 NIC detection pending.\r\n" -> @message.
@@ -3269,7 +3389,10 @@
     :load64[@c0 + 384] + 1 -> @c1. ? @c1 == 0 [ 1 -> @c1. ]
     !store64[@console + 2464|@c1]. !store64[@c0 + 384|@c1].
     "Fetching HTTP...\r\n" -> @message. 740 -> @state.
-    ? @ready [ "1 NIC OK\r\n2 Link UP\r\n3 IPv4 DHCP OK\r\n" -> @message. 739 -> @state. ]
+    ? @ready [
+     "1 NIC OK\r\n2 Link UP\r\n3 IPv4 DHCP OK\r\n" -> @message. 739 -> @state.
+     ? :load64[@c0+752] [ "1 NIC OK\r\n2 Link UP\r\n3 IPv4 profile OK\r\n" -> @message. ]
+    ]
    ]
   ]
  ]
@@ -3499,7 +3622,7 @@
    ]
   ]
   ? @operation == 1 [
-   "help | info | devices | disks | tasks | windows | clear\r\nnet - automatic wired network status\r\nwifi - wireless connection interface\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\ncreate NAME / save NAME TEXT / read NAME [# or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\nprint [B:|]NAME - LPT1\r\nfatfiles / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
+   "help | info | devices | disks | tasks | windows | clear\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\nwifi - wireless connection interface\r\nsettings - display settings (arrows, Enter, Esc)\r\nF12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\ncreate NAME / save NAME TEXT / read NAME [# or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\nprint [B:|]NAME - LPT1\r\nfatfiles / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
   ]
   ? @operation == 2 [
    "x86-64 monolithic kernel, entirely Zero.\r\n3 cooperative native threads; private stacks.\r\nTerminal sessions share one command engine.\r\n32-bit pixel colors; animated status indicators.\r\nATA volumes: ZeroFS, ext4, NTFS, Btrfs.\r\nBounded file profiles; roots A:| through Z:|.\r\nSingle CPU; automatic PCnet IPv4 networking.\r\n" -> @message.
@@ -3653,6 +3776,16 @@
    @j + 1 -> @j.
   ]
   @i + 1 -> @i.
+ ]
+]
+# A terminal pixel update can land on the displayed locator between frames.
+? :load64[@console + 2584] == 3 [
+ :load64[@console + 1024] - 1 -> @i. :load64[@console + 1032] - 1 -> @j.
+ @i - :load64[@console + 2592] -> @k.
+ @j - :load64[@console + 2600] -> @temporary.
+ @k * @k + @temporary * @temporary -> @k.
+ ? (@k >= 676) * (@k <= 784) [
+  !store32[:load64[@console + 8] + (@j * :load64[@console + 32] + @i) * 4 | :bitxor[@c3 | 0x808080]].
  ]
 ]
     # END MOUSE PIXEL
@@ -5025,7 +5158,7 @@
     !store64[@memory+26112|0]. !store64[@memory+26120|0]. !store64[@memory+26136|-1]. 296 -> @state.
    ] ~ [ 299 -> @state. ]
    ? (:load64[@memory+24648] == 765) * (:load64[@memory+24640] == 0) [ 280 -> @state. ]
-  ] ~ [ ? (@c5 == 6) + ((@c5 == 2)*(:load64[@memory+24648] == 720)*(:load64[@memory+26232]+1 < :load64[@memory+26224])) [ 250 -> @state. ] ~ [
+  ] ~ [ ? (@c5 == 6) + ((@c5 == 2)*((:load64[@memory+24648] == 720)+(:load64[@memory+24648] == 724))*(:load64[@memory+26232]+1 < :load64[@memory+26224])) [ 250 -> @state. ] ~ [
    ? :load64[@memory + 25680] == 4096 [
     ? (@c5 == 3) + (@c5 == 4) [ 208 -> @state. ]
     ~ [ !store64[@memory + 24640| 4]. 299 -> @state. ]
@@ -5052,7 +5185,7 @@
  ? (@c0 != 0) * (@c0 != 1) [
   0 -> @valid. 2 -> @status.
   # A read probe of a named directory or symlink is an ordinary miss.
-  ? (:load64[@memory+24648] == 720)*(:load64[@memory+24576] == 2) [ 4 -> @status. ]
+  ? ((:load64[@memory+24648] == 720)+(:load64[@memory+24648] == 724))*(:load64[@memory+24576] == 2) [ 4 -> @status. ]
  ]
  # A singly-linked file must not have a second directory reference.
  0 -> @i. 0 -> @c0.
@@ -5068,6 +5201,9 @@
  # A shell source read is identified by its private completion state. The
  # ordinary whole-file, update and removal profiles keep the 400-byte limit.
  400 -> @c3. 1 -> @c1.
+ ? (:load64[@memory+24576] == 2)*(:load64[@memory+24648] == 724) [
+  16777216 -> @c3. ? :load32[@pointer+4] [ :shr[:load32[@pointer+4]+4095|12] -> @c1. ]
+ ]
  ? (:load64[@memory+24576] == 2)*(:load64[@memory+24648] == 768) [ 4096 -> @c3. ]
  ? (:load64[@memory+24576] == 2) * (:load64[@memory+24648] == 762) [
   # The run request accepts one initialized logical-zero extent. For a
@@ -5124,6 +5260,7 @@
  !store64[@memory + 25704| @c0].
  ? @valid [
   ? :load64[@memory + 24576] == 2 [
+   ? :load64[@memory+24648] == 724 [ 299 -> @state. ] ~ [
    ? :load64[@memory + 25712] + 1 > :load64[@memory + 24624] [ !store64[@memory + 24640| 6]. 299 -> @state. ]
    ~ [
     ? @c0 [
@@ -5136,6 +5273,7 @@
      ? :load64[@memory+24648] == 762 [ @memory+49152 -> @io_buffer. ]
      @c1*8 -> @io_count. 0 -> @io_write. 209 -> @io_return. 90 -> @state.
     ] ~ [ !store8[:load64[@memory + 24616]| 0]. 299 -> @state. ]
+   ]
    ]
   ] ~ [ 243 -> @state. ]
  ] ~ [
@@ -7807,8 +7945,42 @@
  !store64[@c5+64|-1]. !store64[@c5+72|7]. !store64[@c5+104|0].
  !store64[@c5+144|0]. !store64[@c5+168|@listing]. !store64[@c5+176|0].
  :load64[@c5+32] -> @operation. 1 -> @valid.
- ? (:load64[@c5+80] != 1)+(@operation < 1)+(@operation > 9) [ 0 -> @valid. ]
- ? (@operation == 1)+(@operation == 2)+(@operation == 3)+(@operation == 6)+(@operation == 7)+(@operation == 9) [
+ ? (:load64[@c5+80] != 1)+(@operation < 1)+(@operation > 12) [ 0 -> @valid. ]
+ # Per-application, generation-tagged read handles. A record contains
+ # token, first LBA or ZeroFS pointer, size, position, cached sector+1,
+ # physical disk, backing kind (1 ext4, 4 ZeroFS, 0 invalid), cache pointer.
+ ? @valid * (@operation >= 10) [
+  ? :load64[@c5+192] == 0 [
+   0 -> @i. ?? @i < 8 [ !store64[@c5+2048+@i*64|0]. @i+1 -> @i. ] !store64[@c5+192|1].
+  ]
+  ? @operation == 10 [
+   ? :load64[@c5+56] [ 0 -> @valid. ] 1 -> @operation.
+  ] ~ [
+   0 -> @valid. 722 -> @state. :load64[@c5+40] -> @j.
+   0 -> @i. ?? (@i < 8)*(@j != 0)*(:load64[@c5+2048+@i*64] != @j) [ @i+1 -> @i. ]
+   ? (@i < 8)*(@j != 0) [
+    @c5+2048+@i*64 -> @c0.
+    ? @operation == 12 [ !store64[@c0|0]. !store64[@c5+64|0]. ] ~ [
+     :load64[@c5+56] -> @j. :load64[@c5+48] -> @text.
+     ? (:load64[@c0+48] != 0)*(@j <= 65536)*((@j == 0)+(@text != 0))*(@text+@j >= @text) [
+      :load64[@c0+24] -> @k.
+      ? (@j == 0)+(@k == :load64[@c0+16]) [ !store64[@c5+64|0]. ] ~ [
+       !store64[@c5+208|@c0].
+       ? :load64[@c0+48] == 4 [ 726 -> @state. ] ~ [
+        :shr[@k|9]+1 -> @i.
+        ? @i == :load64[@c0+32] [ 726 -> @state. ] ~ [
+         :load64[@c0+40] -> @disk_select. :load64[@c0+8]+@i-1 -> @io_lba.
+         @memory+57344 -> @io_buffer. 1 -> @io_count. 0 -> @io_write.
+         725 -> @io_return. 90 -> @state.
+        ]
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ ]
+ ? ((@operation == 1)*(:load64[@c5+32] != 10))+(@operation == 2)+(@operation == 3)+(@operation == 6)+(@operation == 7)+(@operation == 9) [
   :load64[@c5+48] -> @text. :load64[@c5+56] -> @text_length.
   ? (@text == 0)+(@text_length > 65536)+(@text+@text_length < @text) [ 0 -> @valid. ]
  ]
@@ -7844,6 +8016,13 @@
    !store64[@memory+24696|@i]. @memory+24832+@i*24 -> @pointer.
    :load8[@pointer+16] -> @disk_select. !store64[@c5+96|@pointer].
    :load8[@pointer+17] -> @temporary. !store64[@c5+104|@temporary].
+   ? (:load64[@c5+32] == 10)*(@temporary != 1)*(@temporary != 4) [ 0 -> @valid. ]
+   # Writes on the same physical disk invalidate open read cursors before I/O.
+   ? (@operation >= 2)*(@operation <= 5)*(:load64[@c5+192] != 0) [
+    0 -> @j. ?? @j < 8 [ @c5+2048+@j*64 -> @c0.
+     ? (:load64[@c0] != 0)*(:load64[@c0+40] == @disk_select) [ !store64[@c0+48|0]. ] @j+1 -> @j.
+    ]
+   ]
    ? (@operation == 6)+(@operation == 8) [
     ? (:load8[@name] == 46)*(:load8[@name+1] == 0) [ @name+1 -> @name. ]
     ? :load8[@name] [ 0 -> @valid. ]
@@ -7893,6 +8072,7 @@
      ? (@temporary == 4)*(@fs_ready == 0) [ !store64[@c5+72|9]. 0 -> @valid. ]
     ]
     ? @valid [
+     ? :load64[@c5+32] == 10 [ 724 -> @state. ]
      ? @temporary == 4 [
       0 -> @file. 0 -> @free_file. 0 -> @slot. 0 -> @j.
       ?? @slot < 8 [
@@ -7931,6 +8111,7 @@
       !store64[@memory+24600|@text]. !store64[@memory+24608|@text_length].
       !store64[@memory+24616|@listing]. !store64[@memory+24624|2044].
       !store64[@memory+24632|0]. !store64[@memory+24640|255]. !store64[@memory+24648|720].
+      ? :load64[@c5+32] == 10 [ !store64[@memory+24648|724]. ]
       :load64[@c5+96] -> @pointer.
       !store64[@memory+24656|:load64[@pointer]]. !store64[@memory+24664|:load64[@pointer+8]].
       !store64[@memory+24672|@temporary]. !store64[@memory+24680|0].
@@ -7975,11 +8156,58 @@
   ] ~ [ 0 -> @j. ? (@operation == 2)+(@operation == 3) [ :load64[@c5+56] -> @j. ] ]
   ? :load64[@c5+72] == 0 [ !store64[@c5+64|@j]. ]
  ]
+]
+? (@current == 721)+(@current == 722) [
+ :load64[@console+2496] -> @c5.
  !store64[@c5+120|@fs_ready]. !store64[@c5+128|@active_bank]. !store64[@c5+80|2].
  !store64[@memory+24712|0].
  0 -> @message. 700 -> @state.
  !switch[:load64[@c5+16]|:load64[@c5+24]].
 ]
+# Stream open completes after metadata validation, before file data is read.
+? @current == 724 [
+ :load64[@console+2496] -> @c5. 722 -> @state.
+ ? :load64[@c5+104] == 1 [
+  !store64[@c5+72|:load64[@memory+24640]].
+  ? (:load64[@memory+24640] == 2)+(:load64[@memory+24640] == 3)+(:load64[@memory+24640] == 9) [ !store8[:load64[@c5+96]+19|1]. ]
+ ]
+ ? :load64[@c5+72] == 0 [
+  0 -> @i. ?? (@i < 8)*(:load64[@c5+2048+@i*64] != 0) [ @i+1 -> @i. ]
+  ? (@i < 8)*(:load64[@c5+192] < 0x7fffffff) [
+   @c5+2048+@i*64 -> @c0. :load64[@c5+192] -> @j. !store64[@c5+192|@j+1].
+   !store64[@c0|@j]. !store64[@c0+24|0]. !store64[@c0+32|0].
+   !store64[@c0+40|:load8[:load64[@c5+96]+16]]. !store64[@c0+48|:load64[@c5+104]].
+   !store64[@c0+56|@c5+1597440+@i*512].
+   ? :load64[@c5+104] == 1 [
+    !store64[@c0+8|:load64[@memory+24656]+:load64[@memory+25704]*8]. !store64[@c0+16|:load64[@memory+25712]].
+   ] ~ [ !store64[@c0+8|:load64[@c5+168]]. !store64[@c0+16|:load64[@c5+144]]. ]
+   !store64[@c5+64|@j].
+  ]
+ ]
+]
+? @current == 725 [
+ :load64[@console+2496] -> @c5. :load64[@c5+208] -> @c0. 722 -> @state.
+ ? @io_ok [
+  # Checked ATA transfers land in the kernel I/O window. Preserve one sector per cursor.
+  :load64[@c0+56] -> @pointer. 0 -> @i. ?? @i < 512 [
+   !store64[@pointer+@i|:load64[@memory+57344+@i]]. @i+8 -> @i.
+  ]
+  !store64[@c0+32|:shr[:load64[@c0+24]|9]+1]. 726 -> @state. ]
+ ~ [ !store64[@c0+48|0]. ]
+]
+? @current == 726 [
+ :load64[@console+2496] -> @c5. :load64[@c5+208] -> @c0. 722 -> @state.
+ :load64[@c0+24] -> @k. :load64[@c0+16]-@k -> @j.
+ ? @j > :load64[@c5+56] [ :load64[@c5+56] -> @j. ]
+ ? :load64[@c0+48] == 4 [ :load64[@c0+8]+@k -> @pointer. ] ~ [
+  :bitand[@k|511] -> @i. ? @j > 512-@i [ 512-@i -> @j. ]
+  :load64[@c0+56]+@i -> @pointer.
+ ]
+ :load64[@c5+48] -> @text. 0 -> @i.
+ ?? @i < @j [ !store8[@text+@i|:load8[@pointer+@i]]. @i+1 -> @i. ]
+ !store64[@c0+24|@k+@j]. !store64[@c5+64|@j].
+]
+
 # Shared filename-glob filtering: terminal output stays LF, app output is NUL.
 ? @current == 730 [
  :load64[@console+2504] -> @wanted. 0 -> @i. 0 -> @j. 1 -> @valid.
@@ -8071,6 +8299,62 @@
     ]
    ]
   ]
+  ? (@state == 12)*(:load64[@console+3056] == 2047) [
+   :load64[@console+2400] -> @c5. @message -> @text.
+   9 -> @state. "Invalid network profile. Use ZNET1 IP MASK GATEWAY DNS.\r\n" -> @message.
+   0 -> @valid.
+   ? (@text_length >= 37)*(@text_length <= 71) [
+    ? (:load32[@text] == 0x54454e5a)*(:load16[@text+4] == 0x2031) [ 1 -> @valid. ]
+    # At most one final CR, LF or CRLF. All other bytes must be consumed.
+    ? :load8[@text+@text_length-1] == 10 [ @text_length-1 -> @text_length. ]
+    ? :load8[@text+@text_length-1] == 13 [ @text_length-1 -> @text_length. ]
+   ]
+   6 -> @i. 0 -> @j.
+   ?? @valid*(@j < 4) [
+    @c5+23920+@j*8 -> @pointer. !store64[@pointer|0]. 0 -> @k.
+    ?? @valid*(@k < 4) [
+     0 -> @c0. @i -> @c1.
+     ?? (@i < @text_length)*(:load8[@text+@i] >= 48)*(:load8[@text+@i] <= 57)*(@i-@c1 < 3) [
+      @c0*10+:load8[@text+@i]-48 -> @c0. @i+1 -> @i.
+     ]
+     ? (@i == @c1)+(@c0 > 255)+((@i-@c1 > 1)*(:load8[@text+@c1] == 48)) [ 0 -> @valid. ]
+     !store8[@pointer+@k|@c0].
+     ? (@k != 3)+(@j != 3) [
+      46 -> @c0. ? @k == 3 [ 32 -> @c0. ]
+      ? (@i >= @text_length)+(:load8[@text+@i] != @c0) [ 0 -> @valid. ] ~ [ @i+1 -> @i. ]
+     ]
+     @k+1 -> @k.
+    ]
+    @j+1 -> @j.
+   ]
+   ? @i != @text_length [ 0 -> @valid. ]
+   ? @valid [
+    # Ethernet prefixes /1 through /30 leave both a network and a broadcast address.
+    0 -> @i. 0 -> @j. 0 -> @k.
+    ?? @i < 32 [
+     :bitand[:shr[:load8[@c5+23928+:shr[@i|3]]|7-:bitand[@i|7]]|1] -> @c0.
+     ? @c0 [ ? @k [ 0 -> @valid. ] @j+1 -> @j. ] ~ [ 1 -> @k. ]
+     @i+1 -> @i.
+    ]
+    ? (@j == 0)+(@j > 30) [ 0 -> @valid. ]
+    :load32[@c5+23920] -> @c0. :load32[@c5+23928] -> @c1.
+    :bitxor[@c1|0xffffffff] -> @c2. 0 -> @i.
+    ?? @i < 4 [
+     ? @i != 1 [
+      :load32[@c5+23920+@i*8] -> @c3.
+      ? (@i == 0)+(@c3 != 0) [
+       :bitand[@c3|255] -> @c4. ? (@c4 == 0)+(@c4 == 127)+(@c4 >= 224) [ 0 -> @valid. ]
+       ? (:bitand[@c3|@c1] == :bitand[@c0|@c1]) * ((:bitand[@c3|@c2] == 0)+(:bitand[@c3|@c2] == @c2)) [ 0 -> @valid. ]
+       ? (@i == 2)*((@c3 == @c0)+(:bitand[@c3|@c1] != :bitand[@c0|@c1])) [ 0 -> @valid. ]
+      ]
+     ]
+     @i+1 -> @i.
+    ]
+   ]
+   ? @valid [
+    !store64[@c5+800|1]. !store64[@c5+808|:load64[@console+440]+30]. 0 -> @message. 788 -> @state.
+   ]
+  ]
   # Print the same checked text as a completed read. Finish errors keep their
   # original message and never reach LPT1. The whole file is validated first.
   ? (@state == 12)*(:load64[@console+3056] == 2046) [
@@ -8146,6 +8430,39 @@
 # END ZERO TEXT READER
 
 # BEGIN NET REPLY
+# Apply only after the whole source and route have passed validation and the
+# NIC has released any previous transmit descriptor. The worker can run only
+# after this foreground step yields; it sees one complete address set.
+? @boot_information*(@current == 788) [
+ :load64[@console+2400] -> @c5. 0 -> @message.
+ ? (:load64[@c5+800] == 1)*((:load64[@c5+8] == 0)+(:load64[@c5+144] == 0)+(:load64[@c5] < 3)+(:load64[@c5] > 4)) [
+  "Wired link unavailable; profile unchanged.\r\n" -> @message. 9 -> @state.
+ ] ~ [
+  ? (:load64[@c5+400] == 1)+:load64[@c5+208]+:load64[@c5+232]+(:load64[@c5+384] != :load64[@c5+392]) [
+   ? :load64[@console+440] >= :load64[@c5+808] [ "Network busy; profile unchanged.\r\n" -> @message. 9 -> @state. ]
+  ] ~ [
+   !store64[@c5+752|:load64[@c5+800]]. 0 -> @i.
+   ?? @i < 32 [
+    0 -> @c0. ? :load64[@c5+752] [ :load64[@c5+23920+@i] -> @c0. ]
+    !store64[@c5+760+@i|@c0]. !store64[@c5+64+@i|@c0]. @i+8 -> @i.
+   ]
+   !store64[@c5+96|0]. !store64[@c5+104|0]. !store64[@c5+112|0].
+   !store64[@c5+40|0]. !store64[@c5+48|0]. !store64[@c5+136|0]. !store64[@c5+184|0].
+   !store64[@c5+224|0]. !store64[@c5+248|0]. !store64[@c5+23552|0].
+   ? :load64[@c5+752] [
+    0 -> @i. ?? @i < 35 [ !store8[@c5+23832+@i|:load8[@c5+23872+@i]]. @i+1 -> @i. ]
+    !store64[@c5|4]. !store64[@c5+32|4]. "Wired profile applied.\r\n" -> @message.
+   ] ~ [
+    !store8[@c5+23832|0].
+    ? (:load64[@c5] == 3)+(:load64[@c5] == 4) [
+     !store64[@c5|3]. ? :load64[@c5+144] [ !store64[@c5+32|3]. ] ~ [ !store64[@c5+32|2]. ]
+    ]
+    "Automatic DHCP selected.\r\n" -> @message.
+   ]
+   9 -> @state.
+  ]
+ ]
+]
 ? @boot_information * ((@current == 739) + (@current == 740)) [
  :load64[@console + 2400] -> @c0.
  ? (:load64[@c0 + 392] == :load64[@console + 2464]) * (:load64[@c0 + 400] >= 2) [
@@ -8166,6 +8483,7 @@
    ? @c1 == 1 [ "Network went offline; automatic reconnection continues.\r\n" -> @message. ]
    ? @c1 == 2 [ "Invalid HTTP address. Use HOST[:PORT][/PATH]; HTTPS is not supported yet.\r\n" -> @message. ]
    ? @c1 == 3 [ "DHCP did not provide a DNS server.\r\n" -> @message. ]
+   ? (@c1 == 3)*:load64[@c0+752] [ "The network profile has no DNS server.\r\n" -> @message. ]
    ? @c1 == 4 [ "No route or ARP reply.\r\n" -> @message. ]
    ? @c1 == 5 [ "DNS lookup failed.\r\n" -> @message. ]
    ? @c1 == 6 [ "TCP connection timed out.\r\n" -> @message. ]

@@ -1,0 +1,217 @@
+# ZPRINT1 queue for one shared printer. Minutes refer to one scheduling window.
+number :: token | limit [
+    0 => v
+    (limit + 1) => repeat [ token == (empty + v) => when [ v => return ]
+        v + 1 => v ]
+    limit + 1 => return
+]
+
+oneOf :: value | choices [
+    choices => each option [ value == option => when [ 1 => return ] ]
+    0 => return
+]
+
+content :: file [
+    fileexists(file) == 0 => when [ [] => return ]
+    lines(read(file)) => raw
+    size(raw) => n
+    n => when [ raw[n] == empty => when [ n - 1 => n ] ]
+    (n < 7) + (n > 83) => when [ [] => return ]
+    [] => out
+    1 => i
+    n => repeat [
+        raw[i] == empty => when [ [] => return ]
+        out + [raw[i]] => out
+        i + 1 => i ]
+    out => return
+]
+
+load :: file [
+    content(file) => raw
+    size(raw) < 7 => when [ [] => return ]
+    raw[1] != "ZPRINT1" => when [ [] => return ]
+    [] => supply
+    2 => i
+    4 => repeat [ number(raw[i] | 120) => count
+        count > 120 => when [ [] => return ]
+        supply + [count] => supply
+        i + 1 => i ]
+    [6 | 7] => each t [ oneOf(raw[t] | [unset | up | down]) == 0 => when [ [] => return ] ]
+    [] => jobs
+    8 => i
+    4 => repeat [ i <= size(raw) => when [
+        i + 14 >= size(raw) => when [ [] => return ]
+        (size(raw[i]) > 24) + (oneOf(raw[i + 1] | [draft | queued | ready | picked]) == 0) + (oneOf(raw[i + 2] | [white | tint]) == 0) + (oneOf(raw[i + 3] | [black | blue]) == 0) + (oneOf(raw[i + 4] | [single | manual | auto]) == 0) => when [ [] => return ]
+        [i | raw[i] | raw[i + 1] | raw[i + 2] | raw[i + 3] | raw[i + 4]] => j
+        i + 5 => k
+        [4 | 60 | 400 | 400 | 400 | 400 | 15 | 15 | 15 | 4] => each high [
+            number(raw[k] | high) => v
+            v > high => when [ [] => return ]
+            j + [v] => j
+            k + 1 => k ]
+        (j[7] * j[8] * j[9] * j[10] * j[16] == 0) + ((j[11] == 0) != (j[12] == 0)) => when [ [] => return ]
+        k + j[16] - 1 > size(raw) => when [ [] => return ]
+        [] => body
+        j[16] => repeat [ size(raw[k]) > 40 => when [ [] => return ]
+            body + [raw[k]] => body
+            k + 1 => k ]
+        jobs + [j + [body]] => jobs
+        k => i ] ]
+    i <= size(raw) => when [ [] => return ]
+    [raw | jobs | supply] => return
+]
+
+saveNew :: file | body [
+    (file == empty) + fileexists(file) => when [ "Choose a fresh output file." => show
+        0 => return ]
+    writefile(file | body) != size(body) => when [ "Write failed." => show
+        0 => return ]
+    "Saved." => show
+    1 => return
+]
+
+replace :: values | at | item [
+    [] => out
+    1 => i
+    values => each old [ i == at => when [ out + [empty + item] => out ] ~ [ out + [old] => out ]
+        i + 1 => i ]
+    out => return
+]
+
+saveRows :: name | rows [
+    saveNew(name | join(rows | "\n") + "\n") => return
+]
+
+sheets :: job [
+    job[6] == single => when [ job[16] => return ]
+    job[16] >= 3 => when [ 2 => return ]
+    1 => return
+]
+
+fit :: j [
+    ((j[11] == 0) + ((j[11] == j[9]) * (j[12] == j[10]))) => return
+]
+
+maskRow :: n [
+    empty => row
+    [8 | 4 | 2 | 1] => each bit [
+        n >= bit => when [ row + "#" => row
+            n - bit => n ] ~ [ row + "." => row ] ]
+    row => return
+]
+
+image :: j [ (maskRow(j[13]) + "\n" + maskRow(j[14]) + "\n" + maskRow(j[15])) => return ]
+
+pageText :: j | p [
+    p == 1 => when [ (image(j) + "\n" + j[17][p] + "\n") => return ]
+    (j[17][p] + "\n") => return
+]
+
+pickup :: d | a [
+    [] => matches
+    1 => id
+    d[2] => each j [
+        (j[3] == ready) * (maskRow(j[13]) == a[4]) * (maskRow(j[14]) == a[5]) * (maskRow(j[15]) == a[6]) => when [ matches + [id] => matches ]
+        id + 1 => id ]
+    size(matches) != 1 => when [ "Pickup needs one unambiguous ready image." => show
+        0 => return ]
+    d[2][matches[1]] => j
+    saveRows(a[3] | replace(d[1] | j[1] + 1 | picked)) => ok
+    ok => when [ ("Bundle " + matches[1] + " released.") => show ]
+]
+
+retry :: a | j | producing [
+    sheets(j) => unit
+    unit * j[7] => total
+    4 => first
+    producing => when [ 6 => first ]
+    [] => damaged
+    first => at
+    (size(a) - first + 1) => repeat [
+        number(a[at] | total) => v
+        (v < 1) + (v > total) + oneOf(v | damaged) => when [ "Choose distinct damaged sheet numbers from this run." => show
+            0 => return ]
+        damaged + [v] => damaged
+        at + 1 => at ]
+    [] => sides
+    1 => k
+    1 => copy
+    j[7] => repeat [
+        1 => local
+        unit => repeat [
+            oneOf(k | damaged) => when [
+                local => front
+                j[6] != single => when [ 2 * local - 1 => front ]
+                sides + [[k | copy | front | "front"]] => sides
+                (j[6] != single) * (front + 1 <= j[16]) => when [ sides + [[k | copy | front + 1 | "back"]] => sides ] ]
+            k + 1 => k
+            local + 1 => local ]
+        copy + 1 => copy ]
+    producing => when [
+        number(a[4] | size(sides)) => step
+        (step < 1) + (step > size(sides)) => when [ "Choose a repair step from the jam listing." => show
+            0 => return ]
+        saveNew(a[5] | pageText(j | sides[step][3])) => return ]
+    1 => step
+    sides => each s [
+        ("Step " + step + " | sheet " + s[1] + " | copy " + s[2] + " | " + s[4] + " | page " + s[3]) => show
+        step + 1 => step ]
+]
+
+desk :: a [
+    size(a) => n
+    n < 2 => when [ "Print pages: fit, approve, proof, page, gallery, pickup, jam, reprint. Read print-desk.ztext." => show
+        0 => return ]
+    load(a[2]) => d
+    size(d) == 0 => when [ "Invalid ZPRINT1 print desk." => show
+        0 => return ]
+    a[1] => cmd
+    (cmd == gallery) * (n == 2) => when [
+        1 => id
+        d[2] => each j [ j[3] == ready => when [
+            ("Bundle " + id) => show
+            image(j) => show ]
+            id + 1 => id ]
+        1 => return ]
+    (cmd == pickup) * (n == 6) => when [ pickup(d | a) => return ]
+    n >= 3 => when [
+        number(a[3] | size(d[2])) => id
+        (id < 1) + (id > size(d[2])) => when [ "Choose an existing job number." => show
+            0 => return ]
+        d[2][id] => j
+        (cmd == fit) * (n == 3) => when [
+            fit(j) => when [ "Insert and document fit." => show ] ~ [
+                ("Size mismatch | document " + j[9] + "x" + j[10] + " | insert " + j[11] + "x" + j[12]) => show ]
+            1 => return ]
+        fit(j) == 0 => when [ "Printing blocked by insert size mismatch." => show
+            0 => return ]
+        (cmd == proof) * (n == 4) => when [
+            oneOf(j[3] | [draft | queued]) == 0 => when [ "The main run is already complete." => show
+                0 => return ]
+            saveNew(a[4] | "Proof for " + j[2] + "\n" + pageText(j | 1)) => return ]
+        cmd == approve => when [
+            (n != 4) + (j[3] != draft) => when [ "Only a draft can be confirmed into a new file." => show
+                0 => return ]
+            saveRows(a[4] | replace(d[1] | j[1] + 1 | queued)) => return ]
+        j[3] == draft => when [ "Confirm the draft before a full run." => show
+            0 => return ]
+        (cmd == page) * (n == 5) => when [
+            number(a[4] | j[16]) => pg
+            (pg < 1) + (pg > j[16]) => when [ "Choose an existing page." => show
+                0 => return ]
+            saveNew(a[5] | pageText(j | pg)) => return ]
+        ((cmd == jam) * (n >= 4) + (cmd == reprint) * (n >= 6)) => when [ retry(a | j | (cmd == reprint)) => return ]
+    ]
+    "Check the command and its argument count." => show
+]
+
+host() => when [ desk(arguments()) => done ] ~ [
+    [] => a
+    fileexists(pages.in) => when [
+        lines(read(pages.in)) => items
+        size(items) => n
+        n => when [ items[n] == empty => when [ n - 1 => n ] ]
+        1 => i
+        n => repeat [ a + [items[i]] => a
+            i + 1 => i ] ]
+    desk(a) => done ]

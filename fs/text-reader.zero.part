@@ -45,6 +45,62 @@
     ]
    ]
   ]
+  ? (@state == 12)*(:load64[@console+3056] == 2047) [
+   :load64[@console+2400] -> @c5. @message -> @text.
+   9 -> @state. "Invalid network profile. Use ZNET1 IP MASK GATEWAY DNS.\r\n" -> @message.
+   0 -> @valid.
+   ? (@text_length >= 37)*(@text_length <= 71) [
+    ? (:load32[@text] == 0x54454e5a)*(:load16[@text+4] == 0x2031) [ 1 -> @valid. ]
+    # At most one final CR, LF or CRLF. All other bytes must be consumed.
+    ? :load8[@text+@text_length-1] == 10 [ @text_length-1 -> @text_length. ]
+    ? :load8[@text+@text_length-1] == 13 [ @text_length-1 -> @text_length. ]
+   ]
+   6 -> @i. 0 -> @j.
+   ?? @valid*(@j < 4) [
+    @c5+23920+@j*8 -> @pointer. !store64[@pointer|0]. 0 -> @k.
+    ?? @valid*(@k < 4) [
+     0 -> @c0. @i -> @c1.
+     ?? (@i < @text_length)*(:load8[@text+@i] >= 48)*(:load8[@text+@i] <= 57)*(@i-@c1 < 3) [
+      @c0*10+:load8[@text+@i]-48 -> @c0. @i+1 -> @i.
+     ]
+     ? (@i == @c1)+(@c0 > 255)+((@i-@c1 > 1)*(:load8[@text+@c1] == 48)) [ 0 -> @valid. ]
+     !store8[@pointer+@k|@c0].
+     ? (@k != 3)+(@j != 3) [
+      46 -> @c0. ? @k == 3 [ 32 -> @c0. ]
+      ? (@i >= @text_length)+(:load8[@text+@i] != @c0) [ 0 -> @valid. ] ~ [ @i+1 -> @i. ]
+     ]
+     @k+1 -> @k.
+    ]
+    @j+1 -> @j.
+   ]
+   ? @i != @text_length [ 0 -> @valid. ]
+   ? @valid [
+    # Ethernet prefixes /1 through /30 leave both a network and a broadcast address.
+    0 -> @i. 0 -> @j. 0 -> @k.
+    ?? @i < 32 [
+     :bitand[:shr[:load8[@c5+23928+:shr[@i|3]]|7-:bitand[@i|7]]|1] -> @c0.
+     ? @c0 [ ? @k [ 0 -> @valid. ] @j+1 -> @j. ] ~ [ 1 -> @k. ]
+     @i+1 -> @i.
+    ]
+    ? (@j == 0)+(@j > 30) [ 0 -> @valid. ]
+    :load32[@c5+23920] -> @c0. :load32[@c5+23928] -> @c1.
+    :bitxor[@c1|0xffffffff] -> @c2. 0 -> @i.
+    ?? @i < 4 [
+     ? @i != 1 [
+      :load32[@c5+23920+@i*8] -> @c3.
+      ? (@i == 0)+(@c3 != 0) [
+       :bitand[@c3|255] -> @c4. ? (@c4 == 0)+(@c4 == 127)+(@c4 >= 224) [ 0 -> @valid. ]
+       ? (:bitand[@c3|@c1] == :bitand[@c0|@c1]) * ((:bitand[@c3|@c2] == 0)+(:bitand[@c3|@c2] == @c2)) [ 0 -> @valid. ]
+       ? (@i == 2)*((@c3 == @c0)+(:bitand[@c3|@c1] != :bitand[@c0|@c1])) [ 0 -> @valid. ]
+      ]
+     ]
+     @i+1 -> @i.
+    ]
+   ]
+   ? @valid [
+    !store64[@c5+800|1]. !store64[@c5+808|:load64[@console+440]+30]. 0 -> @message. 788 -> @state.
+   ]
+  ]
   # Print the same checked text as a completed read. Finish errors keep their
   # original message and never reach LPT1. The whole file is validated first.
   ? (@state == 12)*(:load64[@console+3056] == 2046) [

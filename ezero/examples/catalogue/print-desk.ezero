@@ -1,0 +1,202 @@
+# ZPRINT1 queue for one shared printer. Minutes refer to one scheduling window.
+number :: token | limit [
+    0 => v
+    (limit + 1) => repeat [ token == (empty + v) => when [ v => return ]
+        v + 1 => v ]
+    limit + 1 => return
+]
+
+oneOf :: value | choices [
+    choices => each option [ value == option => when [ 1 => return ] ]
+    0 => return
+]
+
+content :: file [
+    fileexists(file) == 0 => when [ [] => return ]
+    lines(read(file)) => raw
+    size(raw) => n
+    n => when [ raw[n] == empty => when [ n - 1 => n ] ]
+    (n < 7) + (n > 83) => when [ [] => return ]
+    [] => out
+    1 => i
+    n => repeat [
+        raw[i] == empty => when [ [] => return ]
+        out + [raw[i]] => out
+        i + 1 => i ]
+    out => return
+]
+
+load :: file [
+    content(file) => raw
+    size(raw) < 7 => when [ [] => return ]
+    raw[1] != "ZPRINT1" => when [ [] => return ]
+    [] => supply
+    2 => i
+    4 => repeat [ number(raw[i] | 120) => count
+        count > 120 => when [ [] => return ]
+        supply + [count] => supply
+        i + 1 => i ]
+    [6 | 7] => each t [ oneOf(raw[t] | [unset | up | down]) == 0 => when [ [] => return ] ]
+    [] => jobs
+    8 => i
+    4 => repeat [ i <= size(raw) => when [
+        i + 14 >= size(raw) => when [ [] => return ]
+        (size(raw[i]) > 24) + (oneOf(raw[i + 1] | [draft | queued | ready | picked]) == 0) + (oneOf(raw[i + 2] | [white | tint]) == 0) + (oneOf(raw[i + 3] | [black | blue]) == 0) + (oneOf(raw[i + 4] | [single | manual | auto]) == 0) => when [ [] => return ]
+        [i | raw[i] | raw[i + 1] | raw[i + 2] | raw[i + 3] | raw[i + 4]] => j
+        i + 5 => k
+        [4 | 60 | 400 | 400 | 400 | 400 | 15 | 15 | 15 | 4] => each high [
+            number(raw[k] | high) => v
+            v > high => when [ [] => return ]
+            j + [v] => j
+            k + 1 => k ]
+        (j[7] * j[8] * j[9] * j[10] * j[16] == 0) + ((j[11] == 0) != (j[12] == 0)) => when [ [] => return ]
+        k + j[16] - 1 > size(raw) => when [ [] => return ]
+        [] => body
+        j[16] => repeat [ size(raw[k]) > 40 => when [ [] => return ]
+            body + [raw[k]] => body
+            k + 1 => k ]
+        jobs + [j + [body]] => jobs
+        k => i ] ]
+    i <= size(raw) => when [ [] => return ]
+    [raw | jobs | supply] => return
+]
+
+saveNew :: file | body [
+    (file == empty) + fileexists(file) => when [ "Choose a fresh output file." => show
+        0 => return ]
+    writefile(file | body) != size(body) => when [ "Write failed." => show
+        0 => return ]
+    "Saved." => show
+    1 => return
+]
+
+replace :: values | at | item [
+    [] => out
+    1 => i
+    values => each old [ i == at => when [ out + [empty + item] => out ] ~ [ out + [old] => out ]
+        i + 1 => i ]
+    out => return
+]
+
+saveRows :: name | rows [
+    saveNew(name | join(rows | "\n") + "\n") => return
+]
+
+sheets :: job [
+    job[6] == single => when [ job[16] => return ]
+    job[16] >= 3 => when [ 2 => return ]
+    1 => return
+]
+
+fit :: j [
+    ((j[11] == 0) + ((j[11] == j[9]) * (j[12] == j[10]))) => return
+]
+
+stock :: desk [
+    [] => used
+    [white | tint | black | blue] => each material [
+        0 => n
+        desk[2] => each j [ j[3] == queued => when [
+            j[4] == material => when [ n + sheets(j) * j[7] => n ]
+            j[5] == material => when [ n + j[16] * j[7] => n ] ] ]
+        used + [n] => used ]
+    1 => i
+    [white | tint | black | blue] => each material [
+        desk[3][i] >= used[i] => when [ empty + (desk[3][i] - used[i]) => balance ] ~ [
+            "-" + (used[i] - desk[3][i]) => balance ]
+        (material + " | in store " + desk[3][i] + " | committed " + used[i] + " | projected " + balance) => show
+        i + 1 => i ]
+]
+
+sequence :: jobs | pending | order | clock | before | changes [
+    size(pending) == size(order) => when [ [changes | order] => return ]
+    [] => best
+    pending => each id [ oneOf(id | order) == 0 => when [
+        jobs[id] => j
+        clock + j[7] * j[16] => finish
+        finish <= j[8] => when [
+            changes => next
+            size(order) * (before != j[4]) => when [ changes + 1 => next ]
+            sequence(jobs | pending | order + [id] | finish | j[4] | next) => found
+            size(found) => when [
+                size(best) == 0 => when [ found => best ] ~ [
+                    found[1] < best[1] => when [ found => best ] ] ] ] ] ]
+    best => return
+]
+
+plan :: d | missing [
+    oneOf(missing | [none | black | blue | both]) == 0 => when [ "Missing ink must be none, black, blue or both." => show
+        0 => return ]
+    [] => ids
+    1 => id
+    d[2] => each j [ j[3] == queued => when [
+        (j[6] == manual) * (j[16] > 1) => when [ ("Manual stack turn | job " + id) => show ]
+        fit(j) == 0 => when [ ("Hold size | job " + id) => show ] ~ [
+            (missing == j[5]) + (missing == both) + ((j[5] == black) * (d[3][3] == 0)) + ((j[5] == blue) * (d[3][4] == 0)) => when [ ("Pause ink " + j[5] + " | job " + id) => show ] ~ [
+            ids + [id] => ids ] ] ]
+        id + 1 => id ]
+    sequence(d[2] | ids | [] | 0 | empty | 0) => best
+    size(best) == 0 => when [ "No ordering meets all deadlines." => show
+        0 => return ]
+    ("Paper changes " + best[1]) => show
+    0 => clock
+    best[2] => each id [
+        d[2][id] => j
+        clock + j[7] * j[16] => clock
+        ("Job " + id + " | " + j[4] + " | finish " + clock + " | due " + j[8]) => show ]
+]
+
+desk :: a [
+    size(a) => n
+    n < 2 => when [ "Print desk: stock, plan, tray, feed, finish. Read print-desk.ztext." => show
+        0 => return ]
+    load(a[2]) => d
+    size(d) == 0 => when [ "Invalid ZPRINT1 print desk." => show
+        0 => return ]
+    a[1] => cmd
+    (cmd == stock) * (n == 2) => when [ stock(d) => return ]
+    (cmd == plan) * (n == 3) => when [ plan(d | a[3]) => return ]
+    ((cmd == tray) * (n == 3) + (cmd == feed) * (n == 5)) => when [
+        number(a[3] | 2) => t
+        (t < 1) + (t > 2) => when [ "Choose tray 1 or 2." => show
+            0 => return ]
+        cmd == tray => when [ ("Tray " + t + " | recorded side " + d[1][t + 5]) => show
+            1 => return ]
+        oneOf(a[4] | [up | down]) == 0 => when [ "Record the observed up or down face." => show
+            0 => return ]
+        saveRows(a[5] | replace(d[1] | t + 5 | a[4])) => return ]
+    n >= 3 => when [
+        number(a[3] | size(d[2])) => id
+        (id < 1) + (id > size(d[2])) => when [ "Choose an existing job number." => show
+            0 => return ]
+        d[2][id] => j
+        fit(j) == 0 => when [ "Printing blocked by insert size mismatch." => show
+            0 => return ]
+        (cmd == finish) * (n == 4) => when [
+            j[3] != queued => when [ "Only a queued job can finish." => show
+                0 => return ]
+            2 => paperAt
+            j[4] == tint => when [ 3 => paperAt ]
+            4 => inkAt
+            j[5] == blue => when [ 5 => inkAt ]
+            sheets(j) * j[7] => paperNeed
+            j[16] * j[7] => inkNeed
+            (paperNeed > d[3][paperAt - 1]) + (inkNeed > d[3][inkAt - 1]) => when [ "Not enough stock to finish this run." => show
+                0 => return ]
+            replace(d[1] | paperAt | d[3][paperAt - 1] - paperNeed) => next
+            replace(next | inkAt | d[3][inkAt - 1] - inkNeed) => next
+            saveRows(a[4] | replace(next | j[1] + 1 | ready)) => return ]
+    ]
+    "Check the command and its argument count." => show
+]
+
+host() => when [ desk(arguments()) => done ] ~ [
+    [] => a
+    fileexists(print.in) => when [
+        lines(read(print.in)) => items
+        size(items) => n
+        n => when [ items[n] == empty => when [ n - 1 => n ] ]
+        1 => i
+        n => repeat [ a + [items[i]] => a
+            i + 1 => i ] ]
+    desk(a) => done ]

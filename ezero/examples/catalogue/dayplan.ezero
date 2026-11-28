@@ -1,0 +1,154 @@
+# A complete subset is scored by minutes. Ties give preference to the
+# earliest input task on which the two subsets differ.
+two :: n [
+    n < 10 => when [ ("0" + n) => return ]
+    (empty + n) => return
+]
+
+clockValue :: t [
+    t == "24:00" => when [ 1440 => return ]
+    0 => h
+    24 => repeat [
+        (two(h) + ":") => prefix
+        0 => m
+        60 => repeat [
+            t == (prefix + two(m)) => when [ h * 60 + m => return ]
+            m + 1 => m
+        ]
+        h + 1 => h
+    ]
+    1441 => return
+]
+
+clockText :: t [
+    0 => h
+    24 => repeat [ t >= 60 => when [ h + 1 => h
+        t - 60 => t ] ]
+    (two(h) + ":" + two(t)) => return
+]
+
+duration :: t [
+    1 => n
+    1440 => repeat [
+        t == (empty + n) => when [ n => return ]
+        n + 1 => n
+    ]
+    0 => return
+]
+
+records :: filename [
+    sequence(filename) => stream
+    take(stream | 26) => raw
+    close(stream) => released
+    size(raw) => n
+    (n < 1) + (n > 25) => when [ [] => return ]
+    raw[1] != "ZDAYTASK1" => when [ [] => return ]
+    [] => jobs
+    0 => total
+    1 => weight
+    12 => repeat [ n > 1 => when [
+        n < 3 => when [ [] => return ]
+        raw[n - 1] => title
+        duration(raw[n]) => mins
+        (size(title) < 1) + (size(title) > 40) + (mins == 0) => when [ [] => return ]
+        total + mins => total
+        [[title | mins | total | weight]] + jobs => jobs
+        weight * 2 => weight
+        n - 2 => n
+    ] ]
+    [jobs] => return
+]
+
+choose :: jobs | slot | room [
+    (room == 0) + (slot > size(jobs)) => when [ [0 | 0] => return ]
+    jobs[slot] => item
+    item[3] <= room => when [ [item[3] | item[4] * 2 - 1] => return ]
+    item[2] > room => when [ choose(jobs | slot + 1 | room) => return ]
+    choose(jobs | slot + 1 | room - item[2]) => tail
+    [item[2] + tail[1] | item[4] + tail[2]] => take
+    take[1] == room => when [ take => return ]
+    choose(jobs | slot + 1 | room) => omit
+    omit[1] > take[1] => when [ omit => return ]
+    take => return
+]
+
+schedule :: jobs | start | endtime [
+    endtime - start => window
+    choose(jobs | 1 | window) => best
+    best[2] => selected
+    [("Window " + clockText(start) + " to " + clockText(endtime))] => result
+    [] => leftover
+    1 => id
+    start => at
+    jobs => each job [
+        ("#" + id + " | ") => label
+        (" | " + job[2] + " min | " + job[1]) => details
+        selected >= job[4] => when [
+            selected - job[4] => selected
+            result + [(label + clockText(at) + " to " + clockText(at + job[2]) + details)] => result
+            at + job[2] => at
+        ] ~ [
+            leftover + [("#" + id + details)] => leftover
+        ]
+        id + 1 => id
+    ]
+    best[1] == 0 => when [ result + [No tasks scheduled.] => result ]
+    result + [("Scheduled " + best[1] + " of " + window + " min | free " + (window - best[1]) + " min") | Remaining tasks] + leftover => result
+    size(leftover) == 0 => when [ result + [None.] => result ]
+    join(result | "\n") => return
+]
+
+viewPlan :: filename [
+    sequence(filename) => stream
+    take(stream | 18) => raw
+    close(stream) => released
+    (size(raw) < 6) + (size(raw) > 17) => when [ "Invalid ZDAYPLAN1 report." => show
+        0 => return ]
+    raw[1] != "ZDAYPLAN1" => when [ "Invalid ZDAYPLAN1 report." => show
+        0 => return ]
+    0 => headings
+    raw => each row [ row == "Remaining tasks" => when [ headings + 1 => headings ] ]
+    headings != 1 => when [ "Invalid ZDAYPLAN1 report." => show
+        0 => return ]
+    2 => i
+    (size(raw) - 1) => repeat [ raw[i] => show
+        i + 1 => i ]
+]
+
+plan :: args [
+    size(args) == 2 => when [ args[1] == view => when [
+        viewPlan(args[2]) => return ] ]
+    (size(args) != 3) * (size(args) != 4) => when [
+        "Use dayplan TASKS START END [NEW_OUTPUT]. Example times: 09:00 10:00." => show
+        0 => return
+    ]
+    clockValue(args[2]) => start
+    clockValue(args[3]) => endtime
+    (start >= 1440) + (endtime > 1440) + (endtime < start) => when [
+        "Invalid same-day window. Use HH:MM, ending no later than 24:00." => show
+        0 => return
+    ]
+    records(args[1]) => model
+    size(model) == 0 => when [ "Invalid ZDAYTASK1 task list." => show
+        0 => return ]
+    schedule(model[1] | start | endtime) => report
+    size(args) == 4 => when [
+        fileexists(args[4]) => when [ "Choose a fresh output name. The existing file was kept." => show
+            0 => return ]
+        writefile(args[4] | "ZDAYPLAN1\n" + report) => written
+    ]
+    report => show
+]
+
+host() => when [ plan(arguments()) => done ] ~ [
+    fileexists(dayplan.in) => when [
+        lines(read(dayplan.in)) => raw
+        [] => args
+        size(raw) => n
+        n => when [ raw[n] == empty => when [ n - 1 => n ] ]
+        1 => i
+        n => repeat [ args + [raw[i]] => args
+            i + 1 => i ]
+        plan(args) => done
+    ] ~ [ "Put one argument per line in dayplan.in." => show ]
+]

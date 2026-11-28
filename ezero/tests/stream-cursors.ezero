@@ -1,0 +1,42 @@
+# Native runs take the path to journal.zlog. Guests use the active drive.
+check :: value [
+  value => when [ 1 => return ]
+  0 - 1 => return
+]
+
+drop :: source [
+  sequence(source) => temporary
+  consumed(temporary) => return
+]
+
+journal.zlog => source
+host() => when [
+  arguments() => args
+  check(size(args) == 1) => ok
+  args[1] => source
+]
+
+sequence(source) => first
+first => alias
+sequence(source) => second
+# Open more than eight cursors over time to collect the unreferenced ones.
+10 => repeat [ check(drop(source) == 0) => ok ]
+
+take(alias | 10) => rows
+check(size(rows) == 10) => ok
+check(rows[1] == "01 open gate") => ok
+check(rows[10] == "10 file report") => ok
+check(consumed(first) == 159) => ok
+check(consumed(second) == 0) => ok
+take(second | 1) => one
+check(one[1] == rows[1]) => ok
+check(consumed(second) == 13) => ok
+
+check(close(first) == 1) => ok
+check(close(alias) == 0) => ok
+check(size(take(alias | 1)) == 0) => ok
+check(consumed(alias) == 159) => ok
+take(second | 1) => two
+check(two[1] == "02 check rain gauge") => ok
+check(close(second) == 1) => ok
+Stream cursors passed => show

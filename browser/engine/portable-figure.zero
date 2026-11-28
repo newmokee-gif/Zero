@@ -1,0 +1,39 @@
+# Draw two tide measurements on a shared scale directly into a Zero picture.
+# Usage: portable-figure NEW.zpix
+? :argcount[] != 1 [ !exit[64]. ]
+640 => @width. 168 => @height. :reserve[440000] => @file.
+0 => @x. 0 => @y. 0 => @color.
+0 => @previous. 0 => @run. 64 => @position. 2166136261 => @hash.
+?? @y < @height [
+ 0 -> @x. ?? @x < @width [
+  # A tide staff at two observations, with shared decimetre marks.
+  0xeee3bd -> @color.
+  ? (@y >= 96)*(@y < 121) [ 0xc6c9a8 -> @color. ] ? @y >= 121 [ 0x8bc4be -> @color. ]
+  ? (@x >= 28)*(@x < 612)*(:bitand[@y+4|31] < 2) [ 0xc6b78d -> @color. ]
+  ? (@x >= 128)*(@x < 162) [ 0x73563e -> @color. ? :bitand[@y+6|31] < 16 [ 0xe1b859 -> @color. ] ]
+  ? (@x >= 415)*(@x < 449) [ 0x73563e -> @color. ? :bitand[@y+6|31] < 16 [ 0xe1b859 -> @color. ] ]
+  ? (@x >= 108)*(@x <= 183)*(@y >= 78)*(@y < 82) [ 0xa34546 -> @color. ]
+  ? (@x >= 395)*(@x <= 470)*(@y >= 46)*(@y < 50) [ 0xa34546 -> @color. ]
+  ? (@x >= 184)*(@x <= 394)*(:bitand[@x|15] < 9)*(@y >= 78)*(@y < 80) [ 0xc4836a -> @color. ]
+  ? @color != @previous [
+   ? @run [ !store8[@file+@position|@run]. !store8[@file+@position+1|:shr[@previous|16]]. !store8[@file+@position+2|:shr[@previous|8]]. !store8[@file+@position+3|@previous]. @position+4 -> @position. ]
+   0 -> @run. @color -> @previous.
+  ]
+  @run+1 -> @run. ? @run == 255 [
+   !store8[@file+@position|@run]. !store8[@file+@position+1|:shr[@color|16]]. !store8[@file+@position+2|:shr[@color|8]]. !store8[@file+@position+3|@color].
+   @position+4 -> @position. 0 -> @run.
+  ]
+  :bitand[:bitxor[@hash|:shr[@color|16]]*16777619|4294967295] -> @hash.
+  :bitand[:bitxor[@hash|:bitand[:shr[@color|8]|255]]*16777619|4294967295] -> @hash.
+  :bitand[:bitxor[@hash|:bitand[@color|255]]*16777619|4294967295] -> @hash. @x+1 -> @x.
+ ] @y+1 -> @y.
+]
+? @run [ !store8[@file+@position|@run]. !store8[@file+@position+1|:shr[@previous|16]]. !store8[@file+@position+2|:shr[@previous|8]]. !store8[@file+@position+3|@previous]. @position+4 -> @position. ]
+!store64[@file|0x313030305849505a]. !store32[@file+8|@width]. !store32[@file+12|@height].
+!store32[@file+16|3]. !store32[@file+20|1]. !store64[@file+24|@width*@height].
+!store64[@file+32|@position-64]. !store32[@file+40|@hash]. !store32[@file+44|0]. !store64[@file+48|@position]. !store64[@file+56|0].
+:fileopen[:argument[1]|1] => @out. ? @out == -1 [ !exit[73]. ] 0 => @written. 0 => @result. 0 => @bytes.
+?? (@written < @position)*(@result == 0) [
+ :filewrite[@out|@file+@written|@position-@written] -> @bytes. ? (@bytes == 0)+(@bytes > @position-@written) [ 74 -> @result. ] ~ [ @written+@bytes -> @written. ]
+] ? :filesync[@out] != 0 [ 74 -> @result. ] ? :fileclose[@out] != 0 [ 74 -> @result. ]
+? @result [ :filedelete[:argument[1]] -> @bytes. ] !exit[@result].

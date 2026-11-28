@@ -1,6 +1,6 @@
 # Native network and modal WiFi commands. Filesystems are not modified.
-? (@operation == 22)+((@operation >= 27)*(@operation <= 30)) [
- ? :load8[@arguments] [ "Use apps, system, storage, network or wifi without arguments.\r\n" -> @message. ] ~ [
+? (@operation == 22)+((@operation >= 27)*(@operation <= 30))+(@operation == 45) [
+ ? :load8[@arguments] [ "Use apps, system, storage, network or wifi without arguments.\r\n" -> @message. ? @operation == 45 [ "Use settings without arguments.\r\n" -> @message. ] ] ~ [
   ? (:load64[@console + 2408] != 0) * (:load64[@console + 2048] != 0) [
    !store64[@console + 2416|1].
    !store64[@console + 2424|:load64[@console + 2064]].
@@ -9,7 +9,9 @@
    0 -> @line_length. 0 -> @overflow. 10 -> @state.
    # INCLUDE NET wifi-open.zero.part
 !store64[@console+2472|0]. !store64[@console+2480|1]. !store64[@console+2488|-1].
-? @operation >= 27 [ !store64[@console+2472|@operation-26]. !store64[@c0+16|8]. ]
+? @operation >= 27 [ !store64[@console+2472|@operation-26]. !store64[@c0+16|8].
+ ? @operation == 45 [ !store64[@console+2472|6]. ]
+]
   ] ~ [ "WiFi interface unavailable: no safe session memory.\r\n" -> @message. ]
  ]
 ]
@@ -21,7 +23,31 @@
  ? @i == 6 [ @arguments + 6 -> @arguments. ?? :load8[@arguments] == 32 [ @arguments + 1 -> @arguments. ] 43 -> @operation. ]
 ]
 ? @operation == 23 [
- ? :load8[@arguments] [ "Use net or net check HOST[:PORT][/PATH].\r\n" -> @message. ] ~ [
+ "profile " -> @pointer. 0 -> @i.
+ ?? (@i < 8)*(:load8[@arguments+@i] == :load8[@pointer+@i]) [ @i+1 -> @i. ]
+ ? @i == 8 [
+  @arguments+8 -> @arguments. ?? :load8[@arguments] == 32 [ @arguments+1 -> @arguments. ]
+  44 -> @operation. :load64[@console+2400] -> @c0.
+  ? @c0 [
+   0 -> @i. ?? (:load8[@arguments+@i] > 32)*(@i < 35) [ @i+1 -> @i. ]
+   ? (@i > 0)*(@i <= 34)*(:load8[@arguments+@i] == 0) [
+    0 -> @j. ?? @j <= @i [ !store8[@c0+23872+@j|:load8[@arguments+@j]]. @j+1 -> @j. ]
+    !store64[@console+3056|2047]. 7 -> @operation.
+   ] ~ [ "Use net profile [B:|]NAME.\r\n" -> @message. ]
+  ] ~ [ "Network unavailable.\r\n" -> @message. ]
+ ] ~ [
+  ? (:load32[@arguments] == 0x6f747561)*(:load8[@arguments+4] == 0) [
+   44 -> @operation. :load64[@console+2400] -> @c0.
+   ? @c0 [
+    ? :load64[@c0+752] [
+     !store64[@c0+800|0]. !store64[@c0+808|:load64[@console+440]+30]. 788 -> @state.
+    ] ~ [ "Automatic DHCP already selected.\r\n" -> @message. ]
+   ] ~ [ "Network unavailable.\r\n" -> @message. ]
+  ]
+ ]
+]
+? @operation == 23 [
+ ? :load8[@arguments] [ "Use net or net check HOST[:PORT][/PATH], net profile [B:|]NAME, net auto.\r\n" -> @message. ] ~ [
   :load64[@console + 2400] -> @c0.
   ? @c0 == 0 [ "Network unavailable: no safe DMA memory.\r\n" -> @message. ] ~ [
    0 -> @i. 0 -> @j.
@@ -31,9 +57,15 @@
    ? @status == 2 [ "Network: cable disconnected; automatic retry" -> @pointer. ]
    ? @status == 3 [ "Network: requesting DHCP automatically" -> @pointer. ]
    ? @status == 4 [ "Network: connected (DHCP)" -> @pointer. ]
+   ? (@status == 4)*:load64[@c0+752] [ "Network: connected (profile)" -> @pointer. ]
    ? @status == 5 [ "Network: adapter error; automatic retry" -> @pointer. ]
    ?? :load8[@pointer + @j] [ !store8[@listing + @i|:load8[@pointer + @j]]. @i + 1 -> @i. @j + 1 -> @j. ]
    !store8[@listing + @i|13]. !store8[@listing + @i + 1|10]. @i + 2 -> @i.
+   ? :load64[@c0+752] [
+    "Profile: " -> @pointer. 0 -> @j. ?? :load8[@pointer+@j] [ !store8[@listing+@i|:load8[@pointer+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+    0 -> @j. ?? :load8[@c0+23832+@j] [ !store8[@listing+@i|:load8[@c0+23832+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+    !store16[@listing+@i|0x0a0d]. @i+2 -> @i.
+   ]
    0 -> @k.
    ?? @k < 4 [
     "IP: " -> @pointer. ? @k == 1 [ "Mask: " -> @pointer. ]
@@ -65,6 +97,7 @@
   ? @ready [ "Use net check HOST[:PORT][/PATH], at most255 bytes.\r\n" -> @message. ] ] ~ [
   ? @c0 == 0 [ "Network unavailable. Type net.\r\n" -> @message. ? @ready [ "1 NIC unavailable (no DMA).\r\n" -> @message. ] ] ~ [
    ? :load64[@c0 + 32] != 4 [ "Network is not connected yet. Automatic DHCP continues; type net.\r\n" -> @message.
+    ? :load64[@c0+752] [ "Network profile is offline. Type net.\r\n" -> @message. ]
     ? @ready [
      :load64[@c0 + 32] -> @status.
      "1 NIC detection pending.\r\n" -> @message.
@@ -80,7 +113,10 @@
     :load64[@c0 + 384] + 1 -> @c1. ? @c1 == 0 [ 1 -> @c1. ]
     !store64[@console + 2464|@c1]. !store64[@c0 + 384|@c1].
     "Fetching HTTP...\r\n" -> @message. 740 -> @state.
-    ? @ready [ "1 NIC OK\r\n2 Link UP\r\n3 IPv4 DHCP OK\r\n" -> @message. 739 -> @state. ]
+    ? @ready [
+     "1 NIC OK\r\n2 Link UP\r\n3 IPv4 DHCP OK\r\n" -> @message. 739 -> @state.
+     ? :load64[@c0+752] [ "1 NIC OK\r\n2 Link UP\r\n3 IPv4 profile OK\r\n" -> @message. ]
+    ]
    ]
   ]
  ]

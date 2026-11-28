@@ -631,6 +631,15 @@
 !store64[@templates + 1936 | "58ba"]. !store64[@templates + 1944 | 2].
 
 ? @mode == 4 [
+ # Only the real-mode backend uses template IDs 52..57 for firmware services.
+ # In raw32 these prefixes consume an immediate low word and propagate its
+ # carry or borrow into the high word of the EDX:EAX accumulator.
+ !store64[@templates + 832 | "83c0"]. !store64[@templates + 840 | 2].
+ !store64[@templates + 848 | "05"]. !store64[@templates + 856 | 1].
+ !store64[@templates + 864 | "83d200"]. !store64[@templates + 872 | 3].
+ !store64[@templates + 880 | "83e8"]. !store64[@templates + 888 | 2].
+ !store64[@templates + 896 | "2d"]. !store64[@templates + 904 | 1].
+ !store64[@templates + 912 | "83da00"]. !store64[@templates + 920 | 3].
  # Raw IA32 load64. Exchange puts the validated low address in ECX.
  # The first load replaces EAX, then the second reads the adjacent high word.
  !store64[@templates + 400 | "85d274020f0b918b018b5104"]. !store64[@templates + 408 | 12].
@@ -1210,6 +1219,10 @@
 ]
 # Original optional guest file-service continuation, ABI ZEROFS01 version 1.
 ? @mode == 8 [
+# Guest stream request parameters precede the existing checked service continuation.
+ !store64[@templates + 1424 | "4989c34989c84d31c9b90a000000"]. !store64[@templates + 1432 | 14].
+ !store64[@templates + 1440 | "415b41594158b90b000000"]. !store64[@templates + 1448 | 11].
+ !store64[@templates + 1488 | "4989c04531c94531dbb90c000000"]. !store64[@templates + 1496 | 14].
 # Original file-operation instruction encodings, authored and resolved in Zero.
  !store64[@templates + 1664 | "4989c04531c94531dbb904000000"].
  !store64[@templates + 1672 | 14].
@@ -1235,6 +1248,10 @@
 ]
 ? @mode == 9 [
 @templates + 2048 -> @templates.
+# Guest stream request parameters precede the existing checked service continuation.
+ !store64[@templates + 1424 | "89cf09da89c131f6b80a000000"]. !store64[@templates + 1432 | 13].
+ !store64[@templates + 1440 | "595a5e5809c25f5809c2b80b000000"]. !store64[@templates + 1448 | 15].
+ !store64[@templates + 1488 | "89c731f631c9b80c000000"]. !store64[@templates + 1496 | 11].
 # Original file-operation instruction encodings, authored and resolved in Zero.
  !store64[@templates + 1664 | "89c731f631c9b804000000"].
  !store64[@templates + 1672 | 11].
@@ -1534,11 +1551,30 @@
   ? @x != 0 [
    @ti + 12 -> @ti. 5 -> @e0.
    !store64[@stack + @sp | 15]. @sp + 24 -> @sp.
-   !store64[@stack + @sp | 16]. !store64[@stack + @sp + 8 | @x]. @sp + 24 -> @sp.
+   !store64[@stack + @sp | 16]. !store64[@stack + @sp + 8 | @x].
+   ? @mode == 4 [
+    !store64[@stack + @sp + 16 | -1].
+    ? :load32[@ti] == 257 [
+     # A lone u32 literal can contribute directly to the live left operand.
+     # A following multiply belongs to the right product, so it stays generic.
+     ? (:load32[@ti + 8] == 0) * (:load32[@ti + 12] != 42) [ !store64[@stack + @sp + 16 | @out]. ]
+    ]
+   ]
+   @sp + 24 -> @sp.
    17 -> @next.
   ]
  ]
- ? @op == 16 [ 6 -> @e0. @a -> @e1. ]
+ ? @op == 16 [
+  6 -> @e0. @a -> @e1.
+  ? (@mode == 4) * ((@a == 7) + (@a == 8)) * (@b != -1) [
+   # The ordinary parser has validated and emitted exactly PUSH plus a
+   # numeric right operand. No branch, string or relocation occurs in it.
+   @b -> @out. -1 -> @e1. :load32[@ti - 8] -> @imm.
+   53 -> @e0. 54 -> @suffix. 4 -> @width.
+   ? @imm < 128 [ 52 -> @e0. 1 -> @width. ]
+   ? @a == 8 [ @e0 + 3 -> @e0. 57 -> @suffix. ]
+  ]
+ ]
  ? @op == 17 [ !store64[@stack + @sp | 18]. @sp + 24 -> @sp. 20 -> @next. ]
  ? @op == 18 [
   ? @tt == 42 [
@@ -1711,7 +1747,7 @@
    66 -> @e0. 4 -> @width.
    31744 + @out + :load64[@templates + 66 * 16 + 8] + 9 -> @imm.
    34 -> @next. @a -> @na.
-  ] ~ [ @a -> @e0. ? ((@mode == 8) + (@mode == 9)) * (@a >= 104) * (@a <= 112) [ 114 -> @e1. ] ? ((@mode < 2) + (@mode == 7)) * ((@a == 109) + (@a == 110)) [ 113 -> @e1. ] ]
+  ] ~ [ @a -> @e0. ? ((@mode == 8) + (@mode == 9)) * (((@a >= 104) * (@a <= 112)) + (@a == 89) + (@a == 90) + (@a == 93)) [ 114 -> @e1. ] ? ((@mode < 2) + (@mode == 7)) * ((@a == 109) + (@a == 110)) [ 113 -> @e1. ] ]
  ]
  ? @op == 33 [
   ? @a > 1 [

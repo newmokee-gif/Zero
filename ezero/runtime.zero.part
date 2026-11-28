@@ -87,6 +87,8 @@
 !store64[@ez_mem + 1114256 | 1000000000000000000].
 !store64[@ez_mem + 1114264 | 10000000000000000000].
 !store64[@ez_mem + 1311056 | 0].
+# A guest reuses its app arena; always begin with an empty handle registry.
+1433592 -> @ez_i. ?? @ez_i < 1433792 [ !store64[@ez_mem + @ez_i | 0]. @ez_i + 8 -> @ez_i. ]
 # Validate all package lengths before dereferencing variable-sized regions.
 ? (@ez_program_bytes < 64) + (@ez_program_bytes > 70000) [ 1 -> @ez_error. ]
 ? @ez_error == 0 [
@@ -127,7 +129,7 @@
   0 -> @ez_base.
   ? @ez_depth [ :load64[@ez_frames + (@ez_depth - 1) * 64 + 8] -> @ez_base. ]
   0 -> @ez_n. 0 -> @ez_need.
-  ? @ez_op > 41 [ 1 -> @ez_error. ]
+  ? @ez_op > 45 [ 1 -> @ez_error. ]
   ? (@ez_op == 4) + (@ez_op == 6) + ((@ez_op >= 18) * (@ez_op <= 20)) + (@ez_op == 22) + (@ez_op == 24) + (@ez_op == 25) [ 1 -> @ez_n. ]
   ? ((@ez_op >= 7) * (@ez_op <= 15)) + (@ez_op == 17) [ 2 -> @ez_n. ]
   ? (@ez_op == 16) + (@ez_op == 26) [ @ez_a -> @ez_n. ]
@@ -136,6 +138,7 @@
   ? ((@ez_op >= 34) * (@ez_op <= 37)) + (@ez_op == 39) [ 1 -> @ez_n. ]
   ? (@ez_op == 28) + (@ez_op == 33) + (@ez_op == 38) [ 2 -> @ez_n. ]
   ? (@ez_op >= 27) * (@ez_op <= 40) [ ? (@ez_a != 0) + (@ez_b != 0) [ 1 -> @ez_error. ] ]
+  ? (@ez_op >= 42) * (@ez_op <= 45) [ 1 -> @ez_n. ? @ez_op == 43 [ 2 -> @ez_n. ] ? (@ez_a != 0) + (@ez_b != 0) [ 1 -> @ez_error. ] ]
   ? @ez_op == 41 [ @ez_a -> @ez_n. ? (@ez_b != 0) + (@ez_a == 0) + (@ez_a > 33) [ 1 -> @ez_error. ] ]
   ? @ez_n > @ez_sp - @ez_base [ 3 -> @ez_error. ]
   ? (@ez_op == 1) + (@ez_op == 2) + (@ez_op == 3) + (@ez_op == 5) + (@ez_op == 25) + (@ez_op == 30) + (@ez_op == 31) + (@ez_op == 40) [
@@ -186,9 +189,9 @@
   ]
 # Original Zero host interoperability. All mutable scratch is outside GC heaps.
 # Paths1311360/1315456; external text1323008; metadata1311040; arg lengths1392640.
-? (@ez_error == 0) * (((@ez_op >= 27) * (@ez_op <= 30)) + ((@ez_op >= 34) * (@ez_op <= 40))) [
+? (@ez_error == 0) * (((@ez_op >= 27) * (@ez_op <= 30)) + ((@ez_op >= 34) * (@ez_op <= 40)) + (@ez_op == 42)) [
  ? (:host[] == 0) * (@ez_op == 30) [ 13 -> @ez_error. ]
- ? (@ez_error == 0) * ((@ez_op <= 29) + ((@ez_op >= 34) * (@ez_op <= 39))) [
+ ? (@ez_error == 0) * ((@ez_op <= 29) + ((@ez_op >= 34) * (@ez_op <= 39)) + (@ez_op == 42)) [
   1 -> @ez_n. ? (@ez_op == 28) + (@ez_op == 38) [ 2 -> @ez_n. ]
   :load64[@ez_stack + (@ez_sp - @ez_n) * 16] -> @ez_ta.
   :load64[@ez_stack + (@ez_sp - @ez_n) * 16 + 8] -> @ez_va.
@@ -601,6 +604,83 @@
  16 + :shr[@ez_n + 15 | 4] * 16 -> @ez_need.
 ]
 
+# File sequence registry, eight slots of (open, handle, reachable).
+# A kind-6 cell points to a movable object holding slot+1 and delivered bytes.
+? (@ez_error == 0) * (@ez_op == 42) [ 32 -> @ez_need. ]
+? (@ez_error == 0) * (@ez_op >= 43) * (@ez_op <= 45) [
+ 1 -> @ez_n. ? @ez_op == 43 [ 2 -> @ez_n. ]
+ @ez_stack + (@ez_sp - @ez_n) * 16 -> @ez_src.
+ ? :load64[@ez_src] != 6 [ 34 -> @ez_error. ] ~ [
+  :load64[@ez_src + 8] -> @ez_va.
+  :load64[@ez_va + 16] -> @ez_tmp.
+  ? @ez_tmp [ @ez_mem + 1433600 + (@ez_tmp - 1) * 24 -> @ez_tmp. ]
+  ? @ez_op == 43 [
+   :load64[@ez_src + 24] -> @ez_vb.
+   ? (:load64[@ez_src + 16] != 1) + (@ez_vb > 2048) [ 35 -> @ez_error. ]
+   16 -> @ez_need. 0 -> @ez_k. 0 -> @ez_n. 0 -> @ez_scan.
+   # A native byte request never advances past the newline completing take.
+   ?? (@ez_k < @ez_vb) * (@ez_tmp != 0) * (@ez_error == 0) [
+    :fileread[:load64[@ez_tmp + 8] | @ez_mem + 1311144 | 1] -> @ez_ret.
+    ? @ez_ret > 1 [ 36 -> @ez_error. ] ~ [
+     ? @ez_ret [
+      !store64[@ez_va + 24 | :load64[@ez_va + 24] + 1].
+      :load8[@ez_mem + 1311144] -> @ez_x.
+      ? @ez_x != 10 [
+       ? @ez_n >= 65536 [ 37 -> @ez_error. ] ~ [
+        !store8[@ez_mem + 1323008 + @ez_n | @ez_x]. @ez_n + 1 -> @ez_n.
+       ]
+      ]
+     ] ~ [
+      :fileclose[:load64[@ez_tmp + 8]] -> @ez_x.
+      ? @ez_x != 0 [ 36 -> @ez_error. ]
+      !store64[@ez_tmp | 0]. !store64[@ez_va + 16 | 0].
+      !store64[@ez_mem + 1433592 | :load64[@ez_mem + 1433592] - 1]. 0 -> @ez_tmp.
+     ]
+     ? ((@ez_ret == 0) * (@ez_n > @ez_scan)) + ((@ez_ret == 1) * (:load8[@ez_mem + 1311144] == 10)) [
+      @ez_n - @ez_scan -> @ez_limit.
+      ? (@ez_ret == 1) * (@ez_limit != 0) [
+       ? :load8[@ez_mem + 1323008 + @ez_n - 1] == 13 [ @ez_limit - 1 -> @ez_limit. ]
+      ]
+      @ez_mem + 1323008 + @ez_scan -> @ez_src.
+      0 -> @ez_i.
+      ?? (@ez_i < @ez_limit) * (@ez_error == 0) [
+       :load8[@ez_src + @ez_i] -> @ez_x.
+       ? @ez_x < 128 [
+        ? @ez_x == 0 [ 18 -> @ez_error. ]
+        @ez_i + 1 -> @ez_i.
+       ] ~ [
+        0 -> @ez_y.
+        ? (@ez_x >= 194) * (@ez_x <= 223) [ 2 -> @ez_y. ]
+        ? (@ez_x >= 224) * (@ez_x <= 239) [ 3 -> @ez_y. ]
+        ? (@ez_x >= 240) * (@ez_x <= 244) [ 4 -> @ez_y. ]
+        ? (@ez_y == 0) + (@ez_i + @ez_y > @ez_limit) [ 18 -> @ez_error. ]
+        1 -> @ez_j.
+        ?? (@ez_j < @ez_y) * (@ez_error == 0) [
+         :load8[@ez_src + @ez_i + @ez_j] -> @ez_z.
+         ? (@ez_z < 128) + (@ez_z > 191) [ 18 -> @ez_error. ]
+         ? @ez_j == 1 [
+          ? (@ez_x == 224) * (@ez_z < 160) [ 18 -> @ez_error. ]
+          ? (@ez_x == 237) * (@ez_z > 159) [ 18 -> @ez_error. ]
+          ? (@ez_x == 240) * (@ez_z < 144) [ 18 -> @ez_error. ]
+          ? (@ez_x == 244) * (@ez_z > 143) [ 18 -> @ez_error. ]
+         ]
+         @ez_j + 1 -> @ez_j.
+        ]
+        @ez_i + @ez_y -> @ez_i.
+       ]
+      ]
+      !store64[@ez_mem + 1393152 + @ez_k * 16 | @ez_scan].
+      !store64[@ez_mem + 1393160 + @ez_k * 16 | @ez_limit].
+      @ez_need + 32 + :shr[@ez_limit + 15 | 4] * 16 -> @ez_need.
+      @ez_k + 1 -> @ez_k. @ez_n -> @ez_scan.
+     ]
+    ]
+   ]
+   !store64[@ez_mem + 1311120 | @ez_k].
+  ]
+ ]
+]
+
 # Text transformations reserve their complete immutable result before GC.
 # Saved line boundaries contain byte OFFSETS, never unrooted heap pointers.
 ? (@ez_error == 0) * (@ez_op == 32) [
@@ -655,7 +735,8 @@
 ]
   ? @ez_need > 262144 [ 10 -> @ez_error. ]
   # Allocating op operands remain on the evaluation stack throughout GC.
-  ? (@ez_error == 0) * (@ez_used + @ez_need > 262144) [
+  ? (@ez_error == 0) * ((@ez_used + @ez_need > 262144) + ((@ez_op == 42) * (:load64[@ez_mem + 1433592] == 8))) [
+   0 -> @ez_i. ?? @ez_i < 8 [ !store64[@ez_mem + 1433616 + @ez_i * 24 | 0]. @ez_i + 1 -> @ez_i. ]
    @ez_used -> @ez_oldused. 0 -> @ez_free. 0 -> @ez_phase.
    0 -> @ez_i. 0 -> @ez_j. 0 -> @ez_scan.
    ?? (@ez_phase < 4) * (@ez_error == 0) [
@@ -676,7 +757,10 @@
      ? @ez_scan >= @ez_free [ 4 -> @ez_phase. ] ~ [
       @ez_other + @ez_scan -> @ez_src.
       :load64[@ez_src] -> @ez_type. :load64[@ez_src + 8] -> @ez_n.
-      ? (@ez_type == 2) + (@ez_type == 5) [ @ez_scan + 16 + :shr[@ez_n + 15 | 4] * 16 -> @ez_scan. ]
+      ? @ez_type == 6 [
+       :load64[@ez_src + 16] -> @ez_x. ? @ez_x [ !store64[@ez_mem + 1433616 + (@ez_x - 1) * 24 | 1]. ]
+      ]
+      ? (@ez_type == 2) + (@ez_type >= 5) [ @ez_scan + 16 + :shr[@ez_n + 15 | 4] * 16 -> @ez_scan. ]
       ~ [
        ? (@ez_type == 3) + (@ez_type == 4) [
         ? @ez_j < @ez_n [ @ez_src + 16 + @ez_j * 16 -> @ez_root. @ez_j + 1 -> @ez_j. ]
@@ -687,7 +771,7 @@
     ]
     ? @ez_root [
      :load64[@ez_root] -> @ez_type.
-     ? (@ez_type >= 2) * (@ez_type <= 5) [
+     ? (@ez_type >= 2) * (@ez_type <= 6) [
       :load64[@ez_root + 8] -> @ez_src.
       ? (@ez_src < @ez_heap) + (@ez_src >= @ez_heap + @ez_oldused) [ 1 -> @ez_error. ]
       ? @ez_error == 0 [
@@ -696,7 +780,7 @@
         ? :load64[@ez_src] != @ez_type [ 1 -> @ez_error. ]
         :load64[@ez_src + 8] -> @ez_n.
         16 + @ez_n * 16 -> @ez_size.
-        ? (@ez_type == 2) + (@ez_type == 5) [ 16 + :shr[@ez_n + 15 | 4] * 16 -> @ez_size. ]
+        ? (@ez_type == 2) + (@ez_type >= 5) [ 16 + :shr[@ez_n + 15 | 4] * 16 -> @ez_size. ]
         ? (@ez_size > @ez_oldused) + (@ez_size > 262144 - @ez_free) [ 1 -> @ez_error. ]
         ? @ez_error == 0 [ ? @ez_src - @ez_heap > @ez_oldused - @ez_size [ 1 -> @ez_error. ] ]
         ? @ez_error == 0 [
@@ -707,10 +791,18 @@
         ]
        ]
       ]
-     ] ~ [ ? @ez_type > 5 [ 1 -> @ez_error. ] ]
+     ] ~ [ ? @ez_type > 6 [ 1 -> @ez_error. ] ]
     ]
    ]
    ? @ez_error == 0 [
+    0 -> @ez_i. ?? @ez_i < 8 [
+     @ez_mem + 1433600 + @ez_i * 24 -> @ez_root.
+     ? :load64[@ez_root] * (:load64[@ez_root + 16] == 0) [
+      :fileclose[:load64[@ez_root + 8]] -> @ez_x. ? @ez_x != 0 [ 36 -> @ez_error. ]
+      !store64[@ez_root | 0]. !store64[@ez_mem + 1433592 | :load64[@ez_mem + 1433592] - 1].
+     ]
+     @ez_i + 1 -> @ez_i.
+    ]
     @ez_heap -> @ez_x. @ez_other -> @ez_heap. @ez_x -> @ez_other. @ez_free -> @ez_used.
     ? @ez_used + @ez_need > 262144 [ 10 -> @ez_error. ]
    ]
@@ -814,7 +906,7 @@
     ]
     ? (@ez_op == 10) + (@ez_op == 11) [
      1 -> @ez_type. 0 -> @ez_result.
-     ? ((@ez_ta == 3) + (@ez_ta == 4) + (@ez_tb == 3) + (@ez_tb == 4)) [ 5 -> @ez_error. ] ~ [
+     ? ((@ez_ta == 3) + (@ez_ta == 4) + (@ez_ta == 6) + (@ez_tb == 3) + (@ez_tb == 4) + (@ez_tb == 6)) [ 5 -> @ez_error. ] ~ [
       ? @ez_ta == @ez_tb [
        ? @ez_ta == 1 [ @ez_va == @ez_vb -> @ez_result. ] ~ [
         ? :load64[@ez_va + 8] == :load64[@ez_vb + 8] [
@@ -878,6 +970,11 @@
          ? (@ez_digit != 0) + (@ez_j != 0) + (@ez_i == 0) [ !store8[@ez_fmt + @ez_n | 48 + @ez_digit]. @ez_n + 1 -> @ez_n. 1 -> @ez_j. ]
         ]
        0 -> @ez_i. ?? @ez_i < @ez_n [ !put[:load8[@ez_fmt + @ez_i]]. @ez_i + 1 -> @ez_i. ]
+       1 -> @ez_phase.
+      ]
+      ? @ez_ta == 6 [
+       "<line sequence>" -> @ez_src. 0 -> @ez_i.
+       ?? :load8[@ez_src + @ez_i] [ !put[:load8[@ez_src + @ez_i]]. @ez_i + 1 -> @ez_i. ]
        1 -> @ez_phase.
       ]
       ? (@ez_ta == 2) + (@ez_ta == 5) [
@@ -981,10 +1078,40 @@
  @ez_used + @ez_need -> @ez_used.
 ]
 
+? @ez_op == 42 [
+ @ez_sp - 1 -> @ez_sp. 0 -> @ez_i.
+ ?? (@ez_i < 8) * :load64[@ez_mem + 1433600 + @ez_i * 24] [ @ez_i + 1 -> @ez_i. ]
+ ? @ez_i == 8 [ 38 -> @ez_error. ] ~ [
+  :fileopen[@ez_mem + 1311360 | 0] -> @ez_ret.
+  ? @ez_ret == -1 [ 39 -> @ez_error. ] ~ [
+   @ez_mem + 1433600 + @ez_i * 24 -> @ez_root.
+   !store64[@ez_root | 1]. !store64[@ez_root + 8 | @ez_ret].
+   !store64[@ez_mem + 1433592 | :load64[@ez_mem + 1433592] + 1].
+   6 -> @ez_type. @ez_heap + @ez_used -> @ez_result.
+   !store64[@ez_result | 6]. !store64[@ez_result + 8 | 16].
+   !store64[@ez_result + 16 | @ez_i + 1]. !store64[@ez_result + 24 | 0].
+   @ez_used + @ez_need -> @ez_used.
+  ]
+ ]
+]
+? (@ez_op == 44) + (@ez_op == 45) [
+ @ez_sp - 1 -> @ez_sp. :load64[@ez_stack + @ez_sp * 16 + 8] -> @ez_va.
+ 1 -> @ez_type. :load64[@ez_va + 24] -> @ez_result.
+ ? @ez_op == 44 [
+  :load64[@ez_va + 16] -> @ez_i. 0 -> @ez_result.
+  ? @ez_i [
+   @ez_mem + 1433600 + (@ez_i - 1) * 24 -> @ez_root.
+   :fileclose[:load64[@ez_root + 8]] -> @ez_x. ? @ez_x != 0 [ 36 -> @ez_error. ]
+   !store64[@ez_root | 0]. !store64[@ez_va + 16 | 0].
+   !store64[@ez_mem + 1433592 | :load64[@ez_mem + 1433592] - 1]. 1 -> @ez_result.
+  ]
+ ]
+]
+
 ? @ez_op == 31 [ 1 -> @ez_type. :host[] -> @ez_result. ]
 
-? (@ez_op == 36) + (@ez_op == 37) + (@ez_op == 40) [
- ? @ez_op != 40 [ @ez_sp - 1 -> @ez_sp. ]
+? (@ez_op == 36) + (@ez_op == 37) + (@ez_op == 40) + (@ez_op == 43) [
+ ? @ez_op != 40 [ @ez_sp - 1 -> @ez_sp. ] ? @ez_op == 43 [ @ez_sp - 1 -> @ez_sp. ]
  3 -> @ez_type. @ez_heap + @ez_used -> @ez_result.
  :load64[@ez_mem + 1311120] -> @ez_n.
  !store64[@ez_result | 3]. !store64[@ez_result + 8 | @ez_n].
@@ -1059,6 +1186,12 @@
   ]
  ]
 ]
+# Cleanup covers HALT, frontend-valid runtime errors and unconsumed streams.
+0 -> @ez_i. ?? @ez_i < 8 [
+ @ez_mem + 1433600 + @ez_i * 24 -> @ez_root.
+ ? :load64[@ez_root] [ :fileclose[:load64[@ez_root + 8]] -> @ez_x. ? (@ez_x != 0) * (@ez_error == 0) [ 36 -> @ez_error. ] ]
+ @ez_i + 1 -> @ez_i.
+]
 ? @ez_error [
  "Ezero runtime error at line " -> @ez_msg. 0 -> @ez_i.
  ?? :load8[@ez_msg + @ez_i] [ !put[:load8[@ez_msg + @ez_i]]. @ez_i + 1 -> @ez_i. ]
@@ -1087,6 +1220,12 @@
  ? @ez_error == 30 [ ": path requires a drive letter, a root, or a Path" -> @ez_msg. ]
  ? @ez_error == 31 [ ": invalid path segment" -> @ez_msg. ]
  ? @ez_error == 32 [ ": path exceeds 4095 bytes" -> @ez_msg. ]
+ ? @ez_error == 34 [ ": expected a line sequence" -> @ez_msg. ]
+ ? @ez_error == 35 [ ": take requires a number from 0 through 2048" -> @ez_msg. ]
+ ? @ez_error == 36 [ ": line sequence read or close failed" -> @ez_msg. ]
+ ? @ez_error == 37 [ ": requested lines exceed 65536 content bytes" -> @ez_msg. ]
+ ? @ez_error == 38 [ ": too many open line sequences" -> @ez_msg. ]
+ ? @ez_error == 39 [ ": cannot open this regular file as a line sequence" -> @ez_msg. ]
  ? @ez_error == 33 [ ": this Linux host maps A:| to /" -> @ez_msg. ]
  ? @ez_error == 15 [ ": readfile cannot open a readable regular file at this path" -> @ez_msg. ]
  ? @ez_error == 16 [ ": text file exceeds the 65536-byte limit" -> @ez_msg. ]

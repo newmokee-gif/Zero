@@ -10,19 +10,21 @@ The official license text is also available in our own [LICENSE.ztext](LICENSE.z
 
 ## Download
 
-The 0.28 preview includes the system image, native Linux and Windows kits,
-guest programs and their corresponding source. [What changed in 0.28](#version-028) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.28.0-preview.1)
+The 0.29 preview includes the system image, native Linux and Windows kits,
+guest programs and their corresponding source. [What changed in 0.29](#version-029) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.29.0-preview.1)
 
 | Download | Purpose |
 | --- | --- |
-| `zero-os-0.28.zmedia` | Own system-media container, written with Zero Flash |
-| `zero-os-0.28.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
-| `zero-native-linux-x64-0.28.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
-| `zero-native-windows-x64-0.28.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
-| `zero-programs-0.28.zpack` | 55 guest programs, sources, sample data and utilities in total |
-| `zero-source-0.28-preview.zpack` | Complete corresponding source, seed and own tests |
-| `reading-mode.zpix` | 1920×1080 reading view of the illustrated harbor guide |
-| `net-check.zpix` | 1920×1080 wired connection report in the guest |
+| `zero-os-0.29.zmedia` | Own system-media container, written with Zero Flash |
+| `zero-os-0.29.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
+| `zero-native-linux-x64-0.29.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
+| `zero-native-windows-x64-0.29.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
+| `zero-programs-0.29.zpack` | 68 guest programs, sources, sample data and utilities in total |
+| `zero-source-0.29-preview.zpack` | Complete corresponding source, seed and own tests |
+| `portable-page.zpix` | Zero Web with the illustrations selected for an offline article |
+| `pointer-locator.zpix` | The guest desktop with the pointer outlined |
+| `keyboard-settings.zpix` | Keyboard focus in the display settings panel |
+| `net-profiles.zpix` | Two saved wired-network profiles in the guest |
 | `zero-archive` / `zero-archive.exe` | Standalone original unpacker for the `.zpack` downloads |
 | `zero-text` / `zero-text.exe` | Standalone original reader for `.ztext` documentation |
 
@@ -31,7 +33,7 @@ directory name in the current directory**, preserving its `lib` subdirectory:
 
 ```console
 chmod +x zero-archive
-./zero-archive read zero-native-linux-x64-0.28.zpack zero-tools
+./zero-archive read zero-native-linux-x64-0.29.zpack zero-tools
 cd zero-tools
 ./zero-text read README.ztext
 ./zero examples/hello.zero hello
@@ -43,7 +45,7 @@ cd zero-tools
 On Windows, use the corresponding `.exe` programs and Windows kit:
 
 ```console
-zero-archive.exe read zero-native-windows-x64-0.28.zpack zero-tools
+zero-archive.exe read zero-native-windows-x64-0.29.zpack zero-tools
 cd zero-tools
 zero-text.exe read README.ztext
 zero.exe examples/hello.zero hello.exe
@@ -421,9 +423,49 @@ upper 32 bits are zero. On the combined guest source this reduced the
 x86-64 kernel from 475,342 to 399,837 bytes. The 507,521-byte x86 kernel
 matched the output of the previous compiler. [Compiler measurements](verification/codegen-0.28.ztext)
 
-The fixed 28 November snapshot contains **85,148 entries in 86 documents**.
-**166 entries** have verified implementations and **84,982** await full
-acceptance. This release adds 16 entries. [Catalogue ledger](IDEAS.ztext) · [Current verification](verification/catalogue-0.28.ztext) · [Release passport](verification/release-passport-0.28.ztext)
+Version 0.28 brought the catalogue to 166 verified entries. [0.28 verification](verification/catalogue-0.28.ztext) · [0.28 release passport](verification/release-passport-0.28.ztext)
+
+### Version 0.29
+
+**Take an article to an offline computer.** Open
+`zero-web browser/engine/portable-demo.ztext`, press **Ctrl+S** and use
+**2** to leave just the channel diagram selected. **Enter** saves
+`portable-demo.ztext.zpack` beside the article. Copy that single file to
+another computer and open it with `zero-web --offline portable-demo.ztext.zpack`.
+The article keeps the selected diagram, and the second illustration shows
+its alternative text. A separate Linux VM with its network adapter removed
+opened a package created by the Windows browser under Wine.
+[Browser guide](browser/engine/PORTABLE.ztext) · [Picker screenshot](distributions/portable-page.zpix) · [Offline checks](verification/catalogue-portable-0.29.ztext)
+
+**Find the pointer or change a setting from the keyboard.** Press F12 on
+the graphical guest desktop to outline the pointer briefly. Type
+`settings`, use an arrow key to move the visible focus marker, and press
+Enter to toggle the terminal caret or change the desktop theme. Escape
+returns to the terminal. [Pointer screenshot](distributions/pointer-locator.zpix) · [Settings screenshot](distributions/keyboard-settings.zpix) · [Guest desktop checks](verification/catalogue-desktop-0.29.ztext)
+
+**Switch between wired networks.** In Zero OS, `net profile home.znet`
+applies a saved address, subnet mask, gateway and DNS server together.
+`net auto` returns the PCnet adapter to DHCP. The guide includes example
+profiles for two networks. [Network guide](net/PROFILES.ztext) · [Profile screenshot](distributions/net-profiles.zpix) · [Guest checks](verification/catalogue-profiles-0.29.ztext)
+
+| Try it in a native kit | Result |
+| --- | --- |
+| `apps/head-log examples/journal.zlog` | Read up to ten rows from a file through an Ezero sequence and close it at that point. |
+| `apps/dayplan examples/catalogue/workshop.ztasks 09:00 10:00` | Schedule the second and third tasks from the example, filling one hour with two 30-minute sessions. |
+| `apps/print-desk plan examples/catalogue/club.zprint none` | Inspect the print plan for the classroom queue. |
+| `apps/print-pages proof examples/catalogue/club.zprint 4 proof` | Prepare and identify a proof page before printing the full job. |
+
+The native kits now include 79 commands in 275 files per platform,
+including 32 Ezero applications. The guest archive contains 68 entries.
+[File sequences](ezero/STREAMS.ztext) · [Stream checks](verification/catalogue-streams-0.29.ztext) · [Day planner](ezero/examples/catalogue/dayplan.ztext) · [Print desk](ezero/examples/catalogue/print-desk.ztext) · [Planner checks](verification/catalogue-dayplan-0.29.ztext) · [Printer checks](verification/catalogue-print-desk-0.29.ztext)
+
+On the same 0.28 guest source, the compiler shortened the raw IA32 kernel
+from 507,521 to 463,865 bytes. The x64 result on that source stayed at
+399,837 bytes. [Compiler measurements](verification/codegen-0.29.ztext)
+
+The fixed 28 November snapshot has **85,148 entries in 86 documents**.
+**182 entries** have verified implementations and **84,966** await
+individual verification. This release adds 16. [Catalogue ledger](IDEAS.ztext) · [Current verification](verification/catalogue-0.29.ztext) · [Release passport](verification/release-passport-0.29.ztext)
 
 The local browser covers a subset of HTML, CSS and JavaScript. Its original
 font draws ASCII, Russian Cyrillic and selected combining marks. Other base
@@ -456,13 +498,13 @@ checks exercise Linux x86-64 and Windows x64 through Wine. The compiler
 fixed point and full output set can be checked from the source package by
 rebuilding into another empty directory and comparing the files.
 
-The 0.28 ISO and the disk extracted from Zmedia each passed three cold boots
+The 0.29 ISO and the disk extracted from Zmedia each passed three cold boots
 per guest mode in QEMU, covering x86 BIOS, x86-64 BIOS, UEFI IA32 and UEFI
 X64. The suite checked the shell, compilers and files across restarts. Four
 additional QEMU boots used genuine VirtualBox BIOS firmware. This host lacks
 the kernel device and hardened launcher required to run VirtualBox itself.
-Physical hardware remains unverified. [Media tests](verification/media-0.28.ztext)
-· [VirtualBox firmware test](verification/virtualbox-0.28.ztext) · [0.27 firmware test](verification/virtualbox-0.27.ztext) · [0.26 firmware test](verification/virtualbox-0.26.ztext)
+Physical hardware remains unverified. [Media tests](verification/media-0.29.ztext)
+· [VirtualBox firmware test](verification/virtualbox-0.29.ztext) · [0.28 firmware test](verification/virtualbox-0.28.ztext) · [0.27 firmware test](verification/virtualbox-0.27.ztext) · [0.26 firmware test](verification/virtualbox-0.26.ztext)
 · [0.25 firmware test](verification/virtualbox-0.25.ztext) · [0.24 firmware test](verification/virtualbox-0.24.ztext) · [Previous 0.23 firmware test](verification/virtualbox-0.23.ztext)
 
 Development rules: [AGENTS.md](AGENTS.md). Detailed documentation uses the own

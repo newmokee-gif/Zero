@@ -1,0 +1,50 @@
+ZTEXT00100000bc7ce5d9ad70000000
+Ezero line sequences
+
+Open a regular file with sequence(name), then take a bounded number of lines.
+Keeping the sequence in a binding leaves it at the first unread byte.
+
+  sequence(journal.zlog) => journal
+  take(journal | 10) => firstTen
+  firstTen => each row [ row => show ]
+  consumed(journal) => show
+  close(journal) => released
+
+A second take starts after firstTen. Binding the same sequence to a new name
+shares its position. Separate calls to sequence start independent cursors.
+A native name can be a plain host path supplied through arguments(). A Path
+uses the existing platform mapping from PATHS.ztext. In Zero OS, names without
+a drive use the active volume. Missing files and directories raise an error.
+
+take accepts a count from 0 through 2048. Its list contains UTF-8 text without
+the terminating LF; a CR immediately before that LF is also removed. An isolated
+CR is content. Blank lines produce empty strings. A trailing newline does not
+produce an extra empty row. The last unterminated line is delivered at EOF.
+NUL and ill-formed UTF-8 raise errors when their row is taken. Each batch can
+stage 65536 bytes of content including CR before LF, excluding LF. A longer row or
+batch raises an error. As with other lists, sufficient managed heap must remain.
+
+Take zero performs no read. consumed returns actual bytes passed to the sequence,
+including CR and LF. After an explicit close or an observed EOF, take returns an
+empty list; consumed preserves its value. close returns 1 when it releases an
+open file and 0 on a second call. Reading exactly the requested row count performs
+no extra EOF probe. Close when finished. EOF, collection of an unreachable
+cursor, and program exit also release the handle. Eight open sequences may be
+kept live simultaneously. Holding one in a list or an active function keeps it live.
+
+Linux and Windows request each prefix byte individually, trading throughput for
+an exact stopping point. A host OS or physical drive may use its own read-ahead.
+Zero OS supports its in-memory ZeroFS files and checked regular files on the
+simple ext4 profile, up to 16 MiB in one initialized extent with 4 KiB blocks.
+It reads one 512-byte ATA sector on a cache miss. A final partial sector can also
+contain bytes of the following row. Later sectors are never requested by that
+cursor before another take needs them. A write request on the same physical disk
+invalidates open guest cursors. Close and reopen to read the changed file.
+Other mounted filesystems do not expose streaming through this guest profile.
+
+The shipped examples/head-log.ezero displays at most ten lines of journal.zlog.
+Compile it with ezero examples/head-log.ezero head-log on Linux or
+ezero.exe examples\head-log.ezero head-log.exe on Windows. Run the result with
+the path to examples/journal.zlog. With both files on one guest volume, select
+it with GO B:| (substitute its letter), then run head-log.ezero. The sample has
+twelve rows. Output ends with 10 file report and [Rows | 10 | Bytes | 159].

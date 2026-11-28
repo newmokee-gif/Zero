@@ -6,8 +6,42 @@
  !store64[@c5+64|-1]. !store64[@c5+72|7]. !store64[@c5+104|0].
  !store64[@c5+144|0]. !store64[@c5+168|@listing]. !store64[@c5+176|0].
  :load64[@c5+32] -> @operation. 1 -> @valid.
- ? (:load64[@c5+80] != 1)+(@operation < 1)+(@operation > 9) [ 0 -> @valid. ]
- ? (@operation == 1)+(@operation == 2)+(@operation == 3)+(@operation == 6)+(@operation == 7)+(@operation == 9) [
+ ? (:load64[@c5+80] != 1)+(@operation < 1)+(@operation > 12) [ 0 -> @valid. ]
+ # Per-application, generation-tagged read handles. A record contains
+ # token, first LBA or ZeroFS pointer, size, position, cached sector+1,
+ # physical disk, backing kind (1 ext4, 4 ZeroFS, 0 invalid), cache pointer.
+ ? @valid * (@operation >= 10) [
+  ? :load64[@c5+192] == 0 [
+   0 -> @i. ?? @i < 8 [ !store64[@c5+2048+@i*64|0]. @i+1 -> @i. ] !store64[@c5+192|1].
+  ]
+  ? @operation == 10 [
+   ? :load64[@c5+56] [ 0 -> @valid. ] 1 -> @operation.
+  ] ~ [
+   0 -> @valid. 722 -> @state. :load64[@c5+40] -> @j.
+   0 -> @i. ?? (@i < 8)*(@j != 0)*(:load64[@c5+2048+@i*64] != @j) [ @i+1 -> @i. ]
+   ? (@i < 8)*(@j != 0) [
+    @c5+2048+@i*64 -> @c0.
+    ? @operation == 12 [ !store64[@c0|0]. !store64[@c5+64|0]. ] ~ [
+     :load64[@c5+56] -> @j. :load64[@c5+48] -> @text.
+     ? (:load64[@c0+48] != 0)*(@j <= 65536)*((@j == 0)+(@text != 0))*(@text+@j >= @text) [
+      :load64[@c0+24] -> @k.
+      ? (@j == 0)+(@k == :load64[@c0+16]) [ !store64[@c5+64|0]. ] ~ [
+       !store64[@c5+208|@c0].
+       ? :load64[@c0+48] == 4 [ 726 -> @state. ] ~ [
+        :shr[@k|9]+1 -> @i.
+        ? @i == :load64[@c0+32] [ 726 -> @state. ] ~ [
+         :load64[@c0+40] -> @disk_select. :load64[@c0+8]+@i-1 -> @io_lba.
+         @memory+57344 -> @io_buffer. 1 -> @io_count. 0 -> @io_write.
+         725 -> @io_return. 90 -> @state.
+        ]
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ ]
+ ? ((@operation == 1)*(:load64[@c5+32] != 10))+(@operation == 2)+(@operation == 3)+(@operation == 6)+(@operation == 7)+(@operation == 9) [
   :load64[@c5+48] -> @text. :load64[@c5+56] -> @text_length.
   ? (@text == 0)+(@text_length > 65536)+(@text+@text_length < @text) [ 0 -> @valid. ]
  ]
@@ -43,6 +77,13 @@
    !store64[@memory+24696|@i]. @memory+24832+@i*24 -> @pointer.
    :load8[@pointer+16] -> @disk_select. !store64[@c5+96|@pointer].
    :load8[@pointer+17] -> @temporary. !store64[@c5+104|@temporary].
+   ? (:load64[@c5+32] == 10)*(@temporary != 1)*(@temporary != 4) [ 0 -> @valid. ]
+   # Writes on the same physical disk invalidate open read cursors before I/O.
+   ? (@operation >= 2)*(@operation <= 5)*(:load64[@c5+192] != 0) [
+    0 -> @j. ?? @j < 8 [ @c5+2048+@j*64 -> @c0.
+     ? (:load64[@c0] != 0)*(:load64[@c0+40] == @disk_select) [ !store64[@c0+48|0]. ] @j+1 -> @j.
+    ]
+   ]
    ? (@operation == 6)+(@operation == 8) [
     ? (:load8[@name] == 46)*(:load8[@name+1] == 0) [ @name+1 -> @name. ]
     ? :load8[@name] [ 0 -> @valid. ]
@@ -92,6 +133,7 @@
      ? (@temporary == 4)*(@fs_ready == 0) [ !store64[@c5+72|9]. 0 -> @valid. ]
     ]
     ? @valid [
+     ? :load64[@c5+32] == 10 [ 724 -> @state. ]
      ? @temporary == 4 [
       0 -> @file. 0 -> @free_file. 0 -> @slot. 0 -> @j.
       ?? @slot < 8 [
@@ -130,6 +172,7 @@
       !store64[@memory+24600|@text]. !store64[@memory+24608|@text_length].
       !store64[@memory+24616|@listing]. !store64[@memory+24624|2044].
       !store64[@memory+24632|0]. !store64[@memory+24640|255]. !store64[@memory+24648|720].
+      ? :load64[@c5+32] == 10 [ !store64[@memory+24648|724]. ]
       :load64[@c5+96] -> @pointer.
       !store64[@memory+24656|:load64[@pointer]]. !store64[@memory+24664|:load64[@pointer+8]].
       !store64[@memory+24672|@temporary]. !store64[@memory+24680|0].
@@ -174,11 +217,58 @@
   ] ~ [ 0 -> @j. ? (@operation == 2)+(@operation == 3) [ :load64[@c5+56] -> @j. ] ]
   ? :load64[@c5+72] == 0 [ !store64[@c5+64|@j]. ]
  ]
+]
+? (@current == 721)+(@current == 722) [
+ :load64[@console+2496] -> @c5.
  !store64[@c5+120|@fs_ready]. !store64[@c5+128|@active_bank]. !store64[@c5+80|2].
  !store64[@memory+24712|0].
  0 -> @message. 700 -> @state.
  !switch[:load64[@c5+16]|:load64[@c5+24]].
 ]
+# Stream open completes after metadata validation, before file data is read.
+? @current == 724 [
+ :load64[@console+2496] -> @c5. 722 -> @state.
+ ? :load64[@c5+104] == 1 [
+  !store64[@c5+72|:load64[@memory+24640]].
+  ? (:load64[@memory+24640] == 2)+(:load64[@memory+24640] == 3)+(:load64[@memory+24640] == 9) [ !store8[:load64[@c5+96]+19|1]. ]
+ ]
+ ? :load64[@c5+72] == 0 [
+  0 -> @i. ?? (@i < 8)*(:load64[@c5+2048+@i*64] != 0) [ @i+1 -> @i. ]
+  ? (@i < 8)*(:load64[@c5+192] < 0x7fffffff) [
+   @c5+2048+@i*64 -> @c0. :load64[@c5+192] -> @j. !store64[@c5+192|@j+1].
+   !store64[@c0|@j]. !store64[@c0+24|0]. !store64[@c0+32|0].
+   !store64[@c0+40|:load8[:load64[@c5+96]+16]]. !store64[@c0+48|:load64[@c5+104]].
+   !store64[@c0+56|@c5+1597440+@i*512].
+   ? :load64[@c5+104] == 1 [
+    !store64[@c0+8|:load64[@memory+24656]+:load64[@memory+25704]*8]. !store64[@c0+16|:load64[@memory+25712]].
+   ] ~ [ !store64[@c0+8|:load64[@c5+168]]. !store64[@c0+16|:load64[@c5+144]]. ]
+   !store64[@c5+64|@j].
+  ]
+ ]
+]
+? @current == 725 [
+ :load64[@console+2496] -> @c5. :load64[@c5+208] -> @c0. 722 -> @state.
+ ? @io_ok [
+  # Checked ATA transfers land in the kernel I/O window. Preserve one sector per cursor.
+  :load64[@c0+56] -> @pointer. 0 -> @i. ?? @i < 512 [
+   !store64[@pointer+@i|:load64[@memory+57344+@i]]. @i+8 -> @i.
+  ]
+  !store64[@c0+32|:shr[:load64[@c0+24]|9]+1]. 726 -> @state. ]
+ ~ [ !store64[@c0+48|0]. ]
+]
+? @current == 726 [
+ :load64[@console+2496] -> @c5. :load64[@c5+208] -> @c0. 722 -> @state.
+ :load64[@c0+24] -> @k. :load64[@c0+16]-@k -> @j.
+ ? @j > :load64[@c5+56] [ :load64[@c5+56] -> @j. ]
+ ? :load64[@c0+48] == 4 [ :load64[@c0+8]+@k -> @pointer. ] ~ [
+  :bitand[@k|511] -> @i. ? @j > 512-@i [ 512-@i -> @j. ]
+  :load64[@c0+56]+@i -> @pointer.
+ ]
+ :load64[@c5+48] -> @text. 0 -> @i.
+ ?? @i < @j [ !store8[@text+@i|:load8[@pointer+@i]]. @i+1 -> @i. ]
+ !store64[@c0+24|@k+@j]. !store64[@c5+64|@j].
+]
+
 # Shared filename-glob filtering: terminal output stays LF, app output is NUL.
 ? @current == 730 [
  :load64[@console+2504] -> @wanted. 0 -> @i. 0 -> @j. 1 -> @valid.
