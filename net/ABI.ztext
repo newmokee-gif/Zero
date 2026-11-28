@@ -1,5 +1,5 @@
-ZTEXT001000021b712e587b60000000
-ZERO NETWORK AND BROWSER TRANSPORT ABI 0.29
+ZTEXT0010000241c8b4f3afb0000000
+ZERO NETWORK AND BROWSER TRANSPORT ABI 0.30
 
 Original Zero implementation. The existing computation worker2 runs a bounded
 network poll before yielding. Locals are private. console remains constant;
@@ -60,6 +60,7 @@ acceptance of the peer's SYN-ACK. A new request clears this field.
 752 wired mode, 0 automatic DHCP or 1 a chosen manual profile.
 760..791 four saved u64 values: manual IPv4, mask, gateway and DNS.
 800 pending mode; 808 guest tick deadline for a foreground handoff.
+816 ahead-of-order FIN position in the raw response, plus one; zero is none.
 An available link restores the four saved values after cable reconnection.
 Manual mode ignores DHCP replies, lease expiry and automatic DHCP transmit.
 State 788 publishes all four active fields and resets the ARP cache, DNS
@@ -71,7 +72,14 @@ Buffers
 2048..14335 eight1536-byte RXbuffers;14336..15871 TXbuffer1536
 16384..16639 ASCII request, maximum255 bytes plusNUL
 16640..16767 hostname128;16768..17023 path256
-17024..21119 reserved, no longer the response buffer
+17024..21119 receive presence table, one byte per circular position. The
+advertised window is 4095, one less than table capacity. The accepted raw
+payload lives at its final offset in the separate raw response buffer.
+The contiguous byte count and cumulative ACK advance only across present
+positions. Consumed slots are cleared before they can wrap. Every new
+request clears the table and the pending FIN. First-arriving data in a slot
+wins when duplicates overlap. An early in-window FIN is remembered until
+all earlier bytes have arrived. The existing 65535-byte raw cap still applies.
 21200..21711 HTTP request512;22000..22255 encoded DNSquestion256
 22600..22855 Host authority256
 23040..23295 Content-Type ASCII value, maximum255 bytes plusNUL

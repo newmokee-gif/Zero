@@ -1,0 +1,152 @@
+# Terminal-only stream client. Existing whole-file and Ztext validation run above.
+# 2048 selects the pager. 2049 owns keyboard input while a page is displayed.
+? @boot_information * (@current == 20) * (@operation == 7) * (:load64[@console+3056] == 0) [
+ # A nested plain read can use the stream resolver directly. Keep the whole-file
+ # and numeric-range paths for ordinary flat files, including checked Ztext.
+ :load64[@console+3064] -> @pointer.
+ ? :load8[@pointer+1] == 58 [ @pointer+2 -> @pointer. ]
+ ? :load8[@pointer] == 124 [ @pointer+1 -> @pointer. ]
+ ?? (:load8[@pointer] != 0)*(:load8[@pointer] != 124) [ @pointer+1 -> @pointer. ]
+ ? :load8[@pointer] == 124 [ !store64[@console+3056|2048]. ]
+]
+? @boot_information * (@current == 20) * (@operation == 7) * (:load64[@console+3056] == 2048) [
+ 0 -> @message. 790 -> @state.
+]
+? @boot_information * (@current == 140) * (:load64[@memory+24576] == 2) * (:load64[@memory+24640] == 8) * (:load64[@memory+24672] == 1) * (:load64[@console+3056] == 0) [
+ 0 -> @message. 790 -> @state.
+]
+? @boot_information * (@current == 790) [
+ :load64[@boot_information+144] -> @c1. 0 -> @message. 9 -> @state.
+ !store64[@console+3056|0].
+ ? (@c1 == 0)+(:load64[@boot_information+152] != 8388608) [
+  "Pager workspace unavailable.\r\n" -> @message.
+ ] ~ [
+  :load64[@console+3064] -> @name. 0 -> @i. ?? :load8[@name+@i] [ @i+1 -> @i. ]
+  1 -> @valid. ? @i >= 6 [
+   ? (:load32[@name+@i-6] == 0x65747a2e)*(:load16[@name+@i-2] == 0x7478) [ 0 -> @valid. ]
+  ]
+  ? @valid == 0 [ "Use read NAME for checksum-verified Ztext.\r\n" -> @message. ] ~ [
+   @c1+256 -> @c5. 0 -> @i. ?? @i < 512 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+   !store64[@c5|0x313053464f52455a]. !store64[@c5+8|1].
+   !store64[@c5+16|@c5+256]. !store64[@c5+24|@c5+352].
+   !store64[@c5+32|10]. !store64[@c5+40|@name]. !store64[@c5+64|-1]. !store64[@c5+80|1].
+   !store64[@c5+120|@fs_ready]. !store64[@c5+128|@active_bank].
+   # This reader can address the complete checked extent in one ext4 group.
+   !store64[@c5+216|1]. !store64[@console+2496|@c5].
+   :fork[@c5+256|@c1+1703936|81920] -> @ready.
+   ? @ready == 1 [
+    0 -> @boot_information. 700 -> @state. 0 -> @operation. 0 -> @message.
+   ] ~ [
+    !switch[@c5+352|@c5+256]. :load64[@console+2496] -> @c5.
+    "Cannot page this file or volume.\r\n" -> @message.
+    ? :load64[@c5+64] != -1 [
+     # The pager is the only caller using this new descriptor and its private area.
+     # At +16000: token, size, consumed bytes, buffer index/count, CR or wrap flag.
+     0 -> @i. ?? @i < 80 [ !store64[@c5+16000+@i|0]. @i+8 -> @i. ]
+     !store64[@c5+16000|:load64[@c5+64]]. !store64[@c5+16008|:load64[@c5+144]].
+     !store64[@console+3056|2049]. 791 -> @state. 0 -> @message.
+    ]
+   ]
+  ]
+ ]
+]
+# A page fits the active terminal, up to twelve rows and 72 cells. Keep its
+# last partially consumed sector for the next key. At most one sector is read
+# by each service call. Output staging is private to this client.
+? @boot_information * (@current == 791) [
+ :load64[@console+2496] -> @c5. @c5+16000 -> @c4.
+ 0 -> @valid. :load64[@console+2112] -> @pointer.
+ # A paused graphics thread leaves the serial terminal independently usable.
+ ? :load64[@console+264] == 2 [ 0 -> @pointer. ]
+ ? @pointer [ ? :load64[@pointer+168] != :load64[@console+2088] [ 1 -> @valid. ] ]
+ ? @valid [ 791 -> @state. ] ~ [
+  72 -> @i. 24 -> @k.
+  ? @pointer [ :load64[@pointer+152] -> @i. :load64[@pointer+160] -> @k. ]
+  ? @i > 72 [ 72 -> @i. ] ? @i < 1 [ 1 -> @i. ]
+  !store64[@c4+48|@i].
+  1 -> @j. 0 -> @temporary.
+  ?? @temporary < 42 [ @j+1 -> @j. @temporary+@i -> @temporary. ]
+  !store64[@c4+64|0].
+  ? @k > @j [ @k-@j -> @k. ] ~ [ 1 -> @k. !store64[@c4+64|1]. ]
+  ? @k > 12 [ 12 -> @k. ] !store64[@c4+56|@k].
+  0 -> @k. 0 -> @j. 0 -> @valid. 0 -> @i.
+  ? :load64[@c4+72] [ !store8[@c5+18432|10]. 1 -> @j. !store64[@c4+72|0]. ]
+ ?? (@k < :load64[@c4+56])*(:load64[@c4+16] < :load64[@c4+8])*(@valid == 0) [
+  ? :load64[@c4+24] == :load64[@c4+32] [
+   !store64[@c5+32|11]. !store64[@c5+40|:load64[@c4]]. !store64[@c5+48|@c5+17408]. !store64[@c5+56|512]. !store64[@c5+80|1].
+   !switch[@c5+352|@c5+256].
+   :load64[@console+2496] -> @c5. @c5+16000 -> @c4.
+   :load64[@c5+64] -> @temporary.
+   ? (@temporary == 0)+(@temporary > 512)+(@temporary > :load64[@c4+8]-:load64[@c4+16]) [ 1 -> @valid. ] ~ [
+    !store64[@c4+24|0]. !store64[@c4+32|@temporary].
+    ? (:load64[@c4+16] == 0)*(@temporary >= 8)*(:load64[@c5+17408] == 0x313030545845545a) [ 3 -> @valid. ]
+   ]
+  ]
+  ? @valid == 0 [
+   :load8[@c5+17408+:load64[@c4+24]] -> @character.
+   !store64[@c4+24|:load64[@c4+24]+1]. !store64[@c4+16|:load64[@c4+16]+1].
+   # A hard wrap consumes a following line ending without an empty display row.
+   :load64[@c4+40] -> @ready. !store64[@c4+40|0].
+   ? (@character == 13)+(@character == 10) [
+    ? (@ready != 2)*((@character != 10)+(@ready != 1)) [
+     !store8[@c5+18432+@j|10]. @j+1 -> @j. @k+1 -> @k. 0 -> @i.
+    ]
+    ? @character == 13 [ !store64[@c4+40|1]. ]
+   ] ~ [
+    ? @character == 9 [ 32 -> @character. ]
+    ? (@character < 32)+(@character > 126) [ 2 -> @valid. ] ~ [
+     !store8[@c5+18432+@j|@character]. @j+1 -> @j. @i+1 -> @i.
+     ? @i == :load64[@c4+48] [
+      !store8[@c5+18432+@j|10]. @j+1 -> @j. 0 -> @i. @k+1 -> @k. !store64[@c4+40|2].
+     ]
+    ]
+   ]
+  ]
+ ]
+ # If a CR or hard wrap filled the last screen row, discard its already
+ # buffered separator. This makes a final CRLF finish on the same page.
+ # Looking ahead here must never fetch another sector.
+ ? (@valid == 0)*(@k == :load64[@c4+56]) [
+  0 -> @done.
+  ?? (:load64[@c4+24] < :load64[@c4+32])*(:load64[@c4+40] != 0)*(@done == 0) [
+   :load8[@c5+17408+:load64[@c4+24]] -> @character.
+   ? (@character == 10)+((@character == 13)*(:load64[@c4+40] == 2)) [
+    !store64[@c4+24|:load64[@c4+24]+1]. !store64[@c4+16|:load64[@c4+16]+1].
+    !store64[@c4+40|@character == 13].
+   ] ~ [ 1 -> @done. ]
+  ]
+ ]
+ ? @valid [
+  # Never send a partly validated page or its terminal control bytes to the display.
+  "Pager read failed.\r\n" -> @message.
+  ? @valid == 1 [
+   :load64[@c5+96] -> @pointer.
+   ? :load8[@pointer+17] == 1 [
+    !store8[@pointer+18|3]. !store8[@pointer+19|1].
+    "Pager read failed; further writes blocked on this volume.\r\n" -> @message.
+   ]
+  ]
+  ? @valid == 2 [ "Page contains unsupported terminal bytes.\r\n" -> @message. ]
+  ? @valid == 3 [ "Use read NAME for checksum-verified Ztext.\r\n" -> @message. ]
+  793 -> @state.
+ ] ~ [
+  ? @i [ !store8[@c5+18432+@j|10]. @j+1 -> @j. ]
+  "-- More --  Space/Enter: next, Q/Esc: quit\r\n" -> @text. 10 -> @state.
+  ? :load64[@c4+64] [ "More: Space/Q" -> @text. !store64[@c4+72|1]. ]
+  ? :load64[@c4+16] == :load64[@c4+8] [
+   "-- End --\r\n" -> @text. ? :load64[@c4+64] [ "-- End -- " -> @text. ]
+   !store64[@c4+72|0]. 793 -> @state.
+  ]
+  0 -> @i. ?? :load8[@text+@i] [ !store8[@c5+18432+@j|:load8[@text+@i]]. @j+1 -> @j. @i+1 -> @i. ]
+  !store8[@c5+18432+@j|0]. @c5+18432 -> @message.
+ ]
+ ]
+]
+? @boot_information * (@current == 793) [
+ :load64[@console+2496] -> @c5.
+ !store64[@c5+32|12]. !store64[@c5+40|:load64[@c5+16000]]. !store64[@c5+80|1].
+ !switch[@c5+352|@c5+256].
+ :load64[@console+2496] -> @c5. 9 -> @state. !store64[@console+3056|0].
+ ? :load64[@c5+16072] [ "\r\n" -> @message. ]
+ ? :load64[@c5+64] [ "Pager close failed.\r\n" -> @message. ]
+]

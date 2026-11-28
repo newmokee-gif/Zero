@@ -45,7 +45,7 @@
 0 => @valid.
 :hostalloc[524288] -> @arena. ? @arena == 0 [ !exit[71]. ]
 @arena+64 -> @console. @arena+8192 -> @net. @net+163840 -> @session. @arena+300000 -> @fixturebuf.
-?? @testcase < 76 [
+?? @testcase < 77 [
 0 -> @testpos. ?? @testpos < 524288 [ !store64[@arena+@testpos|0]. @testpos+8 -> @testpos. ]
 0 -> @failed. 0 -> @mode. 3 -> @expectphase. 0 -> @expectgen. 2 -> @expecthistory. 2 -> @expectindex. 0 -> @expectscroll. 1 -> @expectselection. 2 -> @expectmodal.
 !store64[@console+2400|@net]. !store64[@console+2112|@arena+310000]. !store64[@console+2416|2].
@@ -657,6 +657,17 @@
  2 -> @expectphase. 1 -> @expectgen. "http://example.test:8080" -> @expected.
 ]
 
+? @testcase == 76 [ "redirect repeats a visited address" -> @testname.
+ 1 -> @mode. 4 -> @expectphase. 1 -> @expectgen.
+ !store64[@session+8|2]. !store64[@session+48|1]. !store64[@net+384|1]. !store64[@net+392|1].
+ !store64[@net+400|2]. !store64[@net+672|307]. !store64[@net+720|5].
+ "#view" -> @fixture. 0 -> @testpos.
+ ?? @testpos < 6 [ !store8[@net+23296+@testpos|:load8[@fixture+@testpos]]. @testpos+1 -> @testpos. ]
+ "http://EXAMPLE.TEST/dir/page?old=1" -> @fixture. 0 -> @testpos.
+ ?? :load8[@fixture+@testpos] [ !store8[@session+5440+@testpos|:load8[@fixture+@testpos]]. @testpos+1 -> @testpos. ]
+ !store8[@session+5440+@testpos|0].
+ 0 -> @testpos. ?? @testpos < 256 [ !store8[@net+16384+@testpos|:load8[@session+128+@testpos]]. @testpos+1 -> @testpos. ]
+]
 !store64[@session-8|0x0102030405060708]. !store64[@session+65536|0x1122334455667788].
 !store8[@session+4095|173]. !store8[@session+5392|174]. !store8[@session+3071|175]. !store8[@session+3328|176].
 !store8[@net+16383|177]. !store8[@net+16640|178].
@@ -768,8 +779,33 @@
  ]
 ]
 ? @valid [
- ? :load64[@c0+32] != 4 [ 0 -> @valid. "Network is not connected. DHCP continues automatically." -> @text. ]
+ ? :load64[@c0+32] != 4 [ 0 -> @valid. "Network is not connected. Check net for the current link." -> @text. ]
 ] ~ [ "Unsupported or invalid address. HTTP only; no HTTPS or active schemes." -> @text. ]
+# Redirects share a six-URL chain (the starting address plus five hops).
+# Store only validated full addresses. Detect repeats before exposing the next
+# request to the network worker. User navigation starts a fresh chain at zero.
+? @valid [
+ :load64[@c5+80] -> @k. 0 -> @i.
+ ? @k > 5 [ 0 -> @valid. "Stopped after five HTTP redirects." -> @text. ]
+ ?? (@i < @k)*@valid [
+  @c5+5440+@i*256 -> @c3. 0 -> @c2. 1 -> @equal. 1 -> @c1.
+  ?? (@c2 <= @j)*@equal [
+   :load8[@c5+3072+@c2] -> @character. :load8[@c3+@c2] -> @c4.
+   ? (@c2 >= 7)*((@character == 47)+(@character == 63)) [ 0 -> @c1. ]
+   ? @c1 [
+    ? (@character >= 65)*(@character <= 90) [ @character+32 -> @character. ]
+    ? (@c4 >= 65)*(@c4 <= 90) [ @c4+32 -> @c4. ]
+   ]
+   ? @character != @c4 [ 0 -> @equal. ] @c2+1 -> @c2.
+  ]
+  ? @equal [ 0 -> @valid. "Redirect loop: this address was already visited." -> @text. ]
+  @i+1 -> @i.
+ ]
+ ? @valid [
+  @c5+5440+@k*256 -> @c3. 0 -> @i.
+  ?? @i <= @j [ !store8[@c3+@i|:load8[@c5+3072+@i]]. @i+1 -> @i. ]
+ ]
+]
 ? @valid [
  0 -> @i. ?? @i <= @j [
   :load8[@c5+3072+@i] -> @character.
@@ -859,7 +895,10 @@
       !store64[@c5+80|:load64[@c5+80]+1]. @c0+23296 -> @pointer.
       !store64[@c5+104|1]. !store64[@c5+112|0].
       !store64[@c5+88|@pointer].
-     ] ~ [ !store64[@c5+8|4]. "Redirect loop, missing address, or more than five redirects." -> @text. ]
+     ] ~ [
+      !store64[@c5+8|4]. "Stopped after five HTTP redirects." -> @text.
+      ? :load64[@c0+720] == 0 [ "Redirect has no Location header." -> @text. ]
+     ]
     ] ~ [
      ? :load64[@c0+704] == 3 [
       !store64[@c5+8|4]. "This content type is not supported by the page reader." -> @text.
@@ -1021,8 +1060,33 @@
  ]
 ]
 ? @valid [
- ? :load64[@c0+32] != 4 [ 0 -> @valid. "Network is not connected. DHCP continues automatically." -> @text. ]
+ ? :load64[@c0+32] != 4 [ 0 -> @valid. "Network is not connected. Check net for the current link." -> @text. ]
 ] ~ [ "Unsupported or invalid address. HTTP only; no HTTPS or active schemes." -> @text. ]
+# Redirects share a six-URL chain (the starting address plus five hops).
+# Store only validated full addresses. Detect repeats before exposing the next
+# request to the network worker. User navigation starts a fresh chain at zero.
+? @valid [
+ :load64[@c5+80] -> @k. 0 -> @i.
+ ? @k > 5 [ 0 -> @valid. "Stopped after five HTTP redirects." -> @text. ]
+ ?? (@i < @k)*@valid [
+  @c5+5440+@i*256 -> @c3. 0 -> @c2. 1 -> @equal. 1 -> @c1.
+  ?? (@c2 <= @j)*@equal [
+   :load8[@c5+3072+@c2] -> @character. :load8[@c3+@c2] -> @c4.
+   ? (@c2 >= 7)*((@character == 47)+(@character == 63)) [ 0 -> @c1. ]
+   ? @c1 [
+    ? (@character >= 65)*(@character <= 90) [ @character+32 -> @character. ]
+    ? (@c4 >= 65)*(@c4 <= 90) [ @c4+32 -> @c4. ]
+   ]
+   ? @character != @c4 [ 0 -> @equal. ] @c2+1 -> @c2.
+  ]
+  ? @equal [ 0 -> @valid. "Redirect loop: this address was already visited." -> @text. ]
+  @i+1 -> @i.
+ ]
+ ? @valid [
+  @c5+5440+@k*256 -> @c3. 0 -> @i.
+  ?? @i <= @j [ !store8[@c3+@i|:load8[@c5+3072+@i]]. @i+1 -> @i. ]
+ ]
+]
 ? @valid [
  0 -> @i. ?? @i <= @j [
   :load8[@c5+3072+@i] -> @character.
@@ -1184,6 +1248,16 @@
 ? (@testcase == 65)*(:load64[@session+24] != 255) [ 1 -> @failed. !put[65]. ]
 ? (@testcase == 66)*(:load64[@session+24] != 0) [ 1 -> @failed. !put[65]. ]
 ? @testcase == 67 [ ? (:load64[@session+24] != 2)+(:load8[@session+386] != 0) [ 1 -> @failed. !put[65]. ] ]
+? (@testcase == 60)+(@testcase == 61)+(@testcase == 76) [
+ "Stopped after five HTTP redirects." -> @fixture.
+ ? @testcase == 61 [ "Redirect has no Location header." -> @fixture. ]
+ ? @testcase == 76 [ "Redirect loop: this address was already visited." -> @fixture. ]
+ 0 -> @testpos. 1 -> @testvalue.
+ ?? @testvalue [
+  ? :load8[@fixture+@testpos] != :load8[@session+640+@testpos] [ 1 -> @failed. !put[82]. 0 -> @testvalue. ]
+  ? :load8[@fixture+@testpos] == 0 [ 0 -> @testvalue. ] @testpos+1 -> @testpos.
+ ]
+]
 ? @testcase == 70 [ ? (:load8[@session+4420] != 63)+(:load8[@session+4421] != 63)+(:load8[@session+4422] != 63) [ 1 -> @failed. !put[70]. ] ]
 
 ? @failed [ @failures+1 -> @failures. " FAIL " -> @fixture. ] ~ [ "PASS " -> @fixture. ]

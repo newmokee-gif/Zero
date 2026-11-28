@@ -139,24 +139,46 @@
    ] ~ [
     ? :bitand[@operation|4] * (@command == :load64[@work + 480]) [ !store64[@work + 408|7]. ]
     ? (:bitand[@operation|0x16] == 0x10) * (@arguments >= :load64[@work + 496] + 1) * (@arguments <= :load64[@work + 472]) [
-     @free_file - @line_length -> @j.
-     :load64[@work + 480] -> @c0.
-     :bitand[@c0 - @command|0xffffffff] -> @i.
-     ? @i <= @j [
-      ? :load64[@work + 416] + @j - @i > 65535 [ !store64[@work + 408|9]. ] ~ [
-       :load64[@work + 416] -> @k.
-       ?? @i < @j [
-        :load8[@pointer + @line_length + @i] -> @c1.
-        !store8[:load64[@work + 688] + @k|@c1]. @k + 1 -> @k. @i + 1 -> @i.
-       ]
-       !store64[@work + 416|@k]. !store8[:load64[@work + 688] + @k|0].
-       !store64[@work + 480|:bitand[@command + @j|0xffffffff]].
-       ? @j [ !store64[@work + 568|1]. !store64[@work + 448|@current + 50]. ]
+     @free_file-@line_length -> @j.
+     # Reply to a duplicate or a hole with the next contiguous wire sequence.
+     ? @j+:bitand[@operation|1] [ !store64[@work+544|1]. ]
+     ? :load64[@work+608] == 0 [
+      :load64[@work+416] -> @c0. :load64[@work+480] -> @c1.
+      :bitand[@command-@c1|0xffffffff] -> @c2. 0 -> @i.
+      ? @c2 >= 0x80000000 [
+       :bitand[@c1-@command|0xffffffff] -> @i. 0 -> @c2.
       ]
-     ]
-     ? @j [ !store64[@work + 544|1]. ]
-     ? :bitand[@operation|1] * (:bitand[@command + @j|0xffffffff] == :load64[@work + 480]) [
-      !store64[@work + 480|:bitand[:load64[@work + 480] + 1|0xffffffff]]. !store64[@work + 608|1]. !store64[@work + 544|1].
+      # Remember the first in-window FIN. Payload and FIN use consecutive
+      # sequence positions; a FIN alone may arrive before the missing data.
+      :bitand[@command+@j-@c1|0xffffffff] -> @c3.
+      ? :bitand[@operation|1]*(@c3 < 4095)*(:load64[@work+816] == 0) [
+       ? @c0+@c3 <= 65535 [ !store64[@work+816|@c0+@c3+1]. ] ~ [ !store64[@work+408|9]. ]
+      ]
+      # Half-open bounds use the advertised receive window and the stored FIN.
+      # Never move previously received bytes or expose an unfilled gap.
+      @c0+4095 -> @c3. :load64[@work+816] -> @c4.
+      ? @c4 [ ? @c4-1 < @c3 [ @c4-1 -> @c3. ] ]
+      @c0+@c2 -> @k. 0 -> @ready.
+      ?? (@i < @j)*(@k < @c3)*(@k < 65535) [
+       @work+17024+:bitand[@k|4095] -> @temporary.
+       ? :load8[@temporary] == 0 [
+        !store8[:load64[@work+688]+@k|:load8[@pointer+@line_length+@i]].
+        !store8[@temporary|1]. 1 -> @ready.
+       ]
+       @i+1 -> @i. @k+1 -> @k.
+      ]
+      ? (@i < @j)*(@k >= 65535)*(@k < @c3) [ !store64[@work+408|9]. ]
+      ? @ready [ !store64[@work+568|1]. !store64[@work+448|@current+50]. ]
+      @c0 -> @k.
+      ?? (@k < @c3)*(@k < 65535)*:load8[@work+17024+:bitand[@k|4095]] [
+       !store8[@work+17024+:bitand[@k|4095]|0]. @k+1 -> @k.
+      ]
+      !store64[@work+416|@k]. !store8[:load64[@work+688]+@k|0].
+      :bitand[@c1+@k-@c0|0xffffffff] -> @c1.
+      ? (@c4 != 0)*(@k+1 == @c4) [
+       :bitand[@c1+1|0xffffffff] -> @c1. !store64[@work+608|1]. !store64[@work+544|1].
+      ]
+      !store64[@work+480|@c1].
      ]
     ]
    ]

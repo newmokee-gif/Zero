@@ -1,0 +1,46 @@
+ZTEXT00100000a79bcc4aa8e0000000
+CATALOGUE 23 / ORDERED TCP RESPONSE DATA
+
+Source: Zero-OS-148-ideas.md, line 36, item 23.
+The Zero PCnet IPv4 client now retains valid response segments that arrive
+ahead of a gap. Every validated byte is stored at its final offset within
+the existing raw response buffer. A 4096-byte circular presence table
+covers the 4095-byte advertised receive window. The cumulative ACK and
+contiguous response length move together, clearing consumed positions.
+The first in-window FIN waits for earlier bytes. Duplicate bytes cannot
+duplicate the application payload. Each new request clears the presence
+table; the raw 65535-byte response limit still applies.
+
+Guest ISO SHA256
+abdf1b391a1ba10f526b1d8b84d7a57118827157f19b17041f05c83d63ba32ca
+
+On BIOS x86, BIOS x86-64, UEFI IA32 and UEFI X64, a local Ethernet peer
+drove the shipped guest fetch command through ordinary DHCP, ARP and TCP.
+Five HTTP responses used normal ordering, sender retransmission, reversed
+chunks held across a gap, partially overlapping chunks and FIN before the
+body. The server's initial sequence was 0xfffffeff, so these responses
+crossed the 32-bit sequence boundary. Each guest received the three original
+text sections exactly once in their original order. Two previous 0.29
+guests received in-order data and recovered using retransmission, but timed
+out if a future chunk or early FIN was sent once before the gap.
+
+Another four guest runs checked ACKs around the advertised window.
+At a gap of 4094, a byte was retained. At 4095 it required retransmission.
+Later chunks crossed the circular indexing boundary. Overlapping ranges,
+a FIN outside the window and a subsequent in-window FIN yielded exactly
+12500 HTTP response bytes. A 65535-byte raw response succeeded; the next
+byte over that limit raised the guest's size error. A later 330-byte response
+matched its source in full. All before/after disk hashes agreed.
+
+A separately implemented local sender verified a 246-byte HTTP exchange
+with a 180-byte body. For all four 0.29 ABI/firmware configurations, the
+receiver ACKed relative positions 80, 80, 80, 122, 164 and 247; the sender
+retransmitted 42 bytes. The new window immediately advanced from 80 to
+164 after filling the gap. Its ACK sequence ended 80, 80, 80, 164, 247;
+no retransmission of the saved 42 bytes was necessary. Independent parsing
+of the eight captures checked IPv4/TCP checksums, seq/ack values, addresses,
+ports, payload and final FIN/ACK. The common body SHA256 was
+ece2803f22fc87dcbcee6ad228b1494436ce68c5ffe688cb0442160543273ce7.
+
+The tested entry point is the existing HTTP client inside Zero OS on
+emulated wired PCnet. All network peers and writable VM disks were private.

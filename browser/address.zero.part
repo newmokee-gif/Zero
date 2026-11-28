@@ -99,6 +99,31 @@
 ? @valid [
  ? :load64[@c0+32] != 4 [ 0 -> @valid. "Network is not connected. Check net for the current link." -> @text. ]
 ] ~ [ "Unsupported or invalid address. HTTP only; no HTTPS or active schemes." -> @text. ]
+# Redirects share a six-URL chain (the starting address plus five hops).
+# Store only validated full addresses. Detect repeats before exposing the next
+# request to the network worker. User navigation starts a fresh chain at zero.
+? @valid [
+ :load64[@c5+80] -> @k. 0 -> @i.
+ ? @k > 5 [ 0 -> @valid. "Stopped after five HTTP redirects." -> @text. ]
+ ?? (@i < @k)*@valid [
+  @c5+5440+@i*256 -> @c3. 0 -> @c2. 1 -> @equal. 1 -> @c1.
+  ?? (@c2 <= @j)*@equal [
+   :load8[@c5+3072+@c2] -> @character. :load8[@c3+@c2] -> @c4.
+   ? (@c2 >= 7)*((@character == 47)+(@character == 63)) [ 0 -> @c1. ]
+   ? @c1 [
+    ? (@character >= 65)*(@character <= 90) [ @character+32 -> @character. ]
+    ? (@c4 >= 65)*(@c4 <= 90) [ @c4+32 -> @c4. ]
+   ]
+   ? @character != @c4 [ 0 -> @equal. ] @c2+1 -> @c2.
+  ]
+  ? @equal [ 0 -> @valid. "Redirect loop: this address was already visited." -> @text. ]
+  @i+1 -> @i.
+ ]
+ ? @valid [
+  @c5+5440+@k*256 -> @c3. 0 -> @i.
+  ?? @i <= @j [ !store8[@c3+@i|:load8[@c5+3072+@i]]. @i+1 -> @i. ]
+ ]
+]
 ? @valid [
  0 -> @i. ?? @i <= @j [
   :load8[@c5+3072+@i] -> @character.

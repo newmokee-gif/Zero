@@ -21,8 +21,8 @@
   :load64[@console + 40] -> @free_file.
   # Full HD uses a readable2x UI; geometry is logical, stride stays physical.
   1 -> @command_status.
-  ? (:load64[@console] == 2) * (@wanted == 1920) * (@name == 1080) [
-   2 -> @command_status. 960 -> @wanted. 540 -> @name.
+  ? (:load64[@console] == 2)*(:load64[@console+2192] == 2) [
+   2 -> @command_status. :shr[@wanted|1] -> @wanted. :shr[@name|1] -> @name.
   ]
   !store64[@console + 2392 | @command_status].
   # Resolve focus ordinal among live slots; holes do not become blank tiles.
@@ -92,6 +92,13 @@
      ? :load64[@console+2416] == 3 [
       ? @ready == 2 [ "ZERO+EZERO" -> @message. ] ? @ready == 4 [ "CODE EDITOR" -> @message. ]
      ]
+     ? (@ready == 4)*:load64[@console+136] [
+      "ONE-HAND KEYS: READY" -> @message.
+      ? :load64[@console+144] [ "SHIFT: NEXT KEY" -> @message. ]
+      ? :load64[@console+2232] [ "CTRL: NEXT KEY" -> @message.
+       ? :load64[@console+144] [ "SHIFT+CTRL: NEXT KEY" -> @message. ]
+      ]
+     ]
      ? @free_file == 0 [ :bitand[@checksum | 255] * 65536 + :bitand[@checksum | 65280] + :shr[@checksum | 16] -> @checksum. ]
      0 -> @i.
      ?? (:load8[@message + @i] != 0) * (@valid == 0) [
@@ -147,37 +154,52 @@
     ]
     :load64[@pointer + 64] -> @validate_return.
     ? @equal * ((@state != 0) + (@validate_return != :load64[@pointer + 72]) + ((@sector_index == @disk_select) * :load64[@console + 2376] * (:load64[@console+2416] == 0))) [
-     # Geometry represents a cropped logical window with unsigned coordinates.
-     0 -> @io_return. 16 -> @io_lba. 104 -> @io_buffer.
-     ? @name < 600 [ 80 -> @io_buffer. ]
-     @name - @io_buffer - 60 -> @io_write. @wanted - 32 -> @io_count.
-     ? :load64[@console] == 2 [
-      ? :load64[@console + 2416] == 0 [
-      ? :load64[@console + 2080] == 0 [
-       ? @good_b >= 2 [
-        :shr[@wanted - 48 | 1] -> @io_count.
-        ? @good_b == 3 [ :shr[@wanted | 1] + 40 -> @io_count. ]
-        ? @word_index > @good_a [
-         @io_count + 32 -> @io_lba. @wanted - @io_count - 48 -> @io_count.
-         ? @good_b == 3 [
-          :shr[@io_write - 16 | 1] -> @io_write.
-          ? @word_index == @good_a + 2 [ @io_buffer + @io_write + 16 -> @io_buffer. ]
+     # Compute the readable grid with the same layout at the largest supported
+     # scale, then compute its actual rendering geometry. A waiting page
+     # therefore fits even if F11 changes the scale before the next key.
+     @wanted -> @j. @name -> @i. 0 -> @overflow.
+     ?? @overflow < 2 [
+      @j -> @wanted. @i -> @name.
+      ? (@overflow == 0)*(:load64[@console+2200] == 2)*(@command_status == 1) [
+       :shr[@wanted|1] -> @wanted. :shr[@name|1] -> @name.
+      ]
+      # Geometry represents a cropped logical window with unsigned coordinates.
+      0 -> @io_return. 16 -> @io_lba. 104 -> @io_buffer.
+      ? @name < 600 [ 80 -> @io_buffer. ]
+      @name - @io_buffer - 60 -> @io_write. @wanted - 32 -> @io_count.
+      ? :load64[@console] == 2 [
+       ? :load64[@console + 2416] == 0 [
+       ? :load64[@console + 2080] == 0 [
+        ? @good_b >= 2 [
+         :shr[@wanted - 48 | 1] -> @io_count.
+         ? @good_b == 3 [ :shr[@wanted | 1] + 40 -> @io_count. ]
+         ? @word_index > @good_a [
+          @io_count + 32 -> @io_lba. @wanted - @io_count - 48 -> @io_count.
+          ? @good_b == 3 [
+           :shr[@io_write - 16 | 1] -> @io_write.
+           ? @word_index == @good_a + 2 [ @io_buffer + @io_write + 16 -> @io_buffer. ]
+          ]
          ]
         ]
+       ] ~ [
+        :shr[@wanted | 1] - 32 -> @io_count. ? @io_count > 768 [ 768 -> @io_count. ]
+        :shr[@wanted - @io_count | 1] -> @io_lba.
+        ? @word_index < @active_bank [
+         ? @io_lba >= @io_count + 16 [ @io_lba - @io_count - 16 -> @io_lba. ]
+         ~ [ @io_count + 16 - @io_lba -> @io_return. 0 -> @io_lba. ]
+        ]
+        ? @word_index > @active_bank [ @io_lba + @io_count + 16 -> @io_lba. ]
        ]
-      ] ~ [
-       :shr[@wanted | 1] - 32 -> @io_count. ? @io_count > 768 [ 768 -> @io_count. ]
-       :shr[@wanted - @io_count | 1] -> @io_lba.
-       ? @word_index < @active_bank [
-        ? @io_lba >= @io_count + 16 [ @io_lba - @io_count - 16 -> @io_lba. ]
-        ~ [ @io_count + 16 - @io_lba -> @io_return. 0 -> @io_lba. ]
        ]
-       ? @word_index > @active_bank [ @io_lba + @io_count + 16 -> @io_lba. ]
+       :shr[@io_count - 32 | 3] -> @line_length. ? @line_length > 96 [ 96 -> @line_length. ]
+       :shr[@io_write - 76 | 4] -> @text_length. ? @text_length > 48 [ 48 -> @text_length. ]
+      ] ~ [ 80 -> @line_length. 24 -> @text_length. ]
+      ? @overflow == 0 [
+       !store64[@pointer+152|@line_length]. !store64[@pointer+160|@text_length].
+       !store64[@pointer+168|@current].
       ]
-      ]
-      :shr[@io_count - 32 | 3] -> @line_length. ? @line_length > 96 [ 96 -> @line_length. ]
-      :shr[@io_write - 76 | 4] -> @text_length. ? @text_length > 48 [ 48 -> @text_length. ]
-     ] ~ [ 80 -> @line_length. 24 -> @text_length. ]
+      @overflow+1 -> @overflow.
+     ]
      # Replay the byte ring into a circular-row text grid, without yielding.
      # The maximum grid occupies exactly console+3072..+7679.
      0 -> @i.
@@ -188,7 +210,11 @@
      ? @command >= 7168 [ 0 -> @command. ]
      ? @command >= @operation [ @command - @operation -> @command. ]
      ~ [ @command + 7168 - @operation -> @command. ]
-     ? :load64[@console + 2416] [ 0 -> @command. 552 -> @operation. ? :load64[@console+2416] >= 2 [ 1295 -> @operation. ] ]
+     ? :load64[@console + 2416] [ 0 -> @command. 552 -> @operation. ? :load64[@console+2416] >= 2 [ 1295 -> @operation. ]
+      ? :load64[@console+2416] == 3 [
+       ? :load64[:load64[@console+2400]+163848] == 2 [ 552 -> @operation. ]
+      ]
+     ]
      ?? @operation [
       :load8[@pointer + 1024 + @command] -> @character.
       ? :load64[@console + 2416] == 1 [ :load8[:load64[@console + 2408] + 4096 + @command] -> @character. ]
@@ -339,6 +365,14 @@
          ~ [
           @overflow + @j - 1 -> @k. ? @k >= 24 [ @k - 24 -> @k. ]
           :load8[@console + 3072 + @k * 80 + @i] -> @character.
+         ]
+         ? (@j == 0)*(@i >= 50)*(@i < 70)*:load64[@console+136] [
+          "ONE-HAND KEYS: READY" -> @message.
+          ? :load64[@console+144] [ "SHIFT: NEXT KEY" -> @message. ]
+          ? :load64[@console+2232] [ "CTRL: NEXT KEY" -> @message. ? :load64[@console+144] [ "SHIFT+CTRL: NEXT KEY" -> @message. ] ]
+          @i-50 -> @k. 0 -> @c1.
+          ?? (@c1 < @k)*(:load8[@message+@c1] != 0) [ @c1+1 -> @c1. ]
+          ? :load8[@message+@c1] [ :load8[@message+@c1] -> @character. ]
          ]
          1792 -> @c0. ? @j == 0 [ @text -> @c0. ]
          !store16[0xb8000 + (@j * 80 + @i) * 2 | @character + @c0]. @i + 1 -> @i.

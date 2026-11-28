@@ -226,6 +226,12 @@
 !store64[@console + 2048| 0]. !store64[@console + 2056| 0].
 !store64[@console + 2064| 0]. !store64[@console + 2072| 0].
 !store64[@console + 2080| 0]. !store64[@console + 2088| 1].
+# Keep the desktop scale and its supported ceiling in physical display state.
+!store64[@console+2192|1]. !store64[@console+2200|1].
+? (:load64[@console] == 2)*(:load64[@console+16] >= 1408)*(:load64[@console+24] >= 944)*(:bitand[:load64[@console+16]|1] == 0)*(:bitand[:load64[@console+24]|1] == 0) [
+ !store64[@console+2200|2].
+ ? (:load64[@console+16] == 1920)*(:load64[@console+24] == 1080) [ !store64[@console+2192|2]. ]
+]
 !store64[@console + 2096| 0]. !store64[@console + 2104| 0].
 !store64[@console + 2112| 0].
 ? @boot_information [
@@ -383,8 +389,8 @@
   :load64[@console + 40] -> @free_file.
   # Full HD uses a readable2x UI; geometry is logical, stride stays physical.
   1 -> @command_status.
-  ? (:load64[@console] == 2) * (@wanted == 1920) * (@name == 1080) [
-   2 -> @command_status. 960 -> @wanted. 540 -> @name.
+  ? (:load64[@console] == 2)*(:load64[@console+2192] == 2) [
+   2 -> @command_status. :shr[@wanted|1] -> @wanted. :shr[@name|1] -> @name.
   ]
   !store64[@console + 2392 | @command_status].
   # Resolve focus ordinal among live slots; holes do not become blank tiles.
@@ -454,6 +460,13 @@
      ? :load64[@console+2416] == 3 [
       ? @ready == 2 [ "ZERO+EZERO" -> @message. ] ? @ready == 4 [ "CODE EDITOR" -> @message. ]
      ]
+     ? (@ready == 4)*:load64[@console+136] [
+      "ONE-HAND KEYS: READY" -> @message.
+      ? :load64[@console+144] [ "SHIFT: NEXT KEY" -> @message. ]
+      ? :load64[@console+2232] [ "CTRL: NEXT KEY" -> @message.
+       ? :load64[@console+144] [ "SHIFT+CTRL: NEXT KEY" -> @message. ]
+      ]
+     ]
      ? @free_file == 0 [ :bitand[@checksum | 255] * 65536 + :bitand[@checksum | 65280] + :shr[@checksum | 16] -> @checksum. ]
      0 -> @i.
      ?? (:load8[@message + @i] != 0) * (@valid == 0) [
@@ -509,37 +522,52 @@
     ]
     :load64[@pointer + 64] -> @validate_return.
     ? @equal * ((@state != 0) + (@validate_return != :load64[@pointer + 72]) + ((@sector_index == @disk_select) * :load64[@console + 2376] * (:load64[@console+2416] == 0))) [
-     # Geometry represents a cropped logical window with unsigned coordinates.
-     0 -> @io_return. 16 -> @io_lba. 104 -> @io_buffer.
-     ? @name < 600 [ 80 -> @io_buffer. ]
-     @name - @io_buffer - 60 -> @io_write. @wanted - 32 -> @io_count.
-     ? :load64[@console] == 2 [
-      ? :load64[@console + 2416] == 0 [
-      ? :load64[@console + 2080] == 0 [
-       ? @good_b >= 2 [
-        :shr[@wanted - 48 | 1] -> @io_count.
-        ? @good_b == 3 [ :shr[@wanted | 1] + 40 -> @io_count. ]
-        ? @word_index > @good_a [
-         @io_count + 32 -> @io_lba. @wanted - @io_count - 48 -> @io_count.
-         ? @good_b == 3 [
-          :shr[@io_write - 16 | 1] -> @io_write.
-          ? @word_index == @good_a + 2 [ @io_buffer + @io_write + 16 -> @io_buffer. ]
+     # Compute the readable grid with the same layout at the largest supported
+     # scale, then compute its actual rendering geometry. A waiting page
+     # therefore fits even if F11 changes the scale before the next key.
+     @wanted -> @j. @name -> @i. 0 -> @overflow.
+     ?? @overflow < 2 [
+      @j -> @wanted. @i -> @name.
+      ? (@overflow == 0)*(:load64[@console+2200] == 2)*(@command_status == 1) [
+       :shr[@wanted|1] -> @wanted. :shr[@name|1] -> @name.
+      ]
+      # Geometry represents a cropped logical window with unsigned coordinates.
+      0 -> @io_return. 16 -> @io_lba. 104 -> @io_buffer.
+      ? @name < 600 [ 80 -> @io_buffer. ]
+      @name - @io_buffer - 60 -> @io_write. @wanted - 32 -> @io_count.
+      ? :load64[@console] == 2 [
+       ? :load64[@console + 2416] == 0 [
+       ? :load64[@console + 2080] == 0 [
+        ? @good_b >= 2 [
+         :shr[@wanted - 48 | 1] -> @io_count.
+         ? @good_b == 3 [ :shr[@wanted | 1] + 40 -> @io_count. ]
+         ? @word_index > @good_a [
+          @io_count + 32 -> @io_lba. @wanted - @io_count - 48 -> @io_count.
+          ? @good_b == 3 [
+           :shr[@io_write - 16 | 1] -> @io_write.
+           ? @word_index == @good_a + 2 [ @io_buffer + @io_write + 16 -> @io_buffer. ]
+          ]
          ]
         ]
+       ] ~ [
+        :shr[@wanted | 1] - 32 -> @io_count. ? @io_count > 768 [ 768 -> @io_count. ]
+        :shr[@wanted - @io_count | 1] -> @io_lba.
+        ? @word_index < @active_bank [
+         ? @io_lba >= @io_count + 16 [ @io_lba - @io_count - 16 -> @io_lba. ]
+         ~ [ @io_count + 16 - @io_lba -> @io_return. 0 -> @io_lba. ]
+        ]
+        ? @word_index > @active_bank [ @io_lba + @io_count + 16 -> @io_lba. ]
        ]
-      ] ~ [
-       :shr[@wanted | 1] - 32 -> @io_count. ? @io_count > 768 [ 768 -> @io_count. ]
-       :shr[@wanted - @io_count | 1] -> @io_lba.
-       ? @word_index < @active_bank [
-        ? @io_lba >= @io_count + 16 [ @io_lba - @io_count - 16 -> @io_lba. ]
-        ~ [ @io_count + 16 - @io_lba -> @io_return. 0 -> @io_lba. ]
        ]
-       ? @word_index > @active_bank [ @io_lba + @io_count + 16 -> @io_lba. ]
+       :shr[@io_count - 32 | 3] -> @line_length. ? @line_length > 96 [ 96 -> @line_length. ]
+       :shr[@io_write - 76 | 4] -> @text_length. ? @text_length > 48 [ 48 -> @text_length. ]
+      ] ~ [ 80 -> @line_length. 24 -> @text_length. ]
+      ? @overflow == 0 [
+       !store64[@pointer+152|@line_length]. !store64[@pointer+160|@text_length].
+       !store64[@pointer+168|@current].
       ]
-      ]
-      :shr[@io_count - 32 | 3] -> @line_length. ? @line_length > 96 [ 96 -> @line_length. ]
-      :shr[@io_write - 76 | 4] -> @text_length. ? @text_length > 48 [ 48 -> @text_length. ]
-     ] ~ [ 80 -> @line_length. 24 -> @text_length. ]
+      @overflow+1 -> @overflow.
+     ]
      # Replay the byte ring into a circular-row text grid, without yielding.
      # The maximum grid occupies exactly console+3072..+7679.
      0 -> @i.
@@ -550,7 +578,11 @@
      ? @command >= 7168 [ 0 -> @command. ]
      ? @command >= @operation [ @command - @operation -> @command. ]
      ~ [ @command + 7168 - @operation -> @command. ]
-     ? :load64[@console + 2416] [ 0 -> @command. 552 -> @operation. ? :load64[@console+2416] >= 2 [ 1295 -> @operation. ] ]
+     ? :load64[@console + 2416] [ 0 -> @command. 552 -> @operation. ? :load64[@console+2416] >= 2 [ 1295 -> @operation. ]
+      ? :load64[@console+2416] == 3 [
+       ? :load64[:load64[@console+2400]+163848] == 2 [ 552 -> @operation. ]
+      ]
+     ]
      ?? @operation [
       :load8[@pointer + 1024 + @command] -> @character.
       ? :load64[@console + 2416] == 1 [ :load8[:load64[@console + 2408] + 4096 + @command] -> @character. ]
@@ -701,6 +733,14 @@
          ~ [
           @overflow + @j - 1 -> @k. ? @k >= 24 [ @k - 24 -> @k. ]
           :load8[@console + 3072 + @k * 80 + @i] -> @character.
+         ]
+         ? (@j == 0)*(@i >= 50)*(@i < 70)*:load64[@console+136] [
+          "ONE-HAND KEYS: READY" -> @message.
+          ? :load64[@console+144] [ "SHIFT: NEXT KEY" -> @message. ]
+          ? :load64[@console+2232] [ "CTRL: NEXT KEY" -> @message. ? :load64[@console+144] [ "SHIFT+CTRL: NEXT KEY" -> @message. ] ]
+          @i-50 -> @k. 0 -> @c1.
+          ?? (@c1 < @k)*(:load8[@message+@c1] != 0) [ @c1+1 -> @c1. ]
+          ? :load8[@message+@c1] [ :load8[@message+@c1] -> @character. ]
          ]
          1792 -> @c0. ? @j == 0 [ @text -> @c0. ]
          !store16[0xb8000 + (@j * 80 + @i) * 2 | @character + @c0]. @i + 1 -> @i.
@@ -1167,24 +1207,46 @@
    ] ~ [
     ? :bitand[@operation|4] * (@command == :load64[@work + 480]) [ !store64[@work + 408|7]. ]
     ? (:bitand[@operation|0x16] == 0x10) * (@arguments >= :load64[@work + 496] + 1) * (@arguments <= :load64[@work + 472]) [
-     @free_file - @line_length -> @j.
-     :load64[@work + 480] -> @c0.
-     :bitand[@c0 - @command|0xffffffff] -> @i.
-     ? @i <= @j [
-      ? :load64[@work + 416] + @j - @i > 65535 [ !store64[@work + 408|9]. ] ~ [
-       :load64[@work + 416] -> @k.
-       ?? @i < @j [
-        :load8[@pointer + @line_length + @i] -> @c1.
-        !store8[:load64[@work + 688] + @k|@c1]. @k + 1 -> @k. @i + 1 -> @i.
-       ]
-       !store64[@work + 416|@k]. !store8[:load64[@work + 688] + @k|0].
-       !store64[@work + 480|:bitand[@command + @j|0xffffffff]].
-       ? @j [ !store64[@work + 568|1]. !store64[@work + 448|@current + 50]. ]
+     @free_file-@line_length -> @j.
+     # Reply to a duplicate or a hole with the next contiguous wire sequence.
+     ? @j+:bitand[@operation|1] [ !store64[@work+544|1]. ]
+     ? :load64[@work+608] == 0 [
+      :load64[@work+416] -> @c0. :load64[@work+480] -> @c1.
+      :bitand[@command-@c1|0xffffffff] -> @c2. 0 -> @i.
+      ? @c2 >= 0x80000000 [
+       :bitand[@c1-@command|0xffffffff] -> @i. 0 -> @c2.
       ]
-     ]
-     ? @j [ !store64[@work + 544|1]. ]
-     ? :bitand[@operation|1] * (:bitand[@command + @j|0xffffffff] == :load64[@work + 480]) [
-      !store64[@work + 480|:bitand[:load64[@work + 480] + 1|0xffffffff]]. !store64[@work + 608|1]. !store64[@work + 544|1].
+      # Remember the first in-window FIN. Payload and FIN use consecutive
+      # sequence positions; a FIN alone may arrive before the missing data.
+      :bitand[@command+@j-@c1|0xffffffff] -> @c3.
+      ? :bitand[@operation|1]*(@c3 < 4095)*(:load64[@work+816] == 0) [
+       ? @c0+@c3 <= 65535 [ !store64[@work+816|@c0+@c3+1]. ] ~ [ !store64[@work+408|9]. ]
+      ]
+      # Half-open bounds use the advertised receive window and the stored FIN.
+      # Never move previously received bytes or expose an unfilled gap.
+      @c0+4095 -> @c3. :load64[@work+816] -> @c4.
+      ? @c4 [ ? @c4-1 < @c3 [ @c4-1 -> @c3. ] ]
+      @c0+@c2 -> @k. 0 -> @ready.
+      ?? (@i < @j)*(@k < @c3)*(@k < 65535) [
+       @work+17024+:bitand[@k|4095] -> @temporary.
+       ? :load8[@temporary] == 0 [
+        !store8[:load64[@work+688]+@k|:load8[@pointer+@line_length+@i]].
+        !store8[@temporary|1]. 1 -> @ready.
+       ]
+       @i+1 -> @i. @k+1 -> @k.
+      ]
+      ? (@i < @j)*(@k >= 65535)*(@k < @c3) [ !store64[@work+408|9]. ]
+      ? @ready [ !store64[@work+568|1]. !store64[@work+448|@current+50]. ]
+      @c0 -> @k.
+      ?? (@k < @c3)*(@k < 65535)*:load8[@work+17024+:bitand[@k|4095]] [
+       !store8[@work+17024+:bitand[@k|4095]|0]. @k+1 -> @k.
+      ]
+      !store64[@work+416|@k]. !store8[:load64[@work+688]+@k|0].
+      :bitand[@c1+@k-@c0|0xffffffff] -> @c1.
+      ? (@c4 != 0)*(@k+1 == @c4) [
+       :bitand[@c1+1|0xffffffff] -> @c1. !store64[@work+608|1]. !store64[@work+544|1].
+      ]
+      !store64[@work+480|@c1].
      ]
     ]
    ]
@@ -1204,7 +1266,10 @@
 # BEGIN NET CLIENT POLL
 # Original bounded DNS and HTTP/1.0 client. One request at a time, no disk I/O.
 ? :load64[@work + 384] != :load64[@work + 392] [
- !store64[@work + 728|0].
+ !store64[@work + 728|0]. !store64[@work+816|0].
+ # A request owns a new 4095-byte TCP receive window. The presence table has one
+ # presence byte per circular position and does not hold application data.
+ 0 -> @i. ?? @i < 4096 [ !store64[@work+17024+@i|0]. @i+8 -> @i. ]
  !store64[@work + 392|:load64[@work + 384]]. !store64[@work + 400|1].
  !store64[@work + 408|0]. !store64[@work + 416|0]. !store8[:load64[@work + 688]|0].
  !store64[@work + 672|0]. !store64[@work + 680|0]. !store64[@work + 704|0].
@@ -1770,7 +1835,7 @@
  ]
  ? (:load64[@work + 384] != :load64[@work + 392]) * (:load64[@work + 32] != 4) [
   !store64[@work + 392|:load64[@work + 384]]. !store64[@work + 400|3]. !store64[@work + 728|0].
-  !store64[@work + 408|1]. !store64[@work + 416|0]. !store8[@work + 17024|0].
+  !store64[@work + 408|1]. !store64[@work + 416|0]. !store8[:load64[@work + 688]|0].
  ]
  ? (@state == 9) * (@current >= :load64[@work + 40]) [
   ? :load64[@work + 8] [ !store64[@work|1]. ] ~ [
@@ -1801,7 +1866,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.29.0 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.30.0 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -2003,6 +2068,33 @@
      # BEGIN MOUSE POLL
 # Insert immediately after the shared 8042 data read: c0=status, c1=byte.
 # Preserve both c0/c1 and character; keyboard consumes only non-AUX bytes.
+# Physical Ctrl keys have separate set-1 make/break state. Right Ctrl is
+# distinguished by the E0 prefix. A tap with no chord arms one letter.
+? (@c0 < 32)*(:load64[@console+168] == 0) [
+ ? (@c1 == 29)+(@c1 == 157) [
+  @console+2208+(:load64[@console+112] != 0)*8 -> @c4.
+  ? @c1 == 29 [
+   ? (:load64[@console+2208]+:load64[@console+2216]) == 0 [ !store64[@console+2224|1]. ]
+   !store64[@c4|1].
+  ] ~ [
+   :load64[@c4] -> @c5. !store64[@c4|0].
+   ? @c5*:load64[@console+136]*:load64[@console+2224]*((:load64[@console+2208]+:load64[@console+2216]) == 0) [
+    !store64[@console+2232|1-:load64[@console+2232]]. !store64[@console+2224|0].
+    !store64[@console+2088|:load64[@console+2088]+1].
+   ]
+  ]
+ ] ~ [ ? @c1 < 128 [ !store64[@console+2224|0]. ] ]
+]
+# F11 switches display scale on its make edge. Ignore auxiliary and extended scan bytes.
+? (@c0 < 32)*(:load64[@console+112] == 0)*(:load64[@console+168] == 0)*(:load64[@console+2200] == 2) [
+ ? (@c1 == 87)*(:bitand[:load64[@console+2184]|32] == 0) [
+  !store64[@console+2184|:load64[@console+2184]+32].
+  !store64[@console+2192|3-:load64[@console+2192]].
+  ? :load64[@console+2472] == 6 [ !store64[:load64[@console+2408]+72|1]. ]
+  !store64[@console+2088|:load64[@console+2088]+1].
+ ]
+ ? (@c1 == 215)*:bitand[:load64[@console+2184]|32] [ !store64[@console+2184|:bitxor[:load64[@console+2184]|32]]. ]
+]
 # F12 restarts the locator for fifteen 100 ms scheduler ticks.
 ? (@c0 < 32) * (@c1 == 88) * (:load64[@console + 112] == 0) * (:load64[@console + 168] == 0) * :load64[@console + 2520] [
  !store64[@console + 2616 | :load64[@console + 440] + 15].
@@ -2054,8 +2146,15 @@
          !store64[@console + 168| :load64[@console + 168] - 1].
         ] ~ [
          ? @c0 >= 128 [
-          ? @c0 == 170 [ !store64[@console + 88| 0]. ]
-          ? @c0 == 182 [ !store64[@console + 96| 0]. ]
+          # A clean tap latches Shift for one subsequent printable key.
+          ? ((@c0 == 170)+(@c0 == 182))*(:load64[@console+112] == 0) [
+           @console+88 -> @c4. ? @c0 == 182 [ @console+96 -> @c4. ]
+           :load64[@c4] -> @c5. !store64[@c4|0].
+           ? @c5*:load64[@console+136]*:load64[@console+152]*((:load64[@console+88]+:load64[@console+96]) == 0) [
+            !store64[@console+144|1-:load64[@console+144]]. !store64[@console+152|0].
+            !store64[@console+2088|:load64[@console+2088]+1].
+           ]
+          ]
           ? @c0 == 186 [ !store64[@console + 176| 0]. ]
           ? (@c0 >= 187) * (@c0 <= 191) [
            1 -> @c5. 187 -> @c4.
@@ -2066,8 +2165,12 @@
           ]
           !store64[@console + 112| 0].
          ] ~ [
-          ? @c0 == 42 [ !store64[@console + 88| 1]. ]
-          ? @c0 == 54 [ !store64[@console + 96| 1]. ]
+          ? (@c0 == 42)+(@c0 == 54) [
+           ? :load64[@console+112] == 0 [
+            ? (:load64[@console+88]+:load64[@console+96]) == 0 [ !store64[@console+152|1]. ]
+            ? @c0 == 42 [ !store64[@console+88|1]. ] ~ [ !store64[@console+96|1]. ]
+           ]
+          ] ~ [ !store64[@console+152|0]. ]
           ? @c0 == 58 [
            ? :load64[@console + 176] == 0 [
             !store64[@console + 104| 1 - :load64[@console + 104]].
@@ -2087,7 +2190,7 @@
            ]
            !store64[@console + 112| 0].
           ] ~ [
-           ? (:load64[@console + 2048] != 0) * (:load64[@console + 2416] == 0) [
+           ? (:load64[@console + 2048] != 0) * (:load64[@console + 2416] == 0) * (:load64[@console+3056] != 2049) [
             ? (@c0 >= 59) * (@c0 <= 63) [
              1 -> @c5. 59 -> @c4.
              ?? @c4 < @c0 [ @c5 * 2 -> @c5. @c4 + 1 -> @c4. ]
@@ -2098,7 +2201,7 @@
             ]
            ]
            0 -> @c1. 0 -> @c2. 0 -> @c4.
-           (:load64[@console + 88] + :load64[@console + 96]) > 0 -> @c3.
+           (:load64[@console+88]+:load64[@console+96]+:load64[@console+144]) > 0 -> @c3.
            ? (@c0 >= 2) * (@c0 <= 13) [
             "1234567890-=" -> @c1. "!@#$%^&*()_+" -> @c2. @c0 - 2 -> @c4.
            ]
@@ -2114,10 +2217,16 @@
            ? @c1 [
             :load8[@c1 + @c4] -> @character.
             ? (@character >= 97) * (@character <= 122) [
-             ? @c3 != :load64[@console + 104] [ @character - 32 -> @character. ]
+             ? :load64[@console+2208]+:load64[@console+2216]+:load64[@console+2232] [
+              @character-96 -> @character.
+             ] ~ [ ? @c3 != :load64[@console+104] [ @character-32 -> @character. ] ]
             ] ~ [ ? @c3 [ :load8[@c2 + @c4] -> @character. ] ]
            ]
-           ? (@c0 == 1) * (:load64[@console + 2416] != 0) [ 27 -> @character. ]
+           ? ((@c1 != 0)+(@c0 == 57))*(:load64[@console+144]+:load64[@console+2232]) [
+            !store64[@console+144|0]. !store64[@console+2232|0].
+            !store64[@console+2088|:load64[@console+2088]+1].
+           ]
+           ? (@c0 == 1) * ((:load64[@console + 2416] != 0)+(:load64[@console+3056] == 2049)) [ 27 -> @character. ]
            ? @c0 == 14 [ 8 -> @character. ]
            ? @c0 == 15 [ 32 -> @character. ? :load64[@console+2416] >= 2 [ 9 -> @character. ] ]
            ? (:load64[@console+2416] == 3)*(@c0 >= 64)*(@c0 <= 68) [ @c0+242 -> @character. ]
@@ -2138,6 +2247,13 @@
     ? @ignore_lf [ 0 -> @valid. ]
     0 -> @ignore_lf.
    ] ~ [ 0 -> @ignore_lf. ]
+   ? @valid * (:load64[@console+3056] == 2049) [
+    0 -> @valid.
+    ? (@character == 13)+(@character == 10)+(@character == 32) [
+     ? @character == 13 [ 1 -> @ignore_lf. ] 791 -> @state.
+    ]
+    ? (@character == 81)+(@character == 113)+(@character == 27) [ 793 -> @state. ]
+   ]
    ? @valid * (:load64[@console + 2416] != 0) [
     ? @character == 13 [ 1 -> @ignore_lf. 10 -> @character. ]
     ? @character == 127 [ 8 -> @character. ]
@@ -2274,7 +2390,7 @@
  ]
  :load64[@console+2472] -> @c4. 1 -> @c5.
  ? @c4 == 1 [ 5 -> @c5. ]
- ? @c4 == 6 [ 2 -> @c5. ]
+ ? @c4 == 6 [ 3 -> @c5. ? :load64[@console+2200] == 2 [ 4 -> @c5. ] ]
  ? @c4 == 3 [ :load64[@memory+24704] -> @c5. ]
  :load64[@console+2480] -> @i.
  ? (@character == 256)*(@i > 1) [ @i-1 -> @i. ]
@@ -2285,6 +2401,12 @@
   ? @c4 == 6 [
    ? @i == 1 [ !store64[@console+320|1-:load64[@console+320]]. ]
    ? @i == 2 [ !store64[@console+336|1-:load64[@console+336]]. ]
+   ? (@i == 4)*(:load64[@console+2200] == 2) [ !store64[@console+2192|3-:load64[@console+2192]]. ]
+   ? @i == 3 [
+    !store64[@console+136|1-:load64[@console+136]].
+    !store64[@console+144|0]. !store64[@console+152|0].
+    !store64[@console+2232|0]. !store64[@console+2224|0].
+   ]
    !store64[@console+304|:load64[@console+304]+1].
    !store64[@console+2088|:load64[@console+2088]+1].
   ]
@@ -2440,7 +2562,15 @@
   ? @i == 5 [ "  2 Color theme: Violet" -> @c3.
    ? :load64[@console+336] [ "  2 Color theme: Teal" -> @c3. ]
   ]
-  ? @i == 7 [ "F12 locates the pointer." -> @c3. ]
+  ? @i == 6 [ "  3 One-handed keys: Off" -> @c3.
+   ? :load64[@console+136] [ "  3 One-handed keys: On" -> @c3. ]
+  ]
+  ? @i == 7 [
+   "  4 Display scale: 100%" -> @c3.
+   ? :load64[@console+2192] == 2 [ "  4 Display scale: 200%" -> @c3. ]
+   ? :load64[@console+2200] == 1 [ "    Display scale: 100% (fixed)" -> @c3. ]
+  ]
+  ? @i == 8 [ "F11 scale   F12 locate pointer" -> @c3. ]
   ? @i == 9 [ "Up/Down choose   Enter toggle" -> @c3. ]
  ]
  ? :load64[@console+2472] == 3 [
@@ -2634,7 +2764,10 @@
       !store64[@c5+80|:load64[@c5+80]+1]. @c0+23296 -> @pointer.
       !store64[@c5+104|1]. !store64[@c5+112|0].
       !store64[@c5+88|@pointer].
-     ] ~ [ !store64[@c5+8|4]. "Redirect loop, missing address, or more than five redirects." -> @text. ]
+     ] ~ [
+      !store64[@c5+8|4]. "Stopped after five HTTP redirects." -> @text.
+      ? :load64[@c0+720] == 0 [ "Redirect has no Location header." -> @text. ]
+     ]
     ] ~ [
      ? :load64[@c0+704] == 3 [
       !store64[@c5+8|4]. "This content type is not supported by the page reader." -> @text.
@@ -2797,6 +2930,31 @@
 ? @valid [
  ? :load64[@c0+32] != 4 [ 0 -> @valid. "Network is not connected. Check net for the current link." -> @text. ]
 ] ~ [ "Unsupported or invalid address. HTTP only; no HTTPS or active schemes." -> @text. ]
+# Redirects share a six-URL chain (the starting address plus five hops).
+# Store only validated full addresses. Detect repeats before exposing the next
+# request to the network worker. User navigation starts a fresh chain at zero.
+? @valid [
+ :load64[@c5+80] -> @k. 0 -> @i.
+ ? @k > 5 [ 0 -> @valid. "Stopped after five HTTP redirects." -> @text. ]
+ ?? (@i < @k)*@valid [
+  @c5+5440+@i*256 -> @c3. 0 -> @c2. 1 -> @equal. 1 -> @c1.
+  ?? (@c2 <= @j)*@equal [
+   :load8[@c5+3072+@c2] -> @character. :load8[@c3+@c2] -> @c4.
+   ? (@c2 >= 7)*((@character == 47)+(@character == 63)) [ 0 -> @c1. ]
+   ? @c1 [
+    ? (@character >= 65)*(@character <= 90) [ @character+32 -> @character. ]
+    ? (@c4 >= 65)*(@c4 <= 90) [ @c4+32 -> @c4. ]
+   ]
+   ? @character != @c4 [ 0 -> @equal. ] @c2+1 -> @c2.
+  ]
+  ? @equal [ 0 -> @valid. "Redirect loop: this address was already visited." -> @text. ]
+  @i+1 -> @i.
+ ]
+ ? @valid [
+  @c5+5440+@k*256 -> @c3. 0 -> @i.
+  ?? @i <= @j [ !store8[@c3+@i|:load8[@c5+3072+@i]]. @i+1 -> @i. ]
+ ]
+]
 ? @valid [
  0 -> @i. ?? @i <= @j [
   :load8[@c5+3072+@i] -> @character.
@@ -2886,6 +3044,18 @@
 # Cursor offsets are private zero-based byte offsets; displayed lines start at1.
 ? @character [ !store64[@c5+56|1]. ]
 :load64[@c5+8] -> @c4.
+# Hit-test controls in the same logical cell grid used to paint Save As.
+? (@c4 == 2)*(:load64[@console+2624] != :load64[@c5+240]) [
+ !store64[@c5+240|:load64[@console+2624]].
+ (:load64[@console+2192] == 2) -> @j.
+ :shr[:load64[@console+2632]|@j] -> @c1.
+ :shr[:load64[@console+2640]|@j] -> @c2.
+ 154 -> @c3. ? :shr[:load64[@console+24]|@j] < 600 [ 130 -> @c3. ]
+ ? (@c1 >= 48)*(@c1 < 336)*(@c2 >= @c3+48)*(@c2 < @c3+64) [ !store64[@c5+232|0]. !store64[@c5+56|1]. ]
+ ? (@c1 >= 48)*(@c1 < 112)*(@c2 >= @c3+80)*(@c2 < @c3+96) [ !store64[@c5+232|1]. 13 -> @character. !store64[@c5+56|1]. ]
+ ? (@c1 >= 48)*(@c1 < 128)*(@c2 >= @c3+96)*(@c2 < @c3+112) [ !store64[@c5+232|2]. 13 -> @character. !store64[@c5+56|1]. ]
+]
+
 ? @c4 >= 3 [
  ? (@character == 27)+(@character == 110)+(@character == 78) [ !store64[@c5+8|0]. ]
  ? (@character == 121)+(@character == 89) [
@@ -2898,6 +3068,15 @@
 ]
 ? (@c4 == 1)+(@c4 == 2) [
  :load64[@c5+72] -> @i.
+ ? @c4 == 2 [
+  :load64[@c5+232] -> @j.
+  ? @character == 9 [ @j+1 -> @j. ? @j == 3 [ 0 -> @j. ] ]
+  ? (@character == 258)*(@j > 0) [ @j-1 -> @j. ]
+  ? (@character == 259)*(@j < 2) [ @j+1 -> @j. ]
+  !store64[@c5+232|@j].
+  ? (@j > 0)*((@character == 8)+((@character >= 32)*(@character <= 126))) [ 0 -> @character. ]
+  ? (@j == 2)*((@character == 10)+(@character == 13)) [ 27 -> @character. ]
+ ]
  ? @character == 27 [ !store64[@c5+8|0]. ]
  ? (@character == 8)*(@i > 0) [ @i-1 -> @i. !store8[@c5+192+@i|0]. !store64[@c5+72|@i]. ]
  ? (@character >= 32)*(@character <= 126)*(@i < 34) [
@@ -2930,7 +3109,7 @@
    ? :load8[@c5+128] [
     0 -> @i. ?? @i < 36 [ !store8[@c5+192+@i|:load8[@c5+128+@i]]. @i+1 -> @i. ]
     !store64[@c5+80|2].
-   ] ~ [ !store64[@c5+8|2]. !store64[@c5+72|0]. !store8[@c5+192|0]. ]
+   ] ~ [ !store64[@c5+8|2]. !store64[@c5+232|0]. !store64[@c5+240|:load64[@console+2624]]. !store64[@c5+72|0]. !store8[@c5+192|0]. ]
   ]
   ? (@character == 309)+(@character == 12) [ !store64[@c5+48|1-:load64[@c5+48]]. ]
   ? (@character == 308)+(@character == 2) [ !store64[@c5+96|1]. ]
@@ -3127,6 +3306,28 @@
    !store8[@c5+5230+@i|@character]. @i+1 -> @i.
   ]
  ]
+ # A compact Save As panel fits at either scale. All action rows share a
+ # 45-column stride with the modal compositor, with LF after each row.
+ ? :load64[@c5+8] == 2 [
+  0 -> @i. ?? @i < 12 [
+   @c5+4096+@i*46 -> @pointer. 0 -> @j.
+   ?? @j < 45 [ !store8[@pointer+@j|32]. @j+1 -> @j. ]
+   !store8[@pointer+45|10].
+   "" -> @text.
+   ? @i == 0 [ "ZERO STUDIO / SAVE AS" -> @text. ]
+   ? @i == 2 [ "File name" -> @text. ]
+   ? @i == 3 [
+    @c5+192 -> @text.
+    ? :load64[@c5+232] == 0 [ !store8[@pointer|62]. !store8[@pointer+2+:load64[@c5+72]|95]. ]
+   ]
+   ? @i == 5 [ "[ Save ]" -> @text. ? :load64[@c5+232] == 1 [ !store8[@pointer|62]. ] ]
+   ? @i == 6 [ "[ Cancel ]" -> @text. ? :load64[@c5+232] == 2 [ !store8[@pointer|62]. ] ]
+   ? @i == 8 [ "Tab moves focus   Enter chooses" -> @text. ]
+   ? @i == 9 [ "Escape cancels" -> @text. ]
+   0 -> @j. ?? :load8[@text+@j] [ !store8[@pointer+2+@j|:load8[@text+@j]]. @j+1 -> @j. ]
+   @i+1 -> @i.
+  ]
+ ]
  !store64[@c5+56|0].
  :load64[@console+2112] -> @c0. !store64[@c0+64|:load64[@c0+64]+1].
 ]
@@ -3222,6 +3423,7 @@
   # The shared command thread owns offsets 3056/3064, between the mouse
   # pixel scratch and the display grid. Only terminal reads set these bounds.
   ? @operation == 7 [
+   !store64[@console+3064|@arguments].
    @arguments -> @pointer. ?? :load8[@pointer] > 32 [ @pointer + 1 -> @pointer. ]
    ? :load8[@pointer] == 32 [
     !store8[@pointer|0]. @pointer + 1 -> @pointer.
@@ -3229,6 +3431,8 @@
     ? (:load8[@pointer] == 35) * (:load8[@pointer+1] == 0) [
      # Marker above the bounded line-number domain requests the full numbered view.
      !store64[@console + 3056|2045]. !store64[@console + 3064|2044].
+    ] ~ [ ? (:load32[@pointer] == 0x65676170)*(:load8[@pointer+4] == 0) [
+     !store64[@console+3056|2048].
     ] ~ [ ? :load8[@pointer] [
      1 -> @valid. 0 -> @k.
      ?? @valid * (@k < 2) [
@@ -3247,7 +3451,7 @@
      ? :load8[@pointer] + (@j < :load64[@console + 3056]) [ 0 -> @valid. ]
      !store64[@console + 3064|@j].
      ? @valid == 0 [ 36 -> @operation. ]
-    ] ]
+    ] ] ]
    ]
   ]
   ? @operation == 32 [ 8 -> @operation. ]
@@ -3622,7 +3826,7 @@
    ]
   ]
   ? @operation == 1 [
-   "help | info | devices | disks | tasks | windows | clear\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\nwifi - wireless connection interface\r\nsettings - display settings (arrows, Enter, Esc)\r\nF12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\ncreate NAME / save NAME TEXT / read NAME [# or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\nprint [B:|]NAME - LPT1\r\nfatfiles / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
+   "help | info | devices | disks | tasks | windows | clear\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\nwifi - wireless connection interface\r\nsettings - display settings (arrows, Enter, Esc)\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\nprint [B:|]NAME - LPT1\r\nfatfiles / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
   ]
   ? @operation == 2 [
    "x86-64 monolithic kernel, entirely Zero.\r\n3 cooperative native threads; private stacks.\r\nTerminal sessions share one command engine.\r\n32-bit pixel colors; animated status indicators.\r\nATA volumes: ZeroFS, ext4, NTFS, Btrfs.\r\nBounded file profiles; roots A:| through Z:|.\r\nSingle CPU; automatic PCnet IPv4 networking.\r\n" -> @message.
@@ -5202,7 +5406,9 @@
  # ordinary whole-file, update and removal profiles keep the 400-byte limit.
  400 -> @c3. 1 -> @c1.
  ? (:load64[@memory+24576] == 2)*(:load64[@memory+24648] == 724) [
-  16777216 -> @c3. ? :load32[@pointer+4] [ :shr[:load32[@pointer+4]+4095|12] -> @c1. ]
+  16777216 -> @c3.
+  ? :load64[:load64[@console+2496]+216] == 1 [ 134217728 -> @c3. ]
+  ? :load32[@pointer+4] [ :shr[:load32[@pointer+4]+4095|12] -> @c1. ]
  ]
  ? (:load64[@memory+24576] == 2)*(:load64[@memory+24648] == 768) [ 4096 -> @c3. ]
  ? (:load64[@memory+24576] == 2) * (:load64[@memory+24648] == 762) [
@@ -8181,7 +8387,7 @@
    ? :load64[@c5+104] == 1 [
     !store64[@c0+8|:load64[@memory+24656]+:load64[@memory+25704]*8]. !store64[@c0+16|:load64[@memory+25712]].
    ] ~ [ !store64[@c0+8|:load64[@c5+168]]. !store64[@c0+16|:load64[@c5+144]]. ]
-   !store64[@c5+64|@j].
+   !store64[@c5+64|@j]. !store64[@c5+144|:load64[@c0+16]].
   ]
  ]
 ]
@@ -8426,6 +8632,158 @@
    ]
   ]
  ]
+]
+# Terminal-only stream client. Existing whole-file and Ztext validation run above.
+# 2048 selects the pager. 2049 owns keyboard input while a page is displayed.
+? @boot_information * (@current == 20) * (@operation == 7) * (:load64[@console+3056] == 0) [
+ # A nested plain read can use the stream resolver directly. Keep the whole-file
+ # and numeric-range paths for ordinary flat files, including checked Ztext.
+ :load64[@console+3064] -> @pointer.
+ ? :load8[@pointer+1] == 58 [ @pointer+2 -> @pointer. ]
+ ? :load8[@pointer] == 124 [ @pointer+1 -> @pointer. ]
+ ?? (:load8[@pointer] != 0)*(:load8[@pointer] != 124) [ @pointer+1 -> @pointer. ]
+ ? :load8[@pointer] == 124 [ !store64[@console+3056|2048]. ]
+]
+? @boot_information * (@current == 20) * (@operation == 7) * (:load64[@console+3056] == 2048) [
+ 0 -> @message. 790 -> @state.
+]
+? @boot_information * (@current == 140) * (:load64[@memory+24576] == 2) * (:load64[@memory+24640] == 8) * (:load64[@memory+24672] == 1) * (:load64[@console+3056] == 0) [
+ 0 -> @message. 790 -> @state.
+]
+? @boot_information * (@current == 790) [
+ :load64[@boot_information+144] -> @c1. 0 -> @message. 9 -> @state.
+ !store64[@console+3056|0].
+ ? (@c1 == 0)+(:load64[@boot_information+152] != 8388608) [
+  "Pager workspace unavailable.\r\n" -> @message.
+ ] ~ [
+  :load64[@console+3064] -> @name. 0 -> @i. ?? :load8[@name+@i] [ @i+1 -> @i. ]
+  1 -> @valid. ? @i >= 6 [
+   ? (:load32[@name+@i-6] == 0x65747a2e)*(:load16[@name+@i-2] == 0x7478) [ 0 -> @valid. ]
+  ]
+  ? @valid == 0 [ "Use read NAME for checksum-verified Ztext.\r\n" -> @message. ] ~ [
+   @c1+256 -> @c5. 0 -> @i. ?? @i < 512 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+   !store64[@c5|0x313053464f52455a]. !store64[@c5+8|1].
+   !store64[@c5+16|@c5+256]. !store64[@c5+24|@c5+352].
+   !store64[@c5+32|10]. !store64[@c5+40|@name]. !store64[@c5+64|-1]. !store64[@c5+80|1].
+   !store64[@c5+120|@fs_ready]. !store64[@c5+128|@active_bank].
+   # This reader can address the complete checked extent in one ext4 group.
+   !store64[@c5+216|1]. !store64[@console+2496|@c5].
+   :fork[@c5+256|@c1+1703936|81920] -> @ready.
+   ? @ready == 1 [
+    0 -> @boot_information. 700 -> @state. 0 -> @operation. 0 -> @message.
+   ] ~ [
+    !switch[@c5+352|@c5+256]. :load64[@console+2496] -> @c5.
+    "Cannot page this file or volume.\r\n" -> @message.
+    ? :load64[@c5+64] != -1 [
+     # The pager is the only caller using this new descriptor and its private area.
+     # At +16000: token, size, consumed bytes, buffer index/count, CR or wrap flag.
+     0 -> @i. ?? @i < 80 [ !store64[@c5+16000+@i|0]. @i+8 -> @i. ]
+     !store64[@c5+16000|:load64[@c5+64]]. !store64[@c5+16008|:load64[@c5+144]].
+     !store64[@console+3056|2049]. 791 -> @state. 0 -> @message.
+    ]
+   ]
+  ]
+ ]
+]
+# A page fits the active terminal, up to twelve rows and 72 cells. Keep its
+# last partially consumed sector for the next key. At most one sector is read
+# by each service call. Output staging is private to this client.
+? @boot_information * (@current == 791) [
+ :load64[@console+2496] -> @c5. @c5+16000 -> @c4.
+ 0 -> @valid. :load64[@console+2112] -> @pointer.
+ # A paused graphics thread leaves the serial terminal independently usable.
+ ? :load64[@console+264] == 2 [ 0 -> @pointer. ]
+ ? @pointer [ ? :load64[@pointer+168] != :load64[@console+2088] [ 1 -> @valid. ] ]
+ ? @valid [ 791 -> @state. ] ~ [
+  72 -> @i. 24 -> @k.
+  ? @pointer [ :load64[@pointer+152] -> @i. :load64[@pointer+160] -> @k. ]
+  ? @i > 72 [ 72 -> @i. ] ? @i < 1 [ 1 -> @i. ]
+  !store64[@c4+48|@i].
+  1 -> @j. 0 -> @temporary.
+  ?? @temporary < 42 [ @j+1 -> @j. @temporary+@i -> @temporary. ]
+  !store64[@c4+64|0].
+  ? @k > @j [ @k-@j -> @k. ] ~ [ 1 -> @k. !store64[@c4+64|1]. ]
+  ? @k > 12 [ 12 -> @k. ] !store64[@c4+56|@k].
+  0 -> @k. 0 -> @j. 0 -> @valid. 0 -> @i.
+  ? :load64[@c4+72] [ !store8[@c5+18432|10]. 1 -> @j. !store64[@c4+72|0]. ]
+ ?? (@k < :load64[@c4+56])*(:load64[@c4+16] < :load64[@c4+8])*(@valid == 0) [
+  ? :load64[@c4+24] == :load64[@c4+32] [
+   !store64[@c5+32|11]. !store64[@c5+40|:load64[@c4]]. !store64[@c5+48|@c5+17408]. !store64[@c5+56|512]. !store64[@c5+80|1].
+   !switch[@c5+352|@c5+256].
+   :load64[@console+2496] -> @c5. @c5+16000 -> @c4.
+   :load64[@c5+64] -> @temporary.
+   ? (@temporary == 0)+(@temporary > 512)+(@temporary > :load64[@c4+8]-:load64[@c4+16]) [ 1 -> @valid. ] ~ [
+    !store64[@c4+24|0]. !store64[@c4+32|@temporary].
+    ? (:load64[@c4+16] == 0)*(@temporary >= 8)*(:load64[@c5+17408] == 0x313030545845545a) [ 3 -> @valid. ]
+   ]
+  ]
+  ? @valid == 0 [
+   :load8[@c5+17408+:load64[@c4+24]] -> @character.
+   !store64[@c4+24|:load64[@c4+24]+1]. !store64[@c4+16|:load64[@c4+16]+1].
+   # A hard wrap consumes a following line ending without an empty display row.
+   :load64[@c4+40] -> @ready. !store64[@c4+40|0].
+   ? (@character == 13)+(@character == 10) [
+    ? (@ready != 2)*((@character != 10)+(@ready != 1)) [
+     !store8[@c5+18432+@j|10]. @j+1 -> @j. @k+1 -> @k. 0 -> @i.
+    ]
+    ? @character == 13 [ !store64[@c4+40|1]. ]
+   ] ~ [
+    ? @character == 9 [ 32 -> @character. ]
+    ? (@character < 32)+(@character > 126) [ 2 -> @valid. ] ~ [
+     !store8[@c5+18432+@j|@character]. @j+1 -> @j. @i+1 -> @i.
+     ? @i == :load64[@c4+48] [
+      !store8[@c5+18432+@j|10]. @j+1 -> @j. 0 -> @i. @k+1 -> @k. !store64[@c4+40|2].
+     ]
+    ]
+   ]
+  ]
+ ]
+ # If a CR or hard wrap filled the last screen row, discard its already
+ # buffered separator. This makes a final CRLF finish on the same page.
+ # Looking ahead here must never fetch another sector.
+ ? (@valid == 0)*(@k == :load64[@c4+56]) [
+  0 -> @done.
+  ?? (:load64[@c4+24] < :load64[@c4+32])*(:load64[@c4+40] != 0)*(@done == 0) [
+   :load8[@c5+17408+:load64[@c4+24]] -> @character.
+   ? (@character == 10)+((@character == 13)*(:load64[@c4+40] == 2)) [
+    !store64[@c4+24|:load64[@c4+24]+1]. !store64[@c4+16|:load64[@c4+16]+1].
+    !store64[@c4+40|@character == 13].
+   ] ~ [ 1 -> @done. ]
+  ]
+ ]
+ ? @valid [
+  # Never send a partly validated page or its terminal control bytes to the display.
+  "Pager read failed.\r\n" -> @message.
+  ? @valid == 1 [
+   :load64[@c5+96] -> @pointer.
+   ? :load8[@pointer+17] == 1 [
+    !store8[@pointer+18|3]. !store8[@pointer+19|1].
+    "Pager read failed; further writes blocked on this volume.\r\n" -> @message.
+   ]
+  ]
+  ? @valid == 2 [ "Page contains unsupported terminal bytes.\r\n" -> @message. ]
+  ? @valid == 3 [ "Use read NAME for checksum-verified Ztext.\r\n" -> @message. ]
+  793 -> @state.
+ ] ~ [
+  ? @i [ !store8[@c5+18432+@j|10]. @j+1 -> @j. ]
+  "-- More --  Space/Enter: next, Q/Esc: quit\r\n" -> @text. 10 -> @state.
+  ? :load64[@c4+64] [ "More: Space/Q" -> @text. !store64[@c4+72|1]. ]
+  ? :load64[@c4+16] == :load64[@c4+8] [
+   "-- End --\r\n" -> @text. ? :load64[@c4+64] [ "-- End -- " -> @text. ]
+   !store64[@c4+72|0]. 793 -> @state.
+  ]
+  0 -> @i. ?? :load8[@text+@i] [ !store8[@c5+18432+@j|:load8[@text+@i]]. @j+1 -> @j. @i+1 -> @i. ]
+  !store8[@c5+18432+@j|0]. @c5+18432 -> @message.
+ ]
+ ]
+]
+? @boot_information * (@current == 793) [
+ :load64[@console+2496] -> @c5.
+ !store64[@c5+32|12]. !store64[@c5+40|:load64[@c5+16000]]. !store64[@c5+80|1].
+ !switch[@c5+352|@c5+256].
+ :load64[@console+2496] -> @c5. 9 -> @state. !store64[@console+3056|0].
+ ? :load64[@c5+16072] [ "\r\n" -> @message. ]
+ ? :load64[@c5+64] [ "Pager close failed.\r\n" -> @message. ]
 ]
 # END ZERO TEXT READER
 

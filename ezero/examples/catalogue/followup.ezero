@@ -1,0 +1,220 @@
+# The stable ID of a record is its one-based position. Each edit creates
+# a separate edition, so earlier reminder and return dates remain available.
+number :: token | low | high | padded [
+    low => value
+    (high - low + 1) => repeat [
+        token == (empty + value) => when [ value => return ]
+        padded * (value < 10) => when [
+            token == ("0" + value) => when [ value => return ]
+        ]
+        value + 1 => value
+    ]
+    0 => return
+]
+
+dateParts :: fields | index | padded [
+    number(fields[index] | 1900 | 2199 | 0) => year
+    number(fields[index + 1] | 1 | 12 | padded) => month
+    number(fields[index + 2] | 1 | 31 | padded) => day
+    (year == 0) + (month == 0) + (day == 0) => when [ [] => return ]
+    31 => maximum
+    (month == 4) + (month == 6) + (month == 9) + (month == 11) => when [ 30 => maximum ]
+    month == 2 => when [
+        28 => maximum
+        # Within 1900..2199 the century that contains a leap day is 2000.
+        1904 => leap
+        74 => repeat [
+            (year == leap) * (year != 2100) => when [ 29 => maximum ]
+            leap + 4 => leap
+        ]
+    ]
+    day > maximum => when [ [] => return ]
+    [year | month | day] => return
+]
+
+dateKey :: date [
+    date[1] * 10000 + date[2] * 100 + date[3] => return
+]
+
+two :: numberValue [
+    numberValue < 10 => when [ ("0" + numberValue) => return ]
+    (empty + numberValue) => return
+]
+
+stamp :: date [
+    (empty + date[1] + "-" + two(date[2]) + "-" + two(date[3])) => return
+]
+
+labelOK :: textValue [
+    (size(textValue) == 0) + (size(textValue) > 40) => when [ 0 => return ]
+    lines(textValue + "\n") => parts
+    ((size(parts) == 2) * (parts[1] == textValue)) => return
+]
+
+loadBook :: filename [
+    sequence(filename) => stream
+    take(stream | 86) => raw
+    close(stream) => done
+    (size(raw) < 1) + (size(raw) > 85) => when [ [] => return ]
+    raw[1] != "ZFOLLOW1" => when [ [] => return ]
+    [] => records
+    2 => pos
+    12 => repeat [ pos <= size(raw) => when [
+        pos + 6 > size(raw) => when [ [] => return ]
+        raw[pos] => kind
+        raw[pos + 1] => state
+        dateParts(raw | pos + 4 | 0) => date
+        (kind != "W") * (kind != "L") * (kind != "B") => when [ [] => return ]
+        (state != "O") * (state != "C") => when [ [] => return ]
+        (labelOK(raw[pos + 2]) == 0) + (labelOK(raw[pos + 3]) == 0) + (size(date) == 0) => when [ [] => return ]
+        records + [[kind | state | raw[pos + 2] | raw[pos + 3] | date]] => records
+        pos + 7 => pos
+    ] ]
+    [records] => return
+]
+
+publish :: name | records [
+    fileexists(name) => when [ "Choose a fresh output name. The existing file was kept." => show
+        0 => return ]
+    ["ZFOLLOW1"] => raw
+    records => each r [
+        r[5] => date
+        raw + [r[1] | r[2] | r[3] | r[4] | empty + date[1] | empty + date[2] | empty + date[3]] => raw
+    ]
+    writefile(name | join(raw | "\n")) => written
+    "Edition saved." => show
+    1 => return
+]
+
+entry :: id | r [
+    "Waiting" => kind
+    "From" => role
+    "Next reminder" => field
+    "Open" => state
+    r[1] == "L" => when [ "Lent" => kind
+        "Borrower" => role ]
+    r[1] == "B" => when [ "Borrowed" => kind
+        "Lender" => role ]
+    r[1] != "W" => when [ "Return due" => field ]
+    r[2] == "C" => when [
+        r[1] == "W" => when [ "Completed" => state ] ~ [ "Returned" => state ]
+    ]
+    ("#" + id + " | " + kind + " | " + r[3] + " | " + role + " " + r[4] + " | " + field + " " + stamp(r[5]) + " | " + state) => return
+]
+
+display :: records | group [
+    1 => id
+    0 => count
+    records => each r [
+        (group == "list") + ((r[2] == "O") * (((group == "waiting") * (r[1] == "W")) + ((group == "loans") * (r[1] != "W")))) => when [
+            entry(id | r) => show
+            count + 1 => count
+        ]
+        id + 1 => id
+    ]
+    count == 0 => when [ "No matching entries." => show ]
+]
+
+due :: records | today [
+    0 => last
+    0 => printed
+    # The ID suffix sorts equal dates without renumbering the original entries.
+    size(records) => repeat [
+        0 => selected
+        0 => nextKey
+        1 => id
+        records => each r [
+            dateKey(r[5]) => date
+            date * 16 + id => key
+            (r[2] == "O") * (date <= today) * (key > last) => when [
+                (selected == 0) + (key < nextKey) => when [ id => selected
+                    key => nextKey ]
+            ]
+            id + 1 => id
+        ]
+        selected => when [
+            records[selected] => r
+            "Overdue" => status
+            dateKey(r[5]) == today => when [ "Due today" => status ]
+            (status + " | " + entry(selected | r)) => show
+            nextKey => last
+            printed + 1 => printed
+        ]
+    ]
+    printed == 0 => when [ "Nothing due." => show ]
+]
+
+arity :: op [
+    (op == "new") + (op == "list") + (op == "waiting") + (op == "loans") => when [ 2 => return ]
+    op == "due" => when [ 5 => return ]
+    (op == "wait") + (op == "lend") + (op == "borrow") => when [ 8 => return ]
+    op == "close" => when [ 4 => return ]
+    op == "reschedule" => when [ 7 => return ]
+    0 => return
+]
+
+actions :: args [
+    size(args) < 2 => when [ "See followup.ztext for commands." => show
+        0 => return ]
+    args[1] => op
+    size(args) != arity(op) => when [ "See followup.ztext for commands." => show
+        0 => return ]
+    op == "new" => when [ publish(args[2] | []) => return ]
+    loadBook(args[2]) => model
+    size(model) == 0 => when [ "Invalid ZFOLLOW1 register." => show
+        0 => return ]
+    model[1] => records
+    (op == "list") + (op == "waiting") + (op == "loans") => when [
+        display(records | op) => return
+    ]
+    op == "due" => when [
+        dateParts(args | 3 | 1) => date
+        size(date) == 0 => when [ "Invalid Gregorian date." => show
+            0 => return ]
+        due(records | dateKey(date)) => return
+    ]
+    (op == "wait") + (op == "lend") + (op == "borrow") => when [
+        size(records) >= 12 => when [ "The register holds at most 12 entries." => show
+            0 => return ]
+        dateParts(args | 6 | 1) => date
+        (size(date) == 0) + (labelOK(args[4]) == 0) + (labelOK(args[5]) == 0) => when [
+            "Invalid title, person or Gregorian date." => show
+            0 => return ]
+        "W" => kind
+        op == "lend" => when [ "L" => kind ]
+        op == "borrow" => when [ "B" => kind ]
+        publish(args[3] | records + [[kind | "O" | args[4] | args[5] | date]]) => return
+    ]
+    (op == "close") + (op == "reschedule") => when [
+        number(args[4] | 1 | 12 | 0) => id
+        (id == 0) + (id > size(records)) => when [ "Unknown entry number." => show
+            0 => return ]
+        records[id] => prior
+        prior[2] == "C" => when [ "This entry is already closed." => show
+            0 => return ]
+        "C" => state
+        prior[5] => date
+        op == "reschedule" => when [ "O" => state
+            dateParts(args | 5 | 1) => date
+            size(date) == 0 => when [ "Invalid Gregorian date." => show
+                0 => return ] ]
+        [] => edition
+        1 => index
+        records => each r [
+            index == id => when [ [prior[1] | state | prior[3] | prior[4] | date] => r ]
+            edition + [r] => edition
+            index + 1 => index
+        ]
+        publish(args[3] | edition) => return
+    ]
+    "See followup.ztext for commands." => show
+]
+
+host() => when [ actions(arguments()) => done ] ~ [
+    fileexists(followup.in) => when [
+        sequence(followup.in) => stream
+        take(stream | 9) => args
+        close(stream) => done
+        actions(args) => done
+    ] ~ [ "Put one argument per line in followup.in." => show ]
+]

@@ -1,5 +1,32 @@
 # Insert immediately after the shared 8042 data read: c0=status, c1=byte.
 # Preserve both c0/c1 and character; keyboard consumes only non-AUX bytes.
+# Physical Ctrl keys have separate set-1 make/break state. Right Ctrl is
+# distinguished by the E0 prefix. A tap with no chord arms one letter.
+? (@c0 < 32)*(:load64[@console+168] == 0) [
+ ? (@c1 == 29)+(@c1 == 157) [
+  @console+2208+(:load64[@console+112] != 0)*8 -> @c4.
+  ? @c1 == 29 [
+   ? (:load64[@console+2208]+:load64[@console+2216]) == 0 [ !store64[@console+2224|1]. ]
+   !store64[@c4|1].
+  ] ~ [
+   :load64[@c4] -> @c5. !store64[@c4|0].
+   ? @c5*:load64[@console+136]*:load64[@console+2224]*((:load64[@console+2208]+:load64[@console+2216]) == 0) [
+    !store64[@console+2232|1-:load64[@console+2232]]. !store64[@console+2224|0].
+    !store64[@console+2088|:load64[@console+2088]+1].
+   ]
+  ]
+ ] ~ [ ? @c1 < 128 [ !store64[@console+2224|0]. ] ]
+]
+# F11 switches display scale on its make edge. Ignore auxiliary and extended scan bytes.
+? (@c0 < 32)*(:load64[@console+112] == 0)*(:load64[@console+168] == 0)*(:load64[@console+2200] == 2) [
+ ? (@c1 == 87)*(:bitand[:load64[@console+2184]|32] == 0) [
+  !store64[@console+2184|:load64[@console+2184]+32].
+  !store64[@console+2192|3-:load64[@console+2192]].
+  ? :load64[@console+2472] == 6 [ !store64[:load64[@console+2408]+72|1]. ]
+  !store64[@console+2088|:load64[@console+2088]+1].
+ ]
+ ? (@c1 == 215)*:bitand[:load64[@console+2184]|32] [ !store64[@console+2184|:bitxor[:load64[@console+2184]|32]]. ]
+]
 # F12 restarts the locator for fifteen 100 ms scheduler ticks.
 ? (@c0 < 32) * (@c1 == 88) * (:load64[@console + 112] == 0) * (:load64[@console + 168] == 0) * :load64[@console + 2520] [
  !store64[@console + 2616 | :load64[@console + 440] + 15].
