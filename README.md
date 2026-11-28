@@ -10,20 +10,19 @@ The official license text is also available in our own [LICENSE.ztext](LICENSE.z
 
 ## Download
 
-The 0.25 preview includes the system image, native Linux and Windows kits,
-guest programs and their corresponding source. [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.25.0-preview.1)
+The 0.26 preview includes the system image, native Linux and Windows kits,
+guest programs and their corresponding source. [What changed in 0.26](#version-026) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.26.0-preview.1)
 
 | Download | Purpose |
 | --- | --- |
-| `zero-os-0.25.zmedia` | Own system-media container, written with Zero Flash |
-| `zero-os-0.25.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
-| `zero-native-linux-x64-0.25.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
-| `zero-native-windows-x64-0.25.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
-| `zero-programs-0.25.zpack` | Guest compiler/reader applications and UEFI utilities |
-| `zero-source-0.25-preview.zpack` | Complete corresponding source, seed and own tests |
-| `missing-kernel-uefi-x64.zpix` | Early UEFI x64 screen from a VM with a deliberately missing kernel |
-| `web-form.zpix` | 800×600 capture of the filled native web form before submission |
-| `studio-columns-0.25.zpix` | 1280×800 capture of the fixed cell scale in Zero Studio |
+| `zero-os-0.26.zmedia` | Own system-media container, written with Zero Flash |
+| `zero-os-0.26.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
+| `zero-native-linux-x64-0.26.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
+| `zero-native-windows-x64-0.26.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
+| `zero-programs-0.26.zpack` | 32 guest programs, sources, sample data and utilities in total |
+| `zero-source-0.26-preview.zpack` | Complete corresponding source, seed and own tests |
+| `web-tabs.zpix` | 1920×1080 capture of two different local chapters open in Zero Web |
+| `studio-rectangles.zpix` | Native Studio screenshot of a column-group edit |
 | `zero-archive` / `zero-archive.exe` | Standalone original unpacker for the `.zpack` downloads |
 | `zero-text` / `zero-text.exe` | Standalone original reader for `.ztext` documentation |
 
@@ -32,7 +31,7 @@ directory name in the current directory**, preserving its `lib` subdirectory:
 
 ```console
 chmod +x zero-archive
-./zero-archive read zero-native-linux-x64-0.25.zpack zero-tools
+./zero-archive read zero-native-linux-x64-0.26.zpack zero-tools
 cd zero-tools
 ./zero-text read README.ztext
 ./zero examples/hello.zero hello
@@ -44,7 +43,7 @@ cd zero-tools
 On Windows, use the corresponding `.exe` programs and Windows kit:
 
 ```console
-zero-archive.exe read zero-native-windows-x64-0.25.zpack zero-tools
+zero-archive.exe read zero-native-windows-x64-0.26.zpack zero-tools
 cd zero-tools
 zero-text.exe read README.ztext
 zero.exe examples/hello.zero hello.exe
@@ -299,11 +298,53 @@ applications. Three additions are book-club, lesson-cycle and club-start.
 [Record-layout checks](verification/catalogue-record-layout-0.25.ztext) · [Studio evidence](verification/catalogue-column-view-0.25.ztext)
 · [Book exchange evidence](verification/catalogue-book-club-0.25.ztext) · [Lesson scheduling evidence](verification/catalogue-lesson-cycle-0.25.ztext)
 
+Version 0.25 brought the catalogue to 103 verified entries. [0.25 verification](verification/catalogue-0.25.ztext) · [0.25 release passport](verification/release-passport-0.25.ztext)
+
+### Version 0.26
+
+**Keep two chapters open in Zero Web.** Start the native viewer with
+`zero-web --tabs browser/engine/tabs-start.ztext`. Press F6 to focus *Field
+guide* and Ctrl+Enter to open it in a second tab. Ctrl+1 returns to the
+first. Scroll the chapters independently and use Alt+Left to go Back in the
+active tab. The viewer keeps up to eight tabs and eight previous chapters
+per tab. The Linux window and the Windows window under Wine produced identical full
+frames. [Tab guide](browser/engine/TABS.ztext) · [1920×1080 capture](distributions/web-tabs.zpix)
+· [Tab checks](verification/catalogue-tabs-0.26.ztext)
+
+**In the guest**, `devices` lists PCI functions, vendor and device IDs,
+and the driver bound to each supported device. `print B:|note` sends the
+file to the LPT1 parallel printer with CRLF line endings and a final form
+feed. In QEMU, the guest printed a bookmark and a dice worksheet generated
+from the programs kit. [PCI inventory](net/DEVICES.ztext) · [Print command](PRINT.ztext)
+· [Device checks](verification/catalogue-devices-0.26.ztext) · [Printer checks](verification/catalogue-lpt-0.26.ztext)
+
+**Before producing UEFI loaders**, the builder now checks its published
+Block I/O layout and calling conventions against a baseline. A mismatch
+identifies the target, public name, property and old and new values. To
+compare against a previous build, use its ABI snapshot as follows.
+[ABI guide](tools/abi-check.ztext) · [ABI checks](verification/catalogue-driver-abi-0.26.ztext)
+
+```console
+zero-build project first-build
+zero-build project next-build --abi-baseline first-build/uefi-abi.ztext
+```
+
+| Try it in the native kit | Result |
+| --- | --- |
+| `zero-studio editor/host/report.zero` | F9 swaps two column groups by dragging their frame. F10 places multiple carets, then fills them from a list. Ctrl+Z undoes the edit. |
+| `apps/dice-lab order examples/catalogue/workshop.zdice` | Read each roll in recorded order by participant and by die. A missing roll keeps its place as a question mark. |
+| `apps/book-table plan examples/catalogue/atlas.zbooks examples/catalogue/hall.zroom` | Choose a meeting table for the readers’ requested genres. The other book programs record private notes, return bookmarks and items enclosed with an atlas. |
+| `zero-book-print coast.zmark > coast.prn` | Validate a saved return bookmark, then write one printer-ready page to the selected output. The book desk guide explains direct printer ports on Linux and Windows. |
+
+Each x64 kit contains 67 commands in 218 files, including 20 Ezero
+applications. [Studio capture](distributions/studio-rectangles.zpix) · [Studio checks](verification/catalogue-column-edits-0.26.ztext) · [Dice lab checks](verification/catalogue-dice-0.26.ztext)
+· [Book desk guide](ezero/examples/catalogue/book-desk.ztext) · [Book exchange checks](verification/catalogue-book-desk-0.26.ztext)
+
 The fixed 28 November snapshot contains **85,148 entries in 86 documents**.
-**103 entries** have verified implementations and **85,045** await full
-acceptance. This preview adds 19 verified entries. Browser items 1–6
-and 8 have passed their catalogue examples. [Catalogue ledger](IDEAS.ztext)
-· [Current verification](verification/catalogue-0.25.ztext) · [Release passport](verification/release-passport-0.25.ztext)
+**124 entries** have verified implementations and **85,024** await full
+acceptance. This preview adds 21 verified entries. The first eight browser
+items have passed their catalogue examples. [Catalogue ledger](IDEAS.ztext)
+· [Current verification](verification/catalogue-0.26.ztext) · [Release passport](verification/release-passport-0.26.ztext)
 
 The local browser covers a subset of HTML, CSS and JavaScript. Its original
 font draws ASCII, Russian Cyrillic and selected combining marks. Other base
@@ -326,7 +367,7 @@ zero-build PROJECT_DIRECTORY NEW_BUILD_DIRECTORY
 ```
 
 It uses the included original compiler seed and checks its self-hosted fixed
-point. The current build produces **116 artifacts in 120 stages**. It does not
+point. The current build produces **119 artifacts in 122 stages**. It does not
 invoke a foreign compiler, assembler, linker or shell. Read `tools/build.ztext`
 with `zero-text` for the raw compiler entry point and full build contracts.
 
@@ -336,14 +377,14 @@ checks exercise Linux x86-64 and Windows x64 through Wine. The compiler
 fixed point and full output set can be checked from the source package by
 rebuilding into another empty directory and comparing the files.
 
-The 0.25 ISO and the disk extracted from Zmedia each passed three cold boots
+The 0.26 ISO and the disk extracted from Zmedia each passed three cold boots
 per guest mode in QEMU, covering x86 BIOS, x86-64 BIOS, UEFI IA32 and UEFI
 X64. The suite checked the shell, compilers and files across restarts. Four
 additional QEMU boots used genuine VirtualBox BIOS firmware. This host lacks
 the kernel device and hardened launcher required to run VirtualBox itself.
-Physical hardware remains unverified. [Media tests](verification/media-0.25.ztext)
-· [VirtualBox firmware test](verification/virtualbox-0.25.ztext)
-· [0.24 firmware test](verification/virtualbox-0.24.ztext) · [Previous 0.23 firmware test](verification/virtualbox-0.23.ztext)
+Physical hardware remains unverified. [Media tests](verification/media-0.26.ztext)
+· [VirtualBox firmware test](verification/virtualbox-0.26.ztext)
+· [0.25 firmware test](verification/virtualbox-0.25.ztext) · [0.24 firmware test](verification/virtualbox-0.24.ztext) · [Previous 0.23 firmware test](verification/virtualbox-0.23.ztext)
 
 Development rules: [AGENTS.md](AGENTS.md). Detailed documentation uses the own
 `.ztext` format; use `zero-text read FILE.ztext`. The Markdown README and official

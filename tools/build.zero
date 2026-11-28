@@ -1,5 +1,5 @@
 # Native original Zero project builder. No shell, process launcher or foreign tool.
-# Arguments: PROJECT_DIRECTORY NEW_OUTPUT_DIRECTORY [KERNEL_SOURCE].
+# Arguments: PROJECT_DIRECTORY NEW_OUTPUT_DIRECTORY [KERNEL_SOURCE] [--abi-baseline PREVIOUS_BUILD/uefi-abi.ztext].
 0 => @work.
 0 => @root.
 0 => @directory.
@@ -53,14 +53,35 @@
 0 => @complete.
 0 => @detail.
 0 => @kernelpath.
+0 => @abiPhase. 0 => @abiBase. 0 => @abiSize. 0 => @flag. 0 => @option.
 
-"Usage: zero-build PROJECT_DIRECTORY NEW_OUTPUT_DIRECTORY [KERNEL_SOURCE]\nThe destination must not exist. The builder runs only original Zero code.\n" -> @message.
-? (:argcount[] != 2)*(:argcount[] != 3) [ 64 -> @error. ]
+"Usage: zero-build PROJECT_DIRECTORY NEW_OUTPUT_DIRECTORY [KERNEL_SOURCE] [--abi-baseline PREVIOUS_BUILD/uefi-abi.ztext]\nThe destination must not exist. The builder runs only original Zero code.\n" -> @message.
+? (:argcount[] < 2)+(:argcount[] > 5) [ 64 -> @error. ]
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @root. :argument[2] -> @directory.
- ? :argcount[] == 3 [
-  :argument[3] -> @kernelpath. 0 -> @i.
+ # The baseline switch follows the optional kernel. Existing positional
+ # invocations retain their source and output interpretation.
+ ? :argcount[] >= 3 [
+  "--abi-baseline" -> @flag. :argument[3] -> @option. 0 -> @i.
+  ?? :load8[@flag+@i]*(:load8[@option+@i] == :load8[@flag+@i]) [ @i+1 -> @i. ]
+  ? :load8[@option+@i] == :load8[@flag+@i] [
+   ? :argcount[] == 4 [ :argument[4] -> @abiBase. ] ~ [ 64 -> @error. ]
+  ] ~ [
+   @option -> @kernelpath.
+   ? :argcount[] >= 4 [
+    :argument[4] -> @option. 0 -> @i.
+    ?? :load8[@flag+@i]*(:load8[@option+@i] == :load8[@flag+@i]) [ @i+1 -> @i. ]
+    ? (:load8[@option+@i] == :load8[@flag+@i])*(:argcount[] == 5) [ :argument[5] -> @abiBase. ] ~ [ 64 -> @error. ]
+   ]
+  ]
+ ]
+ ? @abiBase [
+  0 -> @i. ?? (:load8[@abiBase+@i] != 0)*(@i < 4095) [ @i+1 -> @i. ]
+  ? (@i == 0)+(@i >= 4095) [ 64 -> @error. ]
+ ]
+ ? @kernelpath [
+   0 -> @i.
   ?? (:load8[@kernelpath+@i] != 0)*(@i < 4095) [ @i+1 -> @i. ]
   ? (@i == 0)+(@i >= 4095) [ 64 -> @error. ]
  ]
@@ -80,12 +101,16 @@
 
 # Stage0 reads the owned compiler seed. Stages1/2 establish its app fixed point.
 # Each subsequent compile runs that own compiler inside this native process.
-?? (@stage < 120)*(@error == 0) [
+?? (@stage < 122)*(@error == 0) [
  @stage -> @step.
  ? @stage >= 24 [ @stage-2 -> @step. ]
  ? @stage == 22 [ 47 -> @step. ]
  ? @stage == 23 [ 48 -> @step. ]
  ? @stage >= 49 [ @stage -> @step. ]
+ # Run a preflight within stage #7, before reading either dependent loader.
+ # It uses the checked second-generation compiler without inserting or
+ # renumbering any of the public optical build stages.
+ ? (@stage == 6)*(@abiPhase < 3) [ 10001+@abiPhase -> @step. ]
  0 -> @file. 0 -> @name. "--host" -> @target.
  @source -> @buffer. 524288 -> @capacity.
  @work+9437184 -> @code. @work+19922944 -> @output.
@@ -214,12 +239,26 @@
  ? @step == 117 [ "tools/record-layout.zero" -> @file. "--windows" -> @target. "zero-record-layout.exe" -> @name. ]
  ? @step == 118 [ "tools/form-server.zero" -> @file. "zero-form-server" -> @name. 1 -> @executable. ]
  ? @step == 119 [ "tools/form-server.zero" -> @file. "--windows" -> @target. "zero-form-server.exe" -> @name. ]
+ ? @step == 120 [ "tools/book-print.zero" -> @file. "zero-book-print" -> @name. 1 -> @executable. ]
+ ? @step == 121 [ "tools/book-print.zero" -> @file. "--windows" -> @target. "zero-book-print.exe" -> @name. ]
  ? ((@step == 9)+(@step == 10))*(@kernelpath != 0) [ @kernelpath -> @file. ]
+
+ # The checker is a portable ZEROAPP1 program, compiled from this source at
+ # build time. Its only inputs are the bounded baseline and current documents.
+ ? @step == 10001 [ "tools/abi-check.zero" -> @file. "--app64" -> @target. @work+62914560 -> @output. 262144 -> @limit. 65 -> @minimum. 0 -> @publish. ]
+ ? @step == 10002 [
+  "interfaces/block-io-abi-v1.ztext" -> @file. ? @abiBase [ @abiBase -> @file. ]
+  @work+61865984 -> @buffer. 65568 -> @capacity. 0 -> @publish.
+ ]
+ ? @step == 10003 [
+  "interfaces/block-io-abi.ztext" -> @file. @work+61865984+@abiSize -> @buffer.
+  65568 -> @capacity. "uefi-abi.ztext" -> @name.
+ ]
 
  # Bounded exact file read. A source must not grow or shrink during the read.
  ? @file [
   0 -> @i.
-  ? ((@step == 9)+(@step == 10))*(@kernelpath != 0) [ ] ~ [
+  ? (((@step == 9)+(@step == 10))*(@kernelpath != 0))+((@step == 10002)*(@abiBase != 0)) [ ] ~ [
    ?? @i < @rootlen [ !store8[@path+@i|:load8[@root+@i]]. @i+1 -> @i. ]
    !store8[@path+@i|47]. @i+1 -> @i.
   ]
@@ -246,7 +285,7 @@
    ? (@status != 0)*(@error == 0) [ "Cannot close build input: " -> @message. 74 -> @error. ]
   ]
   @count -> @sourcebytes.
-  ? (@step != 0)*(@error == 0) [
+  ? (@step != 0)*(@step < 10002)*(@error == 0) [
    0 -> @i. ?? (@i < @count)*(@error == 0) [
     ? :load8[@buffer+@i] == 0 [ "NUL byte in Zero build input: " -> @message. 65 -> @error. ]
     @i+1 -> @i.
@@ -277,7 +316,7 @@
   ]
   @j -> @sourcebytes.
  ]
- ? (((@step > 0)*(@step < 20))+(@step >= 25))*(@error == 0) [
+ ? (((@step > 0)*(@step < 20))+((@step >= 25)*(@step < 10002)))*(@error == 0) [
   ? @sourcebytes > 524288 [ "Compacted source still exceeds the compiler source capacity: " -> @message. 65 -> @error. ]
  ]
 
@@ -285,7 +324,7 @@
  ? (@step == 0)*(@error == 0) [
   @buffer -> @output. @count -> @outputbytes. @count -> @seedbytes.
  ]
- ? (((@step > 0)*(@step < 20))+(@step >= 25))*(@error == 0) [
+ ? (((@step > 0)*(@step < 20))+((@step >= 25)*(@step < 10002)))*(@error == 0) [
   @source -> @input. @sourcebytes -> @inputbytes.
  ]
  ? (@step >= 22)*(@step <= 24) [
@@ -313,21 +352,21 @@
   ]
   @name -> @detail.
  ]
- ? (((@step > 0)*(@step < 20))+(@step >= 22))*(@error == 0) [
+ ? (((@step > 0)*(@step < 20))+((@step >= 22)*(@step < 10002)))*(@error == 0) [
   0 -> @i. ?? @i < 192 [ !store64[@context+@i|0]. @i+8 -> @i. ]
   !store64[@context|1]. !store64[@context+8|@work+7340032].
   !store64[@context+168|@work+1048576]. !store64[@context+176|6291456].
   !store64[@context+16|@input]. !store64[@context+24|@inputbytes].
   !store64[@context+40|@output]. !store64[@context+48|@limit].
   !store64[@context+64|1]. !store64[@context+72|"zero-build"].
-  ? (@step < 20)+(@step >= 25) [ !store64[@context+64|2]. !store64[@context+80|@target]. ]
+  ? (@step < 20)+((@step >= 25)*(@step < 10002)) [ !store64[@context+64|2]. !store64[@context+80|@target]. ]
   :call[@code+64|@context|0|0|0|0] -> @status.
   :load64[@context+56] -> @outputbytes.
   ? (@status != 0)+(:load64[@context+88] != 0)+(:load64[@context+32] > @inputbytes)+(@outputbytes < @minimum)+(@outputbytes > @limit) [
    "Own compiler or image builder rejected input, or exceeded its bound: " -> @message. 65 -> @error.
   ]
  ]
- ? ((@step <= 2)+((@step >= 11)*(@step <= 13)))*(@error == 0) [
+ ? ((@step <= 2)+((@step >= 11)*(@step <= 13))+(@step == 10001))*(@error == 0) [
   ? (@outputbytes <= 64)+(:load64[@output] != 0x315050414f52455a)+(:load64[@output+8] != 64)+(:load64[@output+16] != @outputbytes)+(:load64[@output+24] != 64)+(:load64[@output+32] != 4198400)+(:load64[@output+40] != 1)+(:load64[@output+48] != 0)+(:load64[@output+56] != 0) [
    "Invalid own application image; execution refused.\n" -> @message. 0 -> @detail. 65 -> @error.
   ]
@@ -344,6 +383,29 @@
   ? @error [ "Own compiler app stages differ; build refused.\n" -> @message. 0 -> @detail. ]
  ]
 
+ ? (@step == 10002)*(@error == 0) [ @sourcebytes -> @abiSize. ]
+ ? (@step == 10003)*(@error == 0) [
+  # Both contiguous native documents survive until the checker returns.
+  # It receives a fresh transient arena and a bounded diagnostic channel.
+  0 -> @i. ?? @i < 192 [ !store64[@context+@i|0]. @i+8 -> @i. ]
+  !store64[@context|1]. !store64[@context+8|@work+7340032].
+  !store64[@context+168|@work+1048576]. !store64[@context+176|6291456].
+  !store64[@context+16|@work+61865984]. !store64[@context+24|@abiSize+@sourcebytes].
+  !store64[@context+40|@work+65011712]. !store64[@context+48|1048576].
+  !store64[@context+64|1]. !store64[@context+72|"uefi-abi-check"].
+  :call[@work+62914560+64|@context|0|0|0|0] -> @status.
+  :load64[@context+56] -> @n.
+  ? @n <= 1048576 [
+   0 -> @i. ?? (@i < @n)*(@error == 0) [
+    :write[@work+65011712+@i|@n-@i] -> @j.
+    ? (@j == 0)+(@j > @n-@i) [ 74 -> @error. ] ~ [ @i+@j -> @i. ]
+   ]
+  ] ~ [ 65 -> @error. ]
+  ? (@status != 0)+(:load64[@context+88] != 0)+(:load64[@context+32] != @abiSize+@sourcebytes)+(@n == 0) [ 65 -> @error. ]
+  ? @error [ "UEFI ABI preflight refused the dependent loaders.\n" -> @message. 0 -> @detail. ] ~ [
+   @buffer -> @output. @sourcebytes -> @outputbytes.
+  ]
+ ]
  # Publish each completed artifact exclusively. Failed writes remove only their
  # own partial file; earlier artifacts stay in the new directory for inspection.
  ? @publish*(@error == 0) [
@@ -373,7 +435,7 @@
    0 -> @i. ?? :load8[@name+@i] [ !put[:load8[@name+@i]]. @i+1 -> @i. ] !put[10].
   ]
  ]
- @stage+1 -> @stage.
+ ? (@stage == 6)*(@abiPhase < 3) [ @abiPhase+1 -> @abiPhase. ] ~ [ @stage+1 -> @stage. ]
 ]
 ? @error == 0 [ "Build complete: own compiler fixed point, BIOS/UEFI ISO, Zmedia and Zero Web preview tools.\n" -> @message. 0 -> @detail. ]
 ? @error [

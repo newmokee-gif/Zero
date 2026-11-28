@@ -1,0 +1,281 @@
+# Keep the stopping rule and predictions in the edition before its first roll.
+number :: text | limit [
+    0 => i
+    (limit + 1) => repeat [
+        text == (empty + i) => when [ i => return ]
+        i + 1 => i
+    ]
+    limit + 1 => return
+]
+
+linesOf :: path [
+    lines(read(path)) => data
+    size(data) => n
+    n => when [ data[n] == empty => when [ n - 1 => n ] ]
+    n > 103 => when [ [] => return ]
+    [] => out
+    1 => i
+    n => repeat [ out + [data[i]] => out
+        i + 1 => i ]
+    out => return
+]
+
+face :: token [
+    token == "?" => when [ 0 => return ]
+    number(token | 6) => f
+    f == 0 => when [ 7 => return ]
+    f => return
+]
+
+parse :: r [
+    size(r) < 7 => when [ [] => return ]
+    r[1] != "ZDICE1" => when [ [] => return ]
+    number(r[2] | 32) => cap
+    number(r[3] | 6) => stop
+    number(r[4] | cap) => hits
+    face(r[5]) => next
+    face(r[6]) => target
+    number(r[7] | cap) => count
+    (cap == 0) + (cap > 32) + (stop > 6) + (hits > cap) + (count > cap) => when [ [] => return ]
+    ((stop == 0) != (hits == 0)) + (next * target == 0) + (next > 6) + (target > 6) => when [ [] => return ]
+    [] => rows
+    0 => stopped
+    0 => seen
+    8 => i
+    32 => repeat [ i <= size(r) => when [
+        (i + 2 > size(r)) + stopped => when [ [] => return ]
+        r[i] => who
+        lines(who + "\n") => single
+        (who == empty) + (size(who) > 24) + (size(single) != 2) + (single[1] != who) => when [ [] => return ]
+        face(r[i + 1]) => red
+        face(r[i + 2]) => blue
+        (red > 6) + (blue > 6) => when [ [] => return ]
+        rows + [[who | red | blue]] => rows
+        stop * (red == stop) => when [ seen + 1 => seen ]
+        (size(rows) == cap) + (stop * (seen == hits)) => when [ 1 => stopped ]
+        i + 3 => i
+    ] ]
+    i <= size(r) => when [ [] => return ]
+    [rows | cap | stop | hits | next | target | count | stopped] => return
+]
+
+valueText :: n [
+    n == 0 => when [ "?" => return ]
+    (empty + n) => return
+]
+
+stopRule :: state [
+    ("Planned maximum: " + state[2] + " attempts.") => show
+    state[3] => when [ ("Stop sooner at " + state[4] + " observed red " + state[3] + ".") => show ]
+    state[8] => when [ "Stopped." => show ] ~ [ "Open." => show ]
+]
+
+order :: rows [
+    1 => i
+    rows => each row [
+        (empty + i + " | " + row[1] + " | red " + valueText(row[2]) + " | blue " + valueText(row[3])) => show
+        i + 1 => i
+    ]
+]
+
+tally :: rows | col | target | who [
+    0 => hits
+    0 => known
+    rows => each row [
+        ((who == empty) + (row[1] == who)) * (row[col] != 0) => when [
+            known + 1 => known
+            row[col] == target => when [ hits + 1 => hits ]
+        ]
+    ]
+    [hits | known] => return
+]
+
+freq :: rows | col [
+    1 => f
+    6 => repeat [
+        tally(rows | col | f | empty) => t
+        ("Face " + f + " | " + t[1] + " of " + t[2]) => show
+        f + 1 => f
+    ]
+    ("Missing: " + (size(rows) - t[2])) => show
+]
+
+trend :: rows | col | target [
+    0 => hits
+    0 => known
+    0 => i
+    rows => each row [
+        i + 1 => i
+        empty => note
+        row[col] => when [ known + 1 => known
+            row[col] == target => when [ hits + 1 => hits ] ] ~ [ " | missing" => note ]
+        ("Attempt " + i + " | " + hits + "/" + known + note) => show
+    ]
+]
+
+score :: state [
+    state[1] => rows
+    "pending" => nextResult
+    size(rows) => when [
+        rows[1] => first
+        "unobserved" => nextResult
+        first[2] => when [ "miss" => nextResult
+            first[2] == state[5] => when [ "hit" => nextResult ] ]
+    ]
+    ("Next red " + state[5] + " | " + nextResult) => show
+    tally(rows | 2 | state[6] | empty) => t
+    "pending" => result
+    state[8] => when [
+        "unresolved" => result
+        t[2] == size(rows) => when [ "miss" => result
+            t[1] == state[7] => when [ "hit" => result ] ] ~ [
+            (state[7] < t[1]) + (state[7] > t[1] + size(rows) - t[2]) => when [ "miss" => result ]
+        ]
+    ]
+    ("Series red " + state[6] + " predicted " + state[7] + " | observed " + t[1] + "/" + t[2] + " | " + result) => show
+]
+
+runs :: rows | col [
+    0 => last
+    0 => length
+    0 => longest
+    0 => at
+    rows => each row [
+        at + 1 => at
+        row[col] => f
+        f != last => when [
+            length => when [ ("Face " + last + " | run " + length) => show ]
+            0 => length
+            f => last
+        ]
+        f => when [ length + 1 => length
+            length > longest => when [ length => longest ] ] ~ [
+            ("Missing at " + at) => show ]
+    ]
+    length => when [ ("Face " + last + " | run " + length) => show ]
+    ("Longest " + longest) => show
+]
+
+pool :: rows | col | target [
+    [] => people
+    rows => each row [
+        0 => present
+        people => each person [ row[1] == person => when [ 1 => present ] ]
+        present == 0 => when [
+            people + [row[1]] => people
+            tally(rows | col | target | row[1]) => t
+            (row[1] + " | " + t[1] + "/" + t[2]) => show
+        ]
+    ]
+    tally(rows | col | target | empty) => t
+    ("Pooled observations: " + t[1] + "/" + t[2]) => show
+]
+
+pairs :: rows [
+    0 => i
+    11 => repeat [
+        0 => sums
+        0 => diffs
+        0 => known
+        rows => each row [ row[2] * row[3] => when [
+            known + 1 => known
+            row[2] + row[3] == i + 2 => when [ sums + 1 => sums ]
+            row[2] + 5 - row[3] == i => when [ diffs + 1 => diffs ]
+        ] ]
+        i >= 5 => when [ (empty + (i - 5)) => delta ] ~ [ ("-" + (5 - i)) => delta ]
+        ("Sum " + (i + 2) + ": " + sums + " | red-blue " + delta + ": " + diffs) => show
+        i + 1 => i
+    ]
+    ("Known pairs: " + known + " | incomplete: " + (size(rows) - known)) => show
+]
+
+sheet :: rows | col [
+    0 => kinds
+    1 => f
+    "Write two different orders matching these observed counts.\n" => page
+    "Seen" => counts
+    6 => repeat [ tally(rows | col | f | empty) => t
+        t[1] => when [ kinds + 1 => kinds ]
+        t[1] < 10 => when [ counts + " " => counts ]
+        counts + "  " + t[1] => counts
+        f + 1 => f ]
+    kinds < 2 => when [ empty => return ]
+    empty => blanks
+    t[2] => repeat [ blanks + " _" => blanks ]
+    (page + "Face   1   2   3   4   5   6\n" + counts + "\nA:" + blanks + "\nB:" + blanks + "\nMissing rolls excluded: " + (size(rows) - t[2])) => return
+]
+
+run :: a [
+    size(a) => n
+    n < 2 => when [ "See dice-lab.ztext for commands." => show
+        0 => return ]
+    a[1] => op
+    op == "new" => when [
+        n == 8 => when [
+            ["ZDICE1" | a[3] | a[4] | a[5] | a[6] | a[7] | a[8]] => r
+            size(parse(r)) => when [ writefile(a[2] | join(r | "\n")) => saved
+                "Plan saved before any rolls." => show
+                1 => return ]
+        ]
+        "Invalid trial plan." => show
+        0 => return
+    ]
+    linesOf(a[2]) => r
+    parse(r) => s
+    size(s) == 0 => when [ "Invalid ZDICE1 trial." => show
+        0 => return ]
+    s[1] => rows
+    n == 2 => when [
+        op == "order" => when [ order(rows) => return ]
+        op == "plan" => when [ stopRule(s) => return ]
+        op == "score" => when [ score(s) => return ]
+        op == "pairs" => when [ pairs(rows) => return ]
+    ]
+    (op == "roll") * (n == 6) => when [
+        s[8] => when [ "The recorded stopping rule has been reached." => show
+            0 => return ]
+        r + [a[4] | a[5] | a[6]] => edition
+        size(parse(edition)) => when [ writefile(a[3] | join(edition | "\n")) => saved
+            "Roll recorded in new edition." => show
+            1 => return ]
+    ]
+    n >= 3 => when [
+        0 => col
+        a[3] == "red" => when [ 2 => col ]
+        a[3] == "blue" => when [ 3 => col ]
+        (n == 3) * col => when [
+            op == "freq" => when [ freq(rows | col) => return ]
+        ]
+        col * (((op == "exercise") * (n == 3)) + ((op == "sheet") * (n == 4))) => when [
+            sheet(rows | col) => page
+            page == empty => when [ "Two different orders require two observed faces." => show
+                0 => return ]
+            op == "exercise" => when [ page => show ] ~ [
+                writefile(a[4] | page) => saved
+                "Printable sheet saved." => show ]
+            1 => return
+        ]
+        (n == 4) * col => when [
+            op == "runs" => when [
+                parse(linesOf(a[4])) => other
+                size(other) == 0 => when [ "Invalid comparison trial." => show
+                    0 => return ]
+                "Recorded sequence" => show
+                runs(rows | col) => first
+                "Student sequence" => show
+                runs(other[1] | col) => return
+            ]
+            face(a[4]) => target
+            (target > 0) * (target <= 6) => when [
+                op == "trend" => when [ trend(rows | col | target) => return ]
+                op == "pool" => when [ pool(rows | col | target) => return ]
+            ]
+        ]
+    ]
+    "Invalid action or arguments. See dice-lab.ztext." => show
+]
+
+host() => when [ run(arguments()) => done ] ~ [
+    fileexists(dice.in) => when [ run(linesOf(dice.in)) => done ] ~ [
+        "Put one dice-lab argument per line in dice.in." => show ]
+]

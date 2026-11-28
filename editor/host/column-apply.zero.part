@@ -1,0 +1,113 @@
+# Both edits stage a complete document first. 5016..5047 hold the four
+# visual boundaries; 5056..5087 hold exact byte boundaries for one row.
+? :load64[@board + 160] [
+ !store64[@board + 216 | 0]. 0 -> @j.
+ ? :load64[@board + 160] == 1 [
+  32 -> @x. 64 -> @y. ? :load64[@board + 64] < :load64[@board + 32] [ 64 -> @x. 32 -> @y. ]
+  !store64[@board + 5016 | :load64[@board + @x]]. !store64[@board + 5024 | :load64[@board + @x + 8]].
+  !store64[@board + 5032 | :load64[@board + @y]]. !store64[@board + 5040 | :load64[@board + @y + 8]].
+  0 -> @i. ?? @i <= @length [ !store8[@board + 8192 + @i | :load8[@text + @i]]. @i + 1 -> @i. ]
+  0 -> @row. 0 -> @col. 0 -> @i. 0 -> @n.
+  ?? (@i <= @length) * (:load64[@board + 216] == 0) [
+   :load8[@text + @i] -> @c.
+   ? (@row >= :load64[@board + 48]) * (@row <= :load64[@board + 56]) [
+    ?? (@n < 4) * (:load64[@board + 5016 + @n * 8] == @col) [
+     !store64[@board + 5056 + @n * 8 | @i]. @n + 1 -> @n.
+    ]
+    ? (@i == @length) + (@c == 10) [
+     ? @n == 4 [
+      # Input is prefix, first group, gap, second group, suffix.
+      :load64[@board + 5056] -> @j. 0 -> @k.
+      ?? @k < 3 [
+       2 -> @a. ? @k == 1 [ 1 -> @a. ] ? @k == 2 [ 0 -> @a. ]
+       :load64[@board + 5056 + @a * 8] -> @x. :load64[@board + 5064 + @a * 8] -> @y.
+       ?? @x < @y [ !store8[@board + 8192 + @j | :load8[@text + @x]]. @x + 1 -> @x. @j + 1 -> @j. ]
+       @k + 1 -> @k.
+      ]
+     ] ~ [
+      !store64[@board + 216 | 1].
+      "A row is too short or a boundary splits a tab. No group was exchanged." -> @status.
+     ]
+    ]
+   ]
+   ? @c == 10 [ 0 -> @n. 0 -> @col. @row + 1 -> @row. ] ~ [
+    ? @c == 9 [ @col + 4 -> @col. ] ~ [ @col + 1 -> @col. ]
+   ] @i + 1 -> @i.
+  ]
+  @length -> @j.
+ ] ~ [
+  # Parse the typed list before touching source bytes. A vertical bar divides
+  # fields; escaped bars and backslashes are literal. Empty fields are valid.
+  0 -> @i. 0 -> @j. 1 -> @n. !store64[@board + 2400 | @board + 4500].
+  ?? (@i < @plen) * (:load64[@board + 216] == 0) [
+   :load8[@prompt + @i] -> @c. @i + 1 -> @i.
+   ? @c == 124 [
+    !store8[@board + 4500 + @j | 0]. @j + 1 -> @j.
+    ? @n < 256 [ !store64[@board + 2400 + @n * 8 | @board + 4500 + @j]. ]
+    @n + 1 -> @n.
+   ] ~ [
+    ? @c == 92 [
+     :load8[@prompt + @i] -> @c.
+     ? (@i == @plen) + ((@c != 92) * (@c != 124)) [
+      !store64[@board + 216 | 1]. "Use a backslash only before | or another backslash." -> @status.
+     ] ~ [ @i + 1 -> @i. ]
+    ]
+    !store8[@board + 4500 + @j | @c]. @j + 1 -> @j.
+   ]
+  ] !store8[@board + 4500 + @j | 0].
+  ? (@n != :load64[@board + 152]) * (:load64[@board + 216] == 0) [
+   !store64[@board + 216 | 1]. "Value count must equal the number of selected carets. Correct the list or Escape." -> @status.
+  ]
+  0 -> @i. 0 -> @j. 0 -> @row. 0 -> @col. 0 -> @k.
+  ?? (@i <= @length) * (:load64[@board + 216] == 0) [
+   :load8[@text + @i] -> @c. 0 -> @n.
+   ? @k < :load64[@board + 152] [
+    :load64[@board + 320 + @k * 8] -> @a. :bitand[@a | 1048575] -> @x.
+    ? (:shr[@a | 20] == @row) * ((@x <= @col) + (@i == @length) + (@c == 10)) [ 1 -> @n. ]
+   ]
+   ? @n [
+    ? @x < @col [ !store64[@board + 216 | 1]. "A caret falls inside a tab. Reposition it at a tab boundary." -> @status. ] ~ [
+     :load64[@board + 2400 + @k * 8] -> @a. 0 -> @b.
+     ?? :load8[@a + @b] [ @b + 1 -> @b. ]
+     ? @j + @x - @col + @b > 65535 [ !store64[@board + 216 | 1]. ] ~ [
+      ?? @col < @x [ !store8[@board + 8192 + @j | 32]. @j + 1 -> @j. @col + 1 -> @col. ]
+      0 -> @y. ?? @y < @b [
+       !store8[@board + 8192 + @j | :load8[@a + @y]]. @j + 1 -> @j. @y + 1 -> @y.
+      ]
+     ]
+     ? :load64[@board + 216] [ "The complete edit exceeds 65535 bytes. The source is unchanged." -> @status. ]
+    ] @k + 1 -> @k.
+   ] ~ [
+    ? @i < @length [
+     ? @j >= 65535 [
+      !store64[@board + 216 | 1]. "The complete edit exceeds 65535 bytes. The source is unchanged." -> @status.
+     ] ~ [
+      !store8[@board + 8192 + @j | @c]. @j + 1 -> @j.
+      ? @c == 10 [ 0 -> @col. @row + 1 -> @row. ] ~ [
+       ? @c == 9 [ @col + 4 -> @col. ] ~ [ @col + 1 -> @col. ]
+      ]
+     ]
+    ] @i + 1 -> @i.
+   ]
+  ]
+  ? (@k != :load64[@board + 152]) * (:load64[@board + 216] == 0) [
+   !store64[@board + 216 | 1]. "A selected row no longer exists." -> @status.
+  ]
+ ]
+ ? :load64[@board + 216] == 0 [
+  @j != @length -> @a. 0 -> @i.
+  ?? (@a == 0) * (@i < @length) [
+   ? :load8[@board + 8192 + @i] != :load8[@text + @i] [ 1 -> @a. ] @i + 1 -> @i.
+  ]
+  ? @a [
+   !store64[@board + 224 | 1]. !store64[@board + 232 | @length]. !store64[@board + 240 | @caret].
+   !store64[@board + 248 | @top]. !store64[@board + 256 | @changed]. !store64[@board + 264 | @leftCell].
+   0 -> @i. ?? @i <= @length [ !store8[@board + 73728 + @i | :load8[@text + @i]]. @i + 1 -> @i. ]
+   @j -> @length. 0 -> @i. ?? @i < @length [ !store8[@text + @i | :load8[@board + 8192 + @i]]. @i + 1 -> @i. ]
+   !store8[@text + @length | 0]. 1 -> @changed.
+   ? :load64[@board + 160] == 1 [ "Groups exchanged. Ctrl+Z undoes the exchange. Ctrl+S saves." -> @status. ]
+   ~ [ "Values inserted in row and column order. Ctrl+Z undoes the entire edit." -> @status. ]
+  ] ~ [ "The requested edit leaves the text unchanged." -> @status. ]
+  0 -> @mode. !store64[@board | 0]. !store64[@board + 8 | 0].
+ ] !store64[@board + 160 | 0]. 1 -> @dirty.
+]

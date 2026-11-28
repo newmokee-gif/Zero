@@ -1,0 +1,68 @@
+# Emit one validated return bookmark to the caller's standard print stream.
+# No error message is written to that stream. A failed printer may have
+# received a prefix of the page. The caller decides whether to resend it.
+? :argcount[] != 1 [ !exit[64]. ]
+0 => @bytes. 0 => @closed. 0 => @name. 0 => @prefix. 0 => @char. 0 => @value. 0 => @stop. 0 => @id. 0 => @start.
+:reserve[2048] => @input. @input+512 => @output.
+:argument[1] => @path. :fileopen[@path|0] => @file.
+? @file == -1 [ !exit[66]. ]
+:filesize[@file] => @length. 0 => @count. 0 => @error.
+? (@length < 1)+(@length > 400) [ 65 -> @error. ]
+?? (@error == 0)*(@count < @length) [
+ :fileread[@file|@input+@count|@length-@count] -> @bytes.
+ ? (@bytes == 0)+(@bytes > @length-@count) [ 74 -> @error. ] ~ [ @count+@bytes -> @count. ]
+]
+? @error == 0 [
+ :fileread[@file|@input+400|1] -> @bytes. ? @bytes != 0 [ 74 -> @error. ]
+]
+:fileclose[@file] -> @closed. ? @closed != 0 [ 74 -> @error. ]
+? @error [ !exit[@error]. ]
+:reserve[64] => @fields.
+!store64[@fields|"ZERO BOOKMARK 1"]. !store64[@fields+8|"Copy #"].
+!store64[@fields+16|"Return to: "]. !store64[@fields+24|"Borrower: "].
+!store64[@fields+32|"Due: "]. !store64[@fields+40|"Place: "]. !store64[@fields+48|"Terms: "].
+0 => @pos. 0 => @line. 0 => @out.
+?? (@line < 7)*(@error == 0) [
+ :load64[@fields+@line*8] -> @name. 0 -> @prefix.
+ ?? :load8[@name+@prefix]*(@error == 0) [
+  ? @pos >= @length [ 65 -> @error. ] ~ [
+   :load8[@input+@pos] -> @char.
+   ? @char != :load8[@name+@prefix] [ 65 -> @error. ]
+   !store8[@output+@out|@char]. @out+1 -> @out. @pos+1 -> @pos. @prefix+1 -> @prefix.
+  ]
+ ]
+ @pos -> @start. 0 -> @value. 0 -> @stop.
+ ?? (@pos < @length)*(@error == 0)*(@stop == 0) [
+  :load8[@input+@pos] -> @char.
+  ? (@char == 10)+(@char == 13) [ 1 -> @stop. ] ~ [
+   ? (@char < 32)+(@char > 126) [ 65 -> @error. ] ~ [
+    !store8[@output+@out|@char]. @out+1 -> @out. @pos+1 -> @pos. @value+1 -> @value.
+   ]
+  ]
+ ]
+ ? (@line == 1)*(@error == 0) [
+  0 -> @id. @start -> @prefix.
+  ?? (@prefix < @pos)*(:load8[@input+@prefix] >= 48)*(:load8[@input+@prefix] <= 57)*(@prefix < @start+3) [
+   @id*10+:load8[@input+@prefix]-48 -> @id. @prefix+1 -> @prefix.
+  ]
+  ? (@id < 1)+(@id > 24)+(:load8[@input+@start] == 48)+(@prefix+3 >= @pos) [ 65 -> @error. ] ~ [
+   ? (:load8[@input+@prefix] != 32)+(:load8[@input+@prefix+1] != 45)+(:load8[@input+@prefix+2] != 32) [ 65 -> @error. ]
+  ]
+ ]
+ ? ((@line == 0)*(@value != 0))+((@line != 0)*(@value == 0)) [ 65 -> @error. ]
+ ? @pos < @length [
+  :load8[@input+@pos] -> @char. @pos+1 -> @pos.
+  ? (@char == 13)*(@pos < @length) [ ? :load8[@input+@pos] == 10 [ @pos+1 -> @pos. ] ]
+ ] ~ [ ? @line != 6 [ 65 -> @error. ] ]
+ !store8[@output+@out|13]. !store8[@output+@out+1|10]. @out+2 -> @out.
+ @line+1 -> @line.
+]
+? @error+(@pos != @length) [ !exit[65]. ]
+!store8[@output+@out|12]. @out+1 -> @out.
+0 -> @pos.
+?? @pos < @out [
+ :write[@output+@pos|@out-@pos] -> @bytes.
+ ? (@bytes == 0)+(@bytes > @out-@pos) [ !exit[74]. ]
+ @pos+@bytes -> @pos.
+]
+!exit[0].

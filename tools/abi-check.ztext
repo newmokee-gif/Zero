@@ -1,0 +1,88 @@
+ZTEXT001000013dedbc654240000000
+UEFI DRIVER ABI CHECK AT BUILD TIME
+
+  zero-build PROJECT FIRST_BUILD
+  zero-build PROJECT NEXT_BUILD --abi-baseline FIRST_BUILD/uefi-abi.ztext
+  zero-build PROJECT NEXT_WITH_KERNEL KERNEL.zero --abi-baseline FIRST_BUILD/uefi-abi.ztext
+
+Run these commands with the matching source project and new output directories.
+On Windows use zero-build.exe. Every build compares the current public
+description in interfaces/block-io-abi.ztext against the recorded baseline.
+The default is interfaces/block-io-abi-v1.ztext. The optional switch selects
+a snapshot saved by a previous build. The kernel override stays positional.
+
+The fixed-point Zero compiler builds the checker from tools/abi-check.zero
+into application memory. The builder runs it before opening loader.zero or
+loader32.zero. When both profiles are compatible the builder prints the entry
+counts, saves the exact current document as uefi-abi.ztext, and builds the
+loaders. On a difference it prints the target, public name, changed property
+and both values, then returns 65. The earlier native compilers and BIOS stage
+remain in the new directory. This preflight precedes creation of either UEFI
+loader, the new ABI snapshot, and the system ISO. After a successful preflight
+a later build error retains the verified snapshot with the other completed
+artifacts. Prefer the snapshot of a completed build when preparing a release.
+
+A snapshot is a native Ztext with this declaration grammar:
+
+  interface 1
+  record PROFILE RECORD SIZE ALIGN
+  field PROFILE RECORD MEMBER OFFSET TYPE COUNT
+  call PROFILE RECORD MEMBER CONVENTION RESULT ARG1 ARG2 ...
+
+An example of a complete small public declaration is:
+
+  interface 1
+  record uefi-ia32 Transfer 16 8
+  field uefi-ia32 Transfer Revision 0 u64 1
+  field uefi-ia32 Transfer Read 8 ptr 1
+  call uefi-ia32 Transfer Read efiapi status self u64 outbuf
+
+Profiles are uefi-x64 and uefi-ia32. Record and member names are case
+sensitive ASCII identifiers of 1 through 63 characters. A declaration is
+identified by its profile, kind, record and member. Definition order is
+free. Blank rows, a # comment at the start of a word, spaces, tabs, LF, CRLF
+and CR are accepted. The last line may end at EOF. An input supports 256
+declarations, 64 KiB of checked printable ASCII payload and 8 parameters
+per call. Types and definitions from distinct target profiles are independent.
+
+Record size and byte offset use unsigned decimal through 4294967295;
+alignment is 1, 2, 4 or 8 and divides the size. A field type is u8, u16,
+u32, u64 or ptr and its fixed array count is positive. A public byte offset
+starts at zero and must satisfy the type alignment. The entire field must
+fit in its owning record. Public fields may describe overlapping storage.
+A call belongs to a scalar ptr field with the same name in that record.
+
+Call types include u8, u16, u32, u64, ptr, usize, status, self, inbuf and
+outbuf. The return type additionally accepts void. Names such as self or
+outbuf specify pointer role and direction in the public contract. usize,
+status and pointers use the target pointer width. efiapi is equivalent to
+ms64 on x64 and cdecl on IA32. The comparison also recognizes sysv64 and
+stdcall respectively so it can report an incompatible convention. For
+this integer-and-pointer profile each x64 argument occupies one ABI word.
+On IA32 a u64 argument occupies two 32-bit words. Parameter numbering
+starts at 1 and excludes the implicit machine return address.
+
+The original Block I/O declarations name EFI_BLOCK_IO_PROTOCOL and the full
+revision-3 EFI_BLOCK_IO_MEDIA record. ReadBlocks has return type status and
+parameters self, u32 MediaId, u64 LBA, usize BufferSize and outbuf Buffer.
+In the existing loaders it occupies byte 24 on x64 and byte 16 on IA32.
+The x64 loader passes five arguments. The IA32 loader passes six meaningful
+32-bit words to its general seven-slot call primitive, including the low and
+high LBA words; the remaining temporary slot is outside the EFI signature.
+
+Compatibility keeps published entries and their exact layout and call
+contracts for all prior clients. Existing size, alignment, field offset,
+type, array count, return, argument order and convention are compared.
+Reordered declarations, numeric leading zeroes, equivalent convention
+spellings and additive exports preserve compatibility when previous
+properties stay fixed. Removing a public name breaks that baseline. A record
+size change is visible even for an append because its array stride changes.
+The validity checks also find duplicate entries, missing owners and callable
+fields, bad ranges, unknown types, bad checksums and truncated documents.
+
+Update the current description when editing an exported driver interface.
+The check compares these explicit public contracts. Handwritten Zero bodies
+are untyped; their parameter roles are declared here. The general Ezero
+host API, variable-argument calls, floating-point, aggregate value passing
+and machine-code signature inference have separate requirements. Use
+zero-record-layout and its independent example controls for layout calculation.

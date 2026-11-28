@@ -56,7 +56,7 @@
 0 => @phase.
 0 => @target.
 0 => @compilebytes.
-0 => @argc.
+0 => @board.
 0 => @quit.
 0 => @failed.
 0 => @inspection.
@@ -79,9 +79,19 @@
 !store64[@e + 400 | 0]. !store64[@e + 408 | 0].
 "Ready. Ctrl+O open   Ctrl+S save   F5 build   Ctrl+Q quit" -> @status.
 "00000004444404:::0000:O::O:04?D>5N4IJ248;C<BD8EB=44800002488842842224804E>E40044O4400000448000O0000000004122488@>ACEIA>4<4444>>A1248ON11611N26:BO22O@@N11N68@NAA>O124888>AA>AA>>AA?12<04004000400448124842100O0O00@84248@>A12404>AGEG@>>AAOAAANAANAAN?@@@@@?NAAAAANO@@N@@OO@@N@@@?@@GAA?AAAOAAA>44444>72222B<ABDHDBA@@@@@@OAKEEAAAAIIECCA>AAAAA>NAAN@@@>AAAEB=NAANDBA?@@>11NO444444AAAAAA>AAAAA:4AAAEEKAAA:4:AAAA:4444O1248@O>88888>@884221>22222>4:A0000000000O842000000>1?A?@@NAAAN00?@@@?11?AAA?00>AO@?698N8880?AA?1>@@NAAAA40<444>20622B<@@BDHDB<44444>00JEEEE00NAAAA00>AAA>0NAAN@@0?AA?1100FI@@@00?@>1N88N889600AAAA?00AAA:400AAEE:00A:4:A0AAA?1>00O248O34484434444444H44244H009F000" -> @font.
-:argcount[] -> @argc.
+# Column tools. Board occupies the unused tail of the editor workspace.
+# 0 tool, 8 drag, 16/24 has A/B, 32..56 and 64..88 column/row bounds
+# (left, right exclusive, first row, last row inclusive). 96/104 anchor,
+# 112/120 pointer, 128 valid pointer, 136 top row, 144 total rows,
+# 152 caret count, 160 action. 168..216 scratch. 224..272 undo metadata.
+# 320..2367 sorted carets, 2400..4455 value addresses, 4500..5001 values.
+# 280 tracks a pending save and 288 Win32 pointer capture.
+# 5016..5087 holds scratch bounds for a swap.
+# 8192..73727 staged text; 73728..139263 previous text for one undo.
+@e + 700000 -> @board.
+0 -> @i. ?? @i < 320 [ !store64[@board + @i | 0]. @i + 8 -> @i. ]
 !store64[@e + 320 | :program[]].
-? @argc > 0 [
+? :argcount[] > 0 [
  :argument[1] -> @a. 0 -> @i.
  ?? (:load8[@a + @i] != 0) * (@i < 500) [ !store8[@prompt + @i | :load8[@a + @i]]. @i + 1 -> @i. ]
  !store8[@prompt + @i | 0]. @i -> @plen.
@@ -221,7 +231,7 @@
   0 -> @i. ?? @i < 256 [ !store8[@wire + @i | 0]. @i + 1 -> @i. ]
   !store8[@wire | 1]. !store8[@wire + 1 | @depth]. !store16[@wire + 2 | 10]. !store32[@wire + 4 | @window]. !store32[@wire + 8 | @root].
   !store16[@wire + 12 | 30]. !store16[@wire + 14 | 30]. !store16[@wire + 16 | 1280]. !store16[@wire + 18 | 800]. !store16[@wire + 22 | 1].
-  !store32[@wire + 24 | :load64[@e + 280]]. !store32[@wire + 28 | 2050]. !store32[@wire + 32 | 0x141824]. !store32[@wire + 36 | 163845].
+  !store32[@wire + 24 | :load64[@e + 280]]. !store32[@wire + 28 | 2050]. !store32[@wire + 32 | 0x141824]. !store32[@wire + 36 | 2261261].
   !store8[@wire + 40 | 55]. !store16[@wire + 42 | 4]. !store32[@wire + 44 | @gc]. !store32[@wire + 48 | @window].
   !store8[@wire + 56 | 18]. !store16[@wire + 58 | 15]. !store32[@wire + 60 | @window]. !store32[@wire + 64 | 39]. !store32[@wire + 68 | 31]. !store8[@wire + 72 | 8]. !store32[@wire + 76 | 34].
   "Zero Studio - original Zero editor" -> @a. 0 -> @i. ?? @i < 34 [ !store8[@wire + 80 + @i | :load8[@a + @i]]. @i + 1 -> @i. ]
@@ -277,7 +287,9 @@
  !store64[@api + 112 | :hostsymbol[@d | "MoveFileExA"]].
  !store64[@api + 120 | :hostsymbol[@a | "AdjustWindowRectEx"]].
  !store64[@api + 128 | :hostsymbol[@d | "MoveFileExW"]].
- 0 -> @i. ?? @i < 136 [ ? :load64[@api + @i] == 0 [ !exit[21]. ] @i + 8 -> @i. ]
+ !store64[@api + 136 | :hostsymbol[@a | "SetCapture"]].
+ !store64[@api + 144 | :hostsymbol[@a | "ReleaseCapture"]].
+ 0 -> @i. ?? @i < 152 [ ? :load64[@api + @i] == 0 [ !exit[21]. ] @i + 8 -> @i. ]
  # SS_NOTIFY lets this top-level STATIC accept client mouse hits.
  # Fixed client canvas fits a 1080p desktop. Caption + system menu + minimize.
  !store32[@e + 3144 | 1280]. !store32[@e + 3148 | 800].
@@ -313,6 +325,11 @@
    ? @c == 1 [ :load16[@message + 24] -> @mousex. :load16[@message + 26] -> @mousey. 2 -> @event. ]
    ? @c == 4 [ 7 -> @key. ] ? @c == 5 [ 8 -> @key. ]
   ]
+  ? (@b == 5) * (:load8[@message + 1] == 1) + (@b == 6) [
+   :load16[@message + 24] -> @mousex. :load16[@message + 26] -> @mousey.
+   ? @b == 5 [ 4 -> @event. ] ~ [ 3 -> @event. ]
+  ]
+  ? @b == 10 [ ? :load64[@board + 8] [ !store64[@board + 8 | 0]. 1 -> @dirty. ] ]
   ? @b == 2 [
    :load8[@message + 1] -> @c. :load16[@message + 28] -> @mod.
    ? (@c >= :load64[@e + 288]) * (@c < :load64[@e + 288] + :load64[@e + 296]) [
@@ -326,8 +343,10 @@
     ? @c == 65535 [ 9 -> @key. ] ? @c == 65288 [ 10 -> @key. ] ? @c == 65293 [ 11 -> @key. ] ? @c == 65289 [ 12 -> @key. ]
     ? @c == 65307 [ 1006 -> @key. ] ? @c == 65474 [ 1003 -> @key. ]
     ? @c == 65475 [ 1007 -> @key. ] ? @c == 65476 [ 1008 -> @key. ] ? @c == 65477 [ 1010 -> @key. ]
+    ? @c == 65478 [ 1013 -> @key. ] ? @c == 65479 [ 1014 -> @key. ]
     ? :bitand[@mod | 4] [
      0 -> @key. ? (@c == 111) + (@c == 79) [ 1001 -> @key. ] ? (@c == 115) + (@c == 83) [ 1002 -> @key. ] ? (@c == 113) + (@c == 81) [ 1004 -> @key. ]
+     ? (@c == 122) + (@c == 90) [ 1015 -> @key. ]
      ? @columnView [ ? @c == 65361 [ 1011 -> @key. ] ? @c == 65363 [ 1012 -> @key. ] ]
      ? (@c == 103) + (@c == 71) [ 1009 -> @key. ]
     ]
@@ -339,16 +358,18 @@
  :hostcall12[:load64[@api + 8] | @message | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a.
  ? @a != 0 [
   :load32[@message + 8] -> @b. :load64[@message + 16] -> @c.
-  ? @b == 256 [
+  ? (@b == 256) + ((@b == 260) * (@c == 121)) [
    :hostcall12[:load64[@api + 64] | 17 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @mod.
    :bitand[@mod | 32768] -> @mod.
    ? @c == 37 [ 1 -> @key. ] ? @c == 39 [ 2 -> @key. ] ? @c == 38 [ 3 -> @key. ] ? @c == 40 [ 4 -> @key. ]
    ? @c == 36 [ 5 -> @key. ] ? @c == 35 [ 6 -> @key. ] ? @c == 33 [ 7 -> @key. ] ? @c == 34 [ 8 -> @key. ]
    ? @c == 46 [ 9 -> @key. ] ? @c == 27 [ 1006 -> @key. ] ? @c == 116 [ 1003 -> @key. ]
    ? @c == 117 [ 1007 -> @key. ] ? @c == 118 [ 1008 -> @key. ] ? @c == 119 [ 1010 -> @key. ]
+   ? @c == 120 [ 1013 -> @key. ] ? @c == 121 [ 1014 -> @key. ]
    ? @mod != 0 [
     ? @c == 79 [ 1001 -> @key. ] ? @c == 83 [ 1002 -> @key. ] ? @c == 81 [ 1004 -> @key. ]
     ? @c == 71 [ 1009 -> @key. ]
+    ? @c == 90 [ 1015 -> @key. ]
     ? @columnView [ ? @c == 37 [ 1011 -> @key. ] ? @c == 39 [ 1012 -> @key. ] ]
    ]
    :hostcall12[:load64[@api + 16] | @message | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a.
@@ -357,14 +378,305 @@
    ? (@c >= 32) * (@c <= 126) [ @c -> @key. ]
    ? @c == 8 [ 10 -> @key. ] ? @c == 13 [ 11 -> @key. ] ? @c == 9 [ 12 -> @key. ]
   ]
-  ? (@b == 513) + (@b == 515) [ :bitand[:load64[@message + 24] | 65535] -> @mousex. :bitand[:shr[:load64[@message + 24] | 16] | 65535] -> @mousey. 2 -> @event. ]
+  ? (@b == 513) + (@b == 515) + (@b == 512) + (@b == 514) [
+   :bitand[:load64[@message + 24] | 65535] -> @mousex.
+   :bitand[:shr[:load64[@message + 24] | 16] | 65535] -> @mousey.
+   ? (@b == 513) + (@b == 515) [ 2 -> @event.
+    ? :load64[@board] [ !store64[@board + 288 | 1]. :hostcall12[:load64[@api + 136] | @window | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a. ]
+   ]
+   ? @b == 512 [ 3 -> @event. ]
+   ? @b == 514 [ 4 -> @event.
+    ? :load64[@board + 288] [ !store64[@board + 288 | 0]. :hostcall12[:load64[@api + 144] | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a. ]
+   ]
+  ]
+  ? @b == 533 [ !store64[@board + 288 | 0]. ]
+  ? (@b == 8) + (@b == 31) + (@b == 533) [ ? :load64[@board + 8] [ !store64[@board + 8 | 0]. 1 -> @dirty. ] ]
   ? @b == 15 [ 1 -> @dirty. ]
   ? @b == 32 [ :hostcall12[:load64[@api + 88] | @gc | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a. ]
   ? (@b == 16) + (@b == 18) [ 1004 -> @key. ]
-  ? (@b != 16) * (@b != 18) * (@b != 15) * (@b != 32) * (@b != 256) * (@b != 258) * (@b != 513) * (@b != 514) * (@b != 515) [
+  ? (@b != 16) * (@b != 18) * (@b != 15) * (@b != 32) * (@b != 256) * (@b != 258) * (@b != 513) * (@b != 514) * (@b != 515) * ((@b != 260) + (@c != 121)) [
    :hostcall12[:load64[@api + 24] | @message | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a.
   ]
  ]
+]
+# Column tool state survives redraws in board. Escape discards an uncommitted
+# gesture or list. The source and its last on-disk save are separate.
+? @mode == 5 [
+ ? @key [
+  1 -> @dirty.
+  ? @key == 1006 [
+   0 -> @mode. "List cancelled. The carets are still selected." -> @status.
+  ]
+  ? (@key >= 32) * (@key <= 126) [
+   ? @plen < 500 [
+    !store8[@prompt + @plen | @key]. @plen + 1 -> @plen. !store8[@prompt + @plen | 0].
+   ] ~ [ "The list holds 500 bytes. Backspace or Escape." -> @status. ]
+  ]
+  ? (@key == 10) * (@plen > 0) [ @plen - 1 -> @plen. !store8[@prompt + @plen | 0]. ]
+  ? @key == 11 [ !store64[@board + 160 | 2]. ]
+  0 -> @key.
+ ] 0 -> @event.
+]
+? @mode == 0 [
+ ? (@key == 1013) + (@key == 1014) [
+  1 -> @columnView. !store64[@board + 8 | 0]. !store64[@board + 16 | 0].
+  !store64[@board + 24 | 0]. !store64[@board + 152 | 0].
+  ? @key == 1013 [
+   !store64[@board | 1]. "Drag around the first group of cells, then drag the framed group onto another." -> @status.
+  ] ~ [
+   !store64[@board | 2]. "Drag vertically at a column to place carets. Enter opens the value list." -> @status.
+  ]
+  1 -> @dirty. 0 -> @key.
+ ]
+ ? @key == 1015 [
+  ? :load64[@board + 224] [
+   :load64[@board + 232] -> @length. 0 -> @i.
+   ?? @i <= @length [ !store8[@text + @i | :load8[@board + 73728 + @i]]. @i + 1 -> @i. ]
+   :load64[@board + 240] -> @caret. :load64[@board + 248] -> @top.
+   :load64[@board + 256] -> @changed. :load64[@board + 264] -> @leftCell.
+   !store64[@board + 224 | 0]. !store64[@board | 0]. !store64[@board + 8 | 0].
+   "Column edit undone." -> @status.
+  ] ~ [ "No column edit to undo." -> @status. ]
+  1 -> @dirty. 0 -> @key.
+ ]
+ ? :load64[@board] [
+  ? (@key == 1006) + (@key == 1010) + (@key == 1001) + (@key == 1002) [
+   !store64[@board | 0]. !store64[@board + 8 | 0].
+  ] ~ [
+   ? (@key == 11) * (:load64[@board] == 2) [
+    ? :load64[@board + 152] [
+     5 -> @mode. 0 -> @plen. !store8[@prompt | 0].
+     "Type one value per caret, separated by |, then Enter. Escape cancels." -> @status.
+    ] ~ [ "Place at least one caret first." -> @status. ]
+    0 -> @key. 1 -> @dirty.
+   ]
+   ? ((@key >= 9) * (@key <= 12)) + ((@key >= 32) * (@key <= 126)) [
+    "Escape leaves column tools for normal typing." -> @status. 1 -> @dirty. 0 -> @key.
+   ]
+  ]
+ ] ~ [
+  # Ordinary source edits supersede the single column-undo snapshot.
+  ? ((@key == 9) * (@caret < @length)) + ((@key == 10) * (@caret > 0)) +
+    ((@length < 65535) * ((@key == 11) + (@key == 12) + ((@key >= 32) * (@key <= 126)))) [
+   !store64[@board + 224 | 0].
+  ]
+ ]
+]
+? (@mode == 0) * :load64[@board] * (@event >= 2) [
+ # Convert native client pixels to absolute visual cells and logical rows.
+ 0 -> @n. 0 -> @row. 0 -> @col.
+ ? (@mousex >= 72) * (@mousex < 1248) * (@mousey >= 108) * (@mousey < 720) [
+  ?? 72 + (@col + 1) * 12 <= @mousex [ @col + 1 -> @col. ]
+  ?? 108 + (@row + 1) * 18 <= @mousey [ @row + 1 -> @row. ]
+  @col + @leftCell -> @col. @row + :load64[@board + 136] -> @row.
+  ? @row < :load64[@board + 144] [ 1 -> @n. ]
+ ]
+ !store64[@board + 128 | @n]. !store64[@board + 112 | @col]. !store64[@board + 120 | @row].
+ ? (@event == 2) * @n [
+  !store64[@board + 96 | @col]. !store64[@board + 104 | @row].
+  ? :load64[@board] == 1 [
+   1 -> @a.
+   ? :load64[@board + 16] [
+    3 -> @a. 32 -> @i. ?? @i <= 64 [
+     ? ((@i == 32) + :load64[@board + 24]) * (@col >= :load64[@board + @i]) *
+       (@col < :load64[@board + @i + 8]) * (@row >= :load64[@board + @i + 16]) *
+       (@row <= :load64[@board + @i + 24]) [
+      2 -> @a. ? @i == 64 [ 4 -> @a. ]
+     ] @i + 32 -> @i.
+    ]
+   ]
+   !store64[@board + 8 | @a].
+  ] ~ [ !store64[@board + 8 | 5]. ]
+  1 -> @dirty.
+ ]
+ ? (@event == 3) * :load64[@board + 8] [ 1 -> @dirty. ]
+ ? (@event == 4) * :load64[@board + 8] [
+  :load64[@board + 8] -> @d. !store64[@board + 8 | 0]. 1 -> @dirty.
+  ? @n == 0 [ "Drop outside the source area. No edit was applied." -> @status. ] ~ [
+   :load64[@board + 96] -> @a. :load64[@board + 104] -> @b.
+   ? (@d == 1) + (@d == 3) [
+    ? @a > @col [ @a -> @k. @col -> @a. @k -> @col. ]
+    ? @b > @row [ @b -> @k. @row -> @b. @k -> @row. ]
+    @col + 1 -> @col. 32 -> @i. 1 -> @k.
+    ? @d == 3 [
+     64 -> @i.
+     ? (@b != :load64[@board + 48]) + (@row != :load64[@board + 56]) +
+       ((@a < :load64[@board + 40]) * (@col > :load64[@board + 32])) [ 0 -> @k. ]
+    ]
+    ? @k [
+     !store64[@board + @i | @a]. !store64[@board + @i + 8 | @col].
+     !store64[@board + @i + 16 | @b]. !store64[@board + @i + 24 | @row].
+     ? @d == 1 [
+      !store64[@board + 16 | 1]. "First frame set. Drag it onto a target, or mark another width on the same rows." -> @status.
+     ] ~ [ !store64[@board + 24 | 1]. "Both groups selected. Drag either frame onto the other to exchange them." -> @status. ]
+    ] ~ [ "Second group must cover the same rows and separate columns." -> @status. ]
+   ]
+   ? (@d == 2) + (@d == 4) [
+    0 -> @k.
+    ? :load64[@board + 24] [
+     64 -> @i. ? @d == 4 [ 32 -> @i. ]
+     ? (@col >= :load64[@board + @i]) * (@col < :load64[@board + @i + 8]) *
+       (@row >= :load64[@board + @i + 16]) * (@row <= :load64[@board + @i + 24]) [ 1 -> @k. ]
+    ] ~ [
+     @a - :load64[@board + 32] -> @x.
+     ? (@row >= :load64[@board + 48]) * (@row <= :load64[@board + 56]) * (@col >= @x) [
+      @col - @x -> @x. @x + :load64[@board + 40] - :load64[@board + 32] -> @y.
+      ? (@x >= :load64[@board + 40]) + (@y <= :load64[@board + 32]) [
+       !store64[@board + 64 | @x]. !store64[@board + 72 | @y]. 1 -> @k.
+      ]
+     ]
+    ]
+    ? @k [ !store64[@board + 160 | 1]. ] ~ [ "Drop on a separate group in the same rows. The source is unchanged." -> @status. ]
+   ]
+   ? @d == 5 [
+    ? @a != @col [ "Use one vertical column per gesture. No carets were added." -> @status. ] ~ [
+     ? @b > @row [ @b -> @k. @row -> @b. @k -> @row. ]
+     # Merge distinct carets in row/column order. Count additions before committing.
+     0 -> @k. 0 -> @x. @b -> @j.
+     ?? @j <= @row [
+      @j * 1048576 + @col -> @y.
+      ?? (@x < :load64[@board + 152]) * (:load64[@board + 320 + @x * 8] < @y) [ @x + 1 -> @x. ]
+      ? (@x == :load64[@board + 152]) + (:load64[@board + 320 + @x * 8] != @y) [ @k + 1 -> @k. ]
+      @j + 1 -> @j.
+     ]
+     ? :load64[@board + 152] + @k > 256 [
+      "At most 256 separate carets fit. No carets added." -> @status.
+     ] ~ [
+      0 -> @x. @b -> @j. ?? @j <= @row [
+       @j * 1048576 + @col -> @y. :load64[@board + 152] -> @n.
+       ?? (@x < @n) * (:load64[@board + 320 + @x * 8] < @y) [ @x + 1 -> @x. ]
+       ? (@x == @n) + (:load64[@board + 320 + @x * 8] != @y) [
+        @n -> @a. ?? @a > @x [
+         !store64[@board + 320 + @a * 8 | :load64[@board + 320 + (@a - 1) * 8]]. @a - 1 -> @a.
+        ] !store64[@board + 320 + @x * 8 | @y]. !store64[@board + 152 | @n + 1].
+       ] @j + 1 -> @j.
+      ]
+      "Carets selected. Drag to add more, or press Enter to supply values." -> @status.
+     ]
+    ]
+   ]
+  ]
+ ]
+ 0 -> @event.
+]
+# Release the Windows pointer capture immediately if Escape, a mode change,
+# or an out-of-bounds press cancels the gesture before button-up.
+? (@platform == 2) * :load64[@board + 288] * (:load64[@board + 8] == 0) [
+ !store64[@board + 288 | 0].
+ :hostcall12[:load64[@api + 144] | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a.
+]
+# Both edits stage a complete document first. 5016..5047 hold the four
+# visual boundaries; 5056..5087 hold exact byte boundaries for one row.
+? :load64[@board + 160] [
+ !store64[@board + 216 | 0]. 0 -> @j.
+ ? :load64[@board + 160] == 1 [
+  32 -> @x. 64 -> @y. ? :load64[@board + 64] < :load64[@board + 32] [ 64 -> @x. 32 -> @y. ]
+  !store64[@board + 5016 | :load64[@board + @x]]. !store64[@board + 5024 | :load64[@board + @x + 8]].
+  !store64[@board + 5032 | :load64[@board + @y]]. !store64[@board + 5040 | :load64[@board + @y + 8]].
+  0 -> @i. ?? @i <= @length [ !store8[@board + 8192 + @i | :load8[@text + @i]]. @i + 1 -> @i. ]
+  0 -> @row. 0 -> @col. 0 -> @i. 0 -> @n.
+  ?? (@i <= @length) * (:load64[@board + 216] == 0) [
+   :load8[@text + @i] -> @c.
+   ? (@row >= :load64[@board + 48]) * (@row <= :load64[@board + 56]) [
+    ?? (@n < 4) * (:load64[@board + 5016 + @n * 8] == @col) [
+     !store64[@board + 5056 + @n * 8 | @i]. @n + 1 -> @n.
+    ]
+    ? (@i == @length) + (@c == 10) [
+     ? @n == 4 [
+      # Input is prefix, first group, gap, second group, suffix.
+      :load64[@board + 5056] -> @j. 0 -> @k.
+      ?? @k < 3 [
+       2 -> @a. ? @k == 1 [ 1 -> @a. ] ? @k == 2 [ 0 -> @a. ]
+       :load64[@board + 5056 + @a * 8] -> @x. :load64[@board + 5064 + @a * 8] -> @y.
+       ?? @x < @y [ !store8[@board + 8192 + @j | :load8[@text + @x]]. @x + 1 -> @x. @j + 1 -> @j. ]
+       @k + 1 -> @k.
+      ]
+     ] ~ [
+      !store64[@board + 216 | 1].
+      "A row is too short or a boundary splits a tab. No group was exchanged." -> @status.
+     ]
+    ]
+   ]
+   ? @c == 10 [ 0 -> @n. 0 -> @col. @row + 1 -> @row. ] ~ [
+    ? @c == 9 [ @col + 4 -> @col. ] ~ [ @col + 1 -> @col. ]
+   ] @i + 1 -> @i.
+  ]
+  @length -> @j.
+ ] ~ [
+  # Parse the typed list before touching source bytes. A vertical bar divides
+  # fields; escaped bars and backslashes are literal. Empty fields are valid.
+  0 -> @i. 0 -> @j. 1 -> @n. !store64[@board + 2400 | @board + 4500].
+  ?? (@i < @plen) * (:load64[@board + 216] == 0) [
+   :load8[@prompt + @i] -> @c. @i + 1 -> @i.
+   ? @c == 124 [
+    !store8[@board + 4500 + @j | 0]. @j + 1 -> @j.
+    ? @n < 256 [ !store64[@board + 2400 + @n * 8 | @board + 4500 + @j]. ]
+    @n + 1 -> @n.
+   ] ~ [
+    ? @c == 92 [
+     :load8[@prompt + @i] -> @c.
+     ? (@i == @plen) + ((@c != 92) * (@c != 124)) [
+      !store64[@board + 216 | 1]. "Use a backslash only before | or another backslash." -> @status.
+     ] ~ [ @i + 1 -> @i. ]
+    ]
+    !store8[@board + 4500 + @j | @c]. @j + 1 -> @j.
+   ]
+  ] !store8[@board + 4500 + @j | 0].
+  ? (@n != :load64[@board + 152]) * (:load64[@board + 216] == 0) [
+   !store64[@board + 216 | 1]. "Value count must equal the number of selected carets. Correct the list or Escape." -> @status.
+  ]
+  0 -> @i. 0 -> @j. 0 -> @row. 0 -> @col. 0 -> @k.
+  ?? (@i <= @length) * (:load64[@board + 216] == 0) [
+   :load8[@text + @i] -> @c. 0 -> @n.
+   ? @k < :load64[@board + 152] [
+    :load64[@board + 320 + @k * 8] -> @a. :bitand[@a | 1048575] -> @x.
+    ? (:shr[@a | 20] == @row) * ((@x <= @col) + (@i == @length) + (@c == 10)) [ 1 -> @n. ]
+   ]
+   ? @n [
+    ? @x < @col [ !store64[@board + 216 | 1]. "A caret falls inside a tab. Reposition it at a tab boundary." -> @status. ] ~ [
+     :load64[@board + 2400 + @k * 8] -> @a. 0 -> @b.
+     ?? :load8[@a + @b] [ @b + 1 -> @b. ]
+     ? @j + @x - @col + @b > 65535 [ !store64[@board + 216 | 1]. ] ~ [
+      ?? @col < @x [ !store8[@board + 8192 + @j | 32]. @j + 1 -> @j. @col + 1 -> @col. ]
+      0 -> @y. ?? @y < @b [
+       !store8[@board + 8192 + @j | :load8[@a + @y]]. @j + 1 -> @j. @y + 1 -> @y.
+      ]
+     ]
+     ? :load64[@board + 216] [ "The complete edit exceeds 65535 bytes. The source is unchanged." -> @status. ]
+    ] @k + 1 -> @k.
+   ] ~ [
+    ? @i < @length [
+     ? @j >= 65535 [
+      !store64[@board + 216 | 1]. "The complete edit exceeds 65535 bytes. The source is unchanged." -> @status.
+     ] ~ [
+      !store8[@board + 8192 + @j | @c]. @j + 1 -> @j.
+      ? @c == 10 [ 0 -> @col. @row + 1 -> @row. ] ~ [
+       ? @c == 9 [ @col + 4 -> @col. ] ~ [ @col + 1 -> @col. ]
+      ]
+     ]
+    ] @i + 1 -> @i.
+   ]
+  ]
+  ? (@k != :load64[@board + 152]) * (:load64[@board + 216] == 0) [
+   !store64[@board + 216 | 1]. "A selected row no longer exists." -> @status.
+  ]
+ ]
+ ? :load64[@board + 216] == 0 [
+  @j != @length -> @a. 0 -> @i.
+  ?? (@a == 0) * (@i < @length) [
+   ? :load8[@board + 8192 + @i] != :load8[@text + @i] [ 1 -> @a. ] @i + 1 -> @i.
+  ]
+  ? @a [
+   !store64[@board + 224 | 1]. !store64[@board + 232 | @length]. !store64[@board + 240 | @caret].
+   !store64[@board + 248 | @top]. !store64[@board + 256 | @changed]. !store64[@board + 264 | @leftCell].
+   0 -> @i. ?? @i <= @length [ !store8[@board + 73728 + @i | :load8[@text + @i]]. @i + 1 -> @i. ]
+   @j -> @length. 0 -> @i. ?? @i < @length [ !store8[@text + @i | :load8[@board + 8192 + @i]]. @i + 1 -> @i. ]
+   !store8[@text + @length | 0]. 1 -> @changed.
+   ? :load64[@board + 160] == 1 [ "Groups exchanged. Ctrl+Z undoes the exchange. Ctrl+S saves." -> @status. ]
+   ~ [ "Values inserted in row and column order. Ctrl+Z undoes the entire edit." -> @status. ]
+  ] ~ [ "The requested edit leaves the text unchanged." -> @status. ]
+  0 -> @mode. !store64[@board | 0]. !store64[@board + 8 | 0].
+ ] !store64[@board + 160 | 0]. 1 -> @dirty.
 ]
 # Portable editor commands. Key values 1..12 are navigation; printable bytes insert.
 ? @key != 0 [
@@ -523,6 +835,7 @@
   @i -> @caret. !store64[@inspection + 8128 | 1]. !store64[@inspection + 8 | 0]. 1 -> @dirty.
  ]
 ]
+? @phase == 2 [ ? :load64[@board + 224] [ !store64[@board + 280 | 1]. ] ]
 # Opening a different file resets the view only after a successful read.
 ? @phase == 1 [ !store64[@inspection + 8152 | 1]. ]
 # Open commits only a complete, stable-size, closed and validated source.
@@ -929,8 +1242,12 @@
 # Character grid, original 5x7 glyphs, 2x scale. No imported font or assets.
 @e + 262144 -> @render.
 0 -> @i. ?? @i < 4664 [ !store8[@render + @i | 32]. !store8[@inspection + 256 + @i | 0]. @i + 1 -> @i. ]
+? :load64[@board + 280] [
+ ? @mode == 0 [ !store64[@board + 256 | 1]. ]
+ !store64[@board + 280 | 0].
+]
 ? :load64[@inspection + 8152] [
- ? @mode == 0 [ 0 -> @leftCell. !store64[@inspection + 8128 | 1]. ]
+ ? @mode == 0 [ 0 -> @leftCell. !store64[@inspection + 8128 | 1]. !store64[@board | 0]. !store64[@board + 224 | 0]. ]
  !store64[@inspection + 8152 | 0].
 ]
 ? @columnView == 0 [
@@ -995,6 +1312,7 @@
 ]
 ? @a < @b [ @a -> @b. ]
 ? @a >= @b + 34 [ @a - 33 -> @b. ]
+!store64[@board + 136 | @b]. !store64[@board + 144 | @j + 1].
 0 -> @i. 0 -> @j.
 ?? (@j < @b) * (@i < @length) [
  ? :load8[@text + @i] == 10 [ @j + 1 -> @j. ] @i + 1 -> @i.
@@ -1051,12 +1369,24 @@
  ? @k == 3 [
   "Ctrl+O OPEN    Ctrl+S SAVE    Ctrl+G LINE    F5 BUILD    F6 INSPECT    F8 COLUMNS    Ctrl+Q QUIT" -> @a. 4454 -> @b.
   ? :load64[@inspection] [ "Ctrl+O OPEN    Ctrl+S SAVE    Ctrl+G LINE    F5 BUILD    F6 INSPECT OFF    F7 STACK    Ctrl+Q QUIT" -> @a. ]
-  ? @columnView [ "F8 WRAP    Ctrl+Left / Ctrl+Right PAN    Ctrl+O OPEN    Ctrl+S SAVE    F5 BUILD    Ctrl+Q QUIT" -> @a. ]
+  ? @columnView [ "F8 WRAP   Ctrl+Left/Right PAN   F9 COLUMN SWAP   F10 COLUMN CARETS   Ctrl+Z UNDO   Ctrl+S SAVE" -> @a. ]
+  ? :load64[@board] == 1 [ "F9 NEW FRAME   Drag to choose columns   Drag a frame to exchange    Esc EXIT   Ctrl+Z UNDO" -> @a. ]
+  ? :load64[@board] == 2 [ "F10 CLEAR CARETS   Drag vertically to add carets   Enter VALUES   Esc EXIT   Ctrl+Z UNDO" -> @a. ]
   ? @mode != 0 [ @prompt -> @a. ]
  ]
  ? @k == 4 [
   "SOURCE   |   1-based cursor   |   ASCII / 65535 bytes" -> @a. 426 -> @b.
   ? :load64[@inspection] * (@mode == 0) [ @inspection + 64 -> @a. ]
+  ? :load64[@board] == 1 [ "COLUMN FRAMES    Left drag selects or moves a group" -> @a. ]
+  ? :load64[@board] == 2 [
+   "COLUMN CARETS    Selected: " -> @a.
+   :load64[@board + 152] -> @d. 0 -> @x. 0 -> @y.
+   ?? @d >= 100 [ @d - 100 -> @d. @x + 1 -> @x. ]
+   ?? @d >= 10 [ @d - 10 -> @d. @y + 1 -> @y. ]
+   453 -> @j. ? @x [ !store8[@render + @j | 48 + @x]. @j + 1 -> @j. ]
+   ? @x + @y [ !store8[@render + @j | 48 + @y]. @j + 1 -> @j. ]
+   !store8[@render + @j | 48 + @d].
+  ]
  ]
  0 -> @i. ?? (:load8[@a + @i] != 0) * (@i < 100) [ !store8[@render + @b + @i | :load8[@a + @i]]. @i + 1 -> @i. ]
  @k + 1 -> @k.
@@ -1131,6 +1461,63 @@
 ? @mode != 0 [ 42 -> @row. @plen + 2 -> @col. ? @col > 103 [ 103 -> @col. ] ]
 ? @row != 0 [
  0 -> @y. ?? @y < 16 [ !store64[@pixels + ((@row * 18 + @y + 1) * 1280 + @col * 12) * 4 | 0x0075e5cb0075e5cb]. @y + 1 -> @y. ]
+]
+# Overlay exact rectangles and insertion bars on the existing native canvas.
+# Global visual coordinates are clipped against the same 98 by 34 viewport.
+? @columnView * :load64[@board] [
+ 0 -> @k. ?? @k < 3 [
+  0 -> @n. 0x55bfdb -> @color.
+  ? (@k < 2) * (:load64[@board] == 1) [
+   ? :load64[@board + 16 + @k * 8] [
+    @board + 32 + @k * 32 -> @i. :load64[@i] -> @a. :load64[@i + 8] -> @b.
+    :load64[@i + 16] -> @d. :load64[@i + 24] -> @j. 1 -> @n.
+    ? @k == 1 [ 0xf9bd6a -> @color. ]
+   ]
+  ]
+  ? (@k == 2) * :load64[@board + 8] * :load64[@board + 128] [
+   :load64[@board + 8] -> @i. 1 -> @n. 0xd9a1f5 -> @color.
+   ? (@i == 1) + (@i == 3) + (@i == 5) [
+    :load64[@board + 96] -> @a. :load64[@board + 112] -> @b.
+    ? @b < @a [ @a -> @x. @b -> @a. @x -> @b. ] @b + 1 -> @b.
+    :load64[@board + 104] -> @d. :load64[@board + 120] -> @j.
+    ? @j < @d [ @d -> @x. @j -> @d. @x -> @j. ]
+   ] ~ [
+    32 -> @i. ? :load64[@board + 8] == 4 [ 64 -> @i. ]
+    :load64[@board + 96] - :load64[@board + @i] -> @x.
+    ? :load64[@board + 112] < @x [ 0 -> @n. ] ~ [
+     :load64[@board + 112] - @x -> @a. @a + :load64[@board + @i + 8] - :load64[@board + @i] -> @b.
+     :load64[@board + @i + 16] -> @d. :load64[@board + @i + 24] -> @j.
+    ]
+   ]
+  ]
+  ? @n [
+   0 -> @row. ?? @row < 34 [
+    @row + :load64[@board + 136] -> @y.
+    ? (@y >= @d) * (@y <= @j) [
+     0 -> @col. ?? @col < 98 [
+      @col + @leftCell -> @x.
+      ? (@x >= @a) * (@x < @b) [
+       @pixels + ((6 + @row) * 18 * 1280 + (6 + @col) * 12) * 4 -> @i.
+       ? @y == @d [ 0 -> @bits. ?? @bits < 12 [ !store32[@i + @bits * 4 | @color]. @bits + 1 -> @bits. ] ]
+       ? @y == @j [ 0 -> @bits. ?? @bits < 12 [ !store32[@i + 87040 + @bits * 4 | @color]. @bits + 1 -> @bits. ] ]
+       ? @x == @a [ 0 -> @bits. ?? @bits < 18 [ !store32[@i + @bits * 5120 | @color]. @bits + 1 -> @bits. ] ]
+       ? @x + 1 == @b [ 0 -> @bits. ?? @bits < 18 [ !store32[@i + @bits * 5120 + 44 | @color]. @bits + 1 -> @bits. ] ]
+      ] @col + 1 -> @col.
+     ]
+    ] @row + 1 -> @row.
+   ]
+  ] @k + 1 -> @k.
+ ]
+ ? :load64[@board] == 2 [
+  0 -> @k. ?? @k < :load64[@board + 152] [
+   :load64[@board + 320 + @k * 8] -> @a. :bitand[@a | 1048575] -> @col. :shr[@a | 20] -> @row.
+   ? (@col >= @leftCell) * (@col < @leftCell + 98) * (@row >= :load64[@board + 136]) *
+     (@row < :load64[@board + 136] + 34) [
+    @pixels + ((@row - :load64[@board + 136] + 6) * 18 * 1280 + (@col - @leftCell + 6) * 12) * 4 -> @i.
+    1 -> @y. ?? @y < 17 [ !store64[@i + @y * 5120 | 0x00d9a1f500d9a1f5]. @y + 1 -> @y. ]
+   ] @k + 1 -> @k.
+  ]
+ ]
 ]
 ? @platform == 1 [
  0 -> @y. ?? (@y < 800) * @running [

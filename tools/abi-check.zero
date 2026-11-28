@@ -1,0 +1,600 @@
+# Public UEFI ABI snapshot comparison. The build host passes two complete Ztext
+# documents on stdin. Their independent envelopes frame the binary stream.
+:reserve[140000] => @input. :reserve[98304] => @entries. :reserve[128] => @tokens.
+:reserve[128] => @dictionary. :reserve[32] => @limits.
+:reserve[40] => @powers.
+0 => @a. 0 => @b. 0 => @ok. 0 => @value. 0 => @byte.
+0 => @i. 0 => @j. 0 => @k. 0 => @n. 0 => @digit. 0 => @worker.
+0 => @pos. 0 => @end. 0 => @base. 0 => @table. 0 => @side.
+0 => @buffer. 0 => @payload. 0 => @length. 0 => @size. 0 => @was.
+0 => @hash. 0 => @declaredHash. 0 => @now. 0 => @field.
+0 => @error. 0 => @message. 0 => @line. 0 => @header. 0 => @used.
+0 => @rows. 0 => @entry. 0 => @kind. 0 => @arch. 0 => @index.
+0 => @name. 0 => @member. 0 => @other. 0 => @found. 0 => @old.
+0 => @new. 0 => @arg. 0 => @count. 0 => @type. 0 => @width.
+0 => @offset. 0 => @record. 0 => @callfield. 0 => @diff.
+# Each independent scan uses only worker-local registers.
+# Ten powers of ten keep decimal output independent of host division.
+!store32[@powers+0|1000000000]. !store32[@powers+4|100000000]. !store32[@powers+8|10000000].
+!store32[@powers+12|1000000]. !store32[@powers+16|100000]. !store32[@powers+20|10000].
+!store32[@powers+24|1000]. !store32[@powers+28|100]. !store32[@powers+32|10].
+!store32[@powers+36|1].
+
+!store64[@dictionary|"u8"]. !store64[@dictionary+8|"u16"].
+!store64[@dictionary+16|"u32"]. !store64[@dictionary+24|"u64"].
+!store64[@dictionary+32|"ptr"]. !store64[@dictionary+40|"usize"].
+!store64[@dictionary+48|"status"]. !store64[@dictionary+56|"self"].
+!store64[@dictionary+64|"inbuf"]. !store64[@dictionary+72|"outbuf"].
+!store64[@dictionary+80|"void"].
+# Read the bounded stream, then verify both complete envelopes before reporting
+# any result. Keep a byte free after each payload for the last text token.
+0 -> @size. ?? (@size < 131137)*(@error == 0) [
+ :read[@input+@size|131137-@size] -> @n.
+ ? @n == 0 [ 1 -> @error. ] ~ [
+  ? @n > 131137-@size [ 74 -> @error. "Could not read ABI inputs.\n" -> @message. ] ~ [ @size+@n -> @size. ]
+ ]
+]
+? @error == 1 [
+ 0 -> @error.
+]
+? @size > 131136 [
+ 65 -> @error. "Two ABI inputs exceed their 64 KiB payload limits.\n" -> @message.
+]
+0 -> @base. 0 -> @side.
+?? (@side < 2)*(@error == 0) [
+ @input+@base -> @buffer. 0 -> @line.
+ ? @size-@base < 32 [ 65 -> @error. "Missing ABI Ztext header.\n" -> @message. ]
+ ? @error == 0 [
+  ? (:load64[@buffer] != 0x313030545845545a)+(:load64[@buffer+24] != 0x0a30303030303030) [ 65 -> @error. ]
+  0 -> @field. ?? (@field < 2)*(@error == 0) [
+   0 -> @i. 0 -> @value. ?? (@i < 8)*(@error == 0) [
+    :load8[@buffer+8+@field*8+@i] -> @byte.
+    ? (@byte >= 48)*(@byte <= 57) [ @byte-48 -> @n. ] ~ [
+     ? (@byte >= 97)*(@byte <= 102) [ @byte-87 -> @n. ] ~ [ 65 -> @error. 0 -> @n. ]
+    ] @value*16+@n -> @value. @i+1 -> @i.
+   ]
+   ? @field == 0 [ @value -> @length. ] ~ [ @value -> @declaredHash. ] @field+1 -> @field.
+  ]
+  ? (@length > 65536)+(@length > @size-@base-32) [ 65 -> @error. ]
+  ? @error [ "Invalid ABI Ztext header or length.\n" -> @message. ]
+ ]
+ ? @error == 0 [
+  @buffer+32 -> @payload.
+  0 -> @i. 2166136261 -> @hash.
+  ?? (@i < @length)*(@error == 0) [
+   :load8[@payload+@i] -> @byte.
+   ? ((@byte < 32)*(@byte != 9)*(@byte != 10)*(@byte != 13))+(@byte > 126) [
+    65 -> @error. "The ABI declaration uses printable ASCII, tabs and line breaks.\n" -> @message.
+   ]
+   :bitand[:bitxor[@hash|@byte]*16777619|4294967295] -> @hash. @i+1 -> @i.
+  ]
+  ? (@error == 0)*(@hash != @declaredHash) [ "ABI Ztext checksum mismatch.\n" -> @message. 65 -> @error. ]
+ ]
+ ? @error == 0 [
+  @base+32+@length -> @base.
+  # Give the first document a real terminator even if its final line ends
+  # in a word. Move the second header and payload one byte to the right.
+  ? @side == 0 [
+   @size -> @i. ?? @i > @base [ !store8[@input+@i|:load8[@input+@i-1]]. @i-1 -> @i. ]
+   @size+1 -> @size. !store8[@input+@base|0]. @base+1 -> @base.
+  ] ~ [ !store8[@input+@base|0]. ]
+  @entries+@side*49152 -> @table. 0 -> @rows. 0 -> @pos. 0 -> @header. 1 -> @line.
+  ?? (@pos < @length)*(@error == 0) [
+   @pos -> @j. ?? (@pos < @length)*(:load8[@payload+@pos] != 10)*(:load8[@payload+@pos] != 13) [ @pos+1 -> @pos. ]
+   @pos -> @end.
+   ? @pos < @length [
+    :load8[@payload+@pos] -> @byte. @pos+1 -> @pos.
+    ? (@byte == 13)*(@pos < @length)*(:load8[@payload+@pos] == 10) [ @pos+1 -> @pos. ]
+   ]
+   !store8[@payload+@end|0]. 0 -> @used.
+   ?? (@j < @end)*(@error == 0) [
+    :load8[@payload+@j] -> @byte.
+    ? (@byte == 32)+(@byte == 9) [ !store8[@payload+@j|0]. @j+1 -> @j. ] ~ [
+     ? @byte == 35 [ @end -> @j. ] ~ [
+      ? @used == 16 [ 65 -> @error. "Too many ABI words.\n" -> @message. ] ~ [
+       !store64[@tokens+@used*8|@payload+@j]. @used+1 -> @used.
+       ?? (@j < @end)*(:load8[@payload+@j] != 32)*(:load8[@payload+@j] != 9) [ @j+1 -> @j. ]
+      ]
+     ]
+    ]
+   ]
+   ? @used*(@error == 0) [
+    ? @header == 0 [
+     65 -> @error. "Expected interface 1.\n" -> @message.
+     ? @used == 2 [
+      :load64[@tokens] -> @a. "interface" -> @b. 0 -> @digit.
+      ?? :load8[@a+@digit]*(:load8[@a+@digit] == :load8[@b+@digit]) [
+       @digit+1 -> @digit.
+      ]
+      :load8[@a+@digit] == :load8[@b+@digit] -> @ok. ? @ok [
+       :load64[@tokens+8] -> @a. "1" -> @b. 0 -> @digit. ?? :load8[@a+@digit]*(:load8[@a+@digit] == :load8[@b+@digit]) [
+        @digit+1 -> @digit.
+       ]
+       :load8[@a+@digit] == :load8[@b+@digit] -> @ok. ? @ok [
+        1 -> @header. 0 -> @error.
+       ]
+      ]
+     ]
+    ] ~ [
+     65 -> @error. "Invalid ABI declaration or word count.\n" -> @message.
+     0 -> @kind. :load64[@tokens] -> @a. "record" -> @b. 0 -> @digit.
+     ?? :load8[@a+@digit]*(:load8[@a+@digit] == :load8[@b+@digit]) [
+      @digit+1 -> @digit.
+     ]
+     :load8[@a+@digit] == :load8[@b+@digit] -> @ok. ? @ok*(@used == 5) [
+      1 -> @kind.
+     ]
+     :load64[@tokens] -> @a. "field" -> @b. 0 -> @digit. ?? :load8[@a+@digit]*(:load8[@a+@digit] == :load8[@b+@digit]) [
+      @digit+1 -> @digit.
+     ]
+     :load8[@a+@digit] == :load8[@b+@digit] -> @ok. ? @ok*(@used == 7) [
+      2 -> @kind.
+     ]
+     :load64[@tokens] -> @a. "call" -> @b. 0 -> @digit. ?? :load8[@a+@digit]*(:load8[@a+@digit] == :load8[@b+@digit]) [
+      @digit+1 -> @digit.
+     ]
+     :load8[@a+@digit] == :load8[@b+@digit] -> @ok. ? @ok*(@used >= 6)*(@used <= 14) [
+      3 -> @kind.
+     ]
+     ? @kind [
+      0 -> @error.
+      ? @rows == 256 [ 65 -> @error. "Maximum 256 entries per ABI description.\n" -> @message. ] ~ [
+       @table+@rows*192 -> @entry. !store64[@entry|@kind]. !store64[@entry+136|@line].
+       0 -> @arch. :load64[@tokens+8] -> @a. "uefi-x64" -> @b. 0 -> @digit.
+       ?? :load8[@a+@digit]*(:load8[@a+@digit] == :load8[@b+@digit]) [
+        @digit+1 -> @digit.
+       ]
+       :load8[@a+@digit] == :load8[@b+@digit] -> @ok. ? @ok [
+        8 -> @arch.
+       ]
+       :load64[@tokens+8] -> @a. "uefi-ia32" -> @b. 0 -> @digit.
+       ?? :load8[@a+@digit]*(:load8[@a+@digit] == :load8[@b+@digit]) [
+        @digit+1 -> @digit.
+       ]
+       :load8[@a+@digit] == :load8[@b+@digit] -> @ok. ? @ok [
+        4 -> @arch.
+       ]
+       ? @arch == 0 [ 65 -> @error. "Unknown ABI target profile.\n" -> @message. ]
+       !store64[@entry+8|@arch]. :load64[@tokens+16] -> @name. "" -> @member.
+       ? @kind != 1 [
+        :load64[@tokens+24] -> @member. @member -> @a. 0 -> @digit.
+        1 -> @ok. ?? :load8[@a+@digit]*@ok [
+         :load8[@a+@digit] -> @b. ((@b >= 65)*(@b <= 90))+((@b >= 97)*(@b <= 122))+(@b == 95)+((@digit != 0)*(@b >= 48)*(@b <= 57)) -> @ok.
+         @digit+1 -> @digit. ? @digit > 63 [
+          0 -> @ok.
+         ]
+        ]
+        ? @digit == 0 [
+         0 -> @ok.
+        ]
+        ? @ok == 0 [
+         65 -> @error. "Invalid member name.\n" -> @message.
+        ]
+       ]
+       @name -> @a. 0 -> @digit. 1 -> @ok. ?? :load8[@a+@digit]*@ok [
+        :load8[@a+@digit] -> @b. ((@b >= 65)*(@b <= 90))+((@b >= 97)*(@b <= 122))+(@b == 95)+((@digit != 0)*(@b >= 48)*(@b <= 57)) -> @ok.
+        @digit+1 -> @digit. ? @digit > 63 [
+         0 -> @ok.
+        ]
+       ]
+       ? @digit == 0 [
+        0 -> @ok.
+       ]
+       ? @ok == 0 [
+        65 -> @error. "Invalid record name.\n" -> @message.
+       ]
+       !store64[@entry+16|@name]. !store64[@entry+24|@member].
+       ? (@kind == 1)*(@error == 0) [
+        :load64[@tokens+24] -> @a. 0 -> @digit. 1 -> @ok. 0 -> @value.
+        ?? :load8[@a+@digit]*@ok [
+         :load8[@a+@digit] -> @b. ? (@b < 48)+(@b > 57) [
+          0 -> @ok.
+         ]
+         ~ [
+          @value*10+@b-48 -> @value. ? @value > 4294967295 [
+           0 -> @ok.
+          ]
+         ]
+         @digit+1 -> @digit.
+        ]
+        ? @digit == 0 [
+         0 -> @ok.
+        ]
+        ? (@ok == 0)+(@value == 0) [
+         65 -> @error.
+        ]
+        !store64[@entry+32|@value].
+        :load64[@tokens+32] -> @a. 0 -> @digit. 1 -> @ok. 0 -> @value.
+        ?? :load8[@a+@digit]*@ok [
+         :load8[@a+@digit] -> @b. ? (@b < 48)+(@b > 57) [
+          0 -> @ok.
+         ]
+         ~ [
+          @value*10+@b-48 -> @value. ? @value > 4294967295 [
+           0 -> @ok.
+          ]
+         ]
+         @digit+1 -> @digit.
+        ]
+        ? @digit == 0 [
+         0 -> @ok.
+        ]
+        ? (@ok == 0)+((@value != 1)*(@value != 2)*(@value != 4)*(@value != 8)) [
+         65 -> @error.
+        ]
+        !store64[@entry+40|@value]. ? :bitand[:load64[@entry+32]|@value-1] [ 65 -> @error. ]
+        ? @error [ "Invalid record size or alignment.\n" -> @message. ]
+       ]
+       ? (@kind == 2)*(@error == 0) [
+        :load64[@tokens+32] -> @a. 0 -> @digit. 1 -> @ok. 0 -> @value.
+        ?? :load8[@a+@digit]*@ok [
+         :load8[@a+@digit] -> @b. ? (@b < 48)+(@b > 57) [
+          0 -> @ok.
+         ]
+         ~ [
+          @value*10+@b-48 -> @value. ? @value > 4294967295 [
+           0 -> @ok.
+          ]
+         ]
+         @digit+1 -> @digit.
+        ]
+        ? @digit == 0 [
+         0 -> @ok.
+        ]
+        ? @ok == 0 [
+         65 -> @error. "Invalid field offset.\n" -> @message.
+        ]
+        !store64[@entry+32|@value].
+        0 -> @type. 0 -> @k. ?? @k < 11 [
+         :load64[@tokens+40] -> @a. :load64[@dictionary+@k*8] -> @b.
+         0 -> @digit. ?? :load8[@a+@digit]*(:load8[@a+@digit] == :load8[@b+@digit]) [
+          @digit+1 -> @digit.
+         ]
+         :load8[@a+@digit] == :load8[@b+@digit] -> @ok. ? @ok [
+          @k+1 -> @type.
+         ]
+         @k+1 -> @k.
+        ]
+        ? (@type == 0)+(@type > 5) [
+         65 -> @error. "Invalid field type.\n" -> @message.
+        ]
+        !store64[@entry+48|@type].
+        :load64[@tokens+48] -> @a. 0 -> @digit. 1 -> @ok. 0 -> @value.
+        ?? :load8[@a+@digit]*@ok [
+         :load8[@a+@digit] -> @b. ? (@b < 48)+(@b > 57) [
+          0 -> @ok.
+         ]
+         ~ [
+          @value*10+@b-48 -> @value. ? @value > 4294967295 [
+           0 -> @ok.
+          ]
+         ]
+         @digit+1 -> @digit.
+        ]
+        ? @digit == 0 [
+         0 -> @ok.
+        ]
+        ? (@ok == 0)+(@value == 0) [
+         65 -> @error. "Invalid array count.\n" -> @message.
+        ]
+        !store64[@entry+40|@value].
+       ]
+       ? (@kind == 3)*(@error == 0) [
+        :load64[@tokens+32] -> @arg. 0 -> @found.
+        @arg -> @a. "efiapi" -> @b. 0 -> @digit. ?? :load8[@a+@digit]*(:load8[@a+@digit] == :load8[@b+@digit]) [
+         @digit+1 -> @digit.
+        ]
+        :load8[@a+@digit] == :load8[@b+@digit] -> @ok. ? @ok [
+         1 -> @found.
+        ]
+        ? @arch == 4 [
+         @arg -> @a. "cdecl" -> @b. 0 -> @digit. ?? :load8[@a+@digit]*(:load8[@a+@digit] == :load8[@b+@digit]) [
+          @digit+1 -> @digit.
+         ]
+         :load8[@a+@digit] == :load8[@b+@digit] -> @ok. ? @ok [
+          1 -> @found.
+         ]
+         @arg -> @a. "stdcall" -> @b. 0 -> @digit. ?? :load8[@a+@digit]*(:load8[@a+@digit] == :load8[@b+@digit]) [
+          @digit+1 -> @digit.
+         ]
+         :load8[@a+@digit] == :load8[@b+@digit] -> @ok. ? @ok [
+          2 -> @found.
+         ]
+        ] ~ [
+         @arg -> @a. "ms64" -> @b. 0 -> @digit. ?? :load8[@a+@digit]*(:load8[@a+@digit] == :load8[@b+@digit]) [
+          @digit+1 -> @digit.
+         ]
+         :load8[@a+@digit] == :load8[@b+@digit] -> @ok. ? @ok [
+          1 -> @found.
+         ]
+         @arg -> @a. "sysv64" -> @b. 0 -> @digit. ?? :load8[@a+@digit]*(:load8[@a+@digit] == :load8[@b+@digit]) [
+          @digit+1 -> @digit.
+         ]
+         :load8[@a+@digit] == :load8[@b+@digit] -> @ok. ? @ok [
+          2 -> @found.
+         ]
+        ]
+        ? @found == 0 [ 65 -> @error. "Unknown call convention for this profile.\n" -> @message. ]
+        !store64[@entry+152|@found].
+        !store64[@entry+40|@arg]. @used-6 -> @count. !store64[@entry+32|@count].
+        0 -> @offset. 0 -> @i. ?? (@i <= @count)*(@error == 0) [
+         0 -> @type. 0 -> @k. ?? @k < 11 [
+          :load64[@tokens+40+@i*8] -> @a. :load64[@dictionary+@k*8] -> @b.
+          0 -> @digit. ?? :load8[@a+@digit]*(:load8[@a+@digit] == :load8[@b+@digit]) [
+           @digit+1 -> @digit.
+          ]
+          :load8[@a+@digit] == :load8[@b+@digit] -> @ok. ? @ok [
+           @k+1 -> @type.
+          ]
+          @k+1 -> @k.
+         ]
+         ? (@type == 0)+((@type == 11)*(@i != 0)) [
+          65 -> @error. "Unknown or misplaced call type.\n" -> @message.
+         ]
+         !store64[@entry+48+@i*8|@type].
+         ? @i [ @offset+1 -> @offset. ? (@arch == 4)*(@type == 4) [ @offset+1 -> @offset. ] ]
+         @i+1 -> @i.
+        ]
+        !store64[@entry+144|@offset].
+       ]
+       @rows+1 -> @rows.
+      ]
+     ]
+    ]
+   ] ? @error == 0 [ @line+1 -> @line. ]
+  ]
+  ? (@error == 0)*((@header == 0)+(@rows == 0)) [ 65 -> @error. "An ABI description needs entries.\n" -> @message. ]
+  !store64[@limits+@side*8|@rows].
+ ]
+ ? @error == 0 [ @side+1 -> @side. ]
+]
+? (@error == 0)*(@base != @size) [ 65 -> @error. "Extra data after the two ABI descriptions.\n" -> @message. ]
+# Resolve named owners and callable pointer slots after parsing, so declaration
+# order may vary. Overlapping named fields can describe aliases in a union.
+0 -> @side. ?? (@side < 2)*(@error == 0) [
+ @entries+@side*49152 -> @table. :load64[@limits+@side*8] -> @rows.
+ 0 -> @index. ?? (@index < @rows)*(@error == 0) [
+  @table+@index*192 -> @entry. :load64[@entry+136] -> @line.
+  :load64[@entry] -> @kind. :load64[@entry+8] -> @arch.
+  0 -> @found. 0 -> @record. 0 -> @callfield. 0 -> @j.
+  ?? @j < @rows [
+   @table+@j*192 -> @other.
+   ? :load64[@other+8] == @arch [
+    :load64[@entry+16] -> @a. :load64[@other+16] -> @b. 0 -> @digit.
+    ?? :load8[@a+@digit]*(:load8[@a+@digit] == :load8[@b+@digit]) [
+     @digit+1 -> @digit.
+    ]
+    :load8[@a+@digit] == :load8[@b+@digit] -> @ok. ? @ok [
+     ? :load64[@other] == 1 [ @other -> @record. ]
+     :load64[@entry+24] -> @a. :load64[@other+24] -> @b. 0 -> @digit.
+     ?? :load8[@a+@digit]*(:load8[@a+@digit] == :load8[@b+@digit]) [
+      @digit+1 -> @digit.
+     ]
+     :load8[@a+@digit] == :load8[@b+@digit] -> @ok. ? @ok [
+      ? :load64[@other] == @kind [ @found+1 -> @found. ]
+      ? :load64[@other] == 2 [ @other -> @callfield. ]
+     ]
+    ]
+   ] @j+1 -> @j.
+  ]
+  ? @found != 1 [ 65 -> @error. "Duplicate ABI identity in this target.\n" -> @message. ]
+  ? @record == 0 [ 65 -> @error. "Missing containing record.\n" -> @message. ]
+  ? (@kind == 2)*(@error == 0) [
+   :load64[@entry+48] -> @type. 1 -> @width. ? @type == 2 [
+    2 -> @width.
+   ]
+   ? @type == 3 [
+    4 -> @width.
+   ]
+   ? @type == 4 [
+    8 -> @width.
+   ]
+   ? @type == 5 [
+    @arch -> @width.
+   ]
+   :load64[@entry+32] -> @offset.
+   ? (:bitand[@offset|@width-1] != 0)+(@width > :load64[@record+40])+(@offset+@width*:load64[@entry+40] > :load64[@record+32]) [
+    65 -> @error. "Field extent or alignment disagrees with its record.\n" -> @message.
+   ]
+  ]
+  ? (@kind == 3)*(@error == 0) [
+   ? @callfield == 0 [ 65 -> @error. "Call needs a matching scalar ptr field.\n" -> @message. ] ~ [
+    ? (:load64[@callfield+48] != 5)+(:load64[@callfield+40] != 1) [
+     65 -> @error. "Call needs a matching scalar ptr field.\n" -> @message.
+    ]
+   ]
+  ]
+  @index+1 -> @index.
+ ] ? @error == 0 [ @side+1 -> @side. ]
+]
+
+? @error == 0 [
+ 0 -> @index. ?? @index < :load64[@limits] [
+  @entries+@index*192 -> @old. :load64[@old] -> @kind. :load64[@old+8] -> @arch.
+  0 -> @new. 0 -> @j.
+  ?? (@j < :load64[@limits+8])*(@new == 0) [
+   @entries+49152+@j*192 -> @other.
+   ? (@kind == :load64[@other])*(@arch == :load64[@other+8]) [
+    :load64[@old+16] -> @a. :load64[@other+16] -> @b. 0 -> @digit.
+    ?? :load8[@a+@digit]*(:load8[@a+@digit] == :load8[@b+@digit]) [
+     @digit+1 -> @digit.
+    ]
+    :load8[@a+@digit] == :load8[@b+@digit] -> @ok. ? @ok [
+     :load64[@old+24] -> @a. :load64[@other+24] -> @b. 0 -> @digit.
+     ?? :load8[@a+@digit]*(:load8[@a+@digit] == :load8[@b+@digit]) [
+      @digit+1 -> @digit.
+     ]
+     :load8[@a+@digit] == :load8[@b+@digit] -> @ok. ? @ok [
+      @other -> @new.
+     ]
+    ]
+   ] @j+1 -> @j.
+  ]
+  # Each export is compared by identity. Attribute numbers select the
+  # relevant slot in the public record, field or call descriptor.
+  1 -> @count. ? @new [
+   2 -> @count. ? @kind == 2 [ 3 -> @count. ]
+   ? @kind == 3 [
+    :load64[@old+32] -> @count. ? @count > :load64[@new+32] [ :load64[@new+32] -> @count. ]
+    @count+4 -> @count.
+   ]
+  ]
+  0 -> @i. ?? @i < @count [
+   0 -> @found. 0 -> @type. 0 -> @offset.
+   ? @new == 0 [ 1 -> @found. "removed" -> @arg. ] ~ [
+    1 -> @type.
+    ? @kind == 1 [
+     "size" -> @arg. 32 -> @offset. ? @i == 1 [ "alignment" -> @arg. 40 -> @offset. ]
+    ]
+    ? @kind == 2 [
+     "offset" -> @arg. 32 -> @offset. ? @i == 1 [ "count" -> @arg. 40 -> @offset. ]
+     ? @i == 2 [ "field type" -> @arg. 48 -> @offset. 2 -> @type. ]
+    ]
+    ? @kind == 3 [
+     "convention" -> @arg. 152 -> @offset. 3 -> @type.
+     ? @i == 1 [ "return type" -> @arg. 48 -> @offset. 2 -> @type. ]
+     ? @i == 2 [ "parameter count" -> @arg. 32 -> @offset. 1 -> @type. ]
+     ? @i == 3 [ "argument words" -> @arg. 144 -> @offset. 1 -> @type. ]
+     ? @i >= 4 [ "parameter " -> @arg. 56+(@i-4)*8 -> @offset. 2 -> @type. ]
+    ]
+    :load64[@old+@offset] -> @was. :load64[@new+@offset] -> @now. @was != @now -> @found.
+   ]
+   ? @found [
+    ? @arch == 8 [
+     :write["uefi-x64 "|9] -> @worker.
+    ]
+    ~ [
+     :write["uefi-ia32 "|10] -> @worker.
+    ]
+    :load64[@old+16] -> @a. 0 -> @digit. ?? :load8[@a+@digit] [
+     @digit+1 -> @digit.
+    ]
+    :write[@a|@digit] -> @worker. ? @kind != 1 [
+     :write["."|1] -> @worker. :load64[@old+24] -> @a. 0 -> @digit.
+     ?? :load8[@a+@digit] [
+      @digit+1 -> @digit.
+     ]
+     :write[@a|@digit] -> @worker.
+    ]
+    :write[" | "|3] -> @worker. @arg -> @a. 0 -> @digit. ?? :load8[@a+@digit] [
+     @digit+1 -> @digit.
+    ]
+    :write[@a|@digit] -> @worker. ? (@kind == 3)*(@i >= 4) [
+     @i-3 -> @a. 0 -> @digit. 0 -> @ok. ?? @digit < 10 [
+      :load32[@powers+@digit*4] -> @b. 0 -> @worker. ?? @a >= @b [
+       @a-@b -> @a. @worker+1 -> @worker.
+      ]
+      ? @worker+@ok+(@b == 1) [
+       !put[48+@worker]. 1 -> @ok.
+      ]
+      @digit+1 -> @digit.
+     ]
+    ]
+    ? @type [
+     ? @type == 2 [ :load64[@dictionary+@was*8-8] -> @was. :load64[@dictionary+@now*8-8] -> @now. ]
+     ? @type == 3 [ :load64[@old+40] -> @was. :load64[@new+40] -> @now. ]
+     :write[" | previous "|12] -> @worker. ? @type == 1 [
+      @was -> @a. 0 -> @digit. 0 -> @ok. ?? @digit < 10 [
+       :load32[@powers+@digit*4] -> @b. 0 -> @worker. ?? @a >= @b [
+        @a-@b -> @a. @worker+1 -> @worker.
+       ]
+       ? @worker+@ok+(@b == 1) [
+        !put[48+@worker]. 1 -> @ok.
+       ]
+       @digit+1 -> @digit.
+      ]
+     ]
+     ~ [
+      @was -> @a. 0 -> @digit. ?? :load8[@a+@digit] [
+       @digit+1 -> @digit.
+      ]
+      :write[@a|@digit] -> @worker.
+     ]
+     :write[" | current "|11] -> @worker. ? @type == 1 [
+      @now -> @a. 0 -> @digit. 0 -> @ok. ?? @digit < 10 [
+       :load32[@powers+@digit*4] -> @b. 0 -> @worker. ?? @a >= @b [
+        @a-@b -> @a. @worker+1 -> @worker.
+       ]
+       ? @worker+@ok+(@b == 1) [
+        !put[48+@worker]. 1 -> @ok.
+       ]
+       @digit+1 -> @digit.
+      ]
+     ]
+     ~ [
+      @now -> @a. 0 -> @digit. ?? :load8[@a+@digit] [
+       @digit+1 -> @digit.
+      ]
+      :write[@a|@digit] -> @worker.
+     ]
+    ] !put[10]. @diff+1 -> @diff.
+   ] @i+1 -> @i.
+  ]
+  @index+1 -> @index.
+ ]
+ ? @diff [
+  :write["Incompatible ABI differences: "|30] -> @worker. @diff -> @a.
+  0 -> @digit. 0 -> @ok. ?? @digit < 10 [
+   :load32[@powers+@digit*4] -> @b. 0 -> @worker. ?? @a >= @b [
+    @a-@b -> @a. @worker+1 -> @worker.
+   ]
+   ? @worker+@ok+(@b == 1) [
+    !put[48+@worker]. 1 -> @ok.
+   ]
+   @digit+1 -> @digit.
+  ]
+  !put[10].
+  1 -> @error. "" -> @message.
+ ] ~ [
+  :write["Compatible UEFI ABI. Previous exports checked: "|47] -> @worker.
+  :load64[@limits] -> @a. 0 -> @digit. 0 -> @ok. ?? @digit < 10 [
+   :load32[@powers+@digit*4] -> @b. 0 -> @worker. ?? @a >= @b [
+    @a-@b -> @a. @worker+1 -> @worker.
+   ]
+   ? @worker+@ok+(@b == 1) [
+    !put[48+@worker]. 1 -> @ok.
+   ]
+   @digit+1 -> @digit.
+  ]
+  :write[". Current exports: "|19] -> @worker. :load64[@limits+8] -> @a.
+  0 -> @digit. 0 -> @ok. ?? @digit < 10 [
+   :load32[@powers+@digit*4] -> @b. 0 -> @worker. ?? @a >= @b [
+    @a-@b -> @a. @worker+1 -> @worker.
+   ]
+   ? @worker+@ok+(@b == 1) [
+    !put[48+@worker]. 1 -> @ok.
+   ]
+   @digit+1 -> @digit.
+  ]
+  :write["."|1] -> @worker. !put[10].
+ ]
+]
+
+? @error [
+ ? @side < 2 [
+  ? @side [
+   :write["Current ABI"|11] -> @worker.
+  ]
+  ~ [
+   :write["Previous ABI"|12] -> @worker.
+  ]
+  ? @line [
+   :write[" line "|6] -> @worker. @line -> @a. 0 -> @digit.
+   0 -> @ok. ?? @digit < 10 [
+    :load32[@powers+@digit*4] -> @b. 0 -> @worker. ?? @a >= @b [
+     @a-@b -> @a. @worker+1 -> @worker.
+    ]
+    ? @worker+@ok+(@b == 1) [
+     !put[48+@worker]. 1 -> @ok.
+    ]
+    @digit+1 -> @digit.
+   ]
+  ]
+  :write[" | "|3] -> @worker.
+ ]
+ @message -> @a. 0 -> @digit. ?? :load8[@a+@digit] [
+  @digit+1 -> @digit.
+ ]
+ :write[@a|@digit] -> @worker.
+]
+!exit[@error].

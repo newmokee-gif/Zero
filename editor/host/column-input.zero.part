@@ -1,0 +1,166 @@
+# Column tool state survives redraws in board. Escape discards an uncommitted
+# gesture or list. The source and its last on-disk save are separate.
+? @mode == 5 [
+ ? @key [
+  1 -> @dirty.
+  ? @key == 1006 [
+   0 -> @mode. "List cancelled. The carets are still selected." -> @status.
+  ]
+  ? (@key >= 32) * (@key <= 126) [
+   ? @plen < 500 [
+    !store8[@prompt + @plen | @key]. @plen + 1 -> @plen. !store8[@prompt + @plen | 0].
+   ] ~ [ "The list holds 500 bytes. Backspace or Escape." -> @status. ]
+  ]
+  ? (@key == 10) * (@plen > 0) [ @plen - 1 -> @plen. !store8[@prompt + @plen | 0]. ]
+  ? @key == 11 [ !store64[@board + 160 | 2]. ]
+  0 -> @key.
+ ] 0 -> @event.
+]
+? @mode == 0 [
+ ? (@key == 1013) + (@key == 1014) [
+  1 -> @columnView. !store64[@board + 8 | 0]. !store64[@board + 16 | 0].
+  !store64[@board + 24 | 0]. !store64[@board + 152 | 0].
+  ? @key == 1013 [
+   !store64[@board | 1]. "Drag around the first group of cells, then drag the framed group onto another." -> @status.
+  ] ~ [
+   !store64[@board | 2]. "Drag vertically at a column to place carets. Enter opens the value list." -> @status.
+  ]
+  1 -> @dirty. 0 -> @key.
+ ]
+ ? @key == 1015 [
+  ? :load64[@board + 224] [
+   :load64[@board + 232] -> @length. 0 -> @i.
+   ?? @i <= @length [ !store8[@text + @i | :load8[@board + 73728 + @i]]. @i + 1 -> @i. ]
+   :load64[@board + 240] -> @caret. :load64[@board + 248] -> @top.
+   :load64[@board + 256] -> @changed. :load64[@board + 264] -> @leftCell.
+   !store64[@board + 224 | 0]. !store64[@board | 0]. !store64[@board + 8 | 0].
+   "Column edit undone." -> @status.
+  ] ~ [ "No column edit to undo." -> @status. ]
+  1 -> @dirty. 0 -> @key.
+ ]
+ ? :load64[@board] [
+  ? (@key == 1006) + (@key == 1010) + (@key == 1001) + (@key == 1002) [
+   !store64[@board | 0]. !store64[@board + 8 | 0].
+  ] ~ [
+   ? (@key == 11) * (:load64[@board] == 2) [
+    ? :load64[@board + 152] [
+     5 -> @mode. 0 -> @plen. !store8[@prompt | 0].
+     "Type one value per caret, separated by |, then Enter. Escape cancels." -> @status.
+    ] ~ [ "Place at least one caret first." -> @status. ]
+    0 -> @key. 1 -> @dirty.
+   ]
+   ? ((@key >= 9) * (@key <= 12)) + ((@key >= 32) * (@key <= 126)) [
+    "Escape leaves column tools for normal typing." -> @status. 1 -> @dirty. 0 -> @key.
+   ]
+  ]
+ ] ~ [
+  # Ordinary source edits supersede the single column-undo snapshot.
+  ? ((@key == 9) * (@caret < @length)) + ((@key == 10) * (@caret > 0)) +
+    ((@length < 65535) * ((@key == 11) + (@key == 12) + ((@key >= 32) * (@key <= 126)))) [
+   !store64[@board + 224 | 0].
+  ]
+ ]
+]
+? (@mode == 0) * :load64[@board] * (@event >= 2) [
+ # Convert native client pixels to absolute visual cells and logical rows.
+ 0 -> @n. 0 -> @row. 0 -> @col.
+ ? (@mousex >= 72) * (@mousex < 1248) * (@mousey >= 108) * (@mousey < 720) [
+  ?? 72 + (@col + 1) * 12 <= @mousex [ @col + 1 -> @col. ]
+  ?? 108 + (@row + 1) * 18 <= @mousey [ @row + 1 -> @row. ]
+  @col + @leftCell -> @col. @row + :load64[@board + 136] -> @row.
+  ? @row < :load64[@board + 144] [ 1 -> @n. ]
+ ]
+ !store64[@board + 128 | @n]. !store64[@board + 112 | @col]. !store64[@board + 120 | @row].
+ ? (@event == 2) * @n [
+  !store64[@board + 96 | @col]. !store64[@board + 104 | @row].
+  ? :load64[@board] == 1 [
+   1 -> @a.
+   ? :load64[@board + 16] [
+    3 -> @a. 32 -> @i. ?? @i <= 64 [
+     ? ((@i == 32) + :load64[@board + 24]) * (@col >= :load64[@board + @i]) *
+       (@col < :load64[@board + @i + 8]) * (@row >= :load64[@board + @i + 16]) *
+       (@row <= :load64[@board + @i + 24]) [
+      2 -> @a. ? @i == 64 [ 4 -> @a. ]
+     ] @i + 32 -> @i.
+    ]
+   ]
+   !store64[@board + 8 | @a].
+  ] ~ [ !store64[@board + 8 | 5]. ]
+  1 -> @dirty.
+ ]
+ ? (@event == 3) * :load64[@board + 8] [ 1 -> @dirty. ]
+ ? (@event == 4) * :load64[@board + 8] [
+  :load64[@board + 8] -> @d. !store64[@board + 8 | 0]. 1 -> @dirty.
+  ? @n == 0 [ "Drop outside the source area. No edit was applied." -> @status. ] ~ [
+   :load64[@board + 96] -> @a. :load64[@board + 104] -> @b.
+   ? (@d == 1) + (@d == 3) [
+    ? @a > @col [ @a -> @k. @col -> @a. @k -> @col. ]
+    ? @b > @row [ @b -> @k. @row -> @b. @k -> @row. ]
+    @col + 1 -> @col. 32 -> @i. 1 -> @k.
+    ? @d == 3 [
+     64 -> @i.
+     ? (@b != :load64[@board + 48]) + (@row != :load64[@board + 56]) +
+       ((@a < :load64[@board + 40]) * (@col > :load64[@board + 32])) [ 0 -> @k. ]
+    ]
+    ? @k [
+     !store64[@board + @i | @a]. !store64[@board + @i + 8 | @col].
+     !store64[@board + @i + 16 | @b]. !store64[@board + @i + 24 | @row].
+     ? @d == 1 [
+      !store64[@board + 16 | 1]. "First frame set. Drag it onto a target, or mark another width on the same rows." -> @status.
+     ] ~ [ !store64[@board + 24 | 1]. "Both groups selected. Drag either frame onto the other to exchange them." -> @status. ]
+    ] ~ [ "Second group must cover the same rows and separate columns." -> @status. ]
+   ]
+   ? (@d == 2) + (@d == 4) [
+    0 -> @k.
+    ? :load64[@board + 24] [
+     64 -> @i. ? @d == 4 [ 32 -> @i. ]
+     ? (@col >= :load64[@board + @i]) * (@col < :load64[@board + @i + 8]) *
+       (@row >= :load64[@board + @i + 16]) * (@row <= :load64[@board + @i + 24]) [ 1 -> @k. ]
+    ] ~ [
+     @a - :load64[@board + 32] -> @x.
+     ? (@row >= :load64[@board + 48]) * (@row <= :load64[@board + 56]) * (@col >= @x) [
+      @col - @x -> @x. @x + :load64[@board + 40] - :load64[@board + 32] -> @y.
+      ? (@x >= :load64[@board + 40]) + (@y <= :load64[@board + 32]) [
+       !store64[@board + 64 | @x]. !store64[@board + 72 | @y]. 1 -> @k.
+      ]
+     ]
+    ]
+    ? @k [ !store64[@board + 160 | 1]. ] ~ [ "Drop on a separate group in the same rows. The source is unchanged." -> @status. ]
+   ]
+   ? @d == 5 [
+    ? @a != @col [ "Use one vertical column per gesture. No carets were added." -> @status. ] ~ [
+     ? @b > @row [ @b -> @k. @row -> @b. @k -> @row. ]
+     # Merge distinct carets in row/column order. Count additions before committing.
+     0 -> @k. 0 -> @x. @b -> @j.
+     ?? @j <= @row [
+      @j * 1048576 + @col -> @y.
+      ?? (@x < :load64[@board + 152]) * (:load64[@board + 320 + @x * 8] < @y) [ @x + 1 -> @x. ]
+      ? (@x == :load64[@board + 152]) + (:load64[@board + 320 + @x * 8] != @y) [ @k + 1 -> @k. ]
+      @j + 1 -> @j.
+     ]
+     ? :load64[@board + 152] + @k > 256 [
+      "At most 256 separate carets fit. No carets added." -> @status.
+     ] ~ [
+      0 -> @x. @b -> @j. ?? @j <= @row [
+       @j * 1048576 + @col -> @y. :load64[@board + 152] -> @n.
+       ?? (@x < @n) * (:load64[@board + 320 + @x * 8] < @y) [ @x + 1 -> @x. ]
+       ? (@x == @n) + (:load64[@board + 320 + @x * 8] != @y) [
+        @n -> @a. ?? @a > @x [
+         !store64[@board + 320 + @a * 8 | :load64[@board + 320 + (@a - 1) * 8]]. @a - 1 -> @a.
+        ] !store64[@board + 320 + @x * 8 | @y]. !store64[@board + 152 | @n + 1].
+       ] @j + 1 -> @j.
+      ]
+      "Carets selected. Drag to add more, or press Enter to supply values." -> @status.
+     ]
+    ]
+   ]
+  ]
+ ]
+ 0 -> @event.
+]
+# Release the Windows pointer capture immediately if Escape, a mode change,
+# or an out-of-bounds press cancels the gesture before button-up.
+? (@platform == 2) * :load64[@board + 288] * (:load64[@board + 8] == 0) [
+ !store64[@board + 288 | 0].
+ :hostcall12[:load64[@api + 144] | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a.
+]
