@@ -6,9 +6,13 @@
 :reserve[4096] => @verifyBuffer.
 0 => @madeTemp.
 0 => @argumentIndex.
+:reserve[16] => @ranges.
+0 => @stride.
 0 => @arg.
 0 => @first.
 0 => @last.
+0 => @secondFirst.
+0 => @secondLast.
 0 => @value.
 0 => @i.
 0 => @j.
@@ -29,6 +33,8 @@
 0 => @column.
 0 => @keyStart.
 0 => @keyEnd.
+0 => @secondStart.
+0 => @secondEnd.
 0 => @row.
 0 => @entry.
 0 => @table.
@@ -43,6 +49,9 @@
 0 => @right.
 0 => @cursor.
 0 => @takeLeft.
+0 => @leftEntry.
+0 => @rightEntry.
+0 => @keyOffset.
 0 => @lkey.
 0 => @rkey.
 0 => @llen.
@@ -55,13 +64,13 @@
 0 => @error.
 0 => @message.
 -1 => @handle.
-"Usage: zero-column-sort INPUT.ztext FIRST LAST NEW.ztext\n" -> @message.
-? (:argcount[] != 4)+((:host[] != 1)*(:host[] != 2)) [ 64 -> @error. ]
+"Usage: zero-column-sort INPUT.ztext FIRST LAST [SECOND_FIRST SECOND_LAST] NEW.ztext\n" -> @message.
+? ((:argcount[] != 4)*(:argcount[] != 6))+((:host[] != 1)*(:host[] != 2)) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @source.
- :argument[4] -> @destination.
+ :argument[:argcount[]] -> @destination.
  2 -> @argumentIndex.
- ?? (@argumentIndex <= 3)*(@error == 0) [
+ ?? (@argumentIndex < :argcount[])*(@error == 0) [
   :argument[@argumentIndex] -> @arg.
   0 -> @i. 0 -> @value.
   ?? :load8[@arg+@i]*(@error == 0) [
@@ -73,10 +82,16 @@
    @i+1 -> @i.
   ]
   ? @value == 0 [ 64 -> @error. ]
-  ? @argumentIndex == 2 [ @value -> @first. ] ~ [ @value -> @last. ]
+  !store32[@ranges+(@argumentIndex-2)*4|@value].
   @argumentIndex+1 -> @argumentIndex.
  ]
- ? @last < @first [ 64 -> @error. ]
+ :load32[@ranges] -> @first. :load32[@ranges+4] -> @last.
+ 16 -> @stride.
+ ? :argcount[] == 6 [
+  :load32[@ranges+8] -> @secondFirst. :load32[@ranges+12] -> @secondLast.
+  24 -> @stride.
+ ]
+ ? (@last < @first)+(@secondLast < @secondFirst) [ 64 -> @error. ]
 ]
 # Leave space for our temporary suffix and terminator.
 ? @error == 0 [
@@ -175,31 +190,39 @@
  ? (@error == 0)*(@hash != @declaredHash) [ "Ztext checksum mismatch.\n" -> @message. 65 -> @error. ]
 ]
 ? @error == 0 [
- # Each row has four u32 offsets (start/end, key start/end), and two u32
- # order vectors for alternating merges. End-of-input has a sentinel offset.
- @rows*24+16 -> @tableBytes. :hostalloc[@tableBytes] -> @table.
+ # Each row stores one pair of u32 body offsets plus a pair per key.
+ # A sentinel body start precedes the two alternating u32 index vectors.
+ @rows*(@stride+8)+4 -> @tableBytes. :hostalloc[@tableBytes] -> @table.
  ? @table == 0 [ "Cannot allocate the row index.\n" -> @message. 71 -> @error. ] ~ [
-  @table+@rows*16+16 -> @order. @order+@rows*4 -> @merged.
+  @table+@rows*@stride+4 -> @order. @order+@rows*4 -> @merged.
  ]
 ]
 ? @error == 0 [
  0 -> @i. 0 -> @row.
  ?? @row < @rows [
   @i -> @rowStart. 1 -> @column. @length -> @keyStart. @length -> @keyEnd.
+  @length -> @secondStart. @length -> @secondEnd.
   ?? (@i < @length)*(:load8[@payload+@i] != 10)*(:load8[@payload+@i] != 13) [
    ? @column == @first [ @i -> @keyStart. ]
+   ? @column == @secondFirst [ @i -> @secondStart. ]
    :load8[@payload+@i] -> @byte. @i+1 -> @i.
    ? @byte >= 194 [ @i+1 -> @i. ]
    ? @byte >= 224 [ @i+1 -> @i. ]
    ? @byte >= 240 [ @i+1 -> @i. ]
    ? @column == @last [ @i -> @keyEnd. ]
+   ? @column == @secondLast [ @i -> @secondEnd. ]
    @column+1 -> @column.
   ]
   ? @keyStart > @i [ @i -> @keyStart. ]
   ? @keyEnd > @i [ @i -> @keyEnd. ]
-  @table+@row*16 -> @entry.
+  @table+@row*@stride -> @entry.
   !store32[@entry|@rowStart]. !store32[@entry+4|@i].
   !store32[@entry+8|@keyStart]. !store32[@entry+12|@keyEnd].
+  ? @secondFirst [
+   ? @secondStart > @i [ @i -> @secondStart. ]
+   ? @secondEnd > @i [ @i -> @secondEnd. ]
+   !store32[@entry+16|@secondStart]. !store32[@entry+20|@secondEnd].
+  ]
   !store32[@order+@row*4|@row].
   ? @i < @length [
    :load8[@payload+@i] -> @byte. @i+1 -> @i.
@@ -207,7 +230,7 @@
   ]
   @row+1 -> @row.
  ]
- !store32[@table+@rows*16|@length].
+ !store32[@table+@rows*@stride|@length].
  # Merge whole keys lexicographically. UTF-8 byte order is scalar order for
  # validated UTF-8. Equal keys take the left row to preserve original order.
  1 -> @width.
@@ -221,14 +244,24 @@
     0 -> @takeLeft.
     ? @right == @limit [ 1 -> @takeLeft. ] ~ [
      ? @left < @middle [
-      @table+:load32[@order+@left*4]*16 -> @entry.
-      :load32[@entry+8] -> @lkey. :load32[@entry+12]-@lkey -> @llen.
-      @table+:load32[@order+@right*4]*16 -> @entry.
-      :load32[@entry+8] -> @rkey. :load32[@entry+12]-@rkey -> @rlen.
-      0 -> @j. @llen -> @n. ? @rlen < @n [ @rlen -> @n. ]
-      ?? (@j < @n)*(:load8[@payload+@lkey+@j] == :load8[@payload+@rkey+@j]) [ @j+1 -> @j. ]
-      ? @j == @n [ @llen <= @rlen -> @takeLeft. ] ~ [
-       :load8[@payload+@lkey+@j] < :load8[@payload+@rkey+@j] -> @takeLeft.
+      @table+:load32[@order+@left*4]*@stride -> @leftEntry.
+      @table+:load32[@order+@right*4]*@stride -> @rightEntry.
+      8 -> @keyOffset. 1 -> @takeLeft.
+      ?? @keyOffset < @stride [
+       :load32[@leftEntry+@keyOffset] -> @lkey.
+       :load32[@leftEntry+@keyOffset+4]-@lkey -> @llen.
+       :load32[@rightEntry+@keyOffset] -> @rkey.
+       :load32[@rightEntry+@keyOffset+4]-@rkey -> @rlen.
+       0 -> @j. @llen -> @n. ? @rlen < @n [ @rlen -> @n. ]
+       ?? (@j < @n)*(:load8[@payload+@lkey+@j] == :load8[@payload+@rkey+@j]) [ @j+1 -> @j. ]
+       ? @j < @n [
+        :load8[@payload+@lkey+@j] < :load8[@payload+@rkey+@j] -> @takeLeft.
+        @stride -> @keyOffset.
+       ] ~ [
+        ? @llen == @rlen [ @keyOffset+8 -> @keyOffset. ] ~ [
+         @llen < @rlen -> @takeLeft. @stride -> @keyOffset.
+        ]
+       ]
       ]
      ]
     ]
@@ -247,12 +280,12 @@
  # sorting an unterminated final record never joins it with the next row.
  0 -> @row. 32 -> @cursor.
  ?? @row < @rows [
-  @table+:load32[@order+@row*4]*16 -> @entry.
+  @table+:load32[@order+@row*4]*@stride -> @entry.
   0 -> @stage.
   ?? @stage < 2 [
    :load32[@entry] -> @offset. :load32[@entry+4] -> @ending.
    ? @stage == 1 [
-    :load32[@table+@row*16+4] -> @offset. :load32[@table+@row*16+16] -> @ending.
+    :load32[@table+@row*@stride+4] -> @offset. :load32[@table+(@row+1)*@stride] -> @ending.
     # An empty row can put two previously separate CR and LF terminators
     # side by side. Encode the second as a bare CR to keep two records.
     ? (@cursor > 32)*(@ending == @offset+1)*(:load32[@entry] == :load32[@entry+4]) [

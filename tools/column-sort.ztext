@@ -1,16 +1,23 @@
-ZTEXT00100000e30fcbea44e0000000
+ZTEXT001000013c0be61b8dd0000000
 Column sorting for aligned Ztext records
-Idea 2204 in the Zero OS catalogue, batch 2155-3154, dated 2026-11-28.
+Zero OS catalogue ideas 2204 (fixed fields) and 424 (stable two-key tables).
 
   zero-column-sort INPUT.ztext FIRST LAST NEW.ztext
+  zero-column-sort INPUT.ztext FIRST LAST SECOND_FIRST SECOND_LAST NEW.ztext
 
 This command takes a validated ZTEXT001 document and sorts its complete rows
-in ascending order by a range of positions. FIRST and LAST are inclusive
+in ascending order by one or two fixed-width fields. FIRST and LAST are inclusive
 decimal Unicode scalar positions, starting at 1. For example, use 5 8 for a
 field occupying positions five through eight. The two positions must satisfy
 1 <= FIRST <= LAST <= 1048576. Spaces and punctuation in the field participate
 in sorting. A tab counts as one scalar. A combining mark counts separately.
 Fields with wide glyphs or tabs should use scalar positions when aligning data.
+
+To break a tie in the first field, supply a second pair of positions before
+the output filename. Its bounds follow the same rules. It can be to the left
+of the first field, overlap it or repeat it. When both fields match, the
+original order of the tied rows is preserved. Each input row is a data row.
+This table format uses aligned plain text with no separate header or schema.
 
 Short records use whatever part of the field is present. Missing fields have
 an empty key and sort first. A shorter prefix sorts before its extension.
@@ -28,11 +35,12 @@ A final unterminated record remains unterminated.
 The input envelope must use the Ztext header, canonical lower-case hex fields,
 a payload length of at most one MiB, valid UTF-8 without NUL and the declared
 FNV-1a checksum. The program stages the full input and checks EOF, size and
-close. For each row it stores the byte bounds of the body and key. It stably
+close. For each row it stores the byte bounds of the body and every key. It stably
 merge-sorts two arrays of row indices, then writes bodies and positional line
 endings and computes the new checksum. Its indexed sort uses O(R log R) key
-comparisons for R rows. Memory consists of two document buffers and 24 bytes
-per row plus 16 sentinel bytes, up to approximately 27 MB of host allocations.
+comparisons for R rows. Memory consists of two document buffers, a four-byte
+sentinel and 24 bytes per row for one key or 32 bytes per row for two keys.
+The largest two-key document uses a little over 34 MiB of host allocations.
 
 The destination must be new. The program creates a private working file named
 NEW.ztext.zcol-tmp beside it, flushes and closes it, opens it for byte-for-byte
@@ -58,6 +66,23 @@ An expected result accompanies it. Run from the source directory:
 
 Both hashes should be
 7492a50f595a7fcac3e1e6a2b69b598ee356d7b6d0eeb27865364c7f688d0d58.
+
+For the two-key table, first compare position 1 and then position 3. In rows
+A|a|72 and A|a|10 the keys are equal. Their labels stay in their original
+order. Row B has an empty secondary field, which sorts before the space in
+B| |88 (catalogue comparison 52969). The second input reverses the source
+rows. The two expected files retain opposite orders for each group of tied
+labels. Comparing both detects accidental use of label order to break ties
+(catalogue stability test 52967).
+
+  zero-column-sort tools/column-sort-two-input.ztext 1 1 3 3 ordered.ztext
+  zero-column-sort tools/column-sort-two-reversed.ztext 1 1 3 3 other.ztext
+  zero-sha256 ordered.ztext
+  zero-sha256 tools/column-sort-two-expected.ztext
+  zero-sha256 other.ztext
+  zero-sha256 tools/column-sort-two-reversed-expected.ztext
+
+The first two hashes must match. The last two hashes must also match.
 
 Build tools/column-sort.zero using the project's Zero compiler on its --host
 or --windows target. The implementation runs as a native Linux x86-64 or

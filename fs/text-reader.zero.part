@@ -41,8 +41,43 @@
     "Ztext checksum mismatch; payload not displayed.\r\n" -> @message.
     ? @checksum == @c1 [
      "Ztext payload requires characters unsupported by this terminal.\r\n" -> @message.
-     ? @ready [ @text+32 -> @message. 12 -> @state. ]
+     ? @ready [ @text+32 -> @message. @c0 -> @text_length. 12 -> @state. ]
     ]
+   ]
+  ]
+  # Selection runs only after the plain-text and Ztext validation above.
+  # Writing forward to listing is safe even if the input already lives there.
+  ? (@state == 12) * :load64[@console + 3056] [
+   @message -> @text. :load64[@console + 3056] -> @c2. :load64[@console + 3064] -> @c3.
+   @listing -> @pointer.
+   ? @c2 == 2045 [
+    # A completed read releases the first 16 KiB of filesystem scratch.
+    # At most 2043 input bytes can expand to six output bytes per byte.
+    @memory + 32776 -> @pointer. !store32[@pointer-4|0x30303030]. 1 -> @c2.
+   ]
+   0 -> @i. 0 -> @j. 1 -> @k.
+   ?? (@i < @text_length) * (@k <= @c3) [
+    ? @k > @c2 [ !store8[@pointer + @j|10]. @j + 1 -> @j. ]
+    ? @pointer != @listing [
+     @pointer-1 -> @c4.
+     ?? :load8[@c4] == 57 [ !store8[@c4|48]. @c4-1 -> @c4. ]
+     !store8[@c4|:load8[@c4]+1].
+     @pointer-4 -> @c4. ?? :load8[@c4] == 48 [ @c4+1 -> @c4. ]
+     ?? @c4 < @pointer [ !store8[@pointer+@j|:load8[@c4]]. @c4+1 -> @c4. @j+1 -> @j. ]
+     !store8[@pointer+@j|32]. @j+1 -> @j.
+    ]
+    :load8[@text + @i] -> @character.
+    ?? (@i < @text_length) * (@character != 13) * (@character != 10) [
+     ? @k >= @c2 [ !store8[@pointer + @j|@character]. @j + 1 -> @j. ]
+     @i + 1 -> @i. :load8[@text + @i] -> @character.
+    ]
+    ? @i < @text_length [
+     @i + 1 -> @i. ? (@character == 13) * (:load8[@text + @i] == 10) [ @i + 1 -> @i. ]
+    ]
+    @k + 1 -> @k.
+   ]
+   ? (@k <= @c3) * (@pointer == @listing) [ "Line range exceeds file.\r\n" -> @message. 9 -> @state. ] ~ [
+    !store8[@pointer + @j|0]. @pointer -> @message.
    ]
   ]
  ]

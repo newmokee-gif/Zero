@@ -1,0 +1,122 @@
+# Catalogue 61. Exact whole-unit measurements with power-of-ten conversions.
+integer :: token [
+    size(token) > 4 => when [ [] => return ]
+    0 => n
+    1000 => repeat [
+        empty + n => digits
+        (token == digits) + (token == ("+" + digits)) => when [ [n | 0] => return ]
+        token == ("-" + digits) => when [ [n | 1] => return ]
+        n + 1 => n
+    ]
+    [] => return
+]
+
+unit :: token [
+    [["mm" | 1 | 1] | ["cm" | 1 | 10] | ["m" | 1 | 1000] | ["km" | 1 | 1000000] |
+     ["mg" | 2 | 1] | ["g" | 2 | 1000] | ["kg" | 2 | 1000000] |
+     ["ms" | 3 | 1] | ["s" | 3 | 1000]] => table
+    table => each entry [ token == entry[1] => when [ entry => return ] ]
+    [] => return
+]
+
+divide :: amount | divisor [
+    amount < divisor => when [ [0 | amount] => return ]
+    divide(amount | divisor + divisor) => higher
+    higher[1] + higher[1] => whole
+    higher[2] => remainder
+    remainder >= divisor => when [ [whole + 1 | remainder - divisor] => return ]
+    [whole | remainder] => return
+]
+
+total :: a | negativeA | b | negativeB [
+    negativeA == negativeB => when [ [a + b | negativeA] => return ]
+    a >= b => when [ [a - b | negativeA] => return ]
+    [b - a | negativeB] => return
+]
+
+display :: value | target [
+    target[3] => scale
+    divide(value[1] | scale) => parts
+    empty + parts[1] => result
+    parts[2] => rest
+    rest > 0 => when [
+        result + "." => result
+        # A scale of at most one million has at most six decimal places.
+        6 => repeat [
+            rest > 0 => when [
+                divide(rest * 10 | scale) => digit
+                result + digit[1] => result
+                digit[2] => rest
+            ]
+        ]
+    ]
+    value[2] * (value[1] > 0) => when [ "-" + result => result ]
+    (result + " " + target[1]) => show
+]
+
+run :: args [
+    size(args) => count
+    count == 4 => when [ args[3] != "in" => when [ 0 => count ] ]
+    count == 7 => when [ args[6] != "in" => when [ 0 => count ] ]
+    (count != 4) * (count != 5) * (count != 7) => when [
+        "Usage: units N FROM in TO | units N UNIT +|- N UNIT [in TO]" => show
+        0 => return
+    ]
+    unit(args[2]) => first
+    integer(args[1]) => left
+    size(first) == 0 => when [ "Unknown unit. Use mm, cm, m, km, mg, g, kg, ms or s." => show
+        0 => return ]
+    size(left) == 0 => when [ "Invalid whole quantity (range -999..999)." => show
+        0 => return ]
+    [left[1] * first[3] | left[2]] => value
+    first => target
+    count == 4 => when [ unit(args[4]) => target ]
+    count != 4 => when [
+        args[3] => op
+        (op != "+") * (op != "-") => when [ "Expected + or - between measurements." => show
+            0 => return ]
+        integer(args[4]) => right
+        size(right) == 0 => when [ "Invalid whole quantity (range -999..999)." => show
+            0 => return ]
+        unit(args[5]) => other
+        size(other) == 0 => when [ "Unknown unit. Use mm, cm, m, km, mg, g, kg, ms or s." => show
+            0 => return ]
+        first[2] != other[2] => when [ "Dimension mismatch between the two measurements." => show
+            0 => return ]
+        right[2] => negative
+        op == "-" => when [ 1 - negative => negative ]
+        total(value[1] | value[2] | right[1] * other[3] | negative) => value
+        count == 7 => when [ unit(args[7]) => target ]
+    ]
+    size(target) == 0 => when [ "Unknown output unit. Use mm, cm, m, km, mg, g, kg, ms or s." => show
+        0 => return ]
+    target[2] != first[2] => when [ "Dimension mismatch with the output unit." => show
+        0 => return ]
+    display(value | target) => done
+]
+
+fromFile :: path [
+    fileexists(path) == 0 => when [ "Input file is missing or unreadable." => show
+        0 => return ]
+    lines(read(path)) => records
+    size(records) => count
+    count > 0 => when [ records[count] == empty => when [ count - 1 => count ] ]
+    count > 7 => when [ "Too many input lines." => show
+        0 => return ]
+    [] => args
+    1 => i
+    count => repeat [ args + [records[i]] => args
+        i + 1 => i ]
+    run(args) => return
+]
+
+host() => when [
+    arguments() => args
+    0 => fromDisk
+    size(args) == 2 => when [ args[1] == "--file" => fromDisk ]
+    fromDisk => when [ fromFile(args[2]) => done ] ~ [ run(args) => done ]
+] ~ [
+    fileexists(units.in) => when [ fromFile(units.in) => done ] ~ [
+        run(["1" | "m" | "+" | "25" | "cm"]) => done
+    ]
+]

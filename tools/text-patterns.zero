@@ -1,11 +1,10 @@
-# Scalar-based teaching tool for a selected line. Output pairs are bounded by
-# three events per input scalar. Numeric storage uses zero-based offsets.
-:reserve[524288] => @arena.
-@arena => @subject.
-@arena + 32768 => @pattern.
-@arena + 65536 => @offsets.
-@arena + 98312 => @prefix.
-@arena + 131080 => @events.
+# Scalar-based teaching tool. Ranges exposed to the user start at one.
+:reserve[524288] => @subject.
+@subject + 32768 => @pattern.
+@subject + 65536 => @offsets.
+@subject + 98312 => @prefix.
+@subject + 131080 => @events.
+:reserve[32776] => @otherOffsets.
 0 => @count. 0 => @operation. 0 => @command. 0 => @option.
 0 => @source. 0 => @target. 0 => @bytes. 0 => @length. 0 => @needle.
 0 => @part. 0 => @scalar. 0 => @extra. 0 => @minimum. 0 => @next.
@@ -15,21 +14,30 @@
 0 => @period. 0 => @multiple. 0 => @unitbytes. 0 => @unit.
 0 => @label. 0 => @value. 0 => @digits. 0 => @power. 0 => @digit.
 0 => @radius. 0 => @center. 0 => @parity.
+0 => @matrix. 0 => @width. 0 => @cells.
+0 => @previous. 0 => @old. 0 => @cell. 0 => @cost. 0 => @above.
+0 => @best. 0 => @firstEnd. 0 => @secondEnd.
+0 => @changes. 0 => @change. 0 => @kind. 0 => @address.
+0 => @row. 0 => @col. 0 => @showNumber. 0 => @ending.
+0 => @beginByte. 0 => @endByte. 0 => @markOffsets.
 ? (:argcount[] >= 2)*(:argcount[] <= 3) [
  :argument[1] -> @command.
  1 -> @k.
- ?? @k <= 3 [
+ ?? @k <= 6 [
   "period" -> @option.
   ? @k == 2 [ "find" -> @option. ]
   ? @k == 3 [ "palindromes" -> @option. ]
+  ? @k == 4 [ "common" -> @option. ]
+  ? @k == 5 [ "edits" -> @option. ]
+  ? @k == 6 [ "table" -> @option. ]
   0 -> @i.
   ?? (:load8[@option+@i] != 0)*(:load8[@command+@i] == :load8[@option+@i]) [ @i+1 -> @i. ]
   ? :load8[@command+@i] == :load8[@option+@i] [ @k -> @operation. ]
   @k+1 -> @k.
  ]
 ]
-? (@operation == 0)+((@operation == 2)*(:argcount[] != 3))+((@operation != 2)*(:argcount[] != 2)) [
- "Usage: zero-text-patterns period LINE | find LINE PATTERN | palindromes LINE\n" -> @label.
+? (@operation == 0)+(:argcount[] != 2+(@operation == 2)+(@operation >= 4)) [
+ "Usage: zero-text-patterns period LINE | find LINE PATTERN | palindromes LINE | common FIRST SECOND | edits FIRST SECOND | table FIRST SECOND\n" -> @label.
  0 -> @i. ?? :load8[@label+@i] [ !put[:load8[@label+@i]]. @i+1 -> @i. ] !exit[64].
 ]
 2 -> @part.
@@ -38,7 +46,9 @@
  0 -> @bytes. 0 -> @j.
  ?? (:load8[@source+@bytes] != 0)*(@invalid == 0) [
   ? @j >= 4096 [ "Input exceeds 4096 Unicode scalars.\n" -> @invalid. ]
-  ? (@part == 2)*(@invalid == 0) [ !store64[@offsets+@j*8|@bytes]. ]
+  ? @invalid == 0 [
+   ? @part == 2 [ !store64[@offsets+@j*8|@bytes]. ] ~ [ !store64[@otherOffsets+@j*8|@bytes]. ]
+  ]
   :load8[@source+@bytes] -> @scalar. @bytes+1 -> @bytes. 0 -> @extra. 0 -> @minimum.
   ? @scalar >= 128 [
    ? (@scalar < 194)+(@scalar > 244) [ "Invalid UTF-8 in input.\n" -> @invalid. ]
@@ -62,11 +72,18 @@
    ]
   ]
  ]
- ? @part == 2 [ @j -> @length. !store64[@offsets+@j*8|@bytes]. ] ~ [ @j -> @needle. ]
+ ? @part == 2 [ @j -> @length. !store64[@offsets+@j*8|@bytes]. ] ~ [
+  @j -> @needle. !store64[@otherOffsets+@j*8|@bytes].
+ ]
  @part+1 -> @part.
 ]
 ? @operation == 1 [ @subject -> @pattern. @length -> @needle. ]
 ? (@operation == 2)*(@needle == 0)*(@invalid == 0) [ "The search pattern must contain at least one scalar.\n" -> @invalid. ]
+@needle+1 -> @width. (@length+1)*@width -> @cells.
+? @invalid == 0 [
+ ? (@operation == 5)*(@cells > 1048576) [ "Edit calculation exceeds 1048576 prefix pairs.\n" -> @invalid. ]
+ ? (@operation == 6)*(@cells > 16384) [ "Distance display exceeds 16384 prefix pairs.\n" -> @invalid. ]
+]
 ? @invalid [
  0 -> @i. ?? :load8[@invalid+@i] [ !put[:load8[@invalid+@i]]. @i+1 -> @i. ] !exit[65].
 ]
@@ -90,7 +107,7 @@
   ? @multiple == @length [ @k -> @period. ]
  ]
  !store64[@events|"Period in scalars: "]. !store64[@events+8|@period]. 1 -> @count.
- :load64[@offsets+@period*8] -> @unitbytes. :argument[2] -> @unit.
+ :load64[@offsets+@period*8] -> @unitbytes.
 ]
 ? @operation == 2 [
  # Naive search counts comparisons only at starts where the needle fits.
@@ -150,20 +167,144 @@
   @center+1 -> @center.
  ]
 ]
+? @operation == 4 [
+ # Longest common substring. The rolling row stores suffix lengths ending
+ # at each position of the second revision. A mismatch breaks the run.
+ :reserve[@width*2] -> @matrix.
+ 0 -> @j. ?? @j < @width [ !store16[@matrix+@j*2|0]. @j+1 -> @j. ]
+ 1 -> @i.
+ ?? @i <= @length [
+  0 -> @previous. 1 -> @j.
+  ?? @j <= @needle [
+   @matrix+@j*2 -> @address. :load16[@address] -> @old. 0 -> @cell.
+   ? :load64[@subject+@i*8-8] == :load64[@pattern+@j*8-8] [ @previous+1 -> @cell. ]
+   !store16[@address|@cell]. @old -> @previous.
+   ? @cell > @best [ @cell -> @best. @i -> @firstEnd. @j -> @secondEnd. ]
+   @j+1 -> @j.
+  ]
+  @i+1 -> @i.
+ ]
+ !store64[@events|"Common length: "]. !store64[@events+8|@best]. 1 -> @count.
+ ? @best [
+  !store64[@events+16|"First start: "]. !store64[@events+24|@firstEnd-@best+1].
+  !store64[@events+32|"First end: "]. !store64[@events+40|@firstEnd].
+  !store64[@events+48|"Second start: "]. !store64[@events+56|@secondEnd-@best+1].
+  !store64[@events+64|"Second end: "]. !store64[@events+72|@secondEnd]. 5 -> @count.
+ ]
+]
+? @operation >= 5 [
+ # Prefix edit distances, with insertion and deletion costing one each.
+ # Each cell fits in 16 bits because the combined scalar limit is 8192.
+ :reserve[@cells*2] -> @matrix.
+ 0 -> @j. ?? @j < @width [ !store16[@matrix+@j*2|@j]. @j+1 -> @j. ]
+ 1 -> @i.
+ ?? @i <= @length [
+  @matrix+@i*@width*2 -> @address. !store16[@address|@i].
+  1 -> @j.
+  ?? @j <= @needle [
+   @address+2 -> @address.
+   ? :load64[@subject+@i*8-8] == :load64[@pattern+@j*8-8] [
+    :load16[@address-@width*2-2] -> @cost.
+   ] ~ [
+    :load16[@address-2] -> @cost. :load16[@address-@width*2] -> @above.
+    ? @above < @cost [ @above -> @cost. ]
+    @cost+1 -> @cost.
+   ]
+   !store16[@address|@cost]. @j+1 -> @j.
+  ]
+  @i+1 -> @i.
+ ]
+]
+? @operation == 5 [
+ @length -> @i. @needle -> @j.
+ :load16[@matrix+@cells*2-2] -> @count.
+ !store64[@events|"Edits: "]. !store64[@events+8|@count].
+ # Walk backward. Each edit records its position in the changing line
+ # and a pointer into the unmodified argument for its exact UTF-8 scalar.
+ :reserve[(@count+1)*24] -> @changes.
+ 0 -> @k.
+ ?? @i+@j [
+  0 -> @kind. @matrix+(@i*@width+@j)*2 -> @address.
+  ? (@i != 0)*(@j != 0) [
+   ? :load64[@subject+@i*8-8] == :load64[@pattern+@j*8-8] [ 3 -> @kind. ]
+  ]
+  ? @kind == 3 [ @i-1 -> @i. @j-1 -> @j. ] ~ [
+   # Choose a trailing insertion on ties. Reversing the script places
+   # the corresponding deletions before insertions.
+   ? @j [ ? :load16[@address-2]+1 == :load16[@address] [ 2 -> @kind. ] ]
+   @changes+@k*24 -> @change.
+   ? @kind == 2 [
+    !store64[@change|"Insert at "]. !store64[@change+8|@j].
+    !store64[@change+16|:argument[3]+:load64[@otherOffsets+@j*8-8]]. @j-1 -> @j.
+   ] ~ [
+    !store64[@change|"Delete at "]. !store64[@change+8|@j+1].
+    !store64[@change+16|:argument[2]+:load64[@offsets+@i*8-8]]. @i-1 -> @i.
+   ]
+   @k+1 -> @k.
+  ]
+ ]
+ @count+1 -> @count.
+]
+? @operation == 6 [
+ # Header and margin use prefix lengths; "empty" is the boundary prefix.
+ (@length+2)*(@needle+2) -> @count.
+]
 0 -> @i.
 ?? @i < @count [
- :load64[@events+@i*16] -> @label. :load64[@events+@i*16+8] -> @value.
- 0 -> @j. ?? :load8[@label+@j] [ !put[:load8[@label+@j]]. @j+1 -> @j. ]
- 1 -> @power. ?? @power*10 <= @value [ @power*10 -> @power. ]
- ?? @power [
-  0 -> @digit. ?? @value >= @power [ @value-@power -> @value. @digit+1 -> @digit. ] !put[48+@digit].
-  1 -> @digits. ?? @digits*10 < @power [ @digits*10 -> @digits. ]
-  ? @power == 1 [ 0 -> @power. ] ~ [ @digits -> @power. ]
+ 1 -> @showNumber. 10 -> @ending. 0 -> @unit.
+ ? @operation == 6 [
+  "" -> @label.
+  ? @row == 0 [
+   ? @col == 0 [ "Source/target" -> @label. 0 -> @showNumber. ] ~ [
+    ? @col == 1 [ "empty" -> @label. 0 -> @showNumber. ] ~ [ @col-1 -> @value. ]
+   ]
+  ] ~ [
+   ? @col == 0 [
+    ? @row == 1 [ "empty" -> @label. 0 -> @showNumber. ] ~ [ @row-1 -> @value. ]
+   ] ~ [ :load16[@matrix+((@row-1)*@width+@col-1)*2] -> @value. ]
+  ]
+  ? @col == @width [ 0 -> @col. @row+1 -> @row. ] ~ [ 9 -> @ending. @col+1 -> @col. ]
+ ] ~ [
+  ? (@operation == 5)*(@i != 0) [
+   @changes+(@count-@i-1)*24 -> @change. :load64[@change] -> @label.
+   :load64[@change+8] -> @value. :load64[@change+16] -> @unit.
+  ] ~ [ :load64[@events+@i*16] -> @label. :load64[@events+@i*16+8] -> @value. ]
  ]
- !put[10]. @i+1 -> @i.
+ 0 -> @j. ?? :load8[@label+@j] [ !put[:load8[@label+@j]]. @j+1 -> @j. ]
+ ? @showNumber [
+  1 -> @power. ?? @power*10 <= @value [ @power*10 -> @power. ]
+  ?? @power [
+   0 -> @digit. ?? @value >= @power [ @value-@power -> @value. @digit+1 -> @digit. ] !put[48+@digit].
+   1 -> @digits. ?? @digits*10 < @power [ @digits*10 -> @digits. ]
+   ? @power == 1 [ 0 -> @power. ] ~ [ @digits -> @power. ]
+  ]
+ ]
+ ? @unit [
+  !put[58]. !put[32]. :load8[@unit] -> @scalar.
+  1+(@scalar >= 192)+(@scalar >= 224)+(@scalar >= 240) -> @bytes.
+  0 -> @j. ?? @j < @bytes [ !put[:load8[@unit+@j]]. @j+1 -> @j. ]
+ ]
+ !put[@ending]. @i+1 -> @i.
 ]
 ? @operation == 1 [
  "Unit: " -> @label. 0 -> @i. ?? :load8[@label+@i] [ !put[:load8[@label+@i]]. @i+1 -> @i. ]
+ :argument[2] -> @unit.
  0 -> @i. ?? @i < @unitbytes [ !put[:load8[@unit+@i]]. @i+1 -> @i. ] !put[10].
+]
+? (@operation == 4)*(@best != 0) [
+ 2 -> @part.
+ ?? @part <= 3 [
+  :argument[@part] -> @source.
+  "First: " -> @label. @offsets -> @markOffsets. @firstEnd -> @k.
+  ? @part == 3 [ "Second: " -> @label. @otherOffsets -> @markOffsets. @secondEnd -> @k. ]
+  :load64[@markOffsets+(@k-@best)*8] -> @beginByte. :load64[@markOffsets+@k*8] -> @endByte.
+  0 -> @i. ?? :load8[@label+@i] [ !put[:load8[@label+@i]]. @i+1 -> @i. ]
+  0 -> @i.
+  ?? :load8[@source+@i] [
+   ? @i == @beginByte [ !put[91]. ] !put[:load8[@source+@i]]. @i+1 -> @i.
+   ? @i == @endByte [ !put[93]. ]
+  ]
+  !put[10]. @part+1 -> @part.
+ ]
 ]
 !exit[0].

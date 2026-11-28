@@ -1,5 +1,5 @@
 # Original Zero indexed archive. ZPACK001; bounded, uncompressed, portable paths.
-# make MANIFEST.ztext NEW.zpack | list FILE | verify FILE | read FILE NEW_DIRECTORY
+# read and check-files accept an optional archived folder, relative to the index.
 0 => @mode. 0 => @option. 0 => @literal. 0 => @source. 0 => @destination.
 0 => @work. 0 => @archive. 0 => @manifest. 0 => @buffer. 0 => @full.
 0 => @entry. 0 => @path. 0 => @rootlen. 0 => @total. 0 => @count.
@@ -11,22 +11,35 @@
 0 => @fileindex. 0 => @created. 0 => @owner. 0 => @limit. 0 => @status.
 0 => @resume. 1 => @state. 0 => @current. 0 => @input. 0 => @inputsize.
 0 => @createdfiles. 0 => @nextoffset. 0 => @manifestsize. 0 => @destcheck.
-"Usage: zero-archive make MANIFEST.ztext NEW.zpack | list FILE | verify FILE | read FILE NEW_DIRECTORY\n" -> @message.
+0 => @selection. 0 => @prefixlen. 0 => @kept. 0 => @record.
+0 => @probe. 0 => @probekind. 0 => @back. 0 => @cut. 0 => @endpath. 0 => @memberstate.
+"Usage: zero-archive make MANIFEST.ztext NEW.zpack | list FILE | verify FILE | read FILE NEW_DIRECTORY [FOLDER] | check-files FILE DIRECTORY [FOLDER]\n" -> @message.
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
-? (:argcount[] < 2)+(:argcount[] > 3) [ 64 -> @error. ]
+? (:argcount[] < 2)+(:argcount[] > 4) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @option. :argument[2] -> @source. 1 -> @phase.
- ?? @phase <= 4 [
+ ?? @phase <= 5 [
   "make" -> @literal. ? @phase == 2 [ "read" -> @literal. ] ? @phase == 3 [ "list" -> @literal. ] ? @phase == 4 [ "verify" -> @literal. ]
+  ? @phase == 5 [ "check-files" -> @literal. ]
   0 -> @i. 1 -> @same. ?? :load8[@literal+@i]*@same [ ? :load8[@option+@i] != :load8[@literal+@i] [ 0 -> @same. ] ~ [ @i+1 -> @i. ] ]
   ? @same [ ? :load8[@option+@i] == 0 [ @phase -> @mode. ] ] @phase+1 -> @phase.
  ]
- ? (@mode == 0)+((@mode <= 2)*(:argcount[] != 3))+((@mode > 2)*(:argcount[] != 2)) [ 64 -> @error. ]
- ? @mode <= 2 [ :argument[3] -> @destination. ]
+ ? (@mode == 0)+((@mode == 1)*(:argcount[] != 3))+(((@mode == 2)+(@mode == 5))*(:argcount[] < 3))+(((@mode == 3)+(@mode == 4))*(:argcount[] != 2)) [ 64 -> @error. ]
+ ? :argcount[] >= 3 [ :argument[3] -> @destination. ]
+ ? :argcount[] == 4 [ :argument[4] -> @selection. ]
 ]
 ? @error == 0 [
  :hostalloc[68165632] -> @work. ? @work == 0 [ 70 -> @error. "Cannot allocate bounded archive workspace.\n" -> @message. ]
  @work -> @archive. @work+67108864 -> @manifest. @manifest+1048608 -> @buffer. @buffer+1024 -> @full.
+ # Storage above the extraction path: Linux stat at 1024, UTF16 at 2048,
+ # four audit counters at 5120 and Windows function addresses at 5200.
+ ? (@error == 0)*(@mode == 5)*(:host[] == 2) [
+  :hostlibrary["kernel32.dll"] -> @value.
+  ? @value [
+   !store64[@full+5200|:hostsymbol[@value|"MultiByteToWideChar"]]. !store64[@full+5208|:hostsymbol[@value|"GetFileAttributesW"]]. !store64[@full+5216|:hostsymbol[@value|"GetLastError"]].
+  ]
+  ? (:load64[@full+5200] == 0)+(:load64[@full+5208] == 0)+(:load64[@full+5216] == 0) [ 69 -> @error. "Cannot query filesystem attributes.\n" -> @message. ]
+ ]
 ]
 ?? (@state != 0)*(@error == 0) [
  @state -> @current.
@@ -182,16 +195,41 @@
    ] 0 -> @state.
   ]
   ? @mode == 4 [ 0 -> @state. ]
-  ? @mode == 2 [
+  ? (@mode == 2)+(@mode == 5) [
+   12 -> @state.
+   ? @selection [
+    @selection -> @path. 0 -> @length. ?? (@length < 256)*(:load8[@path+@length] != 0) [ @length+1 -> @length. ]
+    @length -> @prefixlen. 2 -> @destcheck. 13 -> @resume. 100 -> @state.
+   ]
+  ]
+ ]
+ ? @current == 13 [
+  # The entire original index and payload are already validated. Compact only
+  # selected entries; offsets stay absolute, so payload bytes need no move.
+  0 -> @fileindex. 0 -> @kept.
+  ?? @fileindex < @count [
+   @archive+64+@fileindex*288 -> @entry. 0 -> @i.
+   ?? (@i < @prefixlen)*(:load8[@entry+@i] == :load8[@selection+@i]) [ @i+1 -> @i. ]
+   ? (@i == @prefixlen)*(:load8[@entry+@i] == 47) [
+    @archive+64+@kept*288 -> @record. 0 -> @j.
+    ?? :load8[@entry+@prefixlen+1+@j] [ !store8[@record+@j|:load8[@entry+@prefixlen+1+@j]]. @j+1 -> @j. ]
+    ?? @j < 256 [ !store8[@record+@j|0]. @j+1 -> @j. ]
+    256 -> @j. ?? @j < 288 [ !store64[@record+@j|:load64[@entry+@j]]. @j+8 -> @j. ]
+    @kept+1 -> @kept.
+   ] @fileindex+1 -> @fileindex.
+  ]
+  @kept -> @count. ? @count == 0 [ 66 -> @error. "No archived files in the selected folder.\n" -> @message. ] 12 -> @state.
+ ]
+ ? @current == 12 [
    @destination -> @path. 0 -> @length. ?? (@length < 256)*(:load8[@path+@length] != 0) [ @length+1 -> @length. ]
    @length -> @rootlen. 1 -> @destcheck. 10 -> @resume. 100 -> @state.
-  ]
  ]
  ? @current == 10 [
   "Extraction requires a new single-component destination directory.\n" -> @message.
-  ? :makedir[@destination] != 0 [ 73 -> @error. ] ~ [ 1 -> @created. ]
+  ? @mode == 2 [ ? :makedir[@destination] != 0 [ 73 -> @error. ] ~ [ 1 -> @created. ] ]
   0 -> @i. ?? @i < @rootlen [ !store8[@full+@i|:load8[@destination+@i]]. @i+1 -> @i. ] !store8[@full+@rootlen|47].
   0 -> @fileindex. 11 -> @state.
+  ? @mode == 5 [ @destination -> @probe. 21 -> @back. 20 -> @state. ]
  ]
  ? @current == 11 [
   "Extraction failed; only the newly created destination is eligible for cleanup.\n" -> @message.
@@ -235,6 +273,111 @@
    ]
    @fileindex+1 -> @fileindex.
   ]
+ ]
+ # Probe the final component without following it. A missing entry and an
+ # inaccessible entry have distinct reports, even when fileopen rejects both.
+ ? @current == 20 [
+  4 -> @probekind.
+  ? :host[] == 1 [
+   :hostsyscall[262|-100|@probe|@full+1024|256|0|0] -> @status.
+   ? @status == -2 [ 0 -> @probekind. ]
+   ? @status == 0 [
+    3 -> @probekind. :bitand[:load64[@full+1024+24]|61440] -> @value.
+    ? @value == 32768 [ 1 -> @probekind. ] ? @value == 16384 [ 2 -> @probekind. ]
+   ]
+  ] ~ [
+   :hostcall12[:load64[@full+5200]|65001|8|@probe|-1|@full+2048|1024|0|0|0|0|0|0] -> @n.
+   ? @n [
+    :hostcall12[:load64[@full+5208]|@full+2048|0|0|0|0|0|0|0|0|0|0|0] -> @value.
+    ? :bitand[@value|4294967295] == 4294967295 [
+     :hostcall12[:load64[@full+5216]|0|0|0|0|0|0|0|0|0|0|0|0] -> @status.
+     ? (@status == 2)+(@status == 3) [ 0 -> @probekind. ]
+    ] ~ [
+     1 -> @probekind. ? :bitand[@value|16] [ 2 -> @probekind. ]
+     ? :bitand[@value|1088] [ 3 -> @probekind. ]
+    ]
+   ]
+  ]
+  @back -> @state.
+ ]
+ ? @current == 21 [
+  ? @probekind != 2 [ "Cannot inspect the requested directory.\n" -> @message. 66 -> @error. ]
+  0 -> @i. ?? @i < 4 [ !store64[@full+5120+@i*8|0]. @i+1 -> @i. ]
+  22 -> @state.
+ ]
+ ? @current == 22 [
+  ? @fileindex == @count [ 27 -> @state. ] ~ [
+   @archive+64+@fileindex*288 -> @entry.
+   0 -> @i. ?? :load8[@entry+@i] [ !store8[@full+@rootlen+1+@i|:load8[@entry+@i]]. @i+1 -> @i. ]
+   @rootlen+1+@i -> @endpath. !store8[@full+@endpath|0].
+   @rootlen+1 -> @cut. 0 -> @memberstate. 23 -> @state.
+  ]
+ ]
+ ? @current == 23 [
+  ?? (@cut < @endpath)*(:load8[@full+@cut] != 47) [ @cut+1 -> @cut. ]
+  !store8[@full+@cut|0]. @full -> @probe. 24 -> @back. 20 -> @state.
+ ]
+ ? @current == 24 [
+  ? @cut < @endpath [ !store8[@full+@cut|47]. ]
+  26 -> @state.
+  ? @probekind == 0 [ 1 -> @memberstate. ] ~ [
+   ? @probekind == 4 [ 3 -> @memberstate. ] ~ [
+    ? @cut < @endpath [
+     ? @probekind == 2 [ @cut+1 -> @cut. 23 -> @state. ] ~ [ 2 -> @memberstate. ]
+    ] ~ [
+     ? @probekind == 1 [ 25 -> @state. ] ~ [ 2 -> @memberstate. ]
+    ]
+   ]
+  ]
+ ]
+ ? @current == 25 [
+  :load64[@entry+256] -> @offset. :load64[@entry+264] -> @size.
+  :fileopen[@full|0] -> @handle.
+  ? @handle == -1 [ 3 -> @memberstate. ] ~ [
+   :filesize[@handle] -> @value. ? @value != @size [ 2 -> @memberstate. ]
+   ? @value == -1 [ 3 -> @memberstate. ]
+   0 -> @used.
+   ?? (@used < @size)*(@memberstate == 0) [
+    @size-@used -> @limit. ? @limit > 65536 [ 65536 -> @limit. ]
+    :fileread[@handle|@manifest|@limit] -> @n.
+    ? @n == 0 [ 2 -> @memberstate. ] ~ [
+     ? @n > @limit [ 3 -> @memberstate. ] ~ [
+      0 -> @i. ?? (@i < @n)*(@memberstate == 0) [
+       ? :load8[@manifest+@i] != :load8[@archive+@offset+@used+@i] [ 2 -> @memberstate. ]
+       @i+1 -> @i.
+      ] @used+@n -> @used.
+     ]
+    ]
+   ]
+   ? @memberstate == 0 [
+    :fileread[@handle|@buffer|1] -> @n. ? @n == 1 [ 2 -> @memberstate. ] ? @n > 1 [ 3 -> @memberstate. ]
+   ]
+   :fileclose[@handle] -> @status. -1 -> @handle. ? @status != 0 [ 3 -> @memberstate. ]
+  ] 26 -> @state.
+ ]
+ ? @current == 26 [
+  !store64[@full+5120+@memberstate*8|:load64[@full+5120+@memberstate*8]+1].
+  ? @memberstate [
+   "Missing: " -> @message. ? @memberstate == 2 [ "Different: " -> @message. ]
+   ? @memberstate == 3 [ "Unreadable: " -> @message. ]
+   0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+   0 -> @i. ?? :load8[@entry+@i] [ !put[:load8[@entry+@i]]. @i+1 -> @i. ] !put[10].
+  ] @fileindex+1 -> @fileindex. 22 -> @state.
+ ]
+ ? @current == 27 [
+  0 -> @phase. ?? @phase < 4 [
+   "Matched: " -> @literal. ? @phase == 1 [ "Missing: " -> @literal. ]
+   ? @phase == 2 [ "Different: " -> @literal. ] ? @phase == 3 [ "Unreadable: " -> @literal. ]
+   0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
+   :load64[@full+5120+@phase*8] -> @value.
+   0 -> @i. 1000 -> @limit. ?? @limit [
+    0 -> @d. ?? @value >= @limit [ @value-@limit -> @value. @d+1 -> @d. ]
+    ? @d+@i+(@limit == 1) [ !put[48+@d]. 1 -> @i. ]
+    ? @limit == 1000 [ 100 -> @limit. ] ~ [ ? @limit == 100 [ 10 -> @limit. ] ~ [ ? @limit == 10 [ 1 -> @limit. ] ~ [ 0 -> @limit. ] ] ]
+   ] !put[10]. @phase+1 -> @phase.
+  ]
+  "" -> @message. ? :load64[@full+5120+8]+:load64[@full+5120+16] [ 1 -> @error. ] ? :load64[@full+5120+24] [ 74 -> @error. ]
+  0 -> @state.
  ]
  # Shared portable-path and strict UTF-8 validation, used before all mutation.
  ? @current == 100 [
@@ -280,7 +423,7 @@
       ]
      ]
     ]
-    ? @destcheck*(@c == 47) [ 65 -> @error. ] @i+1 -> @start. @i+1 -> @i.
+    ? (@destcheck == 1)*(@c == 47) [ 65 -> @error. ] @i+1 -> @start. @i+1 -> @i.
    ] ~ [
     ? (@c <= 31)+(@c == 34)+(@c == 42)+(@c == 58)+(@c == 60)+(@c == 62)+(@c == 63)+(@c == 92)+(@c == 124)+(@c == 127) [ 65 -> @error. ]
     0 -> @extra.
@@ -331,7 +474,7 @@
  ]
 ]
 ? @error [ 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] ] ~ [
- ? @mode != 3 [ "Archive operation complete.\n" -> @message. 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] ]
+ ? (@mode != 3)*(@mode != 5) [ "Archive operation complete.\n" -> @message. 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] ]
 ]
 ? @work [ :hostfree[@work|68165632] -> @status. ]
 !exit[@error].

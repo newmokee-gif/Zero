@@ -1,0 +1,38 @@
+# Create checked input cases in an exclusively new directory. Its parent exists.
+0 => @dir. 0 => @index. 0 => @name. 0 => @fd. 0 => @payload.
+0 => @size. 0 => @used. 0 => @want. 0 => @n. 0 => @error.
+? :argcount[] != 1 [ !exit[64]. ]
+:hostalloc[65538] -> @payload. ? @payload == 0 [ !exit[71]. ]
+:argument[1] -> @dir.
+? :makedir[@dir] != 0 [ !exit[73]. ]
+? :go[@dir] != 0 [ !exit[74]. ]
+? :makedir["nested"] != 0 [ !exit[74]. ]
+# A shared digest for two distinct eight-byte files, each with a genuine copy.
+# FNV1a32 is 2371701008 for both, so the byte comparison must split the groups.
+0 -> @index. ?? @index < 12 [
+ 0 -> @size.
+ ? @index == 0 [ "empty one" -> @name. ]
+ ? @index == 1 [ "empty two" -> @name. ]
+ ? @index == 2 [ "collision-a1" -> @name. 8 -> @size. !store64[@payload|6448308020631656717]. ]
+ ? @index == 3 [ "collision-b1" -> @name. 8 -> @size. !store64[@payload|12360366777996514963]. ]
+ ? @index == 4 [ "collision-a2" -> @name. 8 -> @size. !store64[@payload|6448308020631656717]. ]
+ ? @index == 5 [ "collision-b2" -> @name. 8 -> @size. !store64[@payload|12360366777996514963]. ]
+ ? @index == 6 [
+  "large-left" -> @name. 65537 -> @size. 0 -> @used.
+  ?? @used < @size [ !store8[@payload+@used|:bitand[@used|255]]. @used+1 -> @used. ]
+ ]
+ ? @index == 7 [ "large-middle" -> @name. 65537 -> @size. ]
+ ? @index == 8 [ "large-right" -> @name. 65537 -> @size. ]
+ ? @index == 9 [ "different-final-byte" -> @name. 65537 -> @size. !store8[@payload+65536|255]. ]
+ ? @index == 10 [ "only-prefix" -> @name. 65536 -> @size. ]
+ ? @index == 11 [ "nested/hidden-copy" -> @name. 8 -> @size. !store64[@payload|6448308020631656717]. ]
+ :fileopen[@name|1] -> @fd. ? @fd == -1 [ !exit[73]. ]
+ 0 -> @used. ?? (@used < @size)*(@error == 0) [
+  @size-@used -> @want. ? @want > 65536 [ 65536 -> @want. ]
+  :filewrite[@fd|@payload+@used|@want] -> @n.
+  ? (@n == 0)+(@n > @want) [ 74 -> @error. ] ~ [ @used+@n -> @used. ]
+ ]
+ ? (:filesync[@fd] != 0)+(:fileclose[@fd] != 0) [ 74 -> @error. ]
+ ? @error [ !exit[@error]. ] @index+1 -> @index.
+]
+!exit[0].

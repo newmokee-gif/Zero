@@ -3002,66 +3002,59 @@
    !store8[@arguments| 0]. @arguments + 1 -> @arguments.
    ?? :load8[@arguments] == 32 [ @arguments + 1 -> @arguments. ]
   ]
+  # One-based operation numbers retain the original order of the shell commands.
+  "help|info|clear|write|watch|save|read|rm|format|create|tasks|pause|resume|windows|animate|theme|pixel|reset|disks|go|window|wifi|net|fetch|zero|ezero|apps|system|storage|network|search|del|browser|edit|" -> @wanted.
   0 -> @operation. 1 -> @k.
-  ?? @k < 35 [
-   "" -> @wanted.
-   ? @k == 1 [ "help" -> @wanted. ]
-   ? @k == 2 [ "info" -> @wanted. ]
-   ? @k == 3 [ "clear" -> @wanted. ]
-   ? @k == 4 [ "write" -> @wanted. ]
-   ? @k == 5 [ "watch" -> @wanted. ]
-   ? @k == 6 [ "save" -> @wanted. ]
-   ? @k == 7 [ "read" -> @wanted. ]
-   ? @k == 8 [ "rm" -> @wanted. ]
-   ? @k == 9 [ "format" -> @wanted. ]
-   ? @k == 10 [ "create" -> @wanted. ]
-   ? @k == 11 [ "tasks" -> @wanted. ]
-   ? @k == 12 [ "pause" -> @wanted. ]
-   ? @k == 13 [ "resume" -> @wanted. ]
-   ? @k == 14 [ "windows" -> @wanted. ]
-   ? @k == 15 [ "animate" -> @wanted. ]
-   ? @k == 16 [ "theme" -> @wanted. ]
-   ? @k == 17 [ "pixel" -> @wanted. ]
-   ? @k == 18 [ "reset" -> @wanted. ]
-   ? @k == 19 [ "disks" -> @wanted. ]
-   ? @k == 20 [ "go" -> @wanted. ]
-   ? @k == 21 [ "window" -> @wanted. ]
-   ? @k == 22 [ "wifi" -> @wanted. ]
-   ? @k == 23 [ "net" -> @wanted. ]
-   ? @k == 24 [ "fetch" -> @wanted. ]
-   ? @k == 25 [ "zero" -> @wanted. ]
-   ? @k == 26 [ "ezero" -> @wanted. ]
-   ? @k == 27 [ "apps" -> @wanted. ]
-   ? @k == 28 [ "system" -> @wanted. ]
-   ? @k == 29 [ "storage" -> @wanted. ]
-   ? @k == 30 [ "network" -> @wanted. ]
-   ? @k == 31 [ "search" -> @wanted. ]
-   ? @k == 32 [ "del" -> @wanted. ]
-   ? @k == 33 [ "browser" -> @wanted. ]
-   ? @k == 34 [ "edit" -> @wanted. ]
-   0 -> @i. 1 -> @equal. 0 -> @done.
-   ? :load8[@wanted] == 0 [ 0 -> @equal. ]
-   ?? @done == 0 [
-    :load8[@command + @i] -> @character.
-    ? @character != :load8[@wanted + @i] [ 0 -> @equal. 1 -> @done. ]
-    ? @character == 0 [ 1 -> @done. ]
-    @i + 1 -> @i.
+  ?? :load8[@wanted] * (@operation == 0) [
+   0 -> @i. 1 -> @equal.
+   ?? :load8[@wanted] != 124 [
+    ? @equal [ ? :load8[@command + @i] != :load8[@wanted] [ 0 -> @equal. ] ]
+    @i + 1 -> @i. @wanted + 1 -> @wanted.
    ]
-   ? @equal [ @k -> @operation. ]
-   @k + 1 -> @k.
+   ? @equal [ ? :load8[@command + @i] == 0 [ @k -> @operation. ] ]
+   @wanted + 1 -> @wanted. @k + 1 -> @k.
+  ]
+  # The shared command thread owns offsets 3056/3064, between the mouse
+  # pixel scratch and the display grid. Only terminal reads set these bounds.
+  ? @operation == 7 [
+   !store64[@console + 3056|0].
+   @arguments -> @pointer. ?? :load8[@pointer] > 32 [ @pointer + 1 -> @pointer. ]
+   ? :load8[@pointer] == 32 [
+    !store8[@pointer|0]. @pointer + 1 -> @pointer.
+    ?? :load8[@pointer] == 32 [ @pointer + 1 -> @pointer. ]
+    ? (:load8[@pointer] == 35) * (:load8[@pointer+1] == 0) [
+     # Marker above the bounded line-number domain requests the full numbered view.
+     !store64[@console + 3056|2045]. !store64[@console + 3064|2044].
+    ] ~ [ ? :load8[@pointer] [
+     1 -> @valid. 0 -> @k.
+     ?? @valid * (@k < 2) [
+      0 -> @j. :load8[@pointer] -> @character.
+      ?? (@character >= 48) * (@character <= 57) * (@j <= 2044) [
+       @j * 10 + @character - 48 -> @j. @pointer + 1 -> @pointer. :load8[@pointer] -> @character.
+      ]
+      ? (@j == 0) + (@j > 2044) [ 0 -> @valid. ]
+      ? @k == 0 [
+       !store64[@console + 3056|@j].
+       ? @character == 45 [ @pointer + 1 -> @pointer. ] ~ [ 1 -> @k. ]
+      ]
+      @k + 1 -> @k.
+     ]
+     ?? :load8[@pointer] == 32 [ @pointer + 1 -> @pointer. ]
+     ? :load8[@pointer] + (@j < :load64[@console + 3056]) [ 0 -> @valid. ]
+     !store64[@console + 3064|@j].
+     ? @valid == 0 [ 35 -> @operation. ]
+    ] ]
+   ]
   ]
   ? @operation == 32 [ 8 -> @operation. ]
   ? (:load8[@command] == 71) * (:load8[@command + 1] == 79) * (:load8[@command + 2] == 0) [ 20 -> @operation. ]
   9 -> @state.
+  ? @operation == 35 [ "Use read NAME FIRST[-LAST], line numbers 1..2044.\r\n" -> @message. ]
   ? :load8[@command] [ ? @operation == 0 [ "Unknown command. Type help.\r\n" -> @message. ] ]
   ? :load8[@arguments] [
-   ? @operation >= 1 [
-    ? @operation <= 3 [ 0 -> @operation. "This command takes no arguments. Type help.\r\n" -> @message. ]
+   ? ((@operation >= 1) * (@operation <= 3)) + (@operation == 11) + ((@operation >= 14) * (@operation <= 16)) + (@operation == 18) + (@operation == 19) [
+    0 -> @operation. "This command takes no arguments. Type help.\r\n" -> @message.
    ]
-   ? (@operation == 11) + (@operation == 14) [ 0 -> @operation. "This command takes no arguments. Type help.\r\n" -> @message. ]
-   ? (@operation >= 15) * (@operation <= 16) [ 0 -> @operation. "This command takes no arguments. Type help.\r\n" -> @message. ]
-   ? @operation == 18 [ 0 -> @operation. "This command takes no arguments. Type help.\r\n" -> @message. ]
-   ? @operation == 19 [ 0 -> @operation. "This command takes no arguments. Type help.\r\n" -> @message. ]
   ]
 # BEGIN NET COMMANDS
 # Native network and modal WiFi commands. Filesystems are not modified.
@@ -3348,7 +3341,7 @@
 ]
  # END EDITOR COMPILE AFTER
   ? @operation == 1 [
-   "help | info | disks | tasks | windows | clear\r\nnet - automatic wired network status\r\nwifi - wireless connection interface\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\ncreate NAME / save NAME TEXT / read NAME / del NAME\r\nsearch [A:|]PATTERN - filename glob (* and ?)\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
+   "help | info | disks | tasks | windows | clear\r\nnet - automatic wired network status\r\nwifi - wireless connection interface\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\ncreate NAME / save NAME TEXT / read NAME [# or FIRST[-LAST]] / del NAME\r\nsearch [A:|]PATTERN - filename glob (* and ?)\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
   ]
   ? @operation == 2 [
    "x86-64 monolithic kernel, entirely Zero.\r\n3 cooperative native threads; private stacks.\r\nTerminal sessions share one command engine.\r\n32-bit pixel colors; animated status indicators.\r\nATA volumes: ZeroFS, ext4, NTFS, Btrfs.\r\nBounded file profiles; roots A:| through Z:|.\r\nSingle CPU; automatic PCnet IPv4 networking.\r\n" -> @message.
@@ -3637,25 +3630,30 @@
    ? @j == 0 [ "No files.\r\n" -> @message. ]
   ] ~ [ "Filesystem unavailable.\r\n" -> @message. ]
  ]
- ? @current == 30 [
-  @arguments -> @name. @name -> @text. 0 -> @name_length. 1 -> @valid.
-  ?? :load8[@text] > 32 [
-   :load8[@text] -> @character. 0 -> @ready.
-   ? @character >= 65 [ ? @character <= 90 [ 1 -> @ready. ] ]
-   ? @character >= 97 [ ? @character <= 122 [ 1 -> @ready. ] ]
-   ? @character >= 48 [ ? @character <= 57 [ 1 -> @ready. ] ]
-   ? @character == 46 [ 1 -> @ready. ]
-   ? @character == 95 [ 1 -> @ready. ]
-   ? @character == 45 [ 1 -> @ready. ]
-   ? @ready == 0 [ 0 -> @valid. ]
-   @name_length + 1 -> @name_length. @text + 1 -> @text.
+ # ZeroFS and the foreign-volume drivers accept the same shell filename grammar.
+ ? (@current == 30) + (@current == 121) [
+  9 -> @state. 1 -> @valid. 0 -> @name_length. 0 -> @text_length.
+  @arguments -> @name. @name -> @text.
+  ? @operation != 5 [
+   ?? :load8[@text] > 32 [
+    :load8[@text] -> @character. 0 -> @ready.
+    ? (@character >= 65) * (@character <= 90) [ 1 -> @ready. ]
+    ? (@character >= 97) * (@character <= 122) [ 1 -> @ready. ]
+    ? (@character >= 48) * (@character <= 57) [ 1 -> @ready. ]
+    ? (@character == 46) + (@character == 95) + (@character == 45) [ 1 -> @ready. ]
+    ? @ready == 0 [ 0 -> @valid. ]
+    @name_length + 1 -> @name_length. @text + 1 -> @text.
+   ]
+   ? :load8[@text] == 32 [ !store8[@text| 0]. @text + 1 -> @text. ]
+   ? (@name_length == 0) + (@name_length > 31) [ 0 -> @valid. ]
+   ? (@name_length == 1) * (:load8[@name] == 46) [ 0 -> @valid. ]
+   ? (@name_length == 2) * (:load16[@name] == 0x2e2e) [ 0 -> @valid. ]
+   ?? :load8[@text + @text_length] [ @text_length + 1 -> @text_length. ]
+   ? (@current == 121) * (@text_length > 400) [ 0 -> @valid. ]
+   ? (@operation != 6) * @text_length [ 0 -> @valid. ]
   ]
-  ? :load8[@text] == 32 [ !store8[@text| 0]. @text + 1 -> @text. ]
-  ? @name_length == 0 [ 0 -> @valid. ]
-  ? @name_length > 31 [ 0 -> @valid. ]
-  ? (@name_length == 1) * (:load8[@name] == 46) [ 0 -> @valid. ]
-  ? (@name_length == 2) * (:load16[@name] == 0x2e2e) [ 0 -> @valid. ]
-  ? @operation != 6 [ ? :load8[@text] [ 0 -> @valid. ] ]
+ ]
+ ? @current == 30 [
   ? @valid [
    0 -> @file. 0 -> @free_file. 0 -> @slot.
    ?? @slot < 8 [
@@ -4143,26 +4141,6 @@
   ] ~ [ "Invalid or unavailable volume. Use disks; paths are A:|NAME.\r\n" -> @message. ]
  ]
  ? @current == 121 [
-  9 -> @state. 1 -> @valid. 0 -> @name_length. 0 -> @text_length.
-  @arguments -> @name. @name -> @text.
-  ? @operation != 5 [
-   ?? :load8[@text] > 32 [
-    :load8[@text] -> @character. 0 -> @ready.
-    ? (@character >= 65) * (@character <= 90) [ 1 -> @ready. ]
-    ? (@character >= 97) * (@character <= 122) [ 1 -> @ready. ]
-    ? (@character >= 48) * (@character <= 57) [ 1 -> @ready. ]
-    ? (@character == 46) + (@character == 95) + (@character == 45) [ 1 -> @ready. ]
-    ? @ready == 0 [ 0 -> @valid. ]
-    @name_length + 1 -> @name_length. @text + 1 -> @text.
-   ]
-   ? :load8[@text] == 32 [ !store8[@text| 0]. @text + 1 -> @text. ]
-   ? (@name_length == 0) + (@name_length > 31) [ 0 -> @valid. ]
-   ? (@name_length == 1) * (:load8[@name] == 46) [ 0 -> @valid. ]
-   ? (@name_length == 2) * (:load16[@name] == 0x2e2e) [ 0 -> @valid. ]
-   ?? :load8[@text + @text_length] [ @text_length + 1 -> @text_length. ]
-   ? @text_length > 400 [ 0 -> @valid. ]
-   ? (@operation != 6) * @text_length [ 0 -> @valid. ]
-  ]
   ? @valid [
    @memory + 24832 + :load64[@memory + 24696] * 24 -> @pointer.
    :load8[@pointer + 17] -> @i.
@@ -7233,8 +7211,43 @@
     "Ztext checksum mismatch; payload not displayed.\r\n" -> @message.
     ? @checksum == @c1 [
      "Ztext payload requires characters unsupported by this terminal.\r\n" -> @message.
-     ? @ready [ @text+32 -> @message. 12 -> @state. ]
+     ? @ready [ @text+32 -> @message. @c0 -> @text_length. 12 -> @state. ]
     ]
+   ]
+  ]
+  # Selection runs only after the plain-text and Ztext validation above.
+  # Writing forward to listing is safe even if the input already lives there.
+  ? (@state == 12) * :load64[@console + 3056] [
+   @message -> @text. :load64[@console + 3056] -> @c2. :load64[@console + 3064] -> @c3.
+   @listing -> @pointer.
+   ? @c2 == 2045 [
+    # A completed read releases the first 16 KiB of filesystem scratch.
+    # At most 2043 input bytes can expand to six output bytes per byte.
+    @memory + 32776 -> @pointer. !store32[@pointer-4|0x30303030]. 1 -> @c2.
+   ]
+   0 -> @i. 0 -> @j. 1 -> @k.
+   ?? (@i < @text_length) * (@k <= @c3) [
+    ? @k > @c2 [ !store8[@pointer + @j|10]. @j + 1 -> @j. ]
+    ? @pointer != @listing [
+     @pointer-1 -> @c4.
+     ?? :load8[@c4] == 57 [ !store8[@c4|48]. @c4-1 -> @c4. ]
+     !store8[@c4|:load8[@c4]+1].
+     @pointer-4 -> @c4. ?? :load8[@c4] == 48 [ @c4+1 -> @c4. ]
+     ?? @c4 < @pointer [ !store8[@pointer+@j|:load8[@c4]]. @c4+1 -> @c4. @j+1 -> @j. ]
+     !store8[@pointer+@j|32]. @j+1 -> @j.
+    ]
+    :load8[@text + @i] -> @character.
+    ?? (@i < @text_length) * (@character != 13) * (@character != 10) [
+     ? @k >= @c2 [ !store8[@pointer + @j|@character]. @j + 1 -> @j. ]
+     @i + 1 -> @i. :load8[@text + @i] -> @character.
+    ]
+    ? @i < @text_length [
+     @i + 1 -> @i. ? (@character == 13) * (:load8[@text + @i] == 10) [ @i + 1 -> @i. ]
+    ]
+    @k + 1 -> @k.
+   ]
+   ? (@k <= @c3) * (@pointer == @listing) [ "Line range exceeds file.\r\n" -> @message. 9 -> @state. ] ~ [
+    !store8[@pointer + @j|0]. @pointer -> @message.
    ]
   ]
  ]

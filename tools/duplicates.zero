@@ -1,0 +1,226 @@
+# Direct regular files, in basename byte order. Candidates must match in size,
+# fingerprint and finally every content byte before they enter the same group.
+0 => @mem. 0 => @records. 0 => @args. 0 => @io. 0 => @mainctx.
+0 => @printctx. 0 => @readctx. 0 => @state.
+0 => @error. 0 => @message. 0 => @badname. 0 => @names. 0 => @folder.
+0 => @listed. 0 => @pos. 0 => @size. 0 => @count. 0 => @name. 0 => @other.
+0 => @i. 0 => @j. 0 => @k. 0 => @low. 0 => @high. 0 => @mid.
+0 => @row. 0 => @peer. 0 => @fd. 0 => @found. 0 => @groups.
+0 => @copies. 0 => @members. 0 => @used. 0 => @ready. 0 => @want.
+0 => @n. 0 => @sides. 0 => @side.
+0 => @hash. 0 => @left. 0 => @right. 0 => @buf. 0 => @handles.
+0 => @fmt. 0 => @arg. 0 => @kind. 0 => @value. 0 => @out.
+0 => @digit. 0 => @digits. 0 => @power. 0 => @ch.
+? :argcount[] != 1 [
+ "Usage: zero-duplicates FOLDER\n" -> @message.
+ ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+ !exit[64].
+]
+:hostalloc[438272] -> @mem. ? @mem == 0 [ !exit[71]. ]
+@mem -> @names. @mem+65536 -> @records. @mem+248000 -> @args.
+@mem+250000 -> @io. @mem+266000 -> @mainctx. @mem+266128 -> @printctx.
+@mem+266256 -> @readctx.
+# Formatter supports unsigned numbers and quoted, byte-escaped native names.
+# Longest possible line is one escaped basename, bounded by the listing parser.
+:fork[@printctx|@mem+270336|81920] -> @state.
+? @state == 1 [
+ ?? 1 [
+  :load64[@args] -> @fmt. @args+8 -> @arg.
+  @mem+252000 -> @out. 0 -> @pos. 0 -> @used.
+  ?? :load8[@fmt+@pos] [
+   :load8[@fmt+@pos] -> @ch. @pos+1 -> @pos.
+   ? @ch != 37 [ !store8[@out+@used|@ch]. @used+1 -> @used. ] ~ [
+    :load8[@fmt+@pos] -> @kind. @pos+1 -> @pos.
+    :load64[@arg] -> @value. @arg+8 -> @arg.
+    ? @kind == 117 [
+     0 -> @j. 1 -> @power.
+     ?? (@power <= 1000000000000000000)*(@power <= @value) [
+      !store64[@mem+264000+@j*8|@power]. @power*10 -> @power. @j+1 -> @j.
+     ]
+     ? @j == 0 [ !store8[@out+@used|48]. @used+1 -> @used. ] ~ [
+      ? @value >= @power [ @value-@power -> @value. !store8[@out+@used|49]. @used+1 -> @used. ]
+      ?? @j [
+       @j-1 -> @j. :load64[@mem+264000+@j*8] -> @power.
+       0 -> @digit. ?? @value >= @power [ @value-@power -> @value. @digit+1 -> @digit. ]
+       !store8[@out+@used|48+@digit]. @used+1 -> @used.
+      ]
+     ]
+    ] ~ [
+     ? @kind == 113 [ !store8[@out+@used|34]. @used+1 -> @used. ]
+     0 -> @j. ?? :load8[@value+@j] [
+      :load8[@value+@j] -> @ch.
+      ? (@kind == 113)*((@ch < 32)+(@ch >= 127)+(@ch == 34)+(@ch == 92)) [
+       "0123456789abcdef" -> @digits.
+       !store8[@out+@used|92]. !store8[@out+@used+1|120].
+       !store8[@out+@used+2|:load8[@digits+:shr[@ch|4]]].
+       !store8[@out+@used+3|:load8[@digits+:bitand[@ch|15]]].
+       @used+4 -> @used.
+      ] ~ [ !store8[@out+@used|@ch]. @used+1 -> @used. ]
+      @j+1 -> @j.
+     ]
+     ? @kind == 113 [ !store8[@out+@used|34]. @used+1 -> @used. ]
+    ]
+   ]
+  ]
+  0 -> @i. ?? @i < @used [
+   :write[@out+@i|@used-@i] -> @j. ? (@j == 0)+(@j > @used-@i) [ !exit[74]. ]
+   @i+@j -> @i.
+  ]
+  !switch[@printctx|@mainctx].
+ ]
+]
+# io contains two input record pointers (second zero for fingerprint-only),
+# then an error code, equality flag, and the basename of any failed input.
+:fork[@readctx|@mem+352256|81920] -> @state.
+? @state == 1 [
+ @mem+250128 -> @handles.
+ ?? 1 [
+  1+(:load64[@io+8] != 0) -> @sides. 0 -> @error. 1 -> @found.
+  :load64[@io] -> @row. :load64[@row+8] -> @size.
+  !store64[@handles|-1]. !store64[@handles+8|-1].
+  0 -> @side. ?? (@side < @sides)*(@error == 0) [
+   :load64[@io+@side*8] -> @row. :load64[@row] -> @name.
+   :fileopen[@name|0] -> @fd. !store64[@handles+@side*8|@fd].
+   ? @fd == -1 [ 66 -> @error. ] ~ [ ? :filesize[@fd] != @size [ 74 -> @error. ] ]
+   !store64[@handles+16+@side*8|2166136261]. @side+1 -> @side.
+  ]
+  0 -> @used. ?? (@used < @size)*(@error == 0) [
+   @size-@used -> @want. ? @want > 65536 [ 65536 -> @want. ]
+   0 -> @side. ?? (@side < @sides)*(@error == 0) [
+    :load64[@io+@side*8] -> @row. :load64[@row] -> @name.
+    :load64[@handles+@side*8] -> @fd. @mem+114688+@side*65536 -> @buf.
+    0 -> @ready. ?? (@ready < @want)*(@error == 0) [
+     :fileread[@fd|@buf+@ready|@want-@ready] -> @n.
+     ? (@n == 0)+(@n > @want-@ready) [ 74 -> @error. ] ~ [ @ready+@n -> @ready. ]
+    ]
+    :load64[@handles+16+@side*8] -> @hash.
+    0 -> @i. ?? @i < @ready [
+     :bitand[:bitxor[@hash|:load8[@buf+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i.
+    ]
+    !store64[@handles+16+@side*8|@hash]. @side+1 -> @side.
+   ]
+   ? (@sides == 2)*@found*(@error == 0) [
+    @mem+114688 -> @left. @mem+180224 -> @right. 0 -> @i.
+    ?? (@i+8 <= @want)*@found [
+     ? :load64[@left+@i] != :load64[@right+@i] [ 0 -> @found. ] @i+8 -> @i.
+    ]
+    ?? (@i < @want)*@found [
+     ? :load8[@left+@i] != :load8[@right+@i] [ 0 -> @found. ] @i+1 -> @i.
+    ]
+   ]
+   @used+@want -> @used.
+  ]
+  0 -> @side. ?? @side < @sides [
+   :load64[@io+@side*8] -> @row. :load64[@handles+@side*8] -> @fd.
+   ? @fd != -1 [
+    ? @error == 0 [
+     :load64[@row] -> @name.
+     ? (:fileread[@fd|@mem+114688|1] != 0)+(:filesize[@fd] != @size) [ 74 -> @error. ]
+     :load64[@handles+16+@side*8] -> @hash.
+     ? @sides == 1 [ !store64[@row+16|@hash]. ] ~ [
+      ? @hash != :load64[@row+16] [ 74 -> @error. ]
+     ]
+    ]
+    :fileclose[@fd] -> @n. ? (@n != 0)*(@error == 0) [ 74 -> @error. :load64[@row] -> @name. ]
+   ]
+   @side+1 -> @side.
+  ]
+  !store64[@io+16|@error]. !store64[@io+24|@found]. !store64[@io+32|@name].
+  !switch[@readctx|@mainctx].
+ ]
+]
+:argument[1] -> @folder.
+? :go[@folder] != 0 [ 66 -> @error. "Cannot open folder." -> @message. ] ~ [
+ :watch["."|@names|65536] -> @listed.
+ ? @listed > 65536 [ 66 -> @error. "Cannot list folder within the 65536-byte names limit." -> @message. ]
+]
+# One 40-byte record per name: basename, measured size, FNV1a32, leader, members.
+0 -> @pos. ?? (@pos < @listed)*(@error == 0) [
+ @names+@pos -> @name. 0 -> @i.
+ ?? (@pos < @listed)*(:load8[@names+@pos] != 0) [ @pos+1 -> @pos. @i+1 -> @i. ]
+ ? (@pos >= @listed)+(@i == 0)+(@i > 1020) [
+  65 -> @error. "Invalid or overlong basename in directory listing." -> @message.
+ ]
+ @pos+1 -> @pos.
+ ? (@error == 0)*(@count == 1024) [ 65 -> @error. "Folder has more than 1024 regular filenames." -> @message. ]
+ ? @error == 0 [
+  :fileopen[@name|0] -> @fd.
+  ? @fd == -1 [ 66 -> @error. ] ~ [
+   :filesize[@fd] -> @size.
+   ? (@size == -1)+(:fileclose[@fd] != 0) [ 74 -> @error. ]
+  ]
+  ? @error [ "Cannot measure listed file" -> @message. @name -> @badname. ]
+ ]
+ ? @error == 0 [
+  0 -> @low. @count -> @high.
+  ?? @low < @high [
+   :shr[@low+@high|1] -> @mid. :load64[@records+@mid*40] -> @other. 0 -> @k.
+   ?? (:load8[@other+@k] != 0)*(:load8[@other+@k] == :load8[@name+@k]) [ @k+1 -> @k. ]
+   ? :load8[@other+@k] < :load8[@name+@k] [ @mid+1 -> @low. ] ~ [ @mid -> @high. ]
+  ]
+  ? @low < @count [
+   :load64[@records+@low*40] -> @other. 0 -> @k.
+   ?? (:load8[@other+@k] != 0)*(:load8[@other+@k] == :load8[@name+@k]) [ @k+1 -> @k. ]
+   ? :load8[@other+@k] == :load8[@name+@k] [ 74 -> @error. "Directory returned the same filename twice." -> @message. ]
+  ]
+  @count*40 -> @k. ?? @k > @low*40 [ @k-8 -> @k. !store64[@records+@k+40|:load64[@records+@k]]. ]
+  @records+@low*40 -> @row. !store64[@row|@name]. !store64[@row+8|@size].
+  @count+1 -> @count.
+ ]
+]
+# Digest only files sharing a size. A digest can disqualify candidates but
+# cannot establish equality, even for a known collision.
+0 -> @i. ?? (@i < @count)*(@error == 0) [
+ @records+@i*40 -> @row. !store64[@row+24|@row]. !store64[@row+32|1].
+ :load64[@row+8] -> @size. 0 -> @j. 0 -> @found.
+ ?? (@j < @count)*(@found == 0) [
+  ? (@j != @i)*(:load64[@records+@j*40+8] == @size) [ 1 -> @found. ]
+  @j+1 -> @j.
+ ]
+ ? @found [
+  !store64[@io|@row]. !store64[@io+8|0]. !switch[@mainctx|@readctx].
+  :load64[@io+16] -> @error. :load64[@io+32] -> @badname.
+  "Cannot read or verify a stable file" -> @message.
+ ]
+ @i+1 -> @i.
+]
+0 -> @i. ?? (@i < @count)*(@error == 0) [
+ @records+@i*40 -> @row. 0 -> @j.
+ ?? (@j < @i)*(:load64[@row+24] == @row)*(@error == 0) [
+  @records+@j*40 -> @peer.
+  ? (:load64[@peer+24] == @peer)*(:load64[@peer+8] == :load64[@row+8])*(:load64[@peer+16] == :load64[@row+16]) [
+   !store64[@io|@peer]. !store64[@io+8|@row]. !switch[@mainctx|@readctx].
+   :load64[@io+16] -> @error. :load64[@io+32] -> @badname.
+   "Cannot read or verify a stable file" -> @message.
+   ? (@error == 0)*(:load64[@io+24] != 0) [
+    !store64[@row+24|@peer]. !store64[@peer+32|:load64[@peer+32]+1].
+   ]
+  ]
+  @j+1 -> @j.
+ ]
+ @i+1 -> @i.
+]
+? @error [
+ !store64[@args|"%s\n"]. ? @badname [ !store64[@args|"%s %q\n"]. !store64[@args+16|@badname]. ]
+ !store64[@args+8|@message]. !switch[@mainctx|@printctx]. !exit[@error].
+]
+0 -> @i. ?? @i < @count [
+ @records+@i*40 -> @row. :load64[@row+32] -> @members.
+ ? @members > 1 [
+  @groups+1 -> @groups. @copies+@members -> @copies.
+  !store64[@args|"Group %u: %u files, %u bytes each\n"].
+  !store64[@args+8|@groups]. !store64[@args+16|@members]. !store64[@args+24|:load64[@row+8]].
+  !switch[@mainctx|@printctx].
+  @i -> @j. ?? @j < @count [
+   @records+@j*40 -> @peer.
+   ? :load64[@peer+24] == @row [
+    !store64[@args|"  %q\n"]. !store64[@args+8|:load64[@peer]]. !switch[@mainctx|@printctx].
+   ]
+   @j+1 -> @j.
+  ]
+ ]
+ @i+1 -> @i.
+]
+!store64[@args|"Regular files: %u\nDuplicate groups: %u\nMatching filenames: %u\n"].
+!store64[@args+8|@count]. !store64[@args+16|@groups]. !store64[@args+24|@copies].
+!switch[@mainctx|@printctx]. !exit[0].
