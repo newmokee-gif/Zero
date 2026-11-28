@@ -120,6 +120,486 @@
 0 => @u20.
 0 => @u21.
 0 => @guideHistory. 0 => @guideNext. 0 => @guideCount. 0 => @guideRoot.
+# Original Zero Web download entry frame.
+# v0 flag  v1 which  v2 literal  v3 i  v4 match  u21 mode
+# Select the two browser actions before loading any page or GUI state.
+0 -> @u21.
+? :argcount[] [
+ :argument[1] -> @v0. 1 -> @v1.
+ ?? @v1 <= 2 [
+  "--download" -> @v2. ? @v1 == 2 [ "--resume" -> @v2. ]
+  0 -> @v3. 1 -> @v4.
+  ?? :load8[@v2+@v3]*@v4 [
+   ? :load8[@v0+@v3] == :load8[@v2+@v3] [ @v3+1 -> @v3. ] ~ [ 0 -> @v4. ]
+  ]
+  ? @v4 [ ? :load8[@v0+@v3] == 0 [ @v1 -> @u21. ] ]
+  @v1+1 -> @v1.
+ ]
+]
+? @u21 [
+ ? :argcount[] != 4 [
+  "Usage: zero-web --download|--resume http://IPv4[:PORT]/path CHECKPOINT_DIR NEW_FILE\n" -> @v2.
+  0 -> @v3. ?? :load8[@v2+@v3] [ !put[:load8[@v2+@v3]]. @v3+1 -> @v3. ] !exit[64].
+ ]
+ # Caller and three workers share descriptors below 1024 and separate stacks.
+ # 4096..8191 expected tag and URL storage, 12288 path, 16384 temporary path,
+ # 20480 request, 32768 headers, 49152 receive, 131072 framed record,
+ # 204800 metadata, 212992 file scratch, 589824.. verified entity bytes.
+ :hostalloc[67698688] -> @web. ? @web == 0 [ !exit[71]. ]
+ !store64[@web+672|@u21]. !store64[@web+632|:argument[2]]. !store64[@web+680|:argument[3]]. !store64[@web+688|:argument[4]].
+]
+# Original Zero Web download fs frame.
+# v0 forked  v1 op  v2 path  v3 data  v4 count  v5 res
+# v6 bytes  v7 fd  v8 size  v9 n  v10 temp  v11 len
+# v12 literal  v13 j  v14 i  v15 digits  v16 shift  v17 sum
+# op1 reads a regular file into its bounded buffer. op2 writes a new file via
+# an exclusive sibling temporary, sync, and atomic no-replace publication.
+# op3 constructs a private checkpoint chunk name (chunk zero is metadata).
+# op4 computes 64-bit FNV-1a, an accidental-corruption check for local records.
+? @u21 [
+ :fork[@web+256|@web+376832|81920] -> @v0.
+ ? @v0 == 1 [
+  !switch[@web+256|@web].
+  ?? 1 [
+   :load64[@web+576] -> @v1. :load64[@web+584] -> @v2. :load64[@web+592] -> @v3. :load64[@web+600] -> @v4.
+   -1 -> @v5. 0 -> @v6.
+   ? @v1 == 1 [
+    :fileopen[@v2|0] -> @v7. ? @v7 == -1 [ -2 -> @v5. ] ~ [
+     :filesize[@v7] -> @v8. ? @v8 <= @v4 [
+      0 -> @v5. ?? (@v6 < @v8)*(@v5 == 0) [
+       :fileread[@v7|@v3+@v6|@v8-@v6] -> @v9.
+       ? (@v9 == 0)+(@v9 > @v8-@v6) [ -1 -> @v5. ] ~ [ @v6+@v9 -> @v6. ]
+      ]
+      ? @v5 == 0 [ ? (:fileread[@v7|@web+8184|1] != 0)+(:filesize[@v7] != @v8) [ -1 -> @v5. ] ]
+     ]
+     ? :fileclose[@v7] != 0 [ -1 -> @v5. ]
+    ]
+   ]
+   ? @v1 == 2 [
+    @web+16384 -> @v10. 0 -> @v11. ?? (@v11 < 3999)*(:load8[@v2+@v11] != 0) [ !store8[@v10+@v11|:load8[@v2+@v11]]. @v11+1 -> @v11. ]
+    ? (@v11 > 0)*(@v11 < 3999) [
+     ".zdown-tmp-" -> @v12. 0 -> @v13. ?? :load8[@v12+@v13] [ !store8[@v10+@v11+@v13|:load8[@v12+@v13]]. @v13+1 -> @v13. ]
+     @v11+@v13 -> @v11. 0 -> @v14. -1 -> @v7. "0123456789abcdef" -> @v15.
+     ?? (@v14 < 64)*(@v7 == -1) [
+      !store8[@v10+@v11|:load8[@v15+:shr[@v14|4]]]. !store8[@v10+@v11+1|:load8[@v15+:bitand[@v14|15]]]. !store8[@v10+@v11+2|0].
+      :fileopen[@v10|1] -> @v7. @v14+1 -> @v14.
+     ]
+     ? @v7 != -1 [
+      0 -> @v5. ?? (@v6 < @v4)*(@v5 == 0) [
+       :filewrite[@v7|@v3+@v6|@v4-@v6] -> @v9.
+       ? (@v9 == 0)+(@v9 > @v4-@v6) [ -1 -> @v5. ] ~ [ @v6+@v9 -> @v6. ]
+      ]
+      ? @v5 == 0 [ ? :filesync[@v7] != 0 [ -1 -> @v5. ] ]
+      ? :fileclose[@v7] != 0 [ -1 -> @v5. ]
+      ? @v5 == 0 [ :filemove[@v10|@v2] -> @v5. ]
+      ? @v5 != 0 [ :filedelete[@v10] -> @v9. ]
+     ]
+    ]
+   ]
+   ? @v1 == 3 [
+    :load64[@web+680] -> @v2. @web+12288 -> @v10. 0 -> @v14.
+    ?? (:load8[@v2+@v14] != 0)*(@v14 < 3950) [ !store8[@v10+@v14|:load8[@v2+@v14]]. @v14+1 -> @v14. ]
+    ? (@v14 > 0)*(@v14 < 3950) [
+     !store8[@v10+@v14|47]. @v14+1 -> @v14.
+     ? @v4 == 0 [ "session.zdown" -> @v12. ] ~ [
+      "0123456789abcdef" -> @v15. 12 -> @v16. 0 -> @v9.
+      ?? @v9 < 4 [ !store8[@v10+@v14|:load8[@v15+:bitand[:shr[@v4|@v16]|15]]]. @v14+1 -> @v14. @v16-4 -> @v16. @v9+1 -> @v9. ]
+      ".zchunk" -> @v12.
+     ] 0 -> @v13. ?? :load8[@v12+@v13] [ !store8[@v10+@v14+@v13|:load8[@v12+@v13]]. @v13+1 -> @v13. ] !store8[@v10+@v14+@v13|0]. 0 -> @v5.
+    ]
+   ]
+   ? @v1 == 4 [
+    14695981039346656037 -> @v17. 0 -> @v14.
+    ?? @v14 < @v4 [ :bitxor[@v17|:load8[@v3+@v14]]*1099511628211 -> @v17. @v14+1 -> @v14. ]
+    !store64[@web+624|@v17]. 0 -> @v5.
+   ]
+   !store64[@web+608|@v5]. !store64[@web+616|@v6]. !switch[@web+256|@web].
+  ]
+ ]
+ !switch[@web|@web+256].
+]
+# Original Zero Web download socket frame.
+# v0 forked  v1 platform  v2 sock  v3 started  v4 ws  v5 op
+# v6 buf  v7 len  v8 result  v9 err  v10 lib  v11 f0
+# v12 f1  v13 f2  v14 f3  v15 f4  v16 f5  v17 f6
+# v18 f7  v19 f8  v20 f9  v21 f10  v22 rc  v23 attempt
+# v24 done  v25 events  u21 mode  web web
+# Nonblocking native IPv4 transport. No document script can invoke this CLI.
+# Op 1 connects, 2 sends, 3 receives, 4 closes. Return -1 on an I/O error.
+? @u21 [
+ :fork[@web+128|@web+294912|81920] -> @v0.
+ ? @v0 == 1 [
+  :host[] -> @v1. -1 -> @v2. 0 -> @v3. @web+1024 -> @v4.
+  !switch[@web+128|@web].
+  ?? 1 [
+   :load64[@web+544] -> @v5. :load64[@web+552] -> @v6. :load64[@web+560] -> @v7.
+   -1 -> @v8. 0 -> @v9.
+   ? @v5 == 1 [
+    ? @v1 == 2 [
+     :hostlibrary["ws2_32.dll"] -> @v10.
+     ? @v10 == 0 [ 1 -> @v9. ] ~ [
+      :hostsymbol[@v10|"WSAStartup"] -> @v11. :hostsymbol[@v10|"socket"] -> @v12.
+      :hostsymbol[@v10|"ioctlsocket"] -> @v13. :hostsymbol[@v10|"connect"] -> @v14.
+      :hostsymbol[@v10|"WSAGetLastError"] -> @v15. :hostsymbol[@v10|"WSAPoll"] -> @v16.
+      :hostsymbol[@v10|"getsockopt"] -> @v17. :hostsymbol[@v10|"send"] -> @v18.
+      :hostsymbol[@v10|"recv"] -> @v19. :hostsymbol[@v10|"closesocket"] -> @v20.
+      :hostsymbol[@v10|"WSACleanup"] -> @v21.
+      ? (@v11 == 0)+(@v12 == 0)+(@v13 == 0)+(@v14 == 0)+(@v15 == 0)+(@v16 == 0)+(@v17 == 0)+(@v18 == 0)+(@v19 == 0)+(@v20 == 0)+(@v21 == 0) [ 1 -> @v9. ]
+     ]
+     ? @v9 == 0 [
+      :hostcall12[@v11|0x202|@v4+128|0|0|0|0|0|0|0|0|0|0] -> @v22. ? @v22 [ 1 -> @v9. ] ~ [ 1 -> @v3. ]
+     ]
+    ]
+    ? @v9 == 0 [
+     ? @v1 == 1 [ :hostsyscall[41|2|0x80801|6|0|0|0] -> @v2. ? @v2 > 0x7fffffff [ -1 -> @v2. ] ] ~ [
+      :hostcall12[@v12|2|1|6|0|0|0|0|0|0|0|0|0] -> @v2.
+      ? @v2 != -1 [ !store32[@v4+704|1]. :hostcall12[@v13|@v2|0x8004667e|@v4+704|0|0|0|0|0|0|0|0|0] -> @v22. ? @v22 [ 1 -> @v9. ] ]
+     ]
+     ? @v2 == -1 [ 1 -> @v9. ]
+    ]
+    ? @v9 == 0 [
+     !store64[@v4+640|0]. !store64[@v4+648|0]. !store16[@v4+640|2].
+     :load64[@web+536] -> @v22. !store8[@v4+642|:shr[@v22|8]]. !store8[@v4+643|@v22]. !store32[@v4+644|:load64[@web+528]].
+     ? @v1 == 1 [
+      :hostsyscall[42|@v2|@v4+640|16|0|0|0] -> @v22. ? (@v22 != 0)*(@v22 != -115) [ 1 -> @v9. ]
+     ] ~ [
+      :hostcall12[@v14|@v2|@v4+640|16|0|0|0|0|0|0|0|0|0] -> @v22.
+      ? @v22 [ :hostcall12[@v15|0|0|0|0|0|0|0|0|0|0|0|0] -> @v22. ? (@v22 != 10035)*(@v22 != 10036) [ 1 -> @v9. ] ]
+     ]
+    ]
+   ]
+   ? (@v5 >= 1)*(@v5 <= 3)*(@v9 == 0)*(@v2 != -1) [
+    0 -> @v23. 0 -> @v24.
+    ?? (@v23 < 4)*(@v24 == 0) [
+     @v23+1 -> @v23.
+     ? @v1 == 1 [
+      !store32[@v4+672|@v2]. 4 -> @v25. ? @v5 == 3 [ 1 -> @v25. ]
+      !store16[@v4+676|@v25]. !store16[@v4+678|0]. :hostsyscall[7|@v4+672|1|10000|0|0|0] -> @v22.
+     ] ~ [
+      !store64[@v4+672|@v2]. 16 -> @v25. ? @v5 == 3 [ 256 -> @v25. ]
+      !store16[@v4+680|@v25]. !store16[@v4+682|0]. :hostcall12[@v16|@v4+672|1|10000|0|0|0|0|0|0|0|0|0] -> @v22.
+     ]
+     ? @v22 == 1 [
+      1 -> @v24.
+      ? @v5 == 1 [
+       !store32[@v4+704|0]. !store32[@v4+708|4].
+       ? @v1 == 1 [ :hostsyscall[55|@v2|1|4|@v4+704|@v4+708|0] -> @v22. ] ~ [
+        :hostcall12[@v17|@v2|65535|0x1007|@v4+704|@v4+708|0|0|0|0|0|0|0] -> @v22.
+       ]
+       ? (@v22 == 0)*(:load32[@v4+704] == 0) [ 0 -> @v8. ]
+      ] ~ [
+       ? @v1 == 1 [
+        ? @v5 == 2 [ :hostsyscall[44|@v2|@v6|@v7|16384|0|0] -> @v22. ] ~ [ :hostsyscall[45|@v2|@v6|@v7|0|0|0] -> @v22. ]
+        ? (@v22 == -11)+(@v22 == -4) [ 0 -> @v24. ] ~ [ ? @v22 <= @v7 [ @v22 -> @v8. ] ]
+       ] ~ [
+        ? @v5 == 2 [ :hostcall12[@v18|@v2|@v6|@v7|0|0|0|0|0|0|0|0|0] -> @v22. ] ~ [ :hostcall12[@v19|@v2|@v6|@v7|0|0|0|0|0|0|0|0|0] -> @v22. ]
+        ? @v22 <= @v7 [ @v22 -> @v8. ] ~ [ :hostcall12[@v15|0|0|0|0|0|0|0|0|0|0|0|0] -> @v22. ? (@v22 == 10035)+(@v22 == 10004) [ 0 -> @v24. ] ]
+       ]
+      ]
+     ] ~ [ ? @v22 != -4 [ 1 -> @v24. ] ]
+    ]
+   ]
+   ? @v5 == 4 [
+    ? @v2 != -1 [
+     ? @v1 == 1 [ :hostsyscall[3|@v2|0|0|0|0|0] -> @v22. ] ~ [ :hostcall12[@v20|@v2|0|0|0|0|0|0|0|0|0|0|0] -> @v22. ] -1 -> @v2.
+    ]
+    ? @v3 [ :hostcall12[@v21|0|0|0|0|0|0|0|0|0|0|0|0] -> @v22. 0 -> @v3. ] 0 -> @v8.
+   ]
+   !store64[@web+568|@v8]. !switch[@web+128|@web].
+  ]
+ ]
+ !switch[@web|@web+128].
+]
+# Original Zero Web download header frame.
+# v0 forked  v1 p  v2 limit  v3 err  v4 line  v5 i
+# v6 flags  v7 taglen  v8 rangeStart  v9 rangeEnd  v10 rangeTotal  v11 length
+# v12 status  v13 start  v14 ch  v15 end  v16 j  v17 colon
+# v18 value  v19 key  v20 which  v21 name  v22 bit  v23 weak
+# v24 pieces  v25 k  v26 number  v27 begin  v28 expected  v29 pos
+# Parse only the complete CRLF-delimited HTTP header. A body is never
+# accepted on resume until its validator, length and entire range agree.
+? @u21 [
+ :fork[@web+384|@web+458752|81920] -> @v0.
+ ? @v0 == 1 [
+  !switch[@web+384|@web].
+  ?? 1 [
+   @web+32768 -> @v1. :load64[@web+768] -> @v2. 0 -> @v3. 0 -> @v4. 0 -> @v5.
+   0 -> @v6. 0 -> @v7. 0 -> @v8. 0 -> @v9. 0 -> @v10. 0 -> @v11. 0 -> @v12.
+   ?? (@v5 < @v2)*(@v3 == 0) [
+    @v5 -> @v13. ?? (@v5 < @v2)*(:load8[@v1+@v5] != 13)*(@v3 == 0) [
+     :load8[@v1+@v5] -> @v14. ? ((@v14 < 32)*(@v14 != 9))+(@v14 == 127) [ 65 -> @v3. ] @v5+1 -> @v5.
+    ]
+    @v5 -> @v15. ? (@v5+2 > @v2)+(:load8[@v1+@v5+1] != 10) [ 65 -> @v3. ]
+    @v5+2 -> @v5. @v4+1 -> @v4. ? @v4 > 130 [ 65 -> @v3. ]
+    ? @v3 == 0 [
+     ? @v4 == 1 [
+      ? (@v15 < 12)+(:load32[@v1] != 0x50545448)+((:load32[@v1+4] != 0x302e312f)*(:load32[@v1+4] != 0x312e312f))+(:load8[@v1+8] != 32) [ 65 -> @v3. ] ~ [
+       ? (@v15 > 12)*(:load8[@v1+12] != 32) [ 65 -> @v3. ]
+       9 -> @v16. ?? @v16 < 12 [ :load8[@v1+@v16] -> @v14. ? (@v14 < 48)+(@v14 > 57) [ 65 -> @v3. ] @v12*10+@v14-48 -> @v12. @v16+1 -> @v16. ]
+      ]
+     ] ~ [
+      ? @v13 == @v15 [ ? @v5 != @v2 [ 65 -> @v3. ] ] ~ [
+       @v13 -> @v17. ?? (@v17 < @v15)*(:load8[@v1+@v17] != 58)*(@v3 == 0) [
+        :load8[@v1+@v17] -> @v14. ? (@v14 >= 65)*(@v14 <= 90) [ @v14+32 -> @v14. !store8[@v1+@v17|@v14]. ]
+        ? ((@v14 >= 97)*(@v14 <= 122)+(@v14 >= 48)*(@v14 <= 57)+(@v14 == 33)+(@v14 >= 35)*(@v14 <= 39)+(@v14 == 42)+(@v14 == 43)+(@v14 == 45)+(@v14 == 46)+(@v14 == 94)+(@v14 == 95)+(@v14 == 96)+(@v14 == 124)+(@v14 == 126)) == 0 [ 65 -> @v3. ]
+        @v17+1 -> @v17.
+       ]
+       ? (@v17 == @v13)+(@v17 >= @v15) [ 65 -> @v3. ] ~ [
+        @v17+1 -> @v18. ?? (@v18 < @v15)*((:load8[@v1+@v18] == 32)+(:load8[@v1+@v18] == 9)) [ @v18+1 -> @v18. ]
+        ?? (@v15 > @v18)*((:load8[@v1+@v15-1] == 32)+(:load8[@v1+@v15-1] == 9)) [ @v15-1 -> @v15. ]
+        0 -> @v19. 1 -> @v20.
+        ?? (@v20 <= 5)*(@v19 == 0) [
+         "content-length" -> @v21. ? @v20 == 2 [ "etag" -> @v21. ] ? @v20 == 3 [ "content-range" -> @v21. ] ? @v20 == 4 [ "transfer-encoding" -> @v21. ] ? @v20 == 5 [ "content-encoding" -> @v21. ]
+         0 -> @v16. ?? (@v16 < @v17-@v13)*(:load8[@v21+@v16] != 0)*(:load8[@v21+@v16] == :load8[@v1+@v13+@v16]) [ @v16+1 -> @v16. ]
+         ? (@v16 == @v17-@v13)*(:load8[@v21+@v16] == 0) [ @v20 -> @v19. ] @v20+1 -> @v20.
+        ]
+        ? @v19 [
+         1 -> @v22. 1 -> @v16. ?? @v16 < @v19 [ @v22*2 -> @v22. @v16+1 -> @v16. ]
+         ? :bitand[@v6|@v22] [ 65 -> @v3. ] ~ [ @v6+@v22 -> @v6. ]
+        ]
+        ? @v19 == 4 [ 65 -> @v3. ]
+        ? @v19 == 5 [
+         "identity" -> @v21. ? @v15-@v18 != 8 [ 65 -> @v3. ] ~ [
+          0 -> @v16. ?? @v16 < 8 [ :load8[@v1+@v18+@v16] -> @v14. ? (@v14 >= 65)*(@v14 <= 90) [ @v14+32 -> @v14. ] ? @v14 != :load8[@v21+@v16] [ 65 -> @v3. ] @v16+1 -> @v16. ]
+         ]
+        ]
+        ? @v19 == 2 [
+         0 -> @v23. ? (@v15-@v18 >= 2)*(:load16[@v1+@v18] == 0x2f57) [ 1 -> @v23. @v18+2 -> @v18. ]
+         ? (@v15-@v18 < 2)+(@v15-@v18 > 256)+(:load8[@v1+@v18] != 34)+(:load8[@v1+@v15-1] != 34) [ 65 -> @v3. ] ~ [
+          @v18+1 -> @v16. ?? @v16 < @v15-1 [ :load8[@v1+@v16] -> @v14. ? (@v14 < 33)+(@v14 == 34)+(@v14 == 127) [ 65 -> @v3. ] @v16+1 -> @v16. ]
+          ? @v23 == 0 [ @v15-@v18 -> @v7. 0 -> @v16. ?? @v16 < @v7 [ !store8[@web+5120+@v16|:load8[@v1+@v18+@v16]]. @v16+1 -> @v16. ] ]
+         ]
+        ]
+        ? (@v19 == 1)+(@v19 == 3) [
+         1 -> @v24. ? @v19 == 3 [
+          3 -> @v24. "bytes " -> @v21. ? @v15-@v18 < 11 [ 65 -> @v3. ] ~ [
+           0 -> @v16. ?? @v16 < 6 [ :load8[@v1+@v18+@v16] -> @v14. ? (@v14 >= 65)*(@v14 <= 90) [ @v14+32 -> @v14. ] ? @v14 != :load8[@v21+@v16] [ 65 -> @v3. ] @v16+1 -> @v16. ] @v18+6 -> @v18.
+          ]
+         ]
+         1 -> @v25. ?? (@v25 <= @v24)*(@v3 == 0) [
+          0 -> @v26. @v18 -> @v27. ?? (@v18 < @v15)*(@v3 == 0)*(:load8[@v1+@v18] >= 48)*(:load8[@v1+@v18] <= 57) [
+           @v26*10+:load8[@v1+@v18]-48 -> @v26. ? @v26 > 67108864 [ 65 -> @v3. ] @v18+1 -> @v18.
+          ] ? @v18 == @v27 [ 65 -> @v3. ]
+          ? @v19 == 1 [ @v26 -> @v11. ] ~ [
+           ? @v25 == 1 [ @v26 -> @v8. ] ? @v25 == 2 [ @v26 -> @v9. ] ? @v25 == 3 [ @v26 -> @v10. ]
+          ]
+          ? @v25 < @v24 [ 45 -> @v14. ? @v25 == 2 [ 47 -> @v14. ] ? (@v18 >= @v15)+(:load8[@v1+@v18] != @v14) [ 65 -> @v3. ] @v18+1 -> @v18. ]
+          @v25+1 -> @v25.
+         ] ? @v18 != @v15 [ 65 -> @v3. ]
+        ]
+       ]
+      ]
+     ]
+    ]
+   ]
+   ? (:bitand[@v6|1] == 0)+(@v4 < 2) [ 65 -> @v3. ]
+   ? :load64[@web+672] == 1 [
+    ? (@v12 != 200)+(:bitand[@v6|4] != 0) [ 65 -> @v3. ]
+   ] ~ [
+    :load64[@web+696] -> @v28. :load64[@web+704] -> @v29.
+    ? (@v12 != 206)+(:bitand[@v6|4] == 0)+(@v7 == 0)+(@v7 != :load64[@web+712])+(@v8 != @v29)+(@v10 != @v28)+(@v9+1 != @v28)+(@v8 > @v9)+(@v11 != @v28-@v29) [ 65 -> @v3. ]
+    0 -> @v16. ?? (@v16 < @v7)*(@v3 == 0) [ ? :load8[@web+5120+@v16] != :load8[@web+4096+@v16] [ 65 -> @v3. ] @v16+1 -> @v16. ]
+   ]
+   !store64[@web+720|@v3]. !store64[@web+776|@v11]. !store64[@web+784|@v7]. !switch[@web+384|@web].
+  ]
+ ]
+ !switch[@web|@web+384].
+]
+# Original Zero Web download main frame.
+# v0 err  v1 url  v2 dir  v3 dest  v4 ulen  v5 lit
+# v6 i  v7 octet  v8 scale  v9 address  v10 start  v11 val
+# v12 port  v13 pathAt  v14 ch  v15 j  v16 p  v17 fd
+# v18 rc  v19 total  v20 saved  v21 taglen  v22 complete  v23 body
+# v24 meta  v25 record  v26 len  v27 fingerprint  v28 hole  v29 pos
+# v30 idx  v31 need  u0 initialPrefix  u1 request  u2 used  u3 k
+# u4 digits  u5 number  u6 n  u7 recv  u8 head  u9 hlen
+# u10 found  u11 left  u12 ri  u13 received  u14 field  u15 place
+? @u21 [
+ 0 -> @v0. :load64[@web+632] -> @v1. :load64[@web+680] -> @v2. :load64[@web+688] -> @v3.
+ 0 -> @v4. ?? (@v4 <= 3072)*(:load8[@v1+@v4] != 0) [ @v4+1 -> @v4. ]
+ ? (@v4 < 14)+(@v4 > 3072) [ 64 -> @v0. ]
+ !store64[@web+640|@v4].
+ ? @v0 == 0 [
+  "http://" -> @v5. 0 -> @v6. ?? @v6 < 7 [ ? :load8[@v5+@v6] != :load8[@v1+@v6] [ 64 -> @v0. ] @v6+1 -> @v6. ]
+  7 -> @v6. 0 -> @v7. 1 -> @v8. 0 -> @v9.
+  ?? (@v7 < 4)*(@v0 == 0) [
+   @v6 -> @v10. 0 -> @v11. ?? (@v6 < @v4)*(:load8[@v1+@v6] >= 48)*(:load8[@v1+@v6] <= 57)*(@v6-@v10 < 3) [ @v11*10+:load8[@v1+@v6]-48 -> @v11. @v6+1 -> @v6. ]
+   ? (@v6 == @v10)+(@v11 > 255)+((@v6-@v10 > 1)*(:load8[@v1+@v10] == 48)) [ 64 -> @v0. ]
+   @v9+@v11*@v8 -> @v9. @v8*256 -> @v8. @v7+1 -> @v7.
+   ? @v7 < 4 [ ? :load8[@v1+@v6] != 46 [ 64 -> @v0. ] ~ [ @v6+1 -> @v6. ] ]
+  ] !store64[@web+528|@v9]. 80 -> @v12.
+  ? :load8[@v1+@v6] == 58 [
+   @v6+1 -> @v6. @v6 -> @v10. 0 -> @v12.
+   ?? (@v6 < @v4)*(:load8[@v1+@v6] >= 48)*(:load8[@v1+@v6] <= 57)*(@v6-@v10 < 5) [ @v12*10+:load8[@v1+@v6]-48 -> @v12. @v6+1 -> @v6. ]
+   ? (@v6 == @v10)+(@v12 < 1)+(@v12 > 65535) [ 64 -> @v0. ]
+  ]
+  @v6 -> @v13. !store64[@web+536|@v12].
+  ? (@v6 < @v4)*(:load8[@v1+@v6] != 47)*(:load8[@v1+@v6] != 63) [ 64 -> @v0. ]
+  ?? (@v6 < @v4)*(@v0 == 0) [
+   :load8[@v1+@v6] -> @v14.
+   ? (@v14 < 33)+(@v14 >= 127)+(@v14 == 35)+(@v14 == 92)+(@v14 == 34)+(@v14 == 60)+(@v14 == 62)+(@v14 == 123)+(@v14 == 125) [ 64 -> @v0. ]
+   ? @v14 == 37 [
+    1 -> @v15. ?? @v15 <= 2 [
+     ? @v6+@v15 >= @v4 [ 64 -> @v0. ] ~ [
+      :load8[@v1+@v6+@v15] -> @v14. ? ((@v14 >= 48)*(@v14 <= 57)+(@v14 >= 65)*(@v14 <= 70)+(@v14 >= 97)*(@v14 <= 102)) == 0 [ 64 -> @v0. ]
+     ] @v15+1 -> @v15.
+    ]
+   ] @v6+1 -> @v6.
+  ]
+  1 -> @v15. ?? @v15 <= 2 [
+   @v2 -> @v16. ? @v15 == 2 [ @v3 -> @v16. ] 0 -> @v6. ?? (@v6 < 3950)*(:load8[@v16+@v6] != 0) [ @v6+1 -> @v6. ]
+   ? (@v6 == 0)+(@v6 >= 3950) [ 64 -> @v0. ] @v15+1 -> @v15.
+  ]
+ ]
+ ? @v0 == 0 [
+  :fileopen[@v3|0] -> @v17. ? @v17 != -1 [ :fileclose[@v17] -> @v18. 73 -> @v0. ]
+ ]
+ 0 -> @v19. 0 -> @v20. 0 -> @v21. 0 -> @v22. @web+589824 -> @v23. @web+204800 -> @v24. @web+131072 -> @v25.
+ ? (@v0 == 0)*(@u21 == 2) [
+  # Load and validate the immutable checkpoint header before making a request.
+  !store64[@web+576|3]. !store64[@web+600|0]. !switch[@web|@web+256].
+  !store64[@web+576|1]. !store64[@web+584|@web+12288]. !store64[@web+592|@v24]. !store64[@web+600|4096]. !switch[@web|@web+256].
+  :load64[@web+616] -> @v26.
+  ? (:load64[@web+608] != 0)+(@v26 < 48) [ 66 -> @v0. ] ~ [
+   :load64[@v24+8] -> @v19. :load64[@v24+24] -> @v21.
+   ? (:load64[@v24] != 0x31305450434c445a)+(@v19 > 67108864)+(:load64[@v24+16] != @v4)+(@v21 > 256)+(@v26 != 48+@v4+@v21)+(:load64[@v24+40] != 0) [ 65 -> @v0. ]
+   ? @v0 == 0 [
+    :load64[@v24+32] -> @v27. !store64[@v24+32|0]. !store64[@web+576|4]. !store64[@web+592|@v24]. !store64[@web+600|@v26]. !switch[@web|@web+256].
+    ? :load64[@web+624] != @v27 [ 65 -> @v0. ]
+    0 -> @v6. ?? @v6 < @v4 [ ? :load8[@v24+48+@v6] != :load8[@v1+@v6] [ 65 -> @v0. ] @v6+1 -> @v6. ]
+    0 -> @v6. ?? @v6 < @v21 [ !store8[@web+4096+@v6|:load8[@v24+48+@v4+@v6]]. @v6+1 -> @v6. ]
+    ? @v21 [
+     ? (@v21 < 2)+(:load8[@web+4096] != 34)+(:load8[@web+4095+@v21] != 34) [ 65 -> @v0. ]
+     1 -> @v6. ?? @v6+1 < @v21 [ :load8[@web+4096+@v6] -> @v14. ? (@v14 < 33)+(@v14 == 34)+(@v14 == 127) [ 65 -> @v0. ] @v6+1 -> @v6. ]
+    ]
+   ]
+  ]
+  0 -> @v28. 0 -> @v29. 1 -> @v30.
+  ?? (@v29 < @v19)*(@v0 == 0) [
+   @v19-@v29 -> @v31. ? @v31 > 65536 [ 65536 -> @v31. ]
+   !store64[@web+576|3]. !store64[@web+600|@v30]. !switch[@web|@web+256].
+   !store64[@web+576|1]. !store64[@web+584|@web+12288]. !store64[@web+592|@v25]. !store64[@web+600|65568]. !switch[@web|@web+256].
+   :load64[@web+608] -> @v18. ? @v18 == -2 [ 1 -> @v28. ] ~ [
+    ? (@v18 != 0)+@v28+(:load64[@web+616] != @v31+32)+(:load64[@v25] != 0x31304b4c424c445a)+(:load64[@v25+8] != @v29)+(:load64[@v25+16] != @v31) [ 65 -> @v0. ] ~ [
+     !store64[@web+576|4]. !store64[@web+592|@v25+32]. !store64[@web+600|@v31]. !switch[@web|@web+256].
+     ? :load64[@v25+24] != :bitxor[:bitxor[:load64[@web+624]|@v27]|@v29] [ 65 -> @v0. ] ~ [
+      0 -> @v6. ?? @v6 < @v31 [ !store8[@v23+@v29+@v6|:load8[@v25+32+@v6]]. @v6+1 -> @v6. ] @v20+@v31 -> @v20.
+     ]
+    ]
+   ] @v30+1 -> @v30. @v29+@v31 -> @v29.
+  ]
+  ? @v20 == @v19 [ 1 -> @v22. ] ~ [ ? @v21 == 0 [ 65 -> @v0. ] ]
+ ]
+ @v20 -> @u0. !store64[@web+696|@v19]. !store64[@web+704|@v20]. !store64[@web+712|@v21].
+ ? (@v0 == 0)*(@v22 == 0) [
+  # Compose GET, preserving the exact authority and escaped request target.
+  @web+20480 -> @u1. 0 -> @u2.
+  "GET " -> @v5. 0 -> @v6. ?? :load8[@v5+@v6] [ !store8[@u1+@u2|:load8[@v5+@v6]]. @u2+1 -> @u2. @v6+1 -> @v6. ]
+  ? (@v13 == @v4)+(:load8[@v1+@v13] == 63) [ !store8[@u1+@u2|47]. @u2+1 -> @u2. ]
+  @v13 -> @v6. ?? @v6 < @v4 [ !store8[@u1+@u2|:load8[@v1+@v6]]. @u2+1 -> @u2. @v6+1 -> @v6. ]
+  " HTTP/1.1\r\nHost: " -> @v5. 0 -> @v6. ?? :load8[@v5+@v6] [ !store8[@u1+@u2|:load8[@v5+@v6]]. @u2+1 -> @u2. @v6+1 -> @v6. ]
+  7 -> @v6. ?? @v6 < @v13 [ !store8[@u1+@u2|:load8[@v1+@v6]]. @u2+1 -> @u2. @v6+1 -> @v6. ]
+  "\r\nAccept-Encoding: identity\r\nConnection: close\r\n" -> @v5. 0 -> @v6. ?? :load8[@v5+@v6] [ !store8[@u1+@u2|:load8[@v5+@v6]]. @u2+1 -> @u2. @v6+1 -> @v6. ]
+  ? @u21 == 2 [
+   "Range: bytes=" -> @v5. 0 -> @v6. ?? :load8[@v5+@v6] [ !store8[@u1+@u2|:load8[@v5+@v6]]. @u2+1 -> @u2. @v6+1 -> @v6. ]
+   7 -> @u3. 0 -> @u4. @v20 -> @u5. 0 -> @v15.
+   ?? @v15 < 8 [ 1 -> @v8. 0 -> @v6. ?? @v6 < @u3 [ @v8*10 -> @v8. @v6+1 -> @v6. ] 0 -> @v11.
+    ?? @u5 >= @v8 [ @u5-@v8 -> @u5. @v11+1 -> @v11. ]
+    ? @v11+@u4+(@u3 == 0) [ !store8[@u1+@u2|48+@v11]. @u2+1 -> @u2. 1 -> @u4. ] @u3-1 -> @u3. @v15+1 -> @v15.
+   ]
+   "-\r\nIf-Range: " -> @v5. 0 -> @v6. ?? :load8[@v5+@v6] [ !store8[@u1+@u2|:load8[@v5+@v6]]. @u2+1 -> @u2. @v6+1 -> @v6. ]
+   0 -> @v6. ?? @v6 < @v21 [ !store8[@u1+@u2|:load8[@web+4096+@v6]]. @u2+1 -> @u2. @v6+1 -> @v6. ]
+   "\r\n" -> @v5. 0 -> @v6. ?? :load8[@v5+@v6] [ !store8[@u1+@u2|:load8[@v5+@v6]]. @u2+1 -> @u2. @v6+1 -> @v6. ]
+  ]
+  "\r\n" -> @v5. 0 -> @v6. ?? :load8[@v5+@v6] [ !store8[@u1+@u2|:load8[@v5+@v6]]. @u2+1 -> @u2. @v6+1 -> @v6. ]
+  !store64[@web+544|1]. !store64[@web+552|0]. !store64[@web+560|0]. !switch[@web|@web+128].
+  ? :load64[@web+568] != 0 [ 69 -> @v0. ]
+  0 -> @v29. ?? (@v29 < @u2)*(@v0 == 0) [
+   !store64[@web+544|2]. !store64[@web+552|@u1+@v29]. !store64[@web+560|@u2-@v29]. !switch[@web|@web+128].
+   :load64[@web+568] -> @u6. ? (@u6 == 0)+(@u6 > @u2-@v29) [ 74 -> @v0. ] ~ [ @v29+@u6 -> @v29. ]
+  ]
+  @web+49152 -> @u7. @web+32768 -> @u8. 0 -> @u9. 0 -> @u10. 0 -> @u11. 0 -> @u12.
+  ?? (@v0 == 0)*(@u10 == 0) [
+   !store64[@web+544|3]. !store64[@web+552|@u7]. !store64[@web+560|8192]. !switch[@web|@web+128].
+   :load64[@web+568] -> @u11. 0 -> @u12.
+   ? (@u11 == 0)+(@u11 > 8192) [ 74 -> @v0. ] ~ [
+    ?? (@u12 < @u11)*(@u10 == 0)*(@v0 == 0) [
+     ? @u9 >= 16384 [ 65 -> @v0. ] ~ [
+      !store8[@u8+@u9|:load8[@u7+@u12]]. @u9+1 -> @u9. @u12+1 -> @u12.
+      ? @u9 >= 4 [ ? :load32[@u8+@u9-4] == 0x0a0d0a0d [ 1 -> @u10. ] ]
+     ]
+    ]
+   ]
+  ]
+  ? @v0 == 0 [
+   !store64[@web+768|@u9]. !switch[@web|@web+384]. :load64[@web+720] -> @v0.
+  ]
+  ? (@v0 == 0)*(@u21 == 1) [
+   :load64[@web+776] -> @v19. :load64[@web+784] -> @v21.
+   ? :makedir[@v2] != 0 [ 73 -> @v0. ] ~ [
+    !store64[@v24|0x31305450434c445a]. !store64[@v24+8|@v19]. !store64[@v24+16|@v4]. !store64[@v24+24|@v21]. !store64[@v24+32|0]. !store64[@v24+40|0].
+    0 -> @v6. ?? @v6 < @v4 [ !store8[@v24+48+@v6|:load8[@v1+@v6]]. @v6+1 -> @v6. ]
+    0 -> @v6. ?? @v6 < @v21 [ !store8[@v24+48+@v4+@v6|:load8[@web+5120+@v6]]. @v6+1 -> @v6. ]
+    48+@v4+@v21 -> @v26. !store64[@web+576|4]. !store64[@web+592|@v24]. !store64[@web+600|@v26]. !switch[@web|@web+256].
+    :load64[@web+624] -> @v27. !store64[@v24+32|@v27]. !store64[@web+576|3]. !store64[@web+600|0]. !switch[@web|@web+256].
+    !store64[@web+576|2]. !store64[@web+584|@web+12288]. !store64[@web+592|@v24]. !store64[@web+600|@v26]. !switch[@web|@web+256].
+    ? :load64[@web+608] != 0 [ 73 -> @v0. ]
+   ]
+  ]
+  @v20 -> @u13.
+  ?? (@v0 == 0)*(@v22 == 0) [
+   ? @u11-@u12 > @v19-@u13 [ 65 -> @v0. ] ~ [
+    ?? @u12 < @u11 [ !store8[@v23+@u13|:load8[@u7+@u12]]. @u13+1 -> @u13. @u12+1 -> @u12. ]
+    # Only complete immutable records become resumable. A disconnected tail
+    # is fetched again from the last published 64 KiB boundary.
+    ?? (@v20 < @u13)*((@u13-@v20 >= 65536)+(@u13 == @v19))*(@v0 == 0) [
+     @u13-@v20 -> @v31. ? @v31 > 65536 [ 65536 -> @v31. ]
+     !store64[@v25|0x31304b4c424c445a]. !store64[@v25+8|@v20]. !store64[@v25+16|@v31].
+     !store64[@web+576|4]. !store64[@web+592|@v23+@v20]. !store64[@web+600|@v31]. !switch[@web|@web+256].
+     !store64[@v25+24|:bitxor[:bitxor[:load64[@web+624]|@v27]|@v20]]. 0 -> @v6. ?? @v6 < @v31 [ !store8[@v25+32+@v6|:load8[@v23+@v20+@v6]]. @v6+1 -> @v6. ]
+     :shr[@v20|16]+1 -> @v30. !store64[@web+576|3]. !store64[@web+600|@v30]. !switch[@web|@web+256].
+     !store64[@web+576|2]. !store64[@web+584|@web+12288]. !store64[@web+592|@v25]. !store64[@web+600|@v31+32]. !switch[@web|@web+256].
+     ? :load64[@web+608] != 0 [ 73 -> @v0. ] ~ [ @v20+@v31 -> @v20. ]
+    ]
+    ? (@v0 == 0)*(@u13 == @v19) [ 1 -> @v22. ]
+   ]
+   ? (@v0 == 0)*(@v22 == 0) [
+    !store64[@web+544|3]. !store64[@web+552|@u7]. !store64[@web+560|65536]. !switch[@web|@web+128].
+    :load64[@web+568] -> @u11. 0 -> @u12.
+    ? (@u11 == 0)+(@u11 > 65536) [ 74 -> @v0. ]
+   ]
+  ]
+  !store64[@web+544|4]. !store64[@web+552|0]. !store64[@web+560|0]. !switch[@web|@web+128].
+ ]
+ ? (@v0 == 0)*@v22 [
+  !store64[@web+576|2]. !store64[@web+584|@v3]. !store64[@web+592|@v23]. !store64[@web+600|@v19]. !switch[@web|@web+256].
+  ? :load64[@web+608] != 0 [ 73 -> @v0. ]
+ ]
+ "Download complete. Verified byte count; new file published.\n" -> @v5.
+ ? @v0 == 64 [ "Use --download or --resume with an HTTP IPv4 URL, checkpoint directory and new output.\n" -> @v5. ]
+ ? @v0 == 65 [ "Invalid checkpoint, HTTP response, validator or byte range. Output not published.\n" -> @v5. ]
+ ? @v0 == 66 [ "Cannot open download checkpoint.\n" -> @v5. ]
+ ? @v0 == 69 [ "Cannot connect to HTTP server.\n" -> @v5. ]
+ ? @v0 == 73 [ "Cannot exclusively publish checkpoint or output. Existing files were preserved.\n" -> @v5. ]
+ ? @v0 == 74 [ "Download interrupted. Retry --resume from the saved blocks when a strong ETag is available.\n" -> @v5. ]
+ 0 -> @v6. ?? :load8[@v5+@v6] [ !put[:load8[@v5+@v6]]. @v6+1 -> @v6. ]
+ ? (@v0 == 0)+((@v0 == 74)*(@v20 != 0)) [
+  !store32[@web+800|10000000]. !store32[@web+804|1000000]. !store32[@web+808|100000]. !store32[@web+812|10000].
+  !store32[@web+816|1000]. !store32[@web+820|100]. !store32[@web+824|10]. !store32[@web+828|1].
+  1 -> @u14. ?? @u14 <= 2 [
+   "Starting offset: " -> @v5. @u0 -> @u5.
+   ? @u14 == 2 [ "Saved bytes: " -> @v5. @v20 -> @u5. ]
+   0 -> @v6. ?? :load8[@v5+@v6] [ !put[:load8[@v5+@v6]]. @v6+1 -> @v6. ]
+   0 -> @u15. 0 -> @u4.
+   ?? @u15 < 8 [
+    :load32[@web+800+@u15*4] -> @v8.
+    0 -> @v11. ?? @u5 >= @v8 [ @u5-@v8 -> @u5. @v11+1 -> @v11. ]
+    ? @u4+@v11+(@v8 == 1) [ !put[48+@v11]. 1 -> @u4. ]
+    @u15+1 -> @u15.
+   ] !put[10]. @u14+1 -> @u14.
+  ]
+ ] !exit[@v0].
+]
 # Native document preview front end. HTML is external input, never host code.
 # Owned ZTEXT001 may wrap the same HTML. All output files are exclusive creates.
 # --help and --capabilities exit before workspace allocation, file access or GUI.
@@ -130,9 +610,9 @@
   0 -> @v3. 1 -> @v4.
   ?? :load8[@v2+@v3]*@v4 [ ? :load8[@v0+@v3] != :load8[@v2+@v3] [ 0 -> @v4. ] ~ [ @v3+1 -> @v3. ] ]
   ? @v4 [ ? :load8[@v0+@v3] == 0 [
-   "Zero Web - experimental local document preview\nUsage:\n  zero-web HTML_OR_ZTEXT_OR_ZPACK\n  zero-web --tabs HTML_OR_ZTEXT\n  zero-web --reader HTML_OR_ZTEXT\n  zero-web --offline SAVED.zpack\n  zero-web --save-page ARTICLE NEW.zpack\n  zero-web --bookmark SAVED.zpmark\n  zero-web --save-bookmark ARTICLE NEW_NAME.zpmark\n  zero-web --about\n  zero-web --capture INPUT NEW.zpix\n  zero-web --render INPUT NEW.zpix\n  zero-web --color INPUT ELEMENT_ID\n  zero-web --rules INPUT\n  zero-web --inspect INPUT\n  zero-web --check INPUT\n  zero-web --capabilities\n  zero-web --help\n\n--about opens the built-in capabilities page using our renderer.\n--capture opens the viewer for a rectangle. Drag from one corner to the other and release to save. Escape cancels.\n--render creates a new Zpix; existing files are never overwritten.\n--inspect prints visible text after bounded script processing.\n--color reports the winning declaration for an element ID.\n--rules lists stylesheet rules with match and winning-assignment counts.\n--check checks this implemented profile, not full web compatibility.\nINPUT accepts local HTML, ZTEXT001 or a portable-page Zpack.\nEach command accepts exactly the arguments shown.\n\nIn a form: Tab or Shift+Tab to focus, type text, Space to toggle a checkbox, Enter on Submit or Reset. Escape clears form focus.\nDrag to select text. Ctrl+C copies; F3 or Ctrl+F finds the next exact selected text.\nCtrl+S selects illustrations to take with the current page. Use 1..8 to toggle, Enter to save a new sibling .zpack, Escape to cancel. With --save-page, choose another destination before opening the page. Open the package directly or with --offline.\nF12 opens the live page inspector. Click a button or box, type a padding in pixels and press Enter. R resets, Esc closes the preview.\nF9 toggles reading view for a local article or main. A Read/Page control is available in the tab strip.\nCtrl+D saves a selected paragraph fragment next to its article. Open it again with --bookmark. Use --save-bookmark to choose a new sibling filename.\nResize the native window to reflow text and inline-block cards.\nTabs: --tabs FILE shows the tab strip. Ctrl+T duplicates this chapter; Ctrl+Tab or Ctrl+Shift+Tab switches; Ctrl+W closes. Ctrl+1..8 picks a tab. F6 or Shift+F6 focuses a visible link. Enter opens it; Ctrl+Enter opens a new tab. Alt+Left goes Back.\nViewer: Up/Down, PageUp/PageDown, Home/End, mouse wheel.\nPress and release the primary pointer on a button to run its onclick handler.\nFollow a local chapter link with the primary pointer. Backspace restores the previous page and scroll position.\nClose with Escape or the native window close button.\nLinux needs local X11 (including Xwayland); Windows uses Win32.\n--help and --capabilities need no input file or graphical display.\n\nOwn diagnostic page: browser/engine/capabilities-demo.ztext\nLocal guide: browser/engine/guide-start.ztext\nText example: browser/engine/unicode-demo.ztext\nResponsive example: browser/engine/responsive-demo.ztext\nLoopback form: browser/engine/form-demo.ztext\nButton counter: browser/engine/button-demo.ztext\nRun zero-web-check for the engine regression checks.\n" -> @v5.
+   "Zero Web - experimental local document preview\nUsage:\n  zero-web HTML_OR_ZTEXT_OR_ZPACK\n  zero-web --tabs HTML_OR_ZTEXT\n  zero-web --reader HTML_OR_ZTEXT\n  zero-web --offline SAVED.zpack\n  zero-web --save-page ARTICLE NEW.zpack\n  zero-web --bookmark SAVED.zpmark\n  zero-web --save-bookmark ARTICLE NEW_NAME.zpmark\n  zero-web --about\n  zero-web --capture INPUT NEW.zpix\n  zero-web --download URL NEW_CHECKPOINT_DIR NEW_FILE\n  zero-web --resume URL CHECKPOINT_DIR NEW_FILE\n  zero-web --render INPUT NEW.zpix\n  zero-web --color INPUT ELEMENT_ID\n  zero-web --rules INPUT\n  zero-web --inspect INPUT\n  zero-web --check INPUT\n  zero-web --capabilities\n  zero-web --help\n\n--about opens the built-in capabilities page using our renderer.\n--capture opens the viewer for a rectangle. Drag from one corner to the other and release to save. Escape cancels.\n--render creates a new Zpix; existing files are never overwritten.\n--inspect prints visible text after bounded script processing.\n--color reports the winning declaration for an element ID.\n--rules lists stylesheet rules with match and winning-assignment counts.\n--check checks this implemented profile, not full web compatibility.\nINPUT accepts local HTML, ZTEXT001 or a portable-page Zpack.\nThe download manager accepts HTTP URLs with a dotted IPv4 address. A strong ETag and a matching byte range allow an interrupted file to resume. See DOWNLOADS.ztext.\n\nIn a form: Tab or Shift+Tab to focus, type text, Space to toggle a checkbox, Enter on Submit or Reset. Escape clears form focus.\nDrag to select text. Ctrl+C copies; F3 or Ctrl+F finds the next exact selected text.\nCtrl+S selects illustrations to take with the current page. Use 1..8 to toggle, Enter to save a new sibling .zpack, Escape to cancel. With --save-page, choose another destination before opening the page. Open the package directly or with --offline.\nF12 opens the live page inspector. Click a button or box, type a padding in pixels and press Enter. R resets, Esc closes the preview.\nF9 toggles reading view for a local article or main. A Read/Page control is available in the tab strip.\nCtrl+D saves a selected paragraph fragment next to its article. Open it again with --bookmark. Use --save-bookmark to choose a new sibling filename.\nResize the native window to reflow text and inline-block cards.\nTabs: --tabs FILE shows the tab strip. Ctrl+T duplicates this chapter; Ctrl+Tab or Ctrl+Shift+Tab switches; Ctrl+W closes. Ctrl+1..8 picks a tab. F6 or Shift+F6 focuses a visible link. Enter opens it; Ctrl+Enter opens a new tab. Alt+Left goes Back.\nViewer: Up/Down, PageUp/PageDown, Home/End, mouse wheel.\nPress and release the primary pointer on a button to run its onclick handler.\nFollow a local chapter link with the primary pointer. Backspace restores the previous page and scroll position.\nClose with Escape or the native window close button.\nLinux needs local X11 (including Xwayland); Windows uses Win32.\n--help and --capabilities need no input file or graphical display.\n\nOwn diagnostic page: browser/engine/capabilities-demo.ztext\nLocal guide: browser/engine/guide-start.ztext\nText example: browser/engine/unicode-demo.ztext\nResponsive example: browser/engine/responsive-demo.ztext\nLoopback form: browser/engine/form-demo.ztext\nButton counter: browser/engine/button-demo.ztext\nRun zero-web-check for the engine regression checks.\n" -> @v5.
    ? @v1 == 2 [
-    "Zero Web capabilities - experimental local document preview\n\nInput: local HTML, ZTEXT001 and portable-page Zpack; at most 65536 document bytes and 512 nodes.\nForms: keyboard and pointer controls, UTF-8 URL-encoded GET/POST to an explicit http://127.0.0.1:PORT/ action on Submit. No remote document fetching or TLS.\nHTML: bounded element/text tree, id/class/style, entities, style and script data.\nCSS: single tag, .class, #id and * selectors; source order, specificity and inline priority.\nCSS properties: color, background-color, font-size, display, padding, margin, width.\nPortable pages: original article and user-selected local Zpix in ZPACK001. Offline pages use only enclosed images; chapter links and form requests stay offline.\nPage inspector: F12, click to select a node, actual box and computed style; live padding preview.\nReading view: F9 toggles the primary article or main. Local sibling Zpix figures and captions remain visible.\nParagraph bookmarks: Ctrl+D saves selected UTF-8 in a ZANCHR01 sibling record. Use --bookmark to resolve it against the current article.\nTabs: up to eight local chapters, separate Back history, scroll position, form values and text selection.\nLayout: block/inline flow, fixed-width inline-block cards, word wrapping and scrolling.\nDrawing: resizable GUI canvas and 800 x 600 headless raster with our bitmap font; ASCII and the Russian alphabet have original glyphs.\nJavaScript: bounded let/const/var, assignment, integer/string + expressions and\n  document.getElementById(...).textContent; not full ECMAScript or a browser DOM.\nScripts have no network, filesystem, process, eval or import interface.\nExternal script sources are rejected. No Python interpreter is included.\nPython on a remote server is separate from the documents a browser receives.\nLocal guide: relative chapter links and Backspace; eight history entries.\nText: drag selection, native clipboard (Ctrl+C), exact find-next (F3/Ctrl+F).\nAdjacent combining marks U+0300..036F stay with the base; grave, acute and diaeresis draw.\nButtons: onclick executes bounded statements on a primary click.\nCSS diagnostics: --color INPUT ELEMENT_ID or --rules INPUT.\nGUI: local X11/Xwayland on Linux; Win32 on Windows; keyboard/wheel scrolling.\nOutput: visible-text inspection, supported-profile check, exclusive-create Zpix raster.\n\nNot implemented: Internet URL navigation, TLS, full HTML5/CSS/ECMAScript, CSS flex/grid,\nweb media playback, web fonts, full Unicode glyphs or Chromium compatibility.\nUnsupported page features can be rejected or reported with a profile warning.\nThis list describes the native preview, not the separate Zero OS HTTP text reader.\n\nBuilt-in information page: zero-web --about\nOwn diagnostic page: zero-web browser/engine/capabilities-demo.ztext\nIt exercises CSS priority, display:none, BR and JavaScript textContent.\nLocal guide: zero-web browser/engine/guide-start.ztext\nText example: zero-web browser/engine/unicode-demo.ztext\nResponsive example: zero-web browser/engine/responsive-demo.ztext\nButton counter: zero-web browser/engine/button-demo.ztext\nHeadless diagnostics: --check INPUT, --inspect INPUT, --render INPUT NEW.zpix, --color INPUT ELEMENT_ID, --rules INPUT\nEngine regression checks: zero-web-check\n" -> @v5.
+    "Zero Web capabilities - experimental local document preview\n\nInput: local HTML, ZTEXT001 and portable-page Zpack; at most 65536 document bytes and 512 nodes.\nDownloads: native CLI HTTP/IPv4 file transfer with immutable 64 KiB checkpoints, validated byte ranges and exclusive output.\nForms: keyboard and pointer controls, UTF-8 URL-encoded GET/POST to an explicit http://127.0.0.1:PORT/ action on Submit. No remote document fetching or TLS.\nHTML: bounded element/text tree, id/class/style, entities, style and script data.\nCSS: single tag, .class, #id and * selectors; source order, specificity and inline priority.\nCSS properties: color, background-color, font-size, display, padding, margin, width.\nPortable pages: original article and user-selected local Zpix in ZPACK001. Offline pages use only enclosed images; chapter links and form requests stay offline.\nPage inspector: F12, click to select a node, actual box and computed style; live padding preview.\nReading view: F9 toggles the primary article or main. Local sibling Zpix figures and captions remain visible.\nParagraph bookmarks: Ctrl+D saves selected UTF-8 in a ZANCHR01 sibling record. Use --bookmark to resolve it against the current article.\nTabs: up to eight local chapters, separate Back history, scroll position, form values and text selection.\nLayout: block/inline flow, fixed-width inline-block cards, word wrapping and scrolling.\nDrawing: resizable GUI canvas and 800 x 600 headless raster with our bitmap font; ASCII and the Russian alphabet have original glyphs.\nJavaScript: bounded let/const/var, assignment, integer/string + expressions and\n  document.getElementById(...).textContent; not full ECMAScript or a browser DOM.\nScripts have no network, filesystem, process, eval or import interface.\nExternal script sources are rejected. No Python interpreter is included.\nPython on a remote server is separate from the documents a browser receives.\nLocal guide: relative chapter links and Backspace; eight history entries.\nText: drag selection, native clipboard (Ctrl+C), exact find-next (F3/Ctrl+F).\nAdjacent combining marks U+0300..036F stay with the base; grave, acute and diaeresis draw.\nButtons: onclick executes bounded statements on a primary click.\nCSS diagnostics: --color INPUT ELEMENT_ID or --rules INPUT.\nGUI: local X11/Xwayland on Linux; Win32 on Windows; keyboard/wheel scrolling.\nOutput: visible-text inspection, supported-profile check, exclusive-create Zpix raster.\n\nNot implemented: Internet URL navigation, TLS, full HTML5/CSS/ECMAScript, CSS flex/grid,\nweb media playback, web fonts, full Unicode glyphs or Chromium compatibility.\nUnsupported page features can be rejected or reported with a profile warning.\nThis list describes the native preview, not the separate Zero OS HTTP text reader.\n\nBuilt-in information page: zero-web --about\nOwn diagnostic page: zero-web browser/engine/capabilities-demo.ztext\nIt exercises CSS priority, display:none, BR and JavaScript textContent.\nLocal guide: zero-web browser/engine/guide-start.ztext\nText example: zero-web browser/engine/unicode-demo.ztext\nResponsive example: zero-web browser/engine/responsive-demo.ztext\nButton counter: zero-web browser/engine/button-demo.ztext\nHeadless diagnostics: --check INPUT, --inspect INPUT, --render INPUT NEW.zpix, --color INPUT ELEMENT_ID, --rules INPUT\nEngine regression checks: zero-web-check\n" -> @v5.
    ]
    0 -> @v6. ?? :load8[@v5+@v6] [ !put[:load8[@v5+@v6]]. @v6+1 -> @v6. ] !exit[0].
   ] ] @v1+1 -> @v1.
@@ -178,7 +658,7 @@
 ? @v0 == 2 [ !store64[@web+112|:argument[3]]. ]
 ? @v0 == 5 [
  # Built-in data is parsed, styled and drawn by the same workers as local pages.
- "<!doctype html><html><head><title>Zero Web capabilities</title><style>body { background-color: #edf2f7; padding: 16px; } h1 { color: #0f766e; font-size: 28px; margin: 8px; } h2 { color: #0f766e; font-size: 20px; margin: 8px; } p { color: #243047; font-size: 16px; margin: 8px; } .card { background-color: #ffffff; padding: 12px; margin: 8px; }</style></head><body><h1>Zero Web: this build</h1><p>Experimental local document preview written in Zero.</p><div class=card><h2>Input and protocols</h2><p>Local HTML, ZTEXT001 and portable-page Zpack. Up to 65536 document bytes and 512 nodes.</p><p>Forms can submit by HTTP to an explicit IPv4 loopback address and port. The main document opens from disk.</p><p>F12 opens the live page inspector for measured boxes and a padding preview. Ctrl+S saves an article and selected Zpix images in a portable .zpack. Open the package on a second offline computer. F9 toggles reading view. Local Zpix images can illustrate the article. Ctrl+D saves a paragraph text bookmark. Reopen it with --bookmark SAVED.zpmark. Use --tabs to open the tab strip. Each chapter has independent Back history and scroll. Local chapter links open on a primary click. Backspace restores an earlier page and scroll position. Try browser/engine/guide-start.ztext.</p><p>The separate Zero OS HTTP text reader is not this native engine.</p></div><div class=card><h2>Our rendering profile</h2><p>HTML element and text tree; id, class, style, entities.</p><p>CSS tag, .class, #id and * selectors; source order, specificity, inline priority.</p><p>Drag to select text. Ctrl+C copies to the native clipboard. F3 or Ctrl+F finds the next exact occurrence. Try browser/engine/unicode-demo.ztext.</p><p>Color, background-color, font-size, display, padding, margin and width.</p><p>Inspect the winning color with --color INPUT ELEMENT_ID. List rules with --rules INPUT.</p><p>Block, inline and fixed-width inline-block flow. Resize the window to reflow text and cards. Try browser/engine/responsive-demo.ztext.</p><p>Resizable native window and fixed 800 x 600 headless image. Own bitmap font. ASCII and the Russian alphabet have original glyphs.</p></div><div class=card><h2>Bounded JavaScript</h2><p>let, const, var, assignment, integer and string + expressions.</p><p>document.getElementById(...).textContent updates page text on load or a button onclick.</p><p>Press and release the primary pointer on the same enabled button. Try browser/engine/button-demo.ztext.</p><p>No network, file, process, eval or import interface. External scripts rejected.</p><p>No Python interpreter. Server-side Python is separate from page content.</p></div><div class=card><h2>Own diagnostic page</h2><p>From the source directory, run:</p><p>zero-web browser/engine/capabilities-demo.ztext</p><p>Check CSS priority, hidden text, BR lines and script replacement there.</p><p>Run zero-web-check for engine regression checks.</p><p>Headless commands: --check INPUT, --inspect INPUT, --render INPUT NEW.zpix.</p></div><div class=card><h2>Limits and controls</h2><p>Not full HTML5, CSS or ECMAScript. No flex, grid, web media, web fonts or Chromium compatibility.</p><p>Unsupported features may be rejected or produce a profile warning.</p><p>Linux: local X11 or Xwayland. Windows: Win32.</p><p>Scroll: Up/Down, PageUp/PageDown, Home/End or mouse wheel.</p><p>Close: Escape or the window close button.</p><p>Terminal information: zero-web --help or zero-web --capabilities.</p></div></body></html>" -> @v1.
+ "<!doctype html><html><head><title>Zero Web capabilities</title><style>body { background-color: #edf2f7; padding: 16px; } h1 { color: #0f766e; font-size: 28px; margin: 8px; } h2 { color: #0f766e; font-size: 20px; margin: 8px; } p { color: #243047; font-size: 16px; margin: 8px; } .card { background-color: #ffffff; padding: 12px; margin: 8px; }</style></head><body><h1>Zero Web: this build</h1><p>Experimental local document preview written in Zero.</p><div class=card><h2>Input and protocols</h2><p>Local HTML, ZTEXT001 and portable-page Zpack. Up to 65536 document bytes and 512 nodes.</p><p>Forms can submit by HTTP to an explicit IPv4 loopback address and port. The main document opens from disk.</p><p>F12 opens the live page inspector for measured boxes and a padding preview. Ctrl+S saves an article and selected Zpix images in a portable .zpack. Open the package on a second offline computer. F9 toggles reading view. Local Zpix images can illustrate the article. Ctrl+D saves a paragraph text bookmark. Reopen it with --bookmark SAVED.zpmark. Use --tabs to open the tab strip. Each chapter has independent Back history and scroll. Local chapter links open on a primary click. Backspace restores an earlier page and scroll position. Try browser/engine/guide-start.ztext.</p><p>The separate Zero OS HTTP text reader is not this native engine.</p></div><div class=card><h2>Our rendering profile</h2><p>HTML element and text tree; id, class, style, entities.</p><p>CSS tag, .class, #id and * selectors; source order, specificity, inline priority.</p><p>Drag to select text. Ctrl+C copies to the native clipboard. F3 or Ctrl+F finds the next exact occurrence. Try browser/engine/unicode-demo.ztext.</p><p>Color, background-color, font-size, display, padding, margin and width.</p><p>Inspect the winning color with --color INPUT ELEMENT_ID. List rules with --rules INPUT.</p><p>Block, inline and fixed-width inline-block flow. Resize the window to reflow text and cards. Try browser/engine/responsive-demo.ztext.</p><p>Resizable native window and fixed 800 x 600 headless image. Own bitmap font. ASCII and the Russian alphabet have original glyphs.</p></div><div class=card><h2>Bounded JavaScript</h2><p>let, const, var, assignment, integer and string + expressions.</p><p>document.getElementById(...).textContent updates page text on load or a button onclick.</p><p>Press and release the primary pointer on the same enabled button. Try browser/engine/button-demo.ztext.</p><p>No network, file, process, eval or import interface. External scripts rejected.</p><p>No Python interpreter. Server-side Python is separate from page content.</p></div><div class=card><h2>Own diagnostic page</h2><p>From the source directory, run:</p><p>zero-web browser/engine/capabilities-demo.ztext</p><p>Check CSS priority, hidden text, BR lines and script replacement there.</p><p>Run zero-web-check for engine regression checks.</p><p>Headless commands: --check INPUT, --inspect INPUT, --render INPUT NEW.zpix.</p></div><div class=card><h2>Limits and controls</h2><p>Files: --download and --resume use HTTP/IPv4, 64 KiB checkpoints and a strong ETag.</p><p>Not full HTML5, CSS or ECMAScript. No flex, grid, web media, web fonts or Chromium compatibility.</p><p>Unsupported features may be rejected or produce a profile warning.</p><p>Linux: local X11 or Xwayland. Windows: Win32.</p><p>Scroll: Up/Down, PageUp/PageDown, Home/End or mouse wheel.</p><p>Close: Escape or the window close button.</p><p>Terminal information: zero-web --help or zero-web --capabilities.</p></div></body></html>" -> @v1.
  0 -> @v2. ?? :load8[@v1+@v2] [ @v2+1 -> @v2. ]
  !store64[@web|@v1]. !store64[@web+8|@v2]. !store64[@web+64|0]. !store64[@web+72|1].
 ]

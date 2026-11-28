@@ -95,13 +95,115 @@
   !switch[@ic+352|@ic+256].
  ]
 ]
+# Named cards use known-answer samples beside the installed inspector.
+# The ordinary FILE action below continues to read only the header.
+0 => @card. 0 => @cardName. 0 => @cardFile. 0 => @cardInfo.
+0 => @cardPath. 0 => @cardBuf. 0 => @cardHash. 0 => @cardBytes.
+0 => @cardIndex. 0 => @cardStart. 0 => @cardRead. 0 => @cardHandle.
+0 => @cardTest. 0 => @cardValue. 0 => @cardSaved. 0 => @cardSize.
+? :argcount[] [
+ :argument[1] -> @cardName. "--card" -> @cardInfo.
+ 0 -> @cardIndex. ?? (:load8[@cardInfo+@cardIndex] != 0)*(:load8[@cardInfo+@cardIndex] == :load8[@cardName+@cardIndex]) [ @cardIndex+1 -> @cardIndex. ]
+ ? (:load8[@cardInfo+@cardIndex] == 0)*(:load8[@cardName+@cardIndex] == 0) [
+  ? :argcount[] == 1 [
+   "Format cards (version 1)\n1. ztext\n2. zpix\n3. zpack\n4. zmedia\nOpen a card and run its sample: zero-inspect --card FORMAT\n" -> @cardInfo.
+   0 -> @cardIndex. ?? :load8[@cardInfo+@cardIndex] [ !put[:load8[@cardInfo+@cardIndex]]. @cardIndex+1 -> @cardIndex. ] !exit[0].
+  ]
+  ? :argcount[] != 2 [ !exit[64]. ]
+  :argument[2] -> @cardName. 1 -> @card.
+  ?? @card <= 4 [
+   "ztext" -> @cardInfo. ? @card == 2 [ "zpix" -> @cardInfo. ] ? @card == 3 [ "zpack" -> @cardInfo. ] ? @card == 4 [ "zmedia" -> @cardInfo. ]
+   0 -> @cardIndex.
+   ?? (:load8[@cardInfo+@cardIndex] != 0)*(:load8[@cardInfo+@cardIndex] == :load8[@cardName+@cardIndex]) [ @cardIndex+1 -> @cardIndex. ]
+   ? (:load8[@cardInfo+@cardIndex] == 0)*(:load8[@cardName+@cardIndex] == 0) [ 10+@card -> @card. ] ~ [ @card+1 -> @card. ]
+  ]
+  ? @card == 5 [
+   "Unknown format. Use zero-inspect --card for the list.\n" -> @cardInfo.
+   0 -> @cardIndex. ?? :load8[@cardInfo+@cardIndex] [ !put[:load8[@cardInfo+@cardIndex]]. @cardIndex+1 -> @cardIndex. ] !exit[64].
+  ]
+  @card-10 -> @card.
+  "Ztext | ZTEXT001 | version 1\nSpecification: tools/text.ztext\nReader: zero-text read\nValidate the whole file: zero-text verify\nSample contains the three letters abc.\n" -> @cardInfo.
+  "tools/formats/note.ztext" -> @cardFile. 35 -> @cardBytes. 0xe4abb1bb -> @cardHash.
+  ? @card == 2 [
+   "Zpix | ZPIX0001 | version 1\nSpecification: media/ZPIX.ztext\nReader: zero-picture read\nValidate the whole file: zero-picture verify\nSample contains one black RGB pixel.\n" -> @cardInfo.
+   "tools/formats/pixel.zpix" -> @cardFile. 68 -> @cardBytes. 0x9e613397 -> @cardHash.
+  ]
+  ? @card == 3 [
+   "Zpack | ZPACK001 | version 1\nSpecification: tools/archive.ztext\nReader: zero-archive list\nValidate the whole file: zero-archive verify\nThe two sample members are note.ztext and pixel.zpix.\n" -> @cardInfo.
+   "tools/formats/examples.zpack" -> @cardFile. 743 -> @cardBytes. 0xbafab7ba -> @cardHash.
+  ]
+  ? @card == 4 [
+   "Zmedia | ZMEDIA01 | version 1\nSpecification: media/FORMAT.ztext\nReader: zero-media info\nValidate the whole file: zero-media verify\nSample contains one 512-byte zero-filled sector.\n" -> @cardInfo.
+   "tools/formats/sector.zmedia" -> @cardFile. 4608 -> @cardBytes. 0x72e2e07c -> @cardHash.
+  ]
+  0 -> @cardIndex. ?? :load8[@cardInfo+@cardIndex] [ !put[:load8[@cardInfo+@cardIndex]]. @cardIndex+1 -> @cardIndex. ]
+  "Sample: " -> @cardInfo. 0 -> @cardIndex. ?? :load8[@cardInfo+@cardIndex] [ !put[:load8[@cardInfo+@cardIndex]]. @cardIndex+1 -> @cardIndex. ]
+  0 -> @cardIndex. ?? :load8[@cardFile+@cardIndex] [ !put[:load8[@cardFile+@cardIndex]]. @cardIndex+1 -> @cardIndex. ] !put[10].
+  @ic+100000 -> @cardPath. @ic+90112 -> @cardBuf. :program[] -> @cardName.
+  ? @cardName == 0 [ !exit[66]. ] 0 -> @cardIndex. 0 -> @cardStart.
+  ?? (:load8[@cardName+@cardIndex] != 0)*(@cardIndex < 4050) [
+   :load8[@cardName+@cardIndex] -> @cardValue. !store8[@cardPath+@cardIndex|@cardValue].
+   @cardIndex+1 -> @cardIndex. ? (@cardValue == 47)+(@cardValue == 92) [ @cardIndex -> @cardStart. ]
+  ]
+  ? (:load8[@cardName+@cardIndex] != 0)+(@cardStart == 0) [ !exit[66]. ]
+  0 -> @cardIndex. ?? :load8[@cardFile+@cardIndex] [
+   !store8[@cardPath+@cardStart+@cardIndex|:load8[@cardFile+@cardIndex]]. @cardIndex+1 -> @cardIndex.
+  ] !store8[@cardPath+@cardStart+@cardIndex|0].
+  :fileopen[@cardPath|0] -> @cardHandle. 0 -> @cardTest.
+  ? @cardHandle == -1 [ 66 -> @cardTest. ]
+  ~ [
+   ? :filesize[@cardHandle] != @cardBytes [ 65 -> @cardTest. ]
+   0 -> @cardIndex.
+   ?? (@cardIndex < @cardBytes)*(@cardTest == 0) [
+    :fileread[@cardHandle|@cardBuf+@cardIndex|@cardBytes-@cardIndex] -> @cardRead.
+    ? (@cardRead == 0)+(@cardRead > @cardBytes-@cardIndex) [ 74 -> @cardTest. ] ~ [ @cardIndex+@cardRead -> @cardIndex. ]
+   ]
+   ? @cardTest == 0 [
+    ? (:fileread[@cardHandle|@cardBuf+@cardBytes|1] != 0)+(:filesize[@cardHandle] != @cardBytes) [ 74 -> @cardTest. ]
+   ]
+   ? :fileclose[@cardHandle] != 0 [ 74 -> @cardTest. ]
+  ]
+  ? @cardTest == 0 [
+   0 -> @cardIndex. 2166136261 -> @cardValue.
+   ?? @cardIndex < @cardBytes [
+    :bitand[:bitxor[@cardValue|:load8[@cardBuf+@cardIndex]]*16777619|4294967295] -> @cardValue. @cardIndex+1 -> @cardIndex.
+   ]
+   ? @cardValue != @cardHash [ 65 -> @cardTest. ]
+  ]
+  ? @cardTest [
+   "Could not read the installed reference sample or its bytes have changed.\n" -> @cardInfo.
+   0 -> @cardIndex. ?? :load8[@cardInfo+@cardIndex] [ !put[:load8[@cardInfo+@cardIndex]]. @cardIndex+1 -> @cardIndex. ]
+   !exit[@cardTest].
+  ]
+  64 -> @cardSize. ? @card == 1 [ 32 -> @cardSize. ] ? @card == 4 [ 4096 -> @cardSize. ]
+  24 -> @cardStart. ? @card == 2 [ 44 -> @cardStart. ] ? @card == 3 [ 48 -> @cardStart. ] ? @card == 4 [ 80 -> @cardStart. ]
+  !store64[@ic|@cardBuf]. :load8[@cardBuf+@cardStart] -> @cardSaved.
+  1 -> @cardTest.
+  ?? @cardTest <= 5 [
+   !store64[@ic+8|@cardBytes]. !store64[@ic+16|@cardSize].
+   ? @cardTest == 2 [ !store8[@cardBuf+@cardStart|:bitxor[@cardSaved|1]]. ]
+   ? @cardTest == 3 [ !store64[@ic+16|@cardSize-1]. ]
+   ? @cardTest == 4 [ !store64[@ic+8|@cardBytes+1]. ]
+   !switch[@ic+256|@ic+352].
+   !store8[@cardBuf+@cardStart|@cardSaved].
+   65 -> @cardValue. ? (@cardTest == 1)+(@cardTest == 5) [ 0 -> @cardValue. ]
+   ? (:load64[@ic+24] != @cardValue)+((@cardValue == 0)*(:load64[@ic+32] != @card)) [
+    "Format reader returned an unexpected result.\n" -> @cardInfo.
+    0 -> @cardIndex. ?? :load8[@cardInfo+@cardIndex] [ !put[:load8[@cardInfo+@cardIndex]]. @cardIndex+1 -> @cardIndex. ] !exit[65].
+   ]
+   @cardTest+1 -> @cardTest.
+  ]
+  "Pass: installed sample and header read\nPass: changed reserved byte rejected\nPass: short header rejected\nPass: extra byte rejected\nPass: original header read again\n" -> @cardInfo.
+  0 -> @cardIndex. ?? :load8[@cardInfo+@cardIndex] [ !put[:load8[@cardInfo+@cardIndex]]. @cardIndex+1 -> @cardIndex. ] !exit[0].
+ ]
+]
 # Read-only native interface: a maximum of4096 header bytes are read.
 0 => @error. 0 => @message. 0 => @source. 0 => @size. 0 => @need.
 0 => @used. 0 => @n. 0 => @kind. 0 => @i. 0 => @j. 0 => @status.
 0 => @rows. 0 => @row. 0 => @label. 0 => @value. 0 => @power.
 0 => @digit. 0 => @started. 0 => @out. 0 => @length. 0 => @phase.
 0 => @literal. 0 => @table. -1 => @handle.
-"Usage: zero-inspect FILE\nRead-only header card for Ztext, Zpix, Zpack, Zmedia and Zero applications.\n" -> @message.
+"Usage: zero-inspect FILE | zero-inspect --card [ztext|zpix|zpack|zmedia]\nRead-only header card for Ztext, Zpix, Zpack, Zmedia and Zero applications.\n" -> @message.
 ? (:argcount[] != 1)+((:host[] != 1)*(:host[] != 2)) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @source. :fileopen[@source|0] -> @handle.

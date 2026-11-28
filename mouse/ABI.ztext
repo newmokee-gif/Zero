@@ -1,9 +1,9 @@
-ZTEXT00100001a2c705084010000000
-ZERO PS/2 POINTER ABI 3
+ZTEXT00100001f856bdecf5d0000000
+ZERO PS/2 POINTER ABI 4
 
 Implementation: original Zero only. A standard PS/2 auxiliary device produces three-byte relative packets. The keyboard remains translated set 1 and polled; mouse IRQs are not required. USB-only pointer devices are not implemented.
 
-All coordinates below are physical framebuffer pixels, zero-based internally. User-visible coordinates should start at one. Coordinates clamp to width-1 and height-1; each drawn cursor pixel is also clipped independently. The original arrow has a 16 by 24 mask with 204 opaque cells. Its face uses ivory (#f2f6ff), lavender (#c0b1fb) and mint (#66decf). Each outline pixel uses deep blue (#172331) on bright surfaces and pale lavender (#e8e7ff) on dark surfaces. Physical sizes are 16 by 24 at 100% and 32 by 48 at 200%. Both sizes use the same hotspot at the top left. F11 controls the desktop scale on supported displays.
+All coordinates below are physical framebuffer pixels, zero-based internally. User-visible coordinates should start at one. Coordinates clamp to width-1 and height-1; each drawn cursor pixel is also clipped independently. The original standard arrow has 204 opaque cells. The three shapes use 16 by 24 logical masks with 137 cells for Fine, 204 for Standard and 265 for Bold. Its face uses ivory (#f2f6ff), lavender (#c0b1fb) and mint (#66decf). Each outline pixel uses deep blue (#172331) on bright surfaces and pale lavender (#e8e7ff) on dark surfaces. Physical sizes are 16 by 24 at 100% and 32 by 48 at 200%. Both sizes use the same hotspot at the top left. F11 controls the desktop scale on supported displays.
 
 Console fields, unsigned 64-bit unless noted:
 2520 device initialized, 0 or 1
@@ -22,12 +22,22 @@ Console fields, unsigned 64-bit unless noted:
 2624 left-button press generation
 2632 captured left-button press X
 2640 captured left-button press Y
-2648 read-only original cursor mask pointer
+2648 address of the immutable mask used by the last drawn arrow
 2656 pointer to 6144 bytes of saved background in the renderer task arena
 2664 scale shift of the last drawn arrow (0 for 100%, 1 for 200%)
 2684, 2688, 2692, 2696, 2700 five 32-bit palette entries in framebuffer channel order
 2704..2767 32 little-endian linear luminance levels for eight-value sRGB bins
 2768, 2769 red and blue source bit shifts for the configured framebuffer order
+2776 requested weight index, 0 Fine, 1 Standard, 2 Bold
+2784 session selection captured on entry to the pointer panel, for Cancel
+2792, 2800, 2808 immutable Fine, Standard and Bold mask addresses
+2816 last consumed left-press generation in the pointer panel
+2824 comparison state, 0 ready, 1 first click, 2 equal or 3 different
+2832, 2840 first press in physical screen coordinates
+2848 weight at the first press
+2856, 2864 physical top-left of the first texture swatch
+2872 physical display factor of the published swatches
+2880 completed layout generation for swatch hit testing
 
 Only mouse parts own console+2520..3055. The text renderer owns console+3072 onward. Existing filesystem state at console+2512 remains separate. Pointer saving and restoring never yield; this prevents a renderer slice from overwriting saved background while the snapshot is incomplete. An idle frame retains its existing pointer pixels. Before repainting, the renderer invalidates the saved overlay for pointer movement, layout or theme changes, unfinished frames, terminal caret changes, or a changed generation in any visible window. The visibility scan follows tiled, scrolling and modal-owner rules; hidden dirty windows do not trigger flicker. Drawing occurs after a complete scene and before the final switch. The pixel command updates a saved background entry and redraws the covered mask pixel if a user explicitly writes beneath the pointer.
 
@@ -63,3 +73,7 @@ drawn frame until rendering resumes.
 Adaptive outline in 0.33
 
 The renderer samples the original surface at each physical outline pixel before painting. It converts the top five bits of each channel to an approximate linear level and weights red, green and blue by 54, 183 and 19. The threshold 48405 selects between the two rim colors. A single shape can therefore span a pale glyph and a dark panel. The normal pixel command updates the saved background and evaluates the rim immediately when it writes underneath the tip. Moving the pointer restores the latest saved color exactly. Transparent cells remain on the scene throughout. An ordinary window repaint can replace pixel drawings on that window. F12 shows the location ring around the same hotspot.
+
+Pointer weights in 0.34
+
+The active mask at 2648 is left untouched until the old overlay has been restored. The new weight bumps the pointer generation so a stationary arrow can safely change shape. After background restoration, the renderer publishes the requested mask as the current mask and draws the overlay. The texture samples and ordinary pointer use the same active mask data and adaptive outline. Hit testing reads completed physical layout bounds and left-button edges from the PS/2 input path. Switching between the larger Display settings page and its smaller pointer page invalidates the old layout. See mouse/WEIGHTS.ztext for the keyboard and mouse controls.

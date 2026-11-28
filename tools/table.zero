@@ -1,0 +1,237 @@
+# Zero text tables. The on-disk rows and fields have explicit byte lengths.
+# CSV is an interchange format. Import and export share the ZTABLE01 validator.
+0 => @memory. 0 => @input. 0 => @table. 0 => @output. 0 => @scratch.
+0 => @mode. 0 => @option. 0 => @word. 0 => @index. 0 => @phase.
+0 => @error. 0 => @message. 0 => @source. 0 => @destination.
+-1 => @handle. 0 => @size. 0 => @count. 0 => @transfer.
+0 => @at. 0 => @end. 0 => @rows. 0 => @columns. 0 => @cells. 0 => @bytes.
+0 => @rowmark. 0 => @fieldmark. 0 => @state. 0 => @char. 0 => @copy.
+0 => @separator. 0 => @checksum. 0 => @encoded. 0 => @row. 0 => @col.
+0 => @length. 0 => @offset. 0 => @needed. 0 => @low. 0 => @high. 0 => @tail.
+0 => @wantedrow. 0 => @wantedcol. 0 => @number. 0 => @selected. 0 => @selectedlen.
+0 => @temp. 0 => @pathlen. 0 => @attempt. 0 => @owned.
+"Usage: zero-table import INPUT.csv NEW.ztable | export INPUT.ztable NEW.csv\n       zero-table verify INPUT.ztable | cell INPUT.ztable ROW COLUMN\n" -> @message.
+? (:argcount[] < 2)+(:argcount[] > 4) [ 64 -> @error. ]
+? @error == 0 [
+ :argument[1] -> @option. 1 -> @phase.
+ ?? @phase <= 4 [
+  "import" -> @word. ? @phase == 2 [ "export" -> @word. ]
+  ? @phase == 3 [ "verify" -> @word. ] ? @phase == 4 [ "cell" -> @word. ]
+  0 -> @index.
+  ?? :load8[@word+@index]*(:load8[@option+@index] == :load8[@word+@index]) [ @index+1 -> @index. ]
+  ? (:load8[@option+@index] == 0)*(:load8[@word+@index] == 0) [ @phase -> @mode. ]
+  @phase+1 -> @phase.
+ ]
+ ? (@mode == 0)+((@mode <= 2)*(:argcount[] != 3))+((@mode == 3)*(:argcount[] != 2))+((@mode == 4)*(:argcount[] != 4)) [ 64 -> @error. ]
+ :argument[2] -> @source. ? @mode <= 2 [ :argument[3] -> @destination. ]
+]
+? (@mode == 4)*(@error == 0) [
+ 3 -> @phase. ?? (@phase <= 4)*(@error == 0) [
+  :argument[@phase] -> @word. 0 -> @number. 0 -> @index.
+  ?? :load8[@word+@index]*(@error == 0) [
+   :load8[@word+@index] -> @char.
+   ? (@char < 48)+(@char > 57)+(@index >= 5) [ 64 -> @error. ]
+   ~ [ @number*10+@char-48 -> @number. @index+1 -> @index. ]
+  ]
+  ? @number == 0 [ 64 -> @error. ]
+  ? @phase == 3 [ @number -> @wantedrow. ] ~ [ @number -> @wantedcol. ]
+  @phase+1 -> @phase.
+ ]
+]
+? @error == 0 [
+ :hostalloc[33562624] -> @memory.
+ ? @memory == 0 [ "Cannot allocate table workspace.\n" -> @message. 71 -> @error. ]
+ @memory -> @input. @memory+16777216 -> @output. @memory+33554432 -> @scratch.
+ @scratch+8 -> @temp. @input -> @table.
+]
+? @error == 0 [
+ :fileopen[@source|0] -> @handle.
+ ? @handle == -1 [ "Cannot open the input file.\n" -> @message. 66 -> @error. ]
+ ~ [
+  :filesize[@handle] -> @size.
+  ? @size > 16777216 [ "Table input exceeds 16 MiB.\n" -> @message. 65 -> @error. ]
+  ?? (@count < @size)*(@error == 0) [
+   :fileread[@handle|@input+@count|@size-@count] -> @transfer.
+   ? (@transfer == 0)+(@transfer > @size-@count) [ 74 -> @error. ] ~ [ @count+@transfer -> @count. ]
+  ]
+  ? @error == 0 [
+   ? (:fileread[@handle|@scratch|1] != 0)+(:filesize[@handle] != @size) [ 74 -> @error. ]
+  ]
+  ? :fileclose[@handle] != 0 [ 74 -> @error. ]
+  ? @error == 74 [ "Cannot read complete input.\n" -> @message. ]
+ ]
+]
+? (@mode == 1)*(@error == 0) [
+ @output -> @table. 32 -> @end.
+ ? @size >= 3 [
+  ? (:load8[@input] == 239)*(:load8[@input+1] == 187)*(:load8[@input+2] == 191) [ 3 -> @at. ]
+ ]
+ # Row and field counts bound header overhead. The text budget bounds payload.
+ # CSV states: 0 field start, 1 unquoted, 2 quoted, 3 after a closing quote.
+ ?? (@at < @size)*(@error == 0) [
+  @rows+1 -> @rows. 0 -> @columns. @end -> @rowmark. @end+4 -> @end.
+  ? @rows > 65535 [ 65 -> @error. ]
+  1 -> @separator.
+  ?? (@separator == 1)*(@error == 0) [
+   @cells+1 -> @cells. @columns+1 -> @columns. @end -> @fieldmark. @end+4 -> @end.
+   ? (@cells > 262144)+(@columns > 4096) [ 65 -> @error. ]
+   0 -> @state. 0 -> @separator.
+   ?? (@separator == 0)*(@error == 0) [
+    256 -> @char. ? @at < @size [ :load8[@input+@at] -> @char. @at+1 -> @at. ]
+    0 -> @copy.
+    ? @state == 2 [
+     ? @char == 34 [ 3 -> @state. ] ~ [
+      ? @char == 256 [ 65 -> @error. ] ~ [ 1 -> @copy. ]
+     ]
+    ] ~ [
+     ? @char == 34 [
+      ? @state == 3 [ 1 -> @copy. 2 -> @state. ] ~ [
+       ? @state == 0 [ 2 -> @state. ] ~ [ 65 -> @error. ]
+      ]
+     ] ~ [
+      ? @char == 44 [ 1 -> @separator. ] ~ [
+       ? (@char == 10)+(@char == 13)+(@char == 256) [
+        2 -> @separator.
+        ? @char == 13 [
+         ? @at < @size [
+          ? :load8[@input+@at] == 10 [ @at+1 -> @at. ] ~ [ 65 -> @error. ]
+         ] ~ [ 65 -> @error. ]
+        ]
+       ] ~ [
+        ? @state == 3 [ 65 -> @error. ] ~ [ 1 -> @state. 1 -> @copy. ]
+       ]
+      ]
+     ]
+    ]
+    ? @copy [
+     ? @bytes == 4194304 [ 65 -> @error. ] ~ [
+      !store8[@table+@end|@char]. @end+1 -> @end. @bytes+1 -> @bytes.
+     ]
+    ]
+   ]
+   !store32[@table+@fieldmark|@end-@fieldmark-4].
+  ]
+  !store32[@table+@rowmark|@columns].
+ ]
+ ? @error [ "Invalid CSV quoting, record separator or table limit.\n" -> @message. ]
+ ~ [
+  !store64[@table|:load64["ZTABLE01"]]. !store32[@table+8|@end].
+  !store32[@table+12|@rows]. !store32[@table+16|@cells]. !store32[@table+20|@bytes].
+  !store64[@table+24|0]. @end -> @size.
+ ]
+]
+? @error == 0 [
+ "Invalid ZTABLE01 header, shape, checksum or UTF-8 cell.\n" -> @message.
+ ? (@size < 32)+(:load64[@table] != :load64["ZTABLE01"])+(:load32[@table+8] != @size)+(:load32[@table+28] != 0) [ 65 -> @error. ]
+ :load32[@table+12] -> @rows. :load32[@table+16] -> @cells. :load32[@table+20] -> @bytes.
+ ? (@rows > 65535)+(@cells > 262144)+(@bytes > 4194304)+(@size != 32+@rows*4+@cells*4+@bytes) [ 65 -> @error. ]
+]
+? @error == 0 [
+ 2166136261 -> @checksum. 0 -> @index.
+ ?? @index < @size [
+  0 -> @char. ? (@index < 24)+(@index >= 28) [ :load8[@table+@index] -> @char. ]
+  :bitand[:bitxor[@checksum|@char]*16777619|4294967295] -> @checksum. @index+1 -> @index.
+ ]
+ ? @mode == 1 [ !store32[@table+24|@checksum]. ]
+ ? :load32[@table+24] != @checksum [ 65 -> @error. ]
+]
+? @error == 0 [
+ 32 -> @at. 0 -> @end. 0 -> @count. 0 -> @encoded. 1 -> @row.
+ ?? (@row <= @rows)*(@error == 0) [
+  ? @size-@at < 4 [ 65 -> @error. ] ~ [
+   :load32[@table+@at] -> @columns. @at+4 -> @at.
+   ? (@columns == 0)+(@columns > 4096)+(@count+@columns > @cells) [ 65 -> @error. ]
+   @count+@columns -> @count.
+  ]
+  1 -> @col.
+  ?? (@col <= @columns)*(@error == 0) [
+   ? @size-@at < 4 [ 65 -> @error. ] ~ [
+    :load32[@table+@at] -> @length. @at+4 -> @at.
+    ? (@length > @size-@at)+(@encoded+@length > @bytes) [ 65 -> @error. ]
+   ]
+   ? @error == 0 [
+    ? (@row == @wantedrow)*(@col == @wantedcol) [ @table+@at -> @selected. @length -> @selectedlen. ]
+    ? @mode == 2 [
+     ? @col != 1 [ !store8[@output+@end|44]. @end+1 -> @end. ]
+     !store8[@output+@end|34]. @end+1 -> @end.
+    ]
+    # Validate a whole scalar before proceeding to the next cell. CR/LF and tab
+    # inside a cell are data. Exclude NUL, surrogates, overlong and out-of-range encodings.
+    0 -> @needed. 0 -> @offset.
+    ?? (@offset < @length)*(@error == 0) [
+     :load8[@table+@at+@offset] -> @char.
+     ? @needed [
+      ? (@char < @low)+(@char > @high) [ 65 -> @error. ]
+      @needed-1 -> @needed. 128 -> @low. 191 -> @high.
+     ] ~ [
+      128 -> @low. 191 -> @high.
+      ? @char < 128 [ ? @char == 0 [ 65 -> @error. ] ] ~ [
+       ? (@char < 194)+(@char > 244) [ 65 -> @error. ] ~ [
+        1 -> @needed.
+        ? @char >= 224 [ 2 -> @needed. ? @char == 224 [ 160 -> @low. ] ? @char == 237 [ 159 -> @high. ] ]
+        ? @char >= 240 [ 3 -> @needed. ? @char == 240 [ 144 -> @low. ] ? @char == 244 [ 143 -> @high. ] ]
+       ]
+      ]
+     ]
+     ? @mode == 2 [
+      !store8[@output+@end|@char]. @end+1 -> @end.
+      ? @char == 34 [ !store8[@output+@end|34]. @end+1 -> @end. ]
+     ]
+     @offset+1 -> @offset.
+    ]
+    ? @needed [ 65 -> @error. ]
+    ? @mode == 2 [ !store8[@output+@end|34]. @end+1 -> @end. ]
+    @at+@length -> @at. @encoded+@length -> @encoded.
+   ]
+   @col+1 -> @col.
+  ]
+  ? @mode == 2 [ !store8[@output+@end|13]. !store8[@output+@end+1|10]. @end+2 -> @end. ]
+  @row+1 -> @row.
+ ]
+ ? (@at != @size)+(@count != @cells)+(@encoded != @bytes) [ 65 -> @error. ]
+]
+? (@mode == 4)*(@error == 0) [
+ ? @selected == 0 [ "The one-based cell is outside the table.\n" -> @message. 65 -> @error. ]
+ ~ [ 0 -> @index. ?? @index < @selectedlen [ !put[:load8[@selected+@index]]. @index+1 -> @index. ] !exit[0]. ]
+]
+? (@mode <= 2)*(@error == 0) [
+ ? @mode == 1 [ @size -> @end. ]
+ # A sibling staging file is exclusively created and flushed. Publication is
+ # atomic and refuses existing files on both hosts. Skip earlier orphan names.
+ 0 -> @pathlen. ?? (@pathlen < 4096)*(:load8[@destination+@pathlen] != 0) [ @pathlen+1 -> @pathlen. ]
+ ? (@pathlen == 0)+(@pathlen > 4084) [ 73 -> @error. ]
+ ? @error == 0 [
+  0 -> @index. ?? @index < @pathlen [ !store8[@temp+@index|:load8[@destination+@index]]. @index+1 -> @index. ]
+  ".zt-part-" -> @word. 0 -> @index. ?? @index < 9 [ !store8[@temp+@pathlen+@index|:load8[@word+@index]]. @index+1 -> @index. ]
+  !store8[@temp+@pathlen+11|0].
+  0 -> @attempt. -1 -> @handle.
+  ?? (@attempt < 256)*(@handle == -1) [
+   "0123456789abcdef" -> @word.
+   !store8[@temp+@pathlen+9|:load8[@word+:shr[@attempt|4]]].
+   !store8[@temp+@pathlen+10|:load8[@word+:bitand[@attempt|15]]].
+   :fileopen[@temp|1] -> @handle. @attempt+1 -> @attempt.
+  ]
+  ? @handle == -1 [ 73 -> @error. ] ~ [ 1 -> @owned. ]
+ ]
+ ? @error == 0 [
+  0 -> @count. ?? (@count < @end)*(@error == 0) [
+   :filewrite[@handle|@output+@count|@end-@count] -> @transfer.
+   ? (@transfer == 0)+(@transfer > @end-@count) [ 74 -> @error. ] ~ [ @count+@transfer -> @count. ]
+  ]
+  ? (@error == 0)*(:filesync[@handle] != 0) [ 74 -> @error. ]
+  ? :fileclose[@handle] != 0 [ 74 -> @error. ]
+  ? @error == 0 [
+   ? :filemove[@temp|@destination] != 0 [ 73 -> @error. ] ~ [ 0 -> @owned. ]
+  ]
+ ]
+ ? @owned [ :filedelete[@temp] -> @tail. ]
+ ? @error == 73 [ "Cannot publish to a new destination in this directory.\n" -> @message. ]
+ ? @error == 74 [ "Cannot finish writing the staged table.\n" -> @message. ]
+]
+? @error == 0 [
+ "Table verified.\n" -> @message.
+ ? @mode == 1 [ "Table imported.\n" -> @message. ]
+ ? @mode == 2 [ "Table exported.\n" -> @message. ]
+]
+0 -> @index. ?? :load8[@message+@index] [ !put[:load8[@message+@index]]. @index+1 -> @index. ]
+!exit[@error].

@@ -1,0 +1,28 @@
+ZTEXT00100000f6a035bdec70000000
+Zero Table
+CSV exchange and the ZTABLE01 format
+
+A Zero table is an ordered sequence of rows. Each row contains one or more text cells and can have its own width. A cell retains its exact UTF-8 bytes, including spaces, case, quotes, commas, tabs and line endings. Duplicate labels remain separate cells. The empty table has zero rows. Coordinates start at one.
+
+Run the following commands from the native kit directory. Append .exe on Windows.
+
+  zero-table export tools/harbor.ztable harbor.csv
+  zero-table import harbor.csv harbor-copy.ztable
+  zero-table verify harbor-copy.ztable
+  zero-table cell harbor-copy.ztable 2 2
+  zero-sha256 tools/harbor.ztable
+  zero-sha256 harbor-copy.ztable
+
+The second cell of row two is a two-line note, Harbor, in fog followed by Call "Nova". That embedded break is CRLF. Row three contains an LF between Quiet and water. Its third cell is an anchor character. The second row's third cell reads Чайка. The fourth row has two empty cells separated by a cell containing one space. The original and the imported copy have SHA-256 49ea12ede43ca0c78c58ba8a65c9e036472d59a4ab2f20adb7a69d21a811eb8a.
+
+Use import with an existing CSV input and a new Zero table pathname. Use export for the reverse. Verify validates the entire Zero table. Cell also validates the entire table before writing the selected field to standard output. It adds no trailing newline, so a shell prompt can follow the last byte directly. A successful read of an empty cell produces zero bytes.
+
+CSV rules
+Outside quotes a comma ends a cell and LF or CRLF ends a row. A final separator makes one final empty cell. A final record terminator finishes its row. An empty file contains zero rows. A blank record contains one empty cell. Input may begin with a UTF-8 signature EF BB BF. A signature that belongs to the first cell's data can be placed inside quotes. Inside quotes, doubled quotes represent one literal quote and CR and LF remain data individually. After a closing quote only a delimiter, record terminator or end of input is valid. Export quotes every field, doubles literal quotes and terminates every row with CRLF. This yields canonical CSV bytes while preserving cell values across a round trip.
+
+ZTABLE01 format
+The header is 32 bytes. At offset 0 the eight ASCII bytes ZTABLE01 identify the format. The little-endian unsigned 32-bit words at offsets 8, 12, 16 and 20 are the complete file length, row count, total cell count and total UTF-8 text bytes. Offset 24 holds FNV-1a-32 over the entire file with its four checksum bytes treated as zero. The initial value is 2166136261 and the multiplier is 16777619, with reduction modulo 2^32. The word at offset 28 must be zero. Each row starts with a little-endian 32-bit cell count. Each field starts with its 32-bit byte length followed by that many UTF-8 bytes. No padding and no terminators follow fields. All aggregate counts, record boundaries, scalar encodings and the exact end of the file are checked.
+
+The profile accepts up to 16 MiB of input, 65,535 rows, 4,096 cells per row, 262,144 cells overall and 4 MiB of field data. Empty cells are supported. NUL, overlong UTF-8, surrogate code points and out-of-range scalar values are rejected. Numeric-looking fields remain text. There is no formula evaluation, numeric conversion or change to a cell's leading equals sign.
+
+The output is built in memory, written and flushed in an exclusively created sibling file, then published by the native no-replace rename. Existing outputs, including either input, are preserved. A crashed process can leave a sibling named DEST.zt-part-00 through DEST.zt-part-ff. Later runs skip occupied names. Normal completion removes the staging name. Error statuses are 64 for arguments, 65 for invalid data or coordinates, 66 for an inaccessible input, 71 for memory, 73 for output creation or publication, and 74 for incomplete I/O. Native commands target Linux x86-64 and Windows x64.

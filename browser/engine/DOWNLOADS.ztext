@@ -1,0 +1,30 @@
+ZTEXT001000012e64a4f219a0000000
+Zero Web file downloads
+
+From a terminal in the native Linux x64 or Windows x64 kit, give the browser an HTTP file URL, a new checkpoint directory and a new output filename. On Windows the executable name is zero-web.exe.
+
+    zero-web --download http://192.168.1.12:8080/samples.bin sample-job samples.bin
+
+If the transfer stops, leave sample-job in place and run:
+
+    zero-web --resume http://192.168.1.12:8080/samples.bin sample-job samples.bin
+
+Use the identical URL, including its query and port. The resume command reports the starting byte offset and the saved byte count. These are HTTP byte counts, so the first byte has offset 0. With 1,638,400 bytes committed, a resumed request carries Range: bytes=1638400- and If-Range with the original strong ETag. An unfinished sub-block is received again. Once the complete data is present and checked, the browser publishes the new file in one filesystem operation. If the desired name is already taken, specify a fresh output filename. A complete checkpoint can publish another new copy offline. The user can remove the checkpoint directory after checking the final file.
+
+For example, zero-sha256 samples.bin prints the digest to compare with the publisher's expected SHA-256. The manager itself checks lengths, the server validator and local record integrity. A strong ETag supplies the server's representation identity. A server without that validator can still complete one uninterrupted download. To continue a partial checkpoint it must send a matching strong ETag, HTTP 206, an exact Content-Length and exactly the requested range through the last byte of that representation. A changed response leaves the previous blocks available. To fetch a new version, choose a new checkpoint directory.
+
+Try a complete local transfer with the own Zero Share program. From an extracted kit start zero-share net/examples 127.0.0.1 8310 1 in one terminal. In another, run zero-web --download http://127.0.0.1:8310/canal.zlog canal-job saved-canal.zlog. Compare the two files with zero-sha256. Zero Share serves individual files through 61,440 bytes and currently offers a complete GET. For interrupted large-file transfers, use a server implementing the range-and-validator profile below.
+
+Supported profile
+
+The initial request is HTTP/1.1 GET to an explicit dotted-decimal IPv4 host, with port 80 by default. A path and optional query can contain valid percent escapes. The download commands accept HTTP/1.0 or 1.1 responses, up to 16 KiB of headers and a Content-Length from 0 through 67,108,864. The body is binary and may contain NUL. An empty body produces an empty file. The receive path requests identity encoding. DNS, HTTPS, redirects, transfer codings and content compression are outside this profile. Page scripts have no entry point to this manager. The guest shell's separate HTTP text reader has different limits. These commands run in the native kits.
+
+Saved files
+
+The job directory is exclusively created for a new job. Session and chunk files are written to exclusively created siblings, flushed and published under their final names with no replacement. A concurrent resume may win such a publication. A later call can validate and reuse the published blocks. Interrupted temporary files have distinct names and are ignored. Use an ordinary directory under your control. Relative job paths resolve from the current working directory.
+
+session.zdown uses the eight-byte signature ZDLCPT01. Offsets 8, 16 and 24 hold the representation size, exact URL length and strong ETag length. Offset 32 holds the 64-bit FNV-1a of the entire file with this field zeroed. Offset 40 is reserved and zero. The URL and ETag bytes follow at offset 48, with lengths up to 3,072 and 256. All numbers in the envelope are little-endian unsigned 64-bit words.
+
+0001.zchunk, 0002.zchunk and subsequent four-hexadecimal ordinals contain complete blocks. Their signature is ZDLBLK01. Offsets 8 and 16 hold the absolute byte offset and payload length. Offset 24 is the payload's FNV-1a XOR the session fingerprint XOR the absolute offset. The payload starts at offset 32. Every block is exactly 65,536 bytes except for the last block of the entity. A truncated chunk, a failed checksum, noncontiguous published chunks, or a chunk from a different session fingerprint prevents assembly. These fingerprints detect accidental damage. The original file's SHA-256 can be verified separately.
+
+Exit 0 means a new complete file was published. Exit 64 indicates arguments or URL syntax, 65 a protocol or checkpoint mismatch, 66 inaccessible checkpoint metadata, 69 a connection failure, 71 allocation failure, 73 exclusive directory/file publication failure and 74 an interrupted transfer. An interrupted transfer before usable metadata is received can be retried with --download and an unused directory.

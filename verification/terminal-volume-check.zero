@@ -1,0 +1,140 @@
+# Replay oracle for a fresh ZeroFS A drive and an ext4 B drive.
+# plan prints guest commands. check reads one raw serial reply and the
+# first 18 sectors of the same test drive at the selected checkpoint.
+0 => @step. 0 => @plan. 0 => @number. 0 => @i. 0 => @j.
+0 => @key. 0 => @literal. 0 => @command. 0 => @reply.
+0 => @prompt. 0 => @generation. 0 => @model. 0 => @actual. 0 => @serial.
+0 => @bank. 0 => @epoch. 0 => @record. 0 => @name. 0 => @value.
+0 => @slot. 0 => @sum. 0 => @part. 0 => @text. 0 => @pos. 0 => @length.
+0 => @handle. 0 => @count. 0 => @received. 0 => @need. 0 => @buffer.
+0 => @size. 0 => @first. 0 => @last. 0 => @expected. 0 => @ch. 0 => @status.
+"Usage: terminal-volume-check plan | check STEP SERIAL_REPLY ZEROFS_DISK\n" => @message.
+? (:argcount[] != 1)*(:argcount[] != 4) [ 64 -> @status. ]
+? @status == 0 [
+ :argument[1] -> @key. "plan" -> @literal. ? :argcount[] == 4 [ "check" -> @literal. ]
+ 0 -> @i. ?? :load8[@literal+@i]*(@status == 0) [
+  ? :load8[@key+@i] != :load8[@literal+@i] [ 64 -> @status. ] ~ [ @i+1 -> @i. ]
+ ]
+ ? :load8[@key+@i] [ 64 -> @status. ]
+]
+? @status == 0 [
+ 1 -> @first. 19 -> @last.
+ ? :argcount[] == 1 [ 1 -> @plan. ] ~ [
+  :argument[2] -> @key. 0 -> @i.
+  ?? :load8[@key+@i]*(@status == 0) [
+   :load8[@key+@i] -> @ch.
+   ? (@ch < 48)+(@ch > 57)+(@i >= 2) [ 64 -> @status. ]
+   ~ [ @number*10+@ch-48 -> @number. @i+1 -> @i. ]
+  ]
+  ? (@number < 1)+(@number > @last) [ 64 -> @status. ]
+  @number -> @first. @number -> @last.
+ ]
+]
+@first -> @step.
+?? (@step <= @last)*(@status == 0) [
+ "watch" -> @command. "keep\n" -> @reply. "A:|> " -> @prompt. 2 -> @generation.
+ ? @step == 2 [ "read keep" -> @command. "Amber\n" -> @reply. ]
+ ? @step == 3 [ "create sample" -> @command. "Saved to disk.\n" -> @reply. ]
+ ? (@step == 4)+(@step == 9) [ "keep\nsample\n" -> @reply. ]
+ ? @step == 5 [ "read sample" -> @command. "\n" -> @reply. ]
+ ? @step == 6 [ "write replace sample Creek seven" -> @command. "Saved to disk.\n" -> @reply. ]
+ ? @step == 7 [ "read sample" -> @command. "Creek seven\n" -> @reply. ]
+ ? @step == 8 [ "search A:|s*" -> @command. "sample\n" -> @reply. ]
+ ? @step == 10 [ "GO B:|" -> @command. "Current volume changed.\n" -> @reply. ]
+ ? @step == 11 [ "read document" -> @command. "root\n" -> @reply. ]
+ ? @step == 12 [ "read A:|sample" -> @command. "Creek seven\n" -> @reply. ]
+ ? @step == 13 [ "GO A:|" -> @command. "Current volume changed.\n" -> @reply. ]
+ ? @step == 14 [ "del sample" -> @command. "Saved to disk.\n" -> @reply. ]
+ ? @step == 15 [ "read sample" -> @command. "File not found.\n" -> @reply. ]
+ ? @step == 16 [ "search A:|s*" -> @command. "No matching files.\n" -> @reply. ]
+ ? @step == 18 [ "read keep" -> @command. "Amber\n" -> @reply. ]
+ ? @step == 19 [ "search keep size 5" -> @command. "keep\n" -> @reply. ]
+ ? (@step >= 10)*(@step <= 12) [ "B:|> " -> @prompt. ]
+ ? @step >= 3 [ 3 -> @generation. ] ? @step >= 6 [ 4 -> @generation. ]
+ ? @step >= 14 [ 5 -> @generation. ]
+ ? @plan [
+  0 -> @i. ?? :load8[@command+@i] [ !put[:load8[@command+@i]]. @i+1 -> @i. ] !put[10].
+ ]
+ @step+1 -> @step.
+]
+? (@status == 0)*(@plan == 0) [
+ :hostalloc[22528] -> @model. ? @model == 0 [ 71 -> @status. "Unable to allocate the test workspace.\n" -> @message. ]
+ @model+9216 -> @actual. @actual+9216 -> @serial.
+]
+? (@status == 0)*(@plan == 0) [
+ # Start from a zero-filled 18-sector volume. The published and previous
+ # generations occupy alternate banks. Every field is constructed separately.
+ 0 -> @i. ?? @i < 9216 [ !store64[@model+@i|0]. @i+8 -> @i. ]
+ @generation-1 -> @epoch.
+ ?? @epoch <= @generation [
+  @model -> @bank. ? :bitand[@epoch|1] == 0 [ @model+4608 -> @bank. ]
+  0 -> @slot.
+  ?? @slot < 2 [
+   @bank+512+@slot*512 -> @record. 0 -> @name. "" -> @value.
+   ? (@slot == 0)*(@epoch >= 2) [ "keep" -> @name. "Amber" -> @value. ]
+   ? (@slot == 1)*((@epoch == 3)+(@epoch == 4)) [ "sample" -> @name. ? @epoch == 4 [ "Creek seven" -> @value. ] ]
+   ? @name [
+    !store8[@record|1]. 0 -> @i.
+    ?? :load8[@name+@i] [ !store8[@record+1+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+    0 -> @i. ?? :load8[@value+@i] [ !store8[@record+36+@i|:load8[@value+@i]]. @i+1 -> @i. ]
+    !store16[@record+34|@i].
+   ]
+   @slot+1 -> @slot.
+  ]
+  0 -> @sum. 512 -> @i.
+  ?? @i < 4608 [ @sum+:load8[@bank+@i]*(@i+1) -> @sum. @i+1 -> @i. ]
+  !store64[@bank|0x31303053464f525a]. !store64[@bank+8|@epoch].
+  !store64[@bank+16|@sum]. !store64[@bank+24|0x31303053464f525a+@epoch+@sum].
+  @epoch+1 -> @epoch.
+ ]
+ 3 -> @part.
+ ?? (@part <= 4)*(@status == 0) [
+  :fileopen[:argument[@part]|0] -> @handle.
+  ? @handle == -1 [ 66 -> @status. "Cannot open a test input.\n" -> @message. ]
+  ~ [
+   :filesize[@handle] -> @size. @serial -> @buffer. @size -> @need.
+   ? @part == 3 [
+    ? (@size == 0)+(@size > 4095) [ 65 -> @status. "Serial reply must contain 1 to 4095 bytes.\n" -> @message. ]
+   ] ~ [
+    @actual -> @buffer. 9216 -> @need.
+    ? @size < @need [ 65 -> @status. "Incomplete ZeroFS disk prefix.\n" -> @message. ]
+   ]
+   0 -> @count.
+   ?? (@count < @need)*(@status == 0) [
+    :fileread[@handle|@buffer+@count|@need-@count] -> @received.
+    ? (@received == 0)+(@received > @need-@count) [ 74 -> @status. "Incomplete test input.\n" -> @message. ]
+    ~ [ @count+@received -> @count. ]
+   ]
+   ? (@part == 3)*(@status == 0) [ @count -> @length. ]
+   ? (:filesize[@handle] != @size)+(:fileclose[@handle] != 0) [ 74 -> @status. "Input changed or failed to close.\n" -> @message. ]
+  ]
+  @part+1 -> @part.
+ ]
+]
+? (@status == 0)*(@plan == 0) [
+ 0 -> @i.
+ ?? (@i < 9216)*(@status == 0) [
+  ? :load8[@model+@i] != :load8[@actual+@i] [ 65 -> @status. "Volume bytes differ at checkpoint.\n" -> @message. ]
+  @i+1 -> @i.
+ ]
+ # Compare the exact command echo, output and resulting drive prompt. The
+ # serial terminal may prefix a line feed with one or more carriage returns.
+ 0 -> @pos. 1 -> @part.
+ ?? (@part <= 4)*(@status == 0) [
+  @command -> @text. ? @part == 2 [ "\n" -> @text. ] ? @part == 3 [ @reply -> @text. ]
+  ? @part == 4 [ @prompt -> @text. ] 0 -> @j.
+  ?? :load8[@text+@j]*(@status == 0) [
+   :load8[@text+@j] -> @expected.
+   ? @expected == 10 [ ?? (@pos < @length)*(:load8[@serial+@pos] == 13) [ @pos+1 -> @pos. ] ]
+   ? (@pos >= @length)+(:load8[@serial+@pos] != @expected) [ 65 -> @status. "Shell reply differs at checkpoint.\n" -> @message. ]
+   @j+1 -> @j. @pos+1 -> @pos.
+  ]
+  @part+1 -> @part.
+ ]
+ ? @pos != @length [ 65 -> @status. "Shell reply differs at checkpoint.\n" -> @message. ]
+ ? @status == 0 [ "Shell reply and both ZeroFS banks match.\n" -> @message. ]
+]
+? @status+(@plan == 0) [
+ 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+]
+!exit[@status].

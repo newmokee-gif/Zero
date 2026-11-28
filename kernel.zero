@@ -174,6 +174,11 @@
 # Pointer palette. The drawing and hotspot use physical pixel coordinates.
 # Entries 1 and 5 are the dark and light rims. Cells 2..4 hold the face.
 !store64[@console+2648|"100000000000000012100000000000001221000000000000122210000000000013222100000000001322221000000000132222210000000013222222100000001322222221000000132222222210000013222222222100001322222222241000132222222244410013222222244444101322222444444441132224411111111113224434100000001324411341000000134410013410000014410001341000001410000013410000110000000134100000000000001410000000000000011000"].
+# Requested weight (0 fine, 1 standard, 2 bold) is separate from the last drawn mask.
+!store64[@console+2776|1].
+!store64[@console+2792|"100000000000000011000000000000001210000000000000121000000000000012210000000000001222100000000000132210000000000013222100000000001322221000000000132222100000000013222221000000001322222410000000132222241000000013222244410000001322244444100000132441111110000013243100000000001341141000000000141001100000000014100110000000001100013100000000100000141000000000000001100000000000000110000000"].
+!store64[@console+2800|:load64[@console+2648]].
+!store64[@console+2808|"100000000000000011100000000000001221100000000000122211000000000013222111000000001122221110000000112222211100000011222222111000001122222221110000112222222211100011222222222111001122222222241110112222222244411111222222244444111122222444444441112224411111111111224434111111111124411341110000114411113411100014411111341110001411110113411100111110001134111011110000011411100000000000111110"].
 !store32[@console+2684|0x172331]. !store32[@console+2688|0xf2f6ff].
 !store32[@console+2692|0xc0b1fb]. !store32[@console+2696|0x66decf].
 !store32[@console+2700|0xe8e7ff].
@@ -528,6 +533,12 @@
       ? @ready == 4 [ "PICTURE VIEWER" -> @message. ]
      ]
      ? (@ready==3)*(@disk_ready!=0) [ "F6 SAVE   F8 BUILD/RUN   ESC BACK TO WORKSPACE" -> @message. ]
+     ? (@io_ok == 1)*(:load64[@console+2472] == 7) [
+      ? @ready == 0 [ "ZERO / POINTER" -> @message. ]
+      ? @ready == 2 [ "PS/2" -> @message. ]
+      ? @ready == 3 [ "1-3 PREVIEW  ENTER KEEP  ESC CANCEL" -> @message. ]
+      ? @ready == 4 [ "POINTER TEST" -> @message. ]
+     ]
      ? (@ready == 4)*:load64[@console+136] [
       "ONE-HAND KEYS: READY" -> @message.
       ? :load64[@console+144] [ "SHIFT: NEXT KEY" -> @message. ]
@@ -627,6 +638,10 @@
         ]
         ? @word_index > @active_bank [ @io_lba + @io_count + 16 -> @io_lba. ]
        ]
+       ]
+       ? (@io_ok == 1)*(:load64[@console+2472] == 7) [
+        ? @io_count > 404 [ @io_lba+:shr[@io_count-404|1] -> @io_lba. 404 -> @io_count. ]
+        ? @io_write > 302 [ @io_buffer+:shr[@io_write-302|1] -> @io_buffer. 302 -> @io_write. ]
        ]
        :shr[@io_count - 32 | 3] -> @line_length. ? @line_length > 96 [ 96 -> @line_length. ]
        :shr[@io_write - 76 | 4] -> @text_length. ? @text_length > 48 [ 48 -> @text_length. ]
@@ -775,6 +790,56 @@
        ]
        @j + 1 -> @j.
       ]
+      # Three user-testable textures. Their sample arrows use the actual mask and rim renderer.
+      ? (@io_ok == 1)*(:load64[@console+2472] == 7)*(@io_count >= 366)*(@io_write >= 260)*(@valid == 0) [
+       0 -> @ready.
+       ?? (@ready < 3)*(@valid == 0) [
+        0 -> @j. ?? (@j < 42)*(@valid == 0) [
+         ? :load64[@console+2088] != @current [ 1 -> @valid. ] ~ [
+          0 -> @i. ?? @i < 96 [
+           0xd8d4cb -> @checksum. ? :bitand[:shr[@j|2]|1] [ 0xc2c3bf -> @checksum. ]
+           ? @ready == 1 [
+            0x4b6470 -> @checksum. ? :bitand[:bitxor[:shr[@i|2]|:shr[@j|2]]|1] [ 0x9ca6a0 -> @checksum. ]
+           ]
+           ? @ready == 2 [
+            0x202a40 -> @checksum. ? :bitand[@i+@j|7] == 0 [ 0x47516b -> @checksum. ]
+           ]
+           ? @free_file == 0 [ :bitand[@checksum|255]*65536+:bitand[@checksum|65280]+:shr[@checksum|16] -> @checksum. ]
+           @file+((@io_buffer+116+@j)*@slot+@io_lba+32+@ready*112+@i)*@command_status*4 -> @temporary.
+           !store32[@temporary|@checksum].
+           ? (@i >= 40)*(@i < 56)*(@j >= 9)*(@j < 33) [
+            :load8[:load64[@console+2792+:load64[@console+2776]*8]+(@j-9)*16+@i-40]-48 -> @c4.
+            ? @c4 [
+             @temporary -> @c2.
+# c2 points to the original framebuffer pixel, c4 to its mask color.
+# Only the rim samples the surface. The RGB/BGR shifts are set at boot.
+? @c4 == 1 [
+ :load32[@c2] -> @c5.
+ :load16[@console+2704+:bitand[:shr[@c5|:load8[@console+2768]]|31]*2]*54 +
+ :load16[@console+2704+:bitand[:shr[@c5|11]|31]*2]*183 +
+ :load16[@console+2704+:bitand[:shr[@c5|:load8[@console+2769]]|31]*2]*19 -> @c5.
+ ? @c5 < 48405 [ 5 -> @c4. ]
+]
+!store32[@c2|:load32[@console+2680+@c4*4]].
+            ]
+           ]
+           ? @command_status == 2 [
+            :load32[@temporary] -> @checksum. !store32[@temporary+4|@checksum].
+            !store64[@temporary+@slot*4|@checksum+@checksum*4294967296].
+           ]
+           @i+1 -> @i.
+          ]
+          !switch[@console+608|@console+512].
+         ]
+         @j+1 -> @j.
+        ]
+        @ready+1 -> @ready.
+       ]
+       ? (@valid == 0)*(:load64[@console+2088] == @current) [
+        !store64[@console+2856|(@io_lba+32)*@command_status]. !store64[@console+2864|(@io_buffer+116)*@command_status].
+        !store64[@console+2872|@command_status]. !store64[@console+2880|@current].
+       ]
+      ]
       # A verified RGB thumbnail is private to this active modal. Keep its
       # integer magnification inside the same bounds as the owning window.
       ? (@io_ok == 4)*(@valid == 0) [
@@ -809,6 +874,7 @@
       ?? (@ready < @text_length + 2) * (@valid == 0) [
        @console + 2336 -> @message. 12+4*(:load8[@console+2348] == 32) -> @name_length.
        ? @io_ok [ "WIFI CONNECTION" -> @message. 15 -> @name_length. ? :load64[@console+2472] [ "APPLICATION" -> @message. 11 -> @name_length. ] ]
+       ? (@io_ok == 1)*(:load64[@console+2472] == 7) [ "DISPLAY SETTINGS" -> @message. 16 -> @name_length. ]
        ? @io_ok == 2 [ "ZERO BROWSER" -> @message. 12 -> @name_length. ]
        ? @io_ok == 3 [ "ZERO STUDIO" -> @message. 11 -> @name_length. ]
        ? @io_ok == 4 [ "ZERO PICTURE" -> @message. 12 -> @name_length. ]
@@ -925,6 +991,8 @@
  !store64[@console + 2592|:load64[@console + 2552]].
  !store64[@console + 2600|:load64[@console + 2560]].
  !store64[@console+2664|:load64[@console+2192] == 2].
+ # Preserve the old mask until restore has copied every formerly painted cell.
+ !store64[@console+2648|:load64[@console+2792+:load64[@console+2776]*8]].
  1 -> @k.
 # k selects draw or restore. c0/c1 hold scale shift/factor; i/j hold row/column.
 # c2/c3 point to the screen and the saved background; c4 is the palette index.
@@ -2037,7 +2105,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.33.0 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.34.0 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -2621,6 +2689,44 @@
  ]
 ]
 ] ~ [
+# Requested style drives the live arrow. Enter accepts it for this boot.
+:load64[@console+2408] -> @c0.
+? (:load64[@console+2472] == 6)*((@character == 80)+(@character == 112))*:load64[@console+2520] [
+ !store64[@console+2472|7]. !store64[@console+2784|:load64[@console+2776]].
+ !store64[@console+2816|:load64[@console+2624]]. !store64[@console+2824|0].
+ !store64[@console+2872|0]. !store64[@c0+72|1].
+ # The pointer panel is narrower than Display Settings. Cancel stale painting.
+ !store64[@console+2088|:load64[@console+2088]+1]. 0 -> @character.
+]
+? :load64[@console+2472] == 7 [
+ :load64[@console+2776] -> @i.
+ ? (@character >= 49)*(@character <= 51) [ @character-49 -> @i. ]
+ ? (@character == 256)*(@i > 0) [ @i-1 -> @i. ]
+ ? (@character == 257)*(@i < 2) [ @i+1 -> @i. ]
+ ? (@character == 27)+(@character == 8) [ :load64[@console+2784] -> @i. ]
+ ? @i != :load64[@console+2776] [
+  !store64[@console+2776|@i]. !store64[@console+2576|:load64[@console+2576]+1]. !store64[@c0+72|1].
+ ]
+ ? (@character == 27)+(@character == 10)+(@character == 13) [ !store64[@c0+16|0]. !store64[@console+2472|0]. ]
+ ? @character == 8 [
+  !store64[@console+2472|6]. !store64[@console+2480|1]. !store64[@c0+72|1].
+  !store64[@console+2088|:load64[@console+2088]+1].
+ ]
+ ? (:load64[@console+2472] == 7)*(:load64[@console+2816] != :load64[@console+2624]) [
+  !store64[@console+2816|:load64[@console+2624]].
+  :load64[@console+2632] -> @c1. :load64[@console+2640] -> @c2.
+  :load64[@console+2872] -> @k. @c1-:load64[@console+2856] -> @i. @c2-:load64[@console+2864] -> @j.
+  ? (:load64[@console+2880] == :load64[@console+2088])*(@k == :load64[@console+2192])*(@k > 0)*(@j < 42*@k)*((@i < 96*@k)+((@i >= 112*@k)*(@i < 208*@k))+((@i >= 224*@k)*(@i < 320*@k))) [
+   ? :load64[@console+2824] != 1 [
+    !store64[@console+2832|@c1]. !store64[@console+2840|@c2].
+    !store64[@console+2848|:load64[@console+2776]]. !store64[@console+2824|1].
+   ] ~ [ ? :load64[@console+2848] != :load64[@console+2776] [
+    !store64[@console+2824|3-((@c1 == :load64[@console+2832])*(@c2 == :load64[@console+2840]))].
+   ] ]
+   !store64[@c0+72|1].
+  ]
+ ]
+] ~ [
 :load64[@console+2408] -> @c0.
 ? @character == 27 [ !store64[@c0+16|0]. !store64[@console+2472|0]. ] ~ [
  ? @character == 8 [
@@ -2659,6 +2765,7 @@
  ? (@character != 0)+((@c4 != 1)*(@c4 != 6)*(:load64[@console+2488] != :shr[:load64[@console+440]|3])) [
   !store64[@c0+72|1]. !store64[@console+2488|:shr[:load64[@console+440]|3]].
  ]
+]
 ]
 ]
  :load64[@console + 2408] -> @c0.
@@ -2809,8 +2916,26 @@
    ? :load64[@console+2192] == 2 [ "  4 Display scale: 200%" -> @c3. ]
    ? :load64[@console+2200] == 1 [ "    Display scale: 100% (fixed)" -> @c3. ]
   ]
-  ? @i == 8 [ "F11 scale   F12 locate pointer" -> @c3. ]
+  ? @i == 8 [ "F11 scale   F12 locate pointer" -> @c3. ? :load64[@console+2520] [ "P pointer weights   F12 locate pointer" -> @c3. ] ]
   ? @i == 9 [ "Up/Down choose   Enter toggle" -> @c3. ]
+ ]
+ ? :load64[@console+2472] == 7 [
+  ? @i == 1 [ "POINTER / WEIGHT" -> @c3. ]
+  ? @i == 2 [ "1 Fine       2 Standard       3 Bold" -> @c3. ]
+  ? @i == 3 [
+   "Preview: Fine" -> @c3.
+   ? :load64[@console+2776] == 1 [ "Preview: Standard" -> @c3. ]
+   ? :load64[@console+2776] == 2 [ "Preview: Bold" -> @c3. ]
+  ]
+  ? @i == 7 [ "Paper         Weave         Night" -> @c3. ]
+  ? @i == 8 [ "Click, change weight, then click again." -> @c3. ]
+  ? @i == 9 [
+   "Hotspot test ready" -> @c3.
+   ? :load64[@console+2824] == 1 [ "Origin captured. Choose another weight." -> @c3. ]
+   ? :load64[@console+2824] == 2 [ "Match: the same physical pixel." -> @c3. ]
+   ? :load64[@console+2824] == 3 [ "Different pixel. Click to try again." -> @c3. ]
+  ]
+  ? @i == 10 [ "1-3 preview    Enter keep    Esc cancel" -> @c3. ]
  ]
  ? :load64[@console+2472] == 3 [
   ? @i == 3 [ "Select the terminal's volume root:" -> @c3. ]
@@ -3788,8 +3913,14 @@
   ? @operation == 42 [ !store64[@console+3056|2046]. 7 -> @operation. ]
 # BEGIN NET COMMANDS
 # Native network and modal WiFi commands. Filesystems are not modified.
-? (@operation == 22)+((@operation >= 27)*(@operation <= 30))+(@operation == 45) [
- ? :load8[@arguments] [ "Use apps, system, storage, network or wifi without arguments.\r\n" -> @message. ? @operation == 45 [ "Use settings without arguments.\r\n" -> @message. ] ] ~ [
+? (@operation == 45)*(:load64[@arguments] == 0x7265746e696f70) [
+ @arguments+7 -> @arguments. 56 -> @operation.
+ ? (:load64[@console] != 2)+(:load64[@console+2520] == 0) [
+  0 -> @operation. "Pointer settings need a framebuffer and a PS/2 pointer.\r\n" -> @message.
+ ]
+]
+? (@operation == 56)+(@operation == 22)+((@operation >= 27)*(@operation <= 30))+(@operation == 45) [
+ ? :load8[@arguments] [ "Use apps, system, storage, network or wifi without arguments.\r\n" -> @message. ? @operation == 45 [ "Use settings without arguments. For pointer weights use settings pointer.\r\n" -> @message. ] ] ~ [
   ? (:load64[@console + 2408] != 0) * (:load64[@console + 2048] != 0) [
    !store64[@console + 2416|1].
    !store64[@console + 2424|:load64[@console + 2064]].
@@ -3810,6 +3941,9 @@
 !store64[@console+2472|0]. !store64[@console+2480|1]. !store64[@console+2488|-1].
 ? @operation >= 27 [ !store64[@console+2472|@operation-26]. !store64[@c0+16|8].
  ? @operation == 45 [ !store64[@console+2472|6]. ]
+ ? @operation == 56 [ !store64[@console+2472|7]. !store64[@console+2784|:load64[@console+2776]].
+ !store64[@console+2816|:load64[@console+2624]]. !store64[@console+2824|0].
+ !store64[@console+2872|0]. !store64[@c0+72|1]. ]
 ]
   ] ~ [ "WiFi interface unavailable: no safe session memory.\r\n" -> @message. ]
  ]
@@ -4154,7 +4288,7 @@
    ]
   ]
   ? @operation == 1 [
-   "help | info | devices | disks | tasks | windows | clear\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\nwifi - wireless connection interface\r\nsettings - display settings (arrows, Enter, Esc)\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nprint [B:|]NAME - LPT1\r\nfatfiles / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
+   "help | info | devices | disks | tasks | windows | clear\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\nwifi - wireless connection interface\r\nsettings [pointer] - display settings and pointer weights\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nprint [B:|]NAME - LPT1\r\nfatfiles / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
   ]
   ? @operation == 2 [
    "x86-64 monolithic kernel, entirely Zero.\r\n3 cooperative native threads; private stacks.\r\nTerminal sessions share one command engine.\r\n32-bit pixel colors; animated status indicators.\r\nATA volumes: ZeroFS, ext4, NTFS, Btrfs.\r\nBounded file profiles; roots A:| through Z:|.\r\nSingle CPU; automatic PCnet IPv4 networking.\r\n" -> @message.
