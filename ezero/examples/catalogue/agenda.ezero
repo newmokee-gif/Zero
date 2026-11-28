@@ -1,0 +1,250 @@
+# Weekly series retain stable occurrence numbers in independently saved calendar editions.
+quot :: n | d [
+    n < d => when [ 0 => return ]
+    quot(n | d + d) * 2 => q
+    n - q * d >= d => when [ q + 1 => return ]
+    q => return
+]
+
+num :: t | lo | hi [
+    lo => n
+    (hi + 1 - lo) => repeat [
+        t == (empty + n) => when [ n => return ]
+        n + 1 => n
+    ]
+    hi + 1 => return
+]
+
+yearStart :: y [
+    y - 1 => n
+    (365 * n + quot(n | 4) - quot(n | 100) + quot(n | 400)) => return
+]
+
+monthDays :: y | m [
+    m == 2 => when [ yearStart(y + 1) - yearStart(y) - 337 => return ]
+    (m == 4) + (m == 6) + (m == 9) + (m == 11) => when [ 30 => return ]
+    31 => return
+]
+
+moment :: fields | i [
+    num(fields[i] | 1900 | 2199) => y
+    num(fields[i + 1] | 1 | 12) => m
+    num(fields[i + 2] | 1 | 31) => d
+    num(fields[i + 3] | 0 | 23) => h
+    num(fields[i + 4] | 0 | 59) => mins
+    (y > 2199) + (m > 12) + (d > monthDays(y | m)) + (h > 23) + (mins > 59) => when [ 0 => return ]
+    yearStart(y) + d - 1 => serial
+    1 => mo
+    (m - 1) => repeat [ serial + monthDays(y | mo) => serial
+        mo + 1 => mo ]
+    (serial * 1440 + h * 60 + mins) => return
+]
+
+two :: n [
+    n < 10 => when [ ("0" + n) => return ]
+    (empty + n) => return
+]
+
+parts :: t [
+    quot(t | 1440) => day
+    t - day * 1440 => mins
+    quot(mins | 60) => h
+    quot(day | 365) + 1 => y
+    3 => repeat [ yearStart(y) > day => when [ y - 1 => y ] ]
+    day - yearStart(y) => d
+    1 => m
+    11 => repeat [ monthDays(y | m) => limit
+        d >= limit => when [ d - limit => d
+            m + 1 => m ] ]
+    [y | m | d + 1 | h | mins - h * 60] => return
+]
+
+display :: t [
+    parts(t) => f
+    (empty + f[1] + "-" + two(f[2]) + "-" + two(f[3]) + " " + two(f[4]) + ":" + two(f[5])) => return
+]
+
+loadLines :: path [
+    lines(read(path)) => raw
+    size(raw) => n
+    n => when [ raw[n] == empty => when [ n - 1 => n ] ]
+    n > 201 => when [ [] => return ]
+    [] => result
+    1 => i
+    n => repeat [ result + [raw[i]] => result
+        i + 1 => i ]
+    result => return
+]
+
+validTitle :: t [
+    ((size(t) > 0) * (size(t) <= 40) * (lines(t + "\n")[1] == t)) => return
+]
+
+decode :: r [
+    size(r) == 0 => when [ [] => return ]
+    r[1] != "ZAGENDA1" => when [ [] => return ]
+    [] => events
+    0 => series
+    2 => i
+    8 => repeat [ i <= size(r) => when [
+        i + 2 > size(r) => when [ [] => return ]
+        r[i] => title
+        num(r[i + 1] | 1 | 240) => duration
+        num(r[i + 2] | 1 | 12) => count
+        (validTitle(title) == 0) + (duration > 240) + (count > 12) + (size(events) + count > 32) + (i + 2 + count * 5 > size(r)) => when [ [] => return ]
+        series + 1 => series
+        i + 3 => i
+        1 => slot
+        count => repeat [
+            moment(r | i) => time
+            (time == 0) + (time + duration > yearStart(2200) * 1440) => when [ [] => return ]
+            events + [[series | slot | title | time | duration | i]] => events
+            i + 5 => i
+            slot + 1 => slot
+        ]
+    ] ]
+    i <= size(r) => when [ [] => return ]
+    [events | series] => return
+]
+
+report :: events [
+    events => each e [
+        ("#" + e[1] + "." + e[2] + " | " + e[3] + " | " + display(e[4]) + " UTC | " + e[5] + " min") => show
+    ]
+    size(events) == 0 => when [ "No meetings." => show ]
+]
+
+zone :: s [
+    0 => offset
+    57 => repeat [
+        s == (empty + offset) => when [ 840 + offset => return ]
+        s == ("-" + offset) => when [ 840 - offset => return ]
+        offset + 15 => offset
+    ]
+    1681 => return
+]
+
+localView :: a | model [
+    size(a) != 8 => when [ 0 => return ]
+    num(a[3] | 1 | model[2]) => id
+    num(a[4] | 1 | 12) => slot
+    [zone(a[6]) | zone(a[8])] => offsets
+    5 => i
+    offsets => each offset [
+        (offset > 1680) + (validTitle(a[i]) == 0) => when [ 0 => return ]
+        i + 2 => i
+    ]
+    model[1] => each e [ (e[1] == id) * (e[2] == slot) => when [
+        ("#" + id + "." + slot + " | " + e[3]) => show
+        5 => i
+        offsets => each offset [
+            e[4] + offset - 840 => t
+            (a[i] + " (" + a[i + 1] + ") | " + display(t) + " to " + display(t + e[5])) => show
+            i + 2 => i
+        ]
+        1 => return
+    ] ]
+    0 => return
+]
+
+freeTime :: a [
+    (size(a) < 10) + (size(a) > 14) => when [ 0 => return ]
+    moment(a | 2) => first
+    num(a[7] | 0 | 24) => endHour
+    num(a[8] | 0 | 59) => endMin
+    (first == 0) + (endHour > 24) + (endMin > 59) + ((endHour == 24) * (endMin > 0)) => when [ 0 => return ]
+    quot(first | 1440) * 1440 + endHour * 60 + endMin => finish
+    finish <= first => when [ 0 => return ]
+    [] => busy
+    9 => i
+    (size(a) - 8) => repeat [
+        decode(loadLines(a[i])) => model
+        size(model) == 0 => when [ 0 => return ]
+        model[1] => each e [ e[4] + e[5] => end
+            (e[4] < finish) * (end > first) => when [ busy + [[e[4] | end]] => busy ] ]
+        i + 1 => i
+    ]
+    first => pos
+    0 => found
+    (2 * size(busy) + 1) => repeat [ pos < finish => when [
+        pos => covered
+        finish => next
+        busy => each block [
+            (block[1] <= pos) * (block[2] > covered) => when [ block[2] => covered ]
+            (block[1] > pos) * (block[1] < next) => when [ block[1] => next ]
+        ]
+        covered > pos => when [ covered => pos ] ~ [
+            ("Free UTC | " + display(pos) + " to " + display(next)) => show
+            next => pos
+            1 => found
+        ]
+    ] ]
+    found == 0 => when [ "No common free interval." => show ]
+    1 => return
+]
+
+edit :: a [
+    size(a) => n
+    n < 2 => when [ "See agenda.ztext." => show
+        0 => return ]
+    a[1] => op
+    (n == 2) * (op == "new") => when [
+        writefile(a[2] | "ZAGENDA1") => done
+        "Calendar created." => show
+        1 => return
+    ]
+
+    op == "free" => when [ freeTime(a) == 0 => when [ "Invalid calendar or availability window." => show ]
+        1 => return ]
+    loadLines(a[2]) => raw
+    decode(raw) => model
+    size(model) == 0 => when [ "Invalid ZAGENDA1 calendar." => show
+        0 => return ]
+    (op == "list") * (n == 2) => when [ report(model[1]) => return ]
+    op == "local" => when [ localView(a | model) == 0 => when [ "Invalid meeting or UTC offsets." => show ]
+        1 => return ]
+    [] => edition
+    (op == "weekly") * (n == 11) => when [
+        moment(a | 5) => t
+        num(a[11] | 1 | 12) => count
+        (t > 0) * (count <= 12) => when [
+            raw + [a[4] | a[10] | a[11]] => edition
+            count => repeat [ parts(t) => f
+                f => each x [ edition + [empty + x] => edition ]
+                t + 10080 => t ]
+        ]
+    ]
+    (op == "move-next") * (n == 14) => when [
+        num(a[4] | 1 | model[2]) => id
+        moment(a | 5) => since
+        moment(a | 10) => dest
+        since * dest => when [
+            yearStart(2200) * 1440 => earliest
+            0 => pos
+            model[1] => each e [ (e[1] == id) * (e[4] >= since) => when [
+                e[4] < earliest => when [
+                    e[4] => earliest
+                    e[6] => pos ] ] ]
+            pos == 0 => when [ "No upcoming occurrence in that series." => show
+                0 => return ]
+            1 => index
+            raw => each v [
+                (index >= pos) * (index < pos + 5) => when [ a[10 + index - pos] => v ]
+                edition + [v] => edition
+                index + 1 => index
+            ]
+        ]
+    ]
+    size(edition) => when [
+        size(decode(edition)) => when [
+            writefile(a[3] | join(edition | "\n")) => done
+            "New calendar edition saved." => show
+            1 => return
+        ]
+    ]
+    "Invalid calendar action or values." => show
+]
+host() => when [ edit(arguments()) => done ] ~ [
+    fileexists(agenda.in) => when [ edit(loadLines(agenda.in)) => done ] ~ [
+        "Put one argument per line in agenda.in." => show ]
+]

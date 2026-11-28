@@ -1,0 +1,48 @@
+# Draw the original estuary cross-section directly into a Zero picture.
+# Usage: reading-figure NEW.zpix
+? :argcount[] != 1 [ !exit[64]. ]
+640 => @width. 168 => @height. :reserve[440000] => @file.
+0 => @x. 0 => @y. 0 => @shore. 0 => @distance. 0 => @color.
+0 => @previous. 0 => @run. 64 => @position. 2166136261 => @hash.
+?? @y < @height [
+ 0 -> @x. ?? @x < @width [
+  # A section through a channel between reed banks. Each instrument marks
+  # the waterline so the bank and channel depths can be compared.
+  ? @x < 320 [ 320-@x -> @distance. ] ~ [ @x-320 -> @distance. ]
+  138-:shr[@distance*@distance|10] -> @shore. 0xc2dfdf -> @color.
+  ? @y >= 46 [ 0x54a7ae -> @color. ]
+  ? (@y >= 46)*(@y < 49) [ 0xf0f5df -> @color. ]
+  ? (@y >= 63)*(@y < 67)*(:bitand[@x+13|127] < 62) [ 0x82c5c2 -> @color. ]
+  ? (@y >= 85)*(@y < 88)*(:bitand[@x+43|127] < 60) [ 0x36848e -> @color. ]
+  ? (@y >= 106)*(@y < 110)*(:bitand[@x+6|127] < 35) [ 0x36848e -> @color. ]
+  ? @y >= @shore [ 0xd2ad75 -> @color. ]
+  ? @y >= @shore+9 [ 0xac8458 -> @color. ] ? @y >= @shore+20 [ 0x8e6b4e -> @color. ]
+  ? (@y >= @shore)*(@y < @shore+4) [ 0x676c46 -> @color. ]
+  ? (@x < 58)+(@x > 581) [
+   ? (@y+16 >= @shore)*(@y < @shore)*(:bitand[@x+:shr[@y|2]|7] < 3) [ 0x527446 -> @color. ]
+  ]
+  ? ((@x >= 144)*(@x < 149))+((@x >= 372)*(@x < 377)) [
+   ? (@y >= 19)*(@y < @shore) [ 0x3e4e46 -> @color. ? :bitand[@y|15] < 6 [ 0xe8a65c -> @color. ] ]
+  ]
+  ? @color != @previous [
+   ? @run [ !store8[@file+@position|@run]. !store8[@file+@position+1|:shr[@previous|16]]. !store8[@file+@position+2|:shr[@previous|8]]. !store8[@file+@position+3|@previous]. @position+4 -> @position. ]
+   0 -> @run. @color -> @previous.
+  ]
+  @run+1 -> @run. ? @run == 255 [
+   !store8[@file+@position|@run]. !store8[@file+@position+1|:shr[@color|16]]. !store8[@file+@position+2|:shr[@color|8]]. !store8[@file+@position+3|@color].
+   @position+4 -> @position. 0 -> @run.
+  ]
+  :bitand[:bitxor[@hash|:shr[@color|16]]*16777619|4294967295] -> @hash.
+  :bitand[:bitxor[@hash|:bitand[:shr[@color|8]|255]]*16777619|4294967295] -> @hash.
+  :bitand[:bitxor[@hash|:bitand[@color|255]]*16777619|4294967295] -> @hash. @x+1 -> @x.
+ ] @y+1 -> @y.
+]
+? @run [ !store8[@file+@position|@run]. !store8[@file+@position+1|:shr[@previous|16]]. !store8[@file+@position+2|:shr[@previous|8]]. !store8[@file+@position+3|@previous]. @position+4 -> @position. ]
+!store64[@file|0x313030305849505a]. !store32[@file+8|@width]. !store32[@file+12|@height].
+!store32[@file+16|3]. !store32[@file+20|1]. !store64[@file+24|@width*@height].
+!store64[@file+32|@position-64]. !store32[@file+40|@hash]. !store32[@file+44|0]. !store64[@file+48|@position]. !store64[@file+56|0].
+:fileopen[:argument[1]|1] => @out. ? @out == -1 [ !exit[73]. ] 0 => @written. 0 => @result. 0 => @bytes.
+?? (@written < @position)*(@result == 0) [
+ :filewrite[@out|@file+@written|@position-@written] -> @bytes. ? (@bytes == 0)+(@bytes > @position-@written) [ 74 -> @result. ] ~ [ @written+@bytes -> @written. ]
+] ? :filesync[@out] != 0 [ 74 -> @result. ] ? :fileclose[@out] != 0 [ 74 -> @result. ]
+? @result [ :filedelete[:argument[1]] -> @bytes. ] !exit[@result].

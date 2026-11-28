@@ -10,19 +10,19 @@ The official license text is also available in our own [LICENSE.ztext](LICENSE.z
 
 ## Download
 
-The 0.27 preview includes the system image, native Linux and Windows kits,
-guest programs and their corresponding source. [What changed in 0.27](#version-027) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.27.0-preview.1)
+The 0.28 preview includes the system image, native Linux and Windows kits,
+guest programs and their corresponding source. [What changed in 0.28](#version-028) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.28.0-preview.1)
 
 | Download | Purpose |
 | --- | --- |
-| `zero-os-0.27.zmedia` | Own system-media container, written with Zero Flash |
-| `zero-os-0.27.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
-| `zero-native-linux-x64-0.27.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
-| `zero-native-windows-x64-0.27.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
-| `zero-programs-0.27.zpack` | 42 guest programs, sources, sample data and utilities in total |
-| `zero-source-0.27-preview.zpack` | Complete corresponding source, seed and own tests |
-| `web-bookmark.zpix` | 1920×1080 capture of the passage found in an edited article |
-| `radix-digits.zpix` | 1920×1080 capture of a place-value exercise on the guest desktop |
+| `zero-os-0.28.zmedia` | Own system-media container, written with Zero Flash |
+| `zero-os-0.28.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
+| `zero-native-linux-x64-0.28.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
+| `zero-native-windows-x64-0.28.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
+| `zero-programs-0.28.zpack` | 55 guest programs, sources, sample data and utilities in total |
+| `zero-source-0.28-preview.zpack` | Complete corresponding source, seed and own tests |
+| `reading-mode.zpix` | 1920×1080 reading view of the illustrated harbor guide |
+| `net-check.zpix` | 1920×1080 wired connection report in the guest |
 | `zero-archive` / `zero-archive.exe` | Standalone original unpacker for the `.zpack` downloads |
 | `zero-text` / `zero-text.exe` | Standalone original reader for `.ztext` documentation |
 
@@ -31,7 +31,7 @@ directory name in the current directory**, preserving its `lib` subdirectory:
 
 ```console
 chmod +x zero-archive
-./zero-archive read zero-native-linux-x64-0.27.zpack zero-tools
+./zero-archive read zero-native-linux-x64-0.28.zpack zero-tools
 cd zero-tools
 ./zero-text read README.ztext
 ./zero examples/hello.zero hello
@@ -43,7 +43,7 @@ cd zero-tools
 On Windows, use the corresponding `.exe` programs and Windows kit:
 
 ```console
-zero-archive.exe read zero-native-windows-x64-0.27.zpack zero-tools
+zero-archive.exe read zero-native-windows-x64-0.28.zpack zero-tools
 cd zero-tools
 zero-text.exe read README.ztext
 zero.exe examples/hello.zero hello.exe
@@ -379,10 +379,51 @@ directories must be new. In the tested desktop-color edit, the builder reran fou
 116. The UEFI ABI check still ran. Compact frame accesses saved 4,638 bytes in
 the tested x86 kernel. [Build state guide](tools/build-state.ztext) · [Rebuild checks](verification/catalogue-incremental-0.27.ztext) · [Image measurements](verification/catalogue-image-growth-0.27.ztext) · [Compiler checks](verification/codegen-0.27.ztext)
 
+Version 0.27 brought the catalogue to 150 verified entries. [0.27 verification](verification/catalogue-0.27.ztext) · [0.27 release passport](verification/release-passport-0.27.ztext)
+
+### Version 0.28
+
+**Read an illustrated article.** Run
+`zero-web --tabs browser/engine/reading-demo.ztext`. Choose **Read** or
+press F9. The heading, article text, tidal-channel illustration and caption
+stay on screen while the guide menu and side notices disappear. Choose
+**Page** to return to the earlier scroll position, selection and form focus.
+The diagram is a local Zpix image. At 421 pixels wide, the viewer scaled it
+to 289×76. At 1920×1080, it showed all 107,520 original pixels in a
+centered reading column. [Reading guide](browser/engine/READING.ztext) · [1920×1080 frame](distributions/reading-mode.zpix) · [Window checks](verification/catalogue-reading-0.28.ztext)
+
+**Check a wired connection in the guest.** Enter `net check HOST:PORT/PATH`
+with the address of an available HTTP service. The report walks through the
+adapter, link, IPv4 configuration, name resolution, TCP connection and HTTP
+response. If DNS fails, the report identifies that step and skips TCP and
+HTTP. Tests covered PCnet and missing-adapter VMs in four x86 BIOS/UEFI
+profiles. [Command guide](net/CHECK.ztext) · [Guest frame](distributions/net-check.zpix) · [Network checks](verification/catalogue-diagnostics-0.28.ztext)
+
+**Build paths in Ezero.** The expression `path(b | guides | start)` constructs
+a managed path that prints as `B:|guides|start`. It can be passed to a
+function or a file command. The language rejects a separator inside a
+single path component before filesystem access.
+[Path examples](ezero/PATHS.ztext) · [Host and guest checks](verification/catalogue-path-type-0.28.ztext)
+
+| Try it in the native kit | Result |
+| --- | --- |
+| `apps/agenda free 2024 3 4 9 0 13 0 examples/catalogue/team.zagenda examples/catalogue/hall.zagenda` | Find common free intervals in the two local calendars. Agenda also moves a single weekly occurrence and shows one meeting in two supplied UTC offsets. |
+| `apps/garden-grid fence 22` | Find the rectangle enclosing the most unit beds with 22 fence edges. The 6×5 garden holds 30 beds. |
+| `zero-web-check --reading` | Run six original checks of the reading selection and return to the full page. |
+
+The guest and host kits include three new Ezero programs, agenda,
+garden-grid and garden-tiles. Each native x64 kit contains **75 commands
+in 258 files**, including 28 Ezero applications. The guest archive contains
+55 entries. [Calendar guide](ezero/examples/catalogue/agenda.ztext) · [Garden guide](ezero/examples/catalogue/garden.ztext) · [Calendar checks](verification/catalogue-agenda-0.28.ztext) · [Garden checks](verification/catalogue-gardens-0.28.ztext)
+
+The compiler used shorter encodings for raw x86-64 integer literals whose
+upper 32 bits are zero. On the combined guest source this reduced the
+x86-64 kernel from 475,342 to 399,837 bytes. The 507,521-byte x86 kernel
+matched the output of the previous compiler. [Compiler measurements](verification/codegen-0.28.ztext)
+
 The fixed 28 November snapshot contains **85,148 entries in 86 documents**.
-**150 entries** have verified implementations and **84,998** await
-full acceptance. This release adds 26 entries.
-[Catalogue ledger](IDEAS.ztext) · [Current verification](verification/catalogue-0.27.ztext) · [Release passport](verification/release-passport-0.27.ztext)
+**166 entries** have verified implementations and **84,982** await full
+acceptance. This release adds 16 entries. [Catalogue ledger](IDEAS.ztext) · [Current verification](verification/catalogue-0.28.ztext) · [Release passport](verification/release-passport-0.28.ztext)
 
 The local browser covers a subset of HTML, CSS and JavaScript. Its original
 font draws ASCII, Russian Cyrillic and selected combining marks. Other base
@@ -415,13 +456,13 @@ checks exercise Linux x86-64 and Windows x64 through Wine. The compiler
 fixed point and full output set can be checked from the source package by
 rebuilding into another empty directory and comparing the files.
 
-The 0.27 ISO and the disk extracted from Zmedia each passed three cold boots
+The 0.28 ISO and the disk extracted from Zmedia each passed three cold boots
 per guest mode in QEMU, covering x86 BIOS, x86-64 BIOS, UEFI IA32 and UEFI
 X64. The suite checked the shell, compilers and files across restarts. Four
 additional QEMU boots used genuine VirtualBox BIOS firmware. This host lacks
 the kernel device and hardened launcher required to run VirtualBox itself.
-Physical hardware remains unverified. [Media tests](verification/media-0.27.ztext)
-· [VirtualBox firmware test](verification/virtualbox-0.27.ztext) · [0.26 firmware test](verification/virtualbox-0.26.ztext)
+Physical hardware remains unverified. [Media tests](verification/media-0.28.ztext)
+· [VirtualBox firmware test](verification/virtualbox-0.28.ztext) · [0.27 firmware test](verification/virtualbox-0.27.ztext) · [0.26 firmware test](verification/virtualbox-0.26.ztext)
 · [0.25 firmware test](verification/virtualbox-0.25.ztext) · [0.24 firmware test](verification/virtualbox-0.24.ztext) · [Previous 0.23 firmware test](verification/virtualbox-0.23.ztext)
 
 Development rules: [AGENTS.md](AGENTS.md). Detailed documentation uses the own

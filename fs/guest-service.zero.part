@@ -25,11 +25,11 @@
  ? @valid [
   :load64[@c5+40] -> @pointer. @c5+512 -> @name. 0 -> @name_length.
   ? @pointer == 0 [ 0 -> @valid. ]
-  ?? @valid*(@name_length < 35) [
+  ?? @valid*(@name_length < 259) [
    :load8[@pointer+@name_length] -> @character. !store8[@name+@name_length|@character].
    ? @character == 0 [ 0 -> @valid. ] ~ [ @name_length+1 -> @name_length. ]
   ]
-  (@pointer != 0)*(@name_length < 35) -> @valid.
+  (@pointer != 0)*(@name_length < 259) -> @valid.
   :load64[@memory+24688] -> @i.
   ? @valid [
    ? (:load8[@name] != 0)*(:load8[@name+1] == 58) [
@@ -51,19 +51,30 @@
     !store64[@memory+24688|@i]. !store64[@c5+72|0]. 0 -> @valid.
    ]
    ? @valid [
-    0 -> @name_length.
-    ?? (:load8[@name+@name_length] != 0)*(@name_length < 32) [
-     :load8[@name+@name_length] -> @character.
-     ((@character >= 65)*(@character <= 90))+((@character >= 97)*(@character <= 122))+((@character >= 48)*(@character <= 57))+(@character == 46)+(@character == 95)+(@character == 45) -> @ready.
-     ? @operation == 7 [ @ready+(@character == 42)+(@character == 63) -> @ready. ]
-     ? @ready == 0 [ 0 -> @valid. ] @name_length+1 -> @name_length.
+    # Frames for ext4 reads use the same checked directory descent as create dir.
+    # Existing flat requests keep the 31-byte profile and their original names.
+    0 -> @k. @name -> @file. 0 -> @done.
+    ?? @valid*(@done == 0) [
+     0 -> @name_length.
+     ?? (@name_length < 32)*(:load8[@file+@name_length] != 0)*(:load8[@file+@name_length] != 124) [
+      :load8[@file+@name_length] -> @character.
+      ((@character >= 65)*(@character <= 90))+((@character >= 97)*(@character <= 122))+((@character >= 48)*(@character <= 57))+(@character == 46)+(@character == 95)+(@character == 45) -> @ready.
+      ? @operation == 7 [ @ready+(@character == 42)+(@character == 63) -> @ready. ]
+      ? @ready == 0 [ 0 -> @valid. ] @name_length+1 -> @name_length.
+     ]
+     ? (@name_length > 31)+(@k >= 8) [ 0 -> @valid. ]
+     ? @operation <= 5 [
+      ? (@name_length == 0)+((@name_length == 1)*(:load8[@file] == 46))+((@name_length == 2)*(:load16[@file] == 0x2e2e)) [ 0 -> @valid. ]
+     ]
+     ? @valid [
+      @memory+26400+@k*32 -> @c0. !store64[@c0|@file]. !store64[@c0+8|@name_length]. @k+1 -> @k.
+      @file+@name_length -> @file.
+      ? :load8[@file] [ ? (@operation != 1)+(@temporary != 1) [ 0 -> @valid. ] @file+1 -> @file. ] ~ [ 1 -> @done. ]
+     ]
     ]
-    ? @name_length > 31 [ 0 -> @valid. ]
-    ? @operation <= 5 [
-     ? (@name_length == 0)+((@name_length == 1)*(:load8[@name] == 46))+((@name_length == 2)*(:load16[@name] == 0x2e2e)) [ 0 -> @valid. ]
-    ]
+    !store64[@memory+26224|@k]. :load64[@memory+26408] -> @name_length.
     !store64[@c5+160|@name].
-    @c5+640 -> @text. 0 -> @text_length. !store8[@text|0].
+    @c5+1024 -> @text. 0 -> @text_length. !store8[@text|0].
     ? (@operation == 2)+(@operation == 3) [
      :load64[@c5+56] -> @text_length.
      ? @text_length > 400 [ 0 -> @valid. !store64[@c5+72|8]. ]

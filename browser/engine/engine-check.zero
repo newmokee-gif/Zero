@@ -74,11 +74,25 @@
 # result,2760 nearest paragraph,2768 pending restore,2776 text-worker stack.
 # The renderer stores first/last 1-based cluster pairs at 4188704 for the
 # 512 possible paragraphs. Paragraphs with rendered controls are excluded.
+
+# Reading: context2944 and image context3328. Slots3072..3128 save reader
+# mode, semantic root and the original view's scroll, link, form, selection
+# and strip. Operation3136; heap table3144; worker stacks3152/3160; CLI
+# option3184. The 64KiB table holds 512 decoded image pointers/dimensions,
+# full-page display values, article visibility and candidate text lengths.
+# A prepared image is verified local ZPIX0001. The document rasterizer
+# accepts only its pixel pointer, width and height from the host workers.
 # Integration checks execute the exact memory-only document pipeline.
 :hostalloc[4194336] -> @web. ? @web == 0 [ !exit[71]. ] @web+16 -> @web.
 0 -> @v0. ?? @v0 < 4194304 [ !store64[@web+@v0|0]. @v0+8 -> @v0. ]
 !store64[@web-8|0xa55aa55aa55aa55a]. !store64[@web+4194304|0xa55aa55aa55aa55a].
 !store64[@web|@web+1507328]. !store64[@web+40|800]. !store64[@web+48|600].
+
+? :argcount[] == 1 [
+ :argument[1] -> @v0. "--reading" -> @v1. 0 -> @v2. 1 -> @v3.
+ ?? :load8[@v1+@v2]*@v3 [ ? :load8[@v0+@v2] != :load8[@v1+@v2] [ 0 -> @v3. ] ~ [ @v2+1 -> @v2. ] ]
+ ? @v3 [ ? :load8[@v0+@v2] == 0 [ !store64[@web+72|1]. ] ]
+]
 # Original bounded HTML tree worker. ASCII-insensitive tag/attribute names,
 # strict UTF-8, own entity decoding and raw script/style handling.
 # This is a deterministic profile, not HTML5 tree-construction compatibility.
@@ -281,6 +295,11 @@
         @web+844096+(@v4-1)*256 -> @v23. 256 -> @v24. 16 -> @v10.
        ]
        ? (@v18 == 8)*(:load64[@web+600032] == 0x64656c6261736964) [ !store64[@v5+496|2]. ]
+      ]
+      # Images own a local source name and a UTF-8 alternative label.
+      ? (:load64[@v5+16] == 0x676d69)*(@v18 == 3) [
+       ? (:load16[@web+600032] == 0x7273)*(:load8[@web+600034] == 99) [ @web+844096+(@v4-1)*256 -> @v23. 256 -> @v24. 16 -> @v10. ]
+       ? (:load16[@web+600032] == 0x6c61)*(:load8[@web+600034] == 116) [ @v5+512 -> @v23. 256 -> @v24. 32 -> @v10. ]
       ]
       # Button and anchor attributes share a bounded slot; the tag disambiguates them.
       ? (:load64[@v5+16] == 97)*(@v18 == 4)*(:load32[@web+600032] == 0x66657268) [
@@ -811,7 +830,7 @@
      ]
     ]
     ? :load64[@v2+8] != 2 [
-     "html body div p h1 h2 h3 h4 h5 h6 ul ol li pre blockquote section article header footer nav main table tr form " -> @v6.
+     "html body div p h1 h2 h3 h4 h5 h6 ul ol li pre blockquote section article header footer nav main figure figcaption aside menu table tr form " -> @v6.
      0 -> @v7.
      ?? :load8[@v6+@v7] [
       0 -> @v8. 1 -> @v9.
@@ -1298,6 +1317,9 @@
     ? @v30 == 1 [ !store64[@web+320|0]. !store64[@web+376|0]. !store64[@web+392|0]. !store64[@web+440|0]. ]
     16 -> @v5. :load64[@web+40]-16 -> @v6.
     ? :load64[@web+40] < 48 [ 0 -> @v5. :load64[@web+40] -> @v6. ]
+    ? (:load64[@web+3072] != 0)*(:load64[@web+40] > 960) [
+     :shr[:load64[@web+40]-896|1] -> @v5. @v5+896 -> @v6.
+    ]
     @v5 -> @v3. 16+:load64[@web+920] -> @v4. 18 -> @v7. 0 -> @v8.
     !store64[@web+104|0]. 1 -> @v0.
     ?? @v0 <= :load64[@web+32]+1 [
@@ -1390,6 +1412,35 @@
            ?? @v18 < 13 [ !store8[@v19+@v18|95]. @v18+1 -> @v18. ]
           ]
          ] !store8[@v19+@v18|93]. @v18+1 -> @v18.
+        ]
+       ]
+       # Display a verified local Zpix on its own line. Shrink to the
+       # exact available width with nearest-pixel sampling. Layout and drawing share
+       # geometry. Missing resources retain the author's alternative text.
+       ? (:load64[@v1+16] == 0x676d69)*(:bitand[:load64[@v1+496]|1] == 0) [
+        0 -> @v12. ? :load64[@web+3144] [ :load64[@web+3144]+(@v0-1)*16 -> @v12. ]
+        0 -> @v13. ? @v12 [ :load64[@v12] -> @v13. ]
+        ? @v13 [
+         ? @v3 > @v5 [ @v4+@v7 -> @v4. ] @v5 -> @v3.
+         :load32[@v12+8] -> @v10. :load32[@v12+12] -> @v11. @v10 -> @v17. @v11 -> @v18.
+         ? @v17 > @v6-@v5 [
+          @v6-@v5 -> @v17. 0 -> @v18. 0 -> @v15. 0 -> @v16. ?? @v16 < @v11 [
+           @v15+@v17 -> @v15. ? @v15 >= @v10 [ @v15-@v10 -> @v15. @v18+1 -> @v18. ] @v16+1 -> @v16.
+          ] ? @v15 [ @v18+1 -> @v18. ]
+         ]
+         ? (@v30 == 1)*(@v17 != 0)*(@v18 != 0) [
+          0 -> @v19. 0 -> @v22. 0 -> @v23. ?? @v19 < @v18 [
+           @v4+@v19 -> @v20. ? (@v20 >= @v28)*(@v20 < @v28+:load64[@web+48]) [
+            0 -> @v21. 0 -> @v24. 0 -> @v25. ?? (@v21 < @v17)*(@v5+@v21 < :load64[@web+40]) [
+             !store32[@v26+((@v20-@v28)*:load64[@web+40]+@v5+@v21)*4|:load32[@v13+(@v22*@v10+@v24)*4]].
+             @v25+@v10 -> @v25. ?? @v25 >= @v17 [ @v25-@v17 -> @v25. @v24+1 -> @v24. ] @v21+1 -> @v21.
+            ]
+           ] @v23+@v11 -> @v23. ?? @v23 >= @v18 [ @v23-@v18 -> @v23. @v22+1 -> @v22. ] @v19+1 -> @v19.
+          ]
+         ] @v4+@v18 -> @v4. 18 -> @v7. !store64[@web+392|1]. !store64[@web+104|0].
+         0 -> @v18. 0 -> @v19.
+        ] ~ [
+         @v1+512 -> @v19. 0 -> @v18. ?? (@v18 < 255)*(:load8[@v19+@v18] != 0) [ @v18+1 -> @v18. ]
         ]
        ]
        ? (:load64[@v1+8] == 2)+:bitand[:load64[@v1+496]|1]+(@v18 != 0) [
@@ -1700,8 +1751,129 @@
  ]
 ]
 !switch[@web+1024|@web+2048].
+# Native reading view works on computed visibility. The DOM, form values,
+# script bindings and disk file are never rewritten by the presentation.
+? (:load64[@web+72] == 1)+(:load64[@web+72] == 2) [
+ :hostalloc[65536] -> @v0. ? @v0 == 0 [ !exit[71]. ] !store64[@web+3144|@v0].
+ :hostalloc[81920] -> @v0. ? @v0 == 0 [ !exit[71]. ] !store64[@web+3152|@v0].
+ :fork[@web+2944|@v0|81920] -> @v1.
+ ? @v1 == 1 [
+  ?? 1 [
+   :load64[@web+3144] -> @v31. :load64[@web+3136] -> @v30. :load64[@web+32] -> @v29.
+   ? @v30 == 1 [
+    # Snapshot displays from the freshly cascaded DOM. Mark furniture and
+    # count eligible text for each article/main in a nested document.
+    0 -> @v0. ?? @v0 < @v29*8 [ !store64[@v31+16384+@v0|0]. @v0+8 -> @v0. ]
+    1 -> @v0. ?? @v0 <= @v29 [
+     @web+4096+(@v0-1)*1024 -> @v1. :load64[@v1] -> @v2. :load64[@v1+16] -> @v3.
+     :load64[@web+540672+(@v0-1)*64+24] -> @v4. !store64[@v31+8192+(@v0-1)*8|@v4].
+     0 -> @v5. ? @v2 [ :load8[@v31+12288+@v2-1] -> @v5. ? :bitand[:load64[@web+4096+(@v2-1)*1024+496]|1] [ 1 -> @v5. ] ]
+     ? (@v4 == 0)+(@v3 == 0x76616e)+(@v3 == 0x6564697361)+(@v3 == 0x756e656d)+(@v3 == 0x7265746f6f66)+(@v3 == 0x6d726f66)+(@v3 == 0x7475706e69)+(@v3 == 0x6e6f74747562) [ 1 -> @v5. ]
+     !store8[@v31+12288+@v0-1|@v5].
+     ? (@v5 == 0)*((:load64[@v1+8] == 2)+:bitand[:load64[@v1+496]|1]) [
+      :load64[@v1+488] -> @v6. @v0 -> @v7.
+      ?? @v7 [
+       @web+4096+(@v7-1)*1024 -> @v8. :load64[@v8+16] -> @v9.
+       ? (@v9 == 0x656c6369747261)+(@v9 == 0x6e69616d) [
+        @v31+16384+(@v7-1)*8 -> @v10. !store64[@v10|:load64[@v10]+@v6].
+       ] :load64[@v8] -> @v7.
+      ]
+     ] @v0+1 -> @v0.
+    ]
+    0 -> @v10. 0 -> @v11. 0 -> @v12. 1 -> @v0.
+    ?? @v0 <= @v29 [
+     :load64[@v31+16384+(@v0-1)*8] -> @v4.
+     ? @v4 [
+      :load64[@web+4096+(@v0-1)*1024+16] -> @v1. 1 -> @v2. ? @v1 == 0x656c6369747261 [ 2 -> @v2. ]
+      ? (@v2 > @v11)+((@v2 == @v11)*(@v4 > @v12)) [ @v0 -> @v10. @v2 -> @v11. @v4 -> @v12. ]
+     ] @v0+1 -> @v0.
+    ]
+    !store64[@web+3080|@v10].
+    # Keep an adjacent main heading if the article has no heading of its own.
+    0 -> @v13. 0 -> @v14. 0 -> @v15. @v10 -> @v0. ?? @v0 [
+     @web+4096+(@v0-1)*1024 -> @v1.
+     ? (:load64[@v1+16] == 0x6e69616d)*(@v13 == 0) [ @v0 -> @v13. ] :load64[@v1] -> @v0.
+    ]
+    1 -> @v0. ?? (@v0 <= @v29)*(@v10 != 0) [
+     @web+4096+(@v0-1)*1024 -> @v1.
+     ? (:load64[@v1+16] == 0x3168)*(:load8[@v31+12288+@v0-1] == 0) [
+      @v0 -> @v2. 0 -> @v3. 0 -> @v4. 0 -> @v5.
+      ?? @v2 [ @web+4096+(@v2-1)*1024 -> @v8.
+       ? @v2 == @v10 [ 1 -> @v3. ] ? @v2 == @v13 [ 1 -> @v4. ]
+       ? :load64[@v8+16] == 0x656c6369747261 [ 1 -> @v5. ] :load64[@v8] -> @v2.
+      ]
+      ? @v3 [ 1 -> @v14. ] ~ [ ? (@v0 < @v10)*@v4*(@v5 == 0) [ @v0 -> @v15. ] ]
+     ] @v0+1 -> @v0.
+    ]
+    ? @v14 [ 0 -> @v15. ]
+    1 -> @v0. ?? @v0 <= @v29 [
+     0 -> @v2. ? :load8[@v31+12288+@v0-1] == 0 [
+      @v0 -> @v1. ?? @v1 [ ? (@v1 == @v10)+(@v1 == @v15) [ 1 -> @v2. ] :load64[@web+4096+(@v1-1)*1024] -> @v1. ]
+     ] !store8[@v31+12800+@v0-1|@v2]. @v0+1 -> @v0.
+    ]
+    0 -> @v0. ?? @v0 < 2 [
+     @v10 -> @v1. ? @v0 [ @v15 -> @v1. ]
+     ?? @v1 [ !store8[@v31+12800+@v1-1|1]. :load64[@web+4096+(@v1-1)*1024] -> @v1. ] @v0+1 -> @v0.
+    ]
+    ? @v10 == 0 [ !store64[@web+3072|0]. ]
+   ]
+   ? @v30 == 2 [
+    ? :load64[@web+3080] [
+     !store64[@web+3088|:load64[@web+80]]. !store64[@web+3096|:load64[@web+936]].
+     !store64[@web+3104|:load64[@web+688]]. !store64[@web+3112|:load64[@web+344]]. !store64[@web+3120|:load64[@web+352]].
+     !store64[@web+3128|:load64[@web+920]]. !store64[@web+3072|1].
+     !store64[@web+936|0]. !store64[@web+688|0]. !store64[@web+344|0]. !store64[@web+352|0]. !store64[@web+80|0].
+     !store64[@web+912|1]. !store64[@web+920|32].
+    ] ~ [ !store64[@web+2720|"No readable article or main section."]. ]
+   ]
+   ? @v30 == 3 [
+    !store64[@web+3072|0]. !store64[@web+80|:load64[@web+3088]]. !store64[@web+936|:load64[@web+3096]].
+    !store64[@web+688|:load64[@web+3104]]. !store64[@web+344|:load64[@web+3112]]. !store64[@web+352|:load64[@web+3120]].
+    ? (:load64[@web+3128] == 0)*(:load64[@web+880] <= 1) [ !store64[@web+912|0]. !store64[@web+920|0]. ]
+   ]
+   1 -> @v0. ?? @v0 <= @v29 [
+    :load64[@v31+8192+(@v0-1)*8] -> @v1.
+    ? :load64[@web+3072]*(:load8[@v31+12800+@v0-1] == 0) [ 0 -> @v1. ]
+    !store64[@web+540672+(@v0-1)*64+24|@v1]. @v0+1 -> @v0.
+   ]
+   !switch[@web+2944|@web+1024].
+  ]
+ ]
+]
 !switch[@web+1024|@web+1152]. !switch[@web+1024|@web+1280].
 !switch[@web+1024|@web+1408]. !switch[@web+1024|@web+1664].
+? :load64[@web+3144] [
+ 1 -> @v31. ?? @v31 <= 6 [
+  "<nav id=hide>index</nav><article id=keep><h1>Title</h1><p>Body</p></article>" -> @v0.
+  ? @v31 == 2 [ "<main><h1 id=keep>Title outside</h1><aside id=hide>Notes</aside><article>Body</article></main>" -> @v0. ]
+  ? @v31 == 3 [ "<article><p>Body.</p><footer id=hide>Other sites</footer><figure><figcaption id=keep>Caption</figcaption></figure></article>" -> @v0. ]
+  ? @v31 == 4 [ "<article id=hide>Short</article><article id=keep>A more detailed account.</article>" -> @v0. ]
+  ? @v31 == 5 [ "<main id=keep>One chapter<nav id=hide>Station menu</nav></main>" -> @v0. ]
+  ? @v31 == 6 [ "<nav>Menu</nav><article style='display:none'>Hidden text.</article><p>Caption outside</p>" -> @v0. ]
+  0 -> @v1. ?? :load8[@v0+@v1] [ @v1+1 -> @v1. ] !store64[@web|@v0]. !store64[@web+8|@v1].
+  !store64[@web+16|0]. !store64[@web+24|0]. !store64[@web+3072|0].
+  !switch[@web+1024|@web+1152]. !switch[@web+1024|@web+1408]. !switch[@web+1024|@web+1280].
+  ? :load64[@web+16] [ !exit[@v31]. ]
+  !store64[@web+3136|1]. !switch[@web+1024|@web+2944].
+  !store64[@web+80|47]. !store64[@web+344|3]. !store64[@web+352|5].
+  !store64[@web+3136|2]. !switch[@web+1024|@web+2944].
+  ? @v31 == 6 [ ? :load64[@web+3072]+:load64[@web+3080] [ !exit[6]. ] ] ~ [
+   ? (:load64[@web+3072] != 1)+(:load64[@web+80] != 0)+(:load64[@web+344] != 0) [ !exit[@v31]. ]
+   0 -> @v1. 0 -> @v2. 1 -> @v3. ?? @v3 <= :load64[@web+32] [
+    @web+4096+(@v3-1)*1024+32 -> @v4. :load64[@web+540672+(@v3-1)*64+24] -> @v5.
+    ? (:load64[@v4] == 0x7065656b)*(@v5 != 0) [ @v1+1 -> @v1. ]
+    ? (:load64[@v4] == 0x65646968)*(@v5 == 0) [ @v2+1 -> @v2. ] @v3+1 -> @v3.
+   ] ? (@v1 != 1)+(@v2 != 1) [ !exit[@v31]. ]
+   !store64[@web+3136|3]. !switch[@web+1024|@web+2944].
+   ? (:load64[@web+3072] != 0)+(:load64[@web+80] != 47)+(:load64[@web+344] != 3)+(:load64[@web+352] != 5) [ !exit[@v31]. ]
+   1 -> @v3. ?? @v3 <= :load64[@web+32] [
+    ? :load64[@web+540672+(@v3-1)*64+24] != :load64[:load64[@web+3144]+8192+(@v3-1)*8] [ !exit[@v31]. ] @v3+1 -> @v3.
+   ]
+  ] @v31+1 -> @v31.
+ ]
+ "6 original Zero Web reading-view checks passed.\n" -> @v0. 0 -> @v1.
+ ?? :load8[@v0+@v1] [ !put[:load8[@v0+@v1]]. @v1+1 -> @v1. ] !exit[0].
+]
 1 -> @v31.
 ?? @v31 <= 79 [
  !store64[@web+16|0]. !store64[@web+24|0]. !store64[@web+32|0]. !store64[@web+80|0].

@@ -1,8 +1,9 @@
-? @boot_information * (@current == 740) [
+? @boot_information * ((@current == 739) + (@current == 740)) [
  :load64[@console + 2400] -> @c0.
  ? (:load64[@c0 + 392] == :load64[@console + 2464]) * (:load64[@c0 + 400] >= 2) [
-  9 -> @state.
-  ? :load64[@c0 + 400] == 2 [
+  9 -> @state. :load64[@c0 + 408] -> @c1. :load64[@c0 + 400] -> @c4.
+  ? @c4 == 2 [
+   ? @current == 740 [
    :load64[@c0 + 688] -> @message. :load64[@c0 + 416] -> @c2. 0 -> @i.
    # Legacy fetch prints a safe ASCII view; decoded browser body remains unchanged.
    ?? @i < @c2 [
@@ -11,8 +12,8 @@
     @i + 1 -> @i.
    ]
    !store8[@message + @c2|0].
+   ] ~ [ "6 HTTP response 000\r\n" -> @message. ]
   ] ~ [
-   :load64[@c0 + 408] -> @c1.
    "HTTP request failed.\r\n" -> @message.
    ? @c1 == 1 [ "Network went offline; automatic reconnection continues.\r\n" -> @message. ]
    ? @c1 == 2 [ "Invalid HTTP address. Use HOST[:PORT][/PATH]; HTTPS is not supported yet.\r\n" -> @message. ]
@@ -27,6 +28,43 @@
    ? @c1 == 12 [ "Unsupported or duplicate HTTP transfer encoding.\r\n" -> @message. ]
    ? @c1 == 13 [ "Compressed HTTP content is not supported yet.\r\n" -> @message. ]
    ? @c1 == 15 [ "Interim HTTP responses are not supported yet.\r\n" -> @message. ]
+  ]
+  ? @current == 739 [
+   :load64[@c0 + 728] -> @status. ? @c1 == 2 [ 0 -> @status. ] :bitand[@status|3] -> @ready.
+   # An unset name mark means no usable IPv4 address was established. Pass on
+   # the transport's own precise error for missing DNS, ARP, TCP or HTTP.
+   @message -> @wanted. 0 -> @k. 0 -> @i.
+   ?? @k < 4 [
+    @wanted -> @pointer.
+    ? @k == 0 [
+     "4 Name incomplete\r\n" -> @pointer. ? @c1 == 2 [ "4 Target invalid\r\n" -> @pointer. ]
+     ? (@c1 == 3) + (@c1 == 5) [ "4 Name FAIL (DNS)\r\n" -> @pointer. ]
+     ? @ready == 1 [ "4 Name skipped (numeric IPv4)\r\n" -> @pointer. ]
+     ? @ready == 2 [ "4 Name OK (DNS)\r\n" -> @pointer. ]
+     ? @ready == 3 [ "4 Name OK (DNS cache)\r\n" -> @pointer. ]
+    ]
+    ? @k == 1 [
+     "5 TCP skipped\r\n" -> @pointer.
+     ? @ready [ "5 TCP not established\r\n" -> @pointer. ]
+     ? @status >= 4 [ "5 TCP OK\r\n" -> @pointer. ]
+    ]
+    ? @k == 2 [
+     "" -> @pointer.
+     ? @c4 != 2 [
+      "6 HTTP skipped\r\n" -> @pointer.
+      ? @status >= 4 [ "6 HTTP FAIL\r\n" -> @pointer. ]
+     ]
+    ]
+    0 -> @j. ?? :load8[@pointer + @j] [
+     !store8[@listing + @i|:load8[@pointer + @j]]. @i + 1 -> @i. @j + 1 -> @j.
+    ]
+    @k + 1 -> @k.
+   ]
+   # A successful parser validated the three status digits at raw offsets 9..11.
+   ? @c4 == 2 [
+    !store32[@listing + @i - 5|:bitand[:load32[:load64[@c0 + 688] + 9]|0xffffff] + 0x0d000000].
+   ]
+   !store8[@listing + @i|0]. @listing -> @message.
   ]
  ]
 ]

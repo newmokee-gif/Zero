@@ -1,0 +1,153 @@
+# Exact little rectangular tilings. Each piece stays whole and may turn.
+stock :: file [
+    fileexists(file) == 0 => when [ [] => return ]
+    lines(read(file)) => linesIn
+    size(linesIn) => n
+    n => when [ linesIn[n] == empty => when [ n - 1 => n ] ]
+    (n < 2) + (n > 5) => when [ [] => return ]
+    linesIn[1] != "ZGARDEN1" => when [ [] => return ]
+    [] => pieces
+    0 => area
+    2 => at
+    (n - 1) => repeat [
+        [] => piece
+        1 => w
+        6 => repeat [
+            1 => h
+            6 => repeat [
+                linesIn[at] == (w + "x" + h) => when [ [w | h] => piece ]
+                h + 1 => h ]
+            w + 1 => w ]
+        size(piece) == 0 => when [ [] => return ]
+        area + piece[1] * piece[2] => area
+        pieces + [piece] => pieces
+        at + 1 => at ]
+    area > 24 => when [ [] => return ]
+    [pieces | area] => return
+]
+
+owner :: plots | x | y [
+    plots => each p [
+        (x >= p[2]) * (x < p[2] + p[4]) * (y >= p[3]) * (y < p[3] + p[5]) => when [ p[1] => return ] ]
+    0 => return
+]
+
+fits :: plots | x | y | w | h | width | height [
+    ((x + w - 1 > width) + (y + h - 1 > height)) => when [ 0 => return ]
+    plots => each p [
+        (x < p[2] + p[4]) * (p[2] < x + w) * (y < p[3] + p[5]) * (p[3] < y + h) => when [ 0 => return ] ]
+    1 => return
+]
+
+freeCell :: plots | w | h [
+    1 => y
+    h => repeat [
+        1 => x
+        w => repeat [ owner(plots | x | y) == 0 => when [ [x | y] => return ]
+            x + 1 => x ]
+        y + 1 => y ]
+    [] => return
+]
+
+already :: plots | id [
+    plots => each p [ p[1] == id => when [ 1 => return ] ]
+    0 => return
+]
+
+arrange :: pieces | w | h | plots [
+    size(pieces) == size(plots) => when [ plots => return ]
+    freeCell(plots | w | h) => cell
+    size(cell) == 0 => when [ [] => return ]
+    cell[1] => x
+    cell[2] => y
+    1 => id
+    pieces => each piece [
+        already(plots | id) == 0 => when [
+            piece[1] => pw
+            piece[2] => ph
+            1 => turns
+            pw != ph => when [ 2 => turns ]
+            turns => repeat [
+                fits(plots | x | y | pw | ph | w | h) => when [
+                    arrange(pieces | w | h | plots + [[id | x | y | pw | ph]]) => result
+                    size(result) => when [ result => return ] ]
+                pw => hold
+                ph => pw
+                hold => ph ]
+        ]
+        id + 1 => id ]
+    [] => return
+]
+
+shape :: plots | width | height | title [
+    [A | B | C | D] => ids
+    (title + " | " + width + " by " + height) => show
+    1 => y
+    height => repeat [
+        empty => row
+        1 => x
+        width => repeat [ row + ids[owner(plots | x | y)] => row
+            x + 1 => x ]
+        row => show
+        y + 1 => y ]
+]
+
+beds :: args [
+    size(args) == 0 => when [ "Garden tiles: twins FIRST or common FIRST SECOND. Read garden.ztext." => show
+        0 => return ]
+    args[1] => mode
+    ((mode == twins) * (size(args) == 2) + (mode == common) * (size(args) == 3)) == 0 => when [
+        "Garden tiles: twins FIRST or common FIRST SECOND. Read garden.ztext." => show
+        0 => return ]
+    stock(args[2]) => first
+    size(first) == 0 => when [ "Invalid first ZGARDEN1 inventory." => show
+        0 => return ]
+    first[2] => area
+    mode == common => when [
+        stock(args[3]) => second
+        size(second) == 0 => when [ "Invalid second ZGARDEN1 inventory." => show
+            0 => return ]
+        second[2] != area => when [ "No common rectangle: inventories have unequal areas." => show
+            0 => return ] ]
+    [] => found
+    1 => h
+    area => repeat [
+        h * h <= area => when [
+            h => w
+            (area + 1 - h) => repeat [
+                w * h == area => when [
+                    arrange(first[1] | w | h | []) => left
+                    size(left) => when [
+                        mode == common => when [
+                            arrange(second[1] | w | h | []) => right
+                            size(right) => when [
+                                shape(left | w | h | "First inventory") => done
+                                shape(right | w | h | "Second inventory") => done
+                                ("Common whole-tile area " + area) => show
+                                1 => return ]
+                        ] ~ [
+                            size(found) => when [
+                                shape(found[1] | found[2] | found[3] | "First garden") => done
+                                shape(left | w | h | "Second garden") => done
+                                ("Two footprints | same " + size(first[1]) + " pieces | area " + area) => show
+                                1 => return ]
+                            [left | w | h] => found ]
+                    ] ]
+                w + 1 => w ] ]
+        h + 1 => h ]
+    mode == common => when [ "No common whole-tile rectangle." => show ] ~ [
+        "Fewer than two distinct rectangular footprints." => show ]
+]
+diskArgs :: file [
+    fileexists(file) == 0 => when [ [] => return ]
+    lines(read(file)) => items
+    size(items) => n
+    n => when [ items[n] == empty => when [ n - 1 => n ] ]
+    n > 18 => when [ [] => return ]
+    [] => a
+    1 => i
+    n => repeat [ a + [items[i]] => a
+        i + 1 => i ]
+    a => return
+]
+host() => when [ beds(arguments()) => done ] ~ [ beds(diskArgs(tiles.in)) => done ]

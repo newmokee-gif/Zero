@@ -1,5 +1,6 @@
 # Original bounded DNS and HTTP/1.0 client. One request at a time, no disk I/O.
 ? :load64[@work + 384] != :load64[@work + 392] [
+ !store64[@work + 728|0].
  !store64[@work + 392|:load64[@work + 384]]. !store64[@work + 400|1].
  !store64[@work + 408|0]. !store64[@work + 416|0]. !store8[:load64[@work + 688]|0].
  !store64[@work + 672|0]. !store64[@work + 680|0]. !store64[@work + 704|0].
@@ -72,7 +73,7 @@
    @i + 1 -> @i.
   ]
   ? (@c2 != 4) + (@c3 == 0) + (@c3 == 0xffffffff) [ 0 -> @valid. ]
-  !store64[@work + 424|@c3]. !store64[@work + 464|3].
+  !store64[@work + 424|@c3]. !store64[@work + 464|3]. !store64[@work + 728|1].
  ] ~ [
   # Store the expected DNS question independently of the reusable TX buffer.
   0 -> @i. 0 -> @j. 0 -> @c0. 0 -> @c1.
@@ -98,7 +99,7 @@
   @work + 23552 -> @temporary.
   ? @valid * (@current < :load64[@temporary]) * (@j + 4 == :load64[@temporary + 16]) [
    0 -> @i. ?? (@i < @j + 4) * (:load8[@work + 22000 + @i] == :load8[@temporary + 24 + @i]) [ @i + 1 -> @i. ]
-   ? @i == @j + 4 [ !store64[@work + 424|:load64[@temporary + 8]]. !store64[@work + 464|3]. ]
+   ? @i == @j + 4 [ !store64[@work + 424|:load64[@temporary + 8]]. !store64[@work + 464|3]. !store64[@work + 728|3]. ]
   ]
   ? :load64[@work + 88] == 0 [ !store64[@work + 408|3]. ]
  ]
@@ -144,8 +145,8 @@
        !store8[@text + @i|255]. !store8[@text + 6 + @i|:load8[@work + 256 + @i]].
        !store8[@text + 22 + @i|:load8[@work + 256 + @i]]. @i + 1 -> @i.
       ]
-      !store16[@text + 12|0x0608]. !store16[@text + 14|0x0100]. !store16[@text + 16|0x0008].
-      !store16[@text + 18|0x0406]. !store16[@text + 20|0x0100].
+      # Ethernet/IPv4 ARP request. The eight-byte fixed ARP header is little-endian in memory.
+      !store16[@text + 12|0x0608]. !store64[@text + 14|0x0100040600080100].
       !store32[@text + 28|:load32[@work + 64]]. !store32[@text + 38|:load32[@work + 224]].
       !store64[@work + 216|60]. !store64[@work + 208|1].
       !store64[@work + 448|@current + 10]. !store64[@work + 456|:load64[@work + 456] + 1].
@@ -202,10 +203,12 @@
      !store64[@work + 448|@current + 30]. !store64[@work + 456|:load64[@work + 456] + 1].
     ]
     ? @ready == 5 [ 0x11 -> @c2. !store64[@work + 472|@c0 + 1]. ]
-    !store8[@text + 38|:shr[@c0|24]]. !store8[@text + 39|:bitand[:shr[@c0|16]|255]].
-    !store8[@text + 40|:bitand[:shr[@c0|8]|255]]. !store8[@text + 41|:bitand[@c0|255]].
-    !store8[@text + 42|:shr[@c1|24]]. !store8[@text + 43|:bitand[:shr[@c1|16]|255]].
-    !store8[@text + 44|:bitand[:shr[@c1|8]|255]]. !store8[@text + 45|:bitand[@c1|255]].
+    # TCP sequence and acknowledgement are both 32-bit big-endian fields.
+    0 -> @i. ?? @i < 4 [
+     24 - @i * 8 -> @j.
+     !store8[@text + 38 + @i|:shr[@c0|@j]]. !store8[@text + 42 + @i|:shr[@c1|@j]].
+     @i + 1 -> @i.
+    ]
     !store8[@text + 46|80]. ? @ready == 2 [ !store8[@text + 46|96]. ]
     !store8[@text + 47|@c2]. !store16[@text + 48|0xff0f].
     :load16[@text + 26] + :load16[@text + 28] + :load16[@text + 30] + :load16[@text + 32] + 0x0600 + :bitand[@line_length|255] * 256 + :shr[@line_length|8] -> @checksum.
@@ -261,7 +264,9 @@
           ? (@c0 < 32) * (@c0 != 9) + (@c0 > 126) [ 0 -> @valid. ]
           ? @arguments == 0 [
            ? @c0 == 58 [ @j -> @arguments. ] ~ [
-            ? ((@c0 >= 48) * (@c0 <= 57) + (@c0 >= 65) * (@c0 <= 90) + (@c0 >= 97) * (@c0 <= 122) + (@c0 == 33) + (@c0 == 35) + (@c0 == 36) + (@c0 == 37) + (@c0 == 38) + (@c0 == 39) + (@c0 == 42) + (@c0 == 43) + (@c0 == 45) + (@c0 == 46) + (@c0 == 94) + (@c0 == 95) + (@c0 == 96) + (@c0 == 124) + (@c0 == 126)) == 0 [ 0 -> @valid. ]
+            # ASCII HTTP tchar: A-Z a-z 0-9 and !#$%&'*+-.^_`|~.
+            # The two 64-bit masks cover byte 0..63 and 64..127. A shift >=64 is zero.
+            ? :bitand[:shr[0x03ff6cfa00000000|@c0] + :shr[0x57ffffffc7fffffe|@c0 - 64]|1] == 0 [ 0 -> @valid. ]
            ]
           ]
           @j + 1 -> @j.
@@ -450,7 +455,9 @@
             ? (@c0 < 32) * (@c0 != 9) + (@c0 > 126) [ 0 -> @valid. ]
             ? @arguments == 0 [
              ? @c0 == 58 [ @j -> @arguments. ] ~ [
-              ? ((@c0 >= 48) * (@c0 <= 57) + (@c0 >= 65) * (@c0 <= 90) + (@c0 >= 97) * (@c0 <= 122) + (@c0 == 33) + (@c0 == 35) + (@c0 == 36) + (@c0 == 37) + (@c0 == 38) + (@c0 == 39) + (@c0 == 42) + (@c0 == 43) + (@c0 == 45) + (@c0 == 46) + (@c0 == 94) + (@c0 == 95) + (@c0 == 96) + (@c0 == 124) + (@c0 == 126)) == 0 [ 0 -> @valid. ]
+              # ASCII HTTP tchar: A-Z a-z 0-9 and !#$%&'*+-.^_`|~.
+              # The two 64-bit masks cover byte 0..63 and 64..127. A shift >=64 is zero.
+              ? :bitand[:shr[0x03ff6cfa00000000|@c0] + :shr[0x57ffffffc7fffffe|@c0 - 64]|1] == 0 [ 0 -> @valid. ]
              ]
             ]
             @j + 1 -> @j.

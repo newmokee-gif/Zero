@@ -1,0 +1,193 @@
+# Each character in a plot represents one planting cell.
+positive :: token | bound [
+    1 => n
+    bound => repeat [ token == (empty + n) => when [ n => return ]
+        n + 1 => n ]
+    0 => return
+]
+
+marks :: n | symbol [
+    empty => row
+    n => repeat [ row + symbol => row ]
+    row => return
+]
+
+section :: w | h | a | b [
+    a + b != w * h => when [ "The areas must add up to the grid." => show
+        0 => return ]
+    1 => cut
+    (w - 1) => repeat [ h * cut == a => when [
+        ("Vertical cut after column " + cut + " | shared edges " + h) => show
+        h => repeat [ (marks(cut | A) + marks(w - cut | B)) => show ]
+        1 => return ]
+        cut + 1 => cut ]
+    1 => cut
+    (h - 1) => repeat [ w * cut == a => when [
+        ("Horizontal cut after row " + cut + " | shared edges " + w) => show
+        cut => repeat [ marks(w | A) => show ]
+        (h - cut) => repeat [ marks(w | B) => show ]
+        1 => return ]
+        cut + 1 => cut ]
+    "No straight grid-line cut has both requested areas." => show
+]
+
+bounds :: w | h [
+    ((w == 1) + (h == 1)) => when [ w * h => return ]
+    (2 * w + 2 * h - 4) => return
+]
+
+fence :: length [
+    0 => best
+    0 => bestW
+    0 => bestH
+    1 => h
+    20 => repeat [
+        h => w
+        (41 - h) => repeat [
+            (2 * (w + h) == length) * (w * h > best) => when [
+                w * h => best
+                w => bestW
+                h => bestH ]
+            w + 1 => w ]
+        h + 1 => h ]
+    best == 0 => when [ "No rectangle uses that exact fence." => show
+        0 => return ]
+    ("Best rectangle " + bestW + " by " + bestH + " | beds " + best + " | fence " + length) => show
+]
+
+hidden :: args [
+    positive(args[2] | 12) => tileW
+    positive(args[3] | 12) => tileH
+    size(args[4]) => width
+    (tileW * tileH == 0) + (width == 0) + (width > 12) => when [ "Invalid tile dimensions or first row." => show
+        0 => return ]
+    marks(width | x) => row
+    4 => i
+    (size(args) - 3) => repeat [ args[i] != row => when [
+        "All tile rows must be equal nonempty runs of x." => show
+        0 => return ]
+        i + 1 => i ]
+    size(args) - 3 => rows
+    ("Top edge " + (width * tileW) + " | each tile " + tileW + " by " + tileH + " | other side ?") => show
+    rows => repeat [ row => show ]
+    ("Recovered side " + (rows * tileH) + " | counted tile rows " + rows) => show
+]
+
+centre :: n [
+    0 => half
+    n => repeat [ (2 * (half + 1) <= n) => when [ half + 1 => half ] ]
+    half => return
+]
+
+path :: w | h | iw | ih [
+    ((iw + 2 > w) + (ih + 2 > h)) => when [ "The inner plot needs a path on all four sides." => show
+        0 => return ]
+    centre(w - iw) => left
+    centre(h - ih) => top
+    "Dots are path; P is planted. Count the path cells." => show
+    1 => y
+    h => repeat [
+        (y > top) * (y <= top + ih) => when [
+            (marks(left | ".") + marks(iw | P) + marks(w - iw - left | ".")) => show
+        ] ~ [ marks(w | ".") => show ]
+        y + 1 => y ]
+    ("Path area " + (w * h - iw * ih) + " = " + (w * h) + " - " + (iw * ih)) => show
+]
+
+page :: w | h | goal [
+    ["GARDEN GRID | planting puzzle" | ("Plant exactly " + goal + " cells.") |
+     "Fill a continuous run from the left in EVERY row." | "Each row needs at least one planted cell." |
+     ("Plot " + w + " by " + h + ":")] => content
+    h => repeat [ content + [marks(w | ".")] => content ]
+    join(content | "\n") + "\n" => return
+]
+
+puzzle :: a | w | h | goal [
+    (goal < h) + (goal > w * h) => when [ "No planting meets this area and the row clues." => show
+        0 => return ]
+    a[1] == "sheet" => when [ page(w | h | goal) => show
+        1 => return ]
+    a[1] == "puzzle" => when [
+        a[5] => file
+        (file == empty) + fileexists(file) => when [ "Choose a fresh worksheet file." => show
+            0 => return ]
+        page(w | h | goal) => body
+        writefile(file | body) != size(body) => when [ "Worksheet write failed." => show
+            0 => return ]
+        ("Worksheet saved. In Zero OS: print " + file) => show
+        1 => return ]
+    size(a) != (4 + h) => when [ "Supply one planted length per row." => show
+        0 => return ]
+    5 => i
+    0 => area
+    [] => lengths
+    h => repeat [ positive(a[i] | w) => n
+        n == 0 => when [ "Each run must span 1 through the row width." => show
+            0 => return ]
+        area + n => area
+        lengths + [n] => lengths
+        i + 1 => i ]
+    area != goal => when [ ("Planting has " + area + " cells; target " + goal + ".") => show
+        0 => return ]
+    lengths => each n [ (marks(n | "#") + marks(w - n | ".")) => show ]
+    ("Connected planting | area " + area + " | every row touches column 1.") => show
+]
+
+grid :: a [
+    size(a) => n
+    n > 1 => when [
+        a[1] => cmd
+        (cmd == fence) * (n == 2) => when [ fence(positive(a[2] | 80)) => return ]
+        (cmd == hidden) * (n >= 4) * (n <= 15) => when [ hidden(a) => return ]
+        n >= 3 => when [
+            positive(a[2] | 12) => w
+            positive(a[3] | 12) => h
+            w * h == 0 => when [ "Grid lengths must be 1 through 12." => show
+                0 => return ]
+            (cmd == grow) * (n == 3) => when [
+                ("Before | area " + (w * h) + " | perimeter " + (2 * (w + h))) => show
+                ("With one row | area " + (w * (h + 1)) + " | perimeter " + (2 * (w + h + 1))) => show
+                ("Change | area +" + w + " | perimeter +2") => show
+                1 => return ]
+            (cmd == law) * (n == 4) => when [
+                positive(a[4] | 12) => rows
+                rows == 0 => when [ "Use 1 through 12 rows." => show
+                    0 => return ]
+                rows => repeat [ (marks(w | A) + "|" + marks(h | B)) => show ]
+                (rows + " x (" + w + " + " + h + ") = " + (rows * w) + " + " + (rows * h) + " = " + (rows * (w + h))) => show
+                1 => return ]
+            (cmd == border) * (n == 5) => when [
+                positive(a[4] | 12) => v
+                positive(a[5] | 12) => t
+                (v * t == 0) + (w * h != v * t) => when [ "Choose two rectangles of equal area." => show
+                    0 => return ]
+                bounds(w | h) => aBorder
+                bounds(v | t) => bBorder
+                ("Equal area " + (w * h) + " | boundary cells " + aBorder + " and " + bBorder) => show
+                1 => return ]
+            ((cmd == split) + (cmd == path)) * (n == 5) => when [
+                positive(a[4] | 144) => v
+                positive(a[5] | 144) => t
+                v * t == 0 => when [ "Use two positive whole dimensions or areas." => show
+                    0 => return ]
+                cmd == split => when [ section(w | h | v | t) => return ]
+                path(w | h | v | t) => return ]
+            ((cmd == sheet) * (n == 4) + (cmd == puzzle) * (n == 5) + (cmd == check) * (n >= 5)) => when [
+                puzzle(a | w | h | positive(a[4] | 144)) => return ]
+        ]
+    ]
+    "Garden grid: split, border, fence, hidden, grow, path, law, sheet, puzzle or check. Read garden.ztext." => show
+]
+diskArgs :: file [
+    fileexists(file) == 0 => when [ [] => return ]
+    lines(read(file)) => items
+    size(items) => n
+    n => when [ items[n] == empty => when [ n - 1 => n ] ]
+    n > 18 => when [ [] => return ]
+    [] => a
+    1 => i
+    n => repeat [ a + [items[i]] => a
+        i + 1 => i ]
+    a => return
+]
+host() => when [ grid(arguments()) => done ] ~ [ grid(diskArgs(garden.in)) => done ]

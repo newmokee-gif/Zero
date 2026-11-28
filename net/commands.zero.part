@@ -13,8 +13,15 @@
   ] ~ [ "WiFi interface unavailable: no safe session memory.\r\n" -> @message. ]
  ]
 ]
+# net check uses the same bounded transport as fetch. Preserve its command
+# number only until this request is queued, then state 739 owns the report.
 ? @operation == 23 [
- ? :load8[@arguments] [ "Use net without arguments.\r\n" -> @message. ] ~ [
+ "check " -> @pointer. 0 -> @i.
+ ?? (@i < 6) * (:load8[@arguments + @i] == :load8[@pointer + @i]) [ @i + 1 -> @i. ]
+ ? @i == 6 [ @arguments + 6 -> @arguments. ?? :load8[@arguments] == 32 [ @arguments + 1 -> @arguments. ] 43 -> @operation. ]
+]
+? @operation == 23 [
+ ? :load8[@arguments] [ "Use net or net check HOST[:PORT][/PATH].\r\n" -> @message. ] ~ [
   :load64[@console + 2400] -> @c0.
   ? @c0 == 0 [ "Network unavailable: no safe DMA memory.\r\n" -> @message. ] ~ [
    0 -> @i. 0 -> @j.
@@ -50,16 +57,30 @@
   ]
  ]
 ]
-? @operation == 24 [
+? (@operation == 24) + (@operation == 43) [
+ @operation == 43 -> @ready.
  :load64[@console + 2400] -> @c0. 0 -> @i.
  ?? (:load8[@arguments + @i] != 0) * (@i < 256) [ @i + 1 -> @i. ]
- ? (@i == 0) + (@i > 255) [ "Use fetch HOST[:PORT][/PATH], at most255 bytes.\r\n" -> @message. ] ~ [
-  ? @c0 == 0 [ "Network unavailable. Type net.\r\n" -> @message. ] ~ [
-   ? :load64[@c0 + 32] != 4 [ "Network is not connected yet. Automatic DHCP continues; type net.\r\n" -> @message. ] ~ [
+ ? (@i == 0) + (@i > 255) [ "Use fetch HOST[:PORT][/PATH], at most255 bytes.\r\n" -> @message.
+  ? @ready [ "Use net check HOST[:PORT][/PATH], at most255 bytes.\r\n" -> @message. ] ] ~ [
+  ? @c0 == 0 [ "Network unavailable. Type net.\r\n" -> @message. ? @ready [ "1 NIC unavailable (no DMA).\r\n" -> @message. ] ] ~ [
+   ? :load64[@c0 + 32] != 4 [ "Network is not connected yet. Automatic DHCP continues; type net.\r\n" -> @message.
+    ? @ready [
+     :load64[@c0 + 32] -> @status.
+     "1 NIC detection pending.\r\n" -> @message.
+     ? @status == 1 [ "1 NIC unsupported.\r\n" -> @message. ]
+     ? @status == 2 [ "1 NIC OK\r\n2 Link DOWN. Stopped.\r\n" -> @message. ]
+     ? @status == 3 [
+      "1 NIC OK\r\n2 Link pending. Stopped.\r\n" -> @message.
+      ? :load64[@c0 + 144] [ "1 NIC OK\r\n2 Link UP\r\n3 DHCP pending. Stopped.\r\n" -> @message. ]
+     ]
+     ? @status == 5 [ "1 NIC error.\r\n" -> @message. ]
+    ] ] ~ [
     0 -> @j. ?? @j <= @i [ !store8[@c0 + 16384 + @j|:load8[@arguments + @j]]. @j + 1 -> @j. ]
     :load64[@c0 + 384] + 1 -> @c1. ? @c1 == 0 [ 1 -> @c1. ]
     !store64[@console + 2464|@c1]. !store64[@c0 + 384|@c1].
     "Fetching HTTP...\r\n" -> @message. 740 -> @state.
+    ? @ready [ "1 NIC OK\r\n2 Link UP\r\n3 IPv4 DHCP OK\r\n" -> @message. 739 -> @state. ]
    ]
   ]
  ]
