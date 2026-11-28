@@ -1,0 +1,172 @@
+# Worker-private scratch registers.
+# @v0 Stack; @v1 Fork; @v2 Mem; @v3 Host; @v4 Op.
+# @v5 OK; @v6 FD; @v7 Window; @v8 Event; @v9 UI.
+# @v10 Source; @v11 Length; @v12 Index; @v13 Packet; @v14 Sent.
+# @v15 Step; @v16 Count; @v17 Byte; @v18 Lead; @v19 Code.
+# @v20 Limit; @v21 Time; @v22 Have; @v23 Size; @v24 Dest.
+# @v25 Target; @v26 Property; @v27 Type; @v28 Format; @v29 Handle.
+# @v30 Lock; @v31 U; @u0 K; @u1 Tmp.
+# Native copy worker. Only explicitly selected UTF-8 is published.
+? :load64[@web+72] == 1 [
+ :hostalloc[81920] -> @v0. ? @v0 == 0 [ !exit[71]. ]
+ !store64[@web+584|@v0].
+ :fork[@web+1920|@v0|81920] -> @v1.
+ ? @v1 == 1 [
+  0 -> @v2. 0 -> @v22. 0 -> @v23. 0 -> @v21. :host[] -> @v3.
+  ?? 1 [
+   :load64[@web+512] -> @v4. 0 -> @v5.
+   :load64[@web+544] -> @v9. :load64[@web+560] -> @v6.
+   :load64[@web+568] -> @v7. :load64[@web+576] -> @v8.
+   ? @v4 == 1 [
+    :load64[@web+520] -> @v10. :load64[@web+528] -> @v11.
+    (@v10 != 0)*(@v11 > 0)*(@v11 <= 65536) -> @v5.
+    # Validate complete non-NUL Unicode scalar boundaries before replacing any selection.
+    0 -> @v12. ?? (@v12 < @v11)*@v5 [
+     :load8[@v10+@v12] -> @v17. @v12+1 -> @v12.
+     ? (@v17 == 0)+(@v17 >= 245) [ 0 -> @v5. ]
+     ? @v17 >= 128 [
+      0 -> @v16. 0 -> @v19. 128 -> @v20.
+      ? (@v17 >= 194)*(@v17 <= 223) [ 1 -> @v16. :bitand[@v17|31] -> @v19. ]
+      ? (@v17 >= 224)*(@v17 <= 239) [ 2 -> @v16. 2048 -> @v20. :bitand[@v17|15] -> @v19. ]
+      ? (@v17 >= 240)*(@v17 <= 244) [ 3 -> @v16. 65536 -> @v20. :bitand[@v17|7] -> @v19. ]
+      ? (@v16 == 0)+(@v12+@v16 > @v11) [ 0 -> @v5. ]
+      ?? @v16*@v5 [
+       :load8[@v10+@v12] -> @v18.
+       ? (@v18 < 128)+(@v18 > 191) [ 0 -> @v5. ]
+       @v19*64+:bitand[@v18|63] -> @v19. @v12+1 -> @v12. @v16-1 -> @v16.
+      ]
+      ? (@v19 < @v20)+(@v19 > 1114111)+((@v19 >= 55296)*(@v19 <= 57343)) [ 0 -> @v5. ]
+     ]
+    ]
+    ? (@v2 == 0)*@v5 [
+     # One 64 KiB immutable X selection plus an independent outbound packet.
+     :hostalloc[135168] -> @v2. ? @v2 == 0 [ 0 -> @v5. ]
+     ? (@v3 == 2)*@v5 [
+      :hostlibrary["user32.dll"] -> @v31. :hostlibrary["kernel32.dll"] -> @u0.
+      !store64[@v2+0|:hostsymbol[@v31|"OpenClipboard"]].
+      !store64[@v2+8|:hostsymbol[@v31|"EmptyClipboard"]].
+      !store64[@v2+16|:hostsymbol[@v31|"SetClipboardData"]].
+      !store64[@v2+24|:hostsymbol[@v31|"CloseClipboard"]].
+      !store64[@v2+32|:hostsymbol[@u0|"GlobalAlloc"]].
+      !store64[@v2+40|:hostsymbol[@u0|"GlobalLock"]].
+      !store64[@v2+48|:hostsymbol[@u0|"GlobalUnlock"]].
+      !store64[@v2+56|:hostsymbol[@u0|"GlobalFree"]].
+      !store64[@v2+64|:hostsymbol[@u0|"MultiByteToWideChar"]].
+
+     ]
+    ]
+    ? (@v3 == 1)*@v5 [
+     @v2+65792 -> @v13.
+     !store64[@v13|0]. !store8[@v13|22]. !store16[@v13+2|4].
+     !store32[@v13+4|@v7]. !store32[@v13+8|:load64[@v9+400]].
+     0 -> @u1. ? :bitand[:load8[@v8]|127] == 2 [ :load32[@v8+4] -> @u1. ]
+     !store32[@v13+12|@u1].
+
+   0 -> @v14.
+   ?? (@v14 < 16)*@v5 [
+    :hostsyscall[44|@v6|@v13+@v14|16-@v14|16384|0|0] -> @v15.
+    ? @v15 != -4 [
+     ? (@v15 == 0)+(@v15 > 16-@v14) [ 0 -> @v5. ] ~ [ @v14+@v15 -> @v14. ]
+    ]
+   ]
+
+     ? @v5 [
+      @u1 -> @v21. 1 -> @v22. @v11 -> @v23. 0 -> @v12.
+      ?? @v12 < @v23 [ !store8[@v2+128+@v12|:load8[@v10+@v12]]. @v12+1 -> @v12. ]
+     ]
+    ]
+    ? (@v3 == 2)*@v5 [
+     0 -> @v12. ?? @v12 < 72 [
+      ? :load64[@v2+@v12] == 0 [ 0 -> @v5. ] @v12+8 -> @v12.
+     ]
+     0 -> @v29. 0 -> @v30.
+     ? @v5 [
+      :hostcall12[:load64[@v2+64]|65001|8|@v10|@v11|0|0|0|0|0|0|0|0] -> @v16.
+      ? (@v16 == 0)+(@v16 > @v11) [ 0 -> @v5. ] ~ [
+       :hostcall12[:load64[@v2+32]|66|(@v16+1)*2|0|0|0|0|0|0|0|0|0|0] -> @v29. ? @v29 == 0 [ 0 -> @v5. ]
+      ]
+     ]
+     ? @v5 [
+      :hostcall12[:load64[@v2+40]|@v29|0|0|0|0|0|0|0|0|0|0|0] -> @v30. ? @v30 == 0 [ 0 -> @v5. ] ~ [
+       :hostcall12[:load64[@v2+64]|65001|8|@v10|@v11|@v30|@v16|0|0|0|0|0|0] -> @u1.
+       ? @u1 != @v16 [ 0 -> @v5. ] ~ [ !store16[@v30+@v16*2|0]. ]
+       :hostcall12[:load64[@v2+48]|@v29|0|0|0|0|0|0|0|0|0|0|0] -> @u1.
+      ]
+     ]
+     ? @v5 [
+      :hostcall12[:load64[@v2+0]|@v7|0|0|0|0|0|0|0|0|0|0|0] -> @u1. ? @u1 == 0 [ 0 -> @v5. ] ~ [
+       :hostcall12[:load64[@v2+8]|0|0|0|0|0|0|0|0|0|0|0|0] -> @u1. ? @u1 == 0 [ 0 -> @v5. ] ~ [
+        :hostcall12[:load64[@v2+16]|13|@v29|0|0|0|0|0|0|0|0|0|0] -> @u1. ? @u1 == 0 [ 0 -> @v5. ] ~ [ 0 -> @v29. ]
+       ]
+       :hostcall12[:load64[@v2+24]|0|0|0|0|0|0|0|0|0|0|0|0] -> @u1.
+      ]
+     ]
+     ? @v29 [ :hostcall12[:load64[@v2+56]|@v29|0|0|0|0|0|0|0|0|0|0|0] -> @u1. ]
+    ]
+   ]
+   ? (@v4 == 2)*(@v3 == 1)*(@v2 != 0) [
+    ? (:load8[@v8] == 30)*(:load32[@v8+8] == @v7)*(:load32[@v8+16] == :load64[@v9+400]) [
+     @v2+65792 -> @v13. 1 -> @v5.
+     :load32[@v8+12] -> @v24. :load32[@v8+20] -> @v25.
+     :load32[@v8+24] -> @v26. ? @v26 == 0 [ @v25 -> @v26. ]
+     0 -> @v27. 8 -> @v28. 0 -> @v16.
+     ? @v22*(@v24 != 0) [
+      ? @v25 == :load64[@v9+408] [
+       4 -> @v27. 32 -> @v28. 3 -> @v16.
+       !store32[@v13+24|:load64[@v9+408]]. !store32[@v13+28|:load64[@v9+416]].
+       !store32[@v13+32|:load64[@v9+424]].
+      ]
+      ? (@v25 == :load64[@v9+416])+(@v25 == :load64[@v9+424]) [
+       @v25 -> @v27. @v23 -> @v16. 0 -> @v12.
+       ?? @v12 < @v23 [ !store8[@v13+24+@v12|:load8[@v2+128+@v12]]. @v12+1 -> @v12. ]
+      ]
+     ]
+     ? @v27 [
+      :bitand[24+@v16*:shr[@v28|3]+3|0xfffffffc] -> @v11.
+      !store8[@v13|18]. !store8[@v13+1|0]. !store16[@v13+2|:shr[@v11|2]].
+      !store32[@v13+4|@v24]. !store32[@v13+8|@v26]. !store32[@v13+12|@v27].
+      !store32[@v13+16|@v28]. !store32[@v13+20|@v16].
+      24+@v16*:shr[@v28|3] -> @v12.
+      ?? @v12 < @v11 [ !store8[@v13+@v12|0]. @v12+1 -> @v12. ]
+
+   0 -> @v14.
+   ?? (@v14 < @v11)*@v5 [
+    :hostsyscall[44|@v6|@v13+@v14|@v11-@v14|16384|0|0] -> @v15.
+    ? @v15 != -4 [
+     ? (@v15 == 0)+(@v15 > @v11-@v14) [ 0 -> @v5. ] ~ [ @v14+@v15 -> @v14. ]
+    ]
+   ]
+
+     ] ~ [ 0 -> @v26. ]
+     ? (@v24 != 0)*@v5 [
+      0 -> @v12. ?? @v12 < 44 [ !store32[@v13+@v12|0]. @v12+4 -> @v12. ]
+      !store8[@v13|25]. !store16[@v13+2|11]. !store32[@v13+4|@v24].
+      !store8[@v13+12|31]. !store32[@v13+16|:load32[@v8+4]]. !store32[@v13+20|@v24].
+      !store32[@v13+24|:load64[@v9+400]]. !store32[@v13+28|@v25]. !store32[@v13+32|@v26].
+
+   0 -> @v14.
+   ?? (@v14 < 44)*@v5 [
+    :hostsyscall[44|@v6|@v13+@v14|44-@v14|16384|0|0] -> @v15.
+    ? @v15 != -4 [
+     ? (@v15 == 0)+(@v15 > 44-@v14) [ 0 -> @v5. ] ~ [ @v14+@v15 -> @v14. ]
+    ]
+   ]
+
+     ]
+    ]
+   ]
+   ? (@v4 == 3)*(@v3 == 1)*@v22 [
+    ? (:load8[@v8] == 29)*(:load32[@v8+8] == @v7)*(:load32[@v8+12] == :load64[@v9+400]) [
+     ? (@v21 == 0)+(:bitand[:load32[@v8+4]-@v21|0xffffffff] < 2147483648) [
+      0 -> @v22. 0 -> @v23.
+     ]
+    ]
+   ]
+   ? @v4 == 4 [
+    ? @v2 [ :hostfree[@v2|135168] -> @u1. 0 -> @v2. ]
+    0 -> @v22. 1 -> @v5.
+   ]
+   !store64[@web+536|@v5]. !switch[@web+1920|@web+1024].
+  ]
+ ]
+]

@@ -1,0 +1,94 @@
+# Guest FAT32 import uses only the read-only pre-boot USB snapshot. Bounded
+# ext4 creation happens after both the root and file chains are validated.
+# At 26400: work, FAT, mirrored FAT, cluster data, cluster count and bytes,
+# current cluster, stage, root bytes, reserved; plus three LFN state words,
+# end marker, match count, first cluster, size, name length, copied bytes,
+# requested ordinal, name pointer/length, listing bytes and ordinal.
+? @current == 770 [
+ 9 -> @state. 0 -> @valid. "No supported USB FAT32 snapshot. Attach one ZEROFAT USB volume before UEFI boot.\r\n" -> @message.
+ ? @boot_information [
+  ? (:load64[@boot_information+96] == 2)*(:load64[@boot_information+160] == 0x314253555441465a)*(:load64[@boot_information+184] == 1) [
+   :load64[@boot_information+168] -> @name. :load64[@boot_information+176] -> @name_length.
+   :load64[@boot_information+144] -> @file. :load64[@boot_information+16] -> @pointer.
+   :load64[@boot_information] -> @c0. :load64[@boot_information+8] -> @c1.
+   ? (@name > 0)*(:bitand[@name|4095] == 0)*(@name_length >= 33554432)*(@name_length <= 67108864)*(:bitand[@name_length|511] == 0)*(@name+@name_length > @name)*(@name+@name_length <= 4294967296)*(@file != 0)*(:load64[@boot_information+152] == 8388608)*(@file+8388608 > @file)*((@name+@name_length <= @file)+(@file+8388608 <= @name))*(@pointer == @boot_information+4096)*(@c0 <= 65536)*(@c1 >= 40)*(@c1 <= @c0) [
+    0 -> @i. ?? @i+@c1 <= @c0 [
+     @pointer+@i -> @c2. :load64[@c2+8] -> @c3. :load64[@c2+24] -> @c4.
+     ? (:load32[@c2] == 2)*(@c3 <= @name)*(@c4 <= 1048576)*(@name+@name_length <= @c3+@c4*4096) [ 1 -> @valid. ]
+     @i+@c1 -> @i.
+    ]
+   ]
+  ]
+ ]
+ ? @valid [
+  @memory+26400 -> @validate_ptr. 0 -> @i. ?? @i < 208 [ !store64[@validate_ptr+@i|0]. @i+8 -> @i. ]
+  @file+2097152 -> @file. !store64[@validate_ptr|@file].
+  "Invalid FAT32 geometry or directory chain. Nothing copied.\r\n" -> @message.
+  :load8[@name+13] -> @c0. :load16[@name+14] -> @c1. :load8[@name+16] -> @c2.
+  :load32[@name+36]*512 -> @c3. :load32[@name+32] -> @c4. :load16[@name+40] -> @c5.
+  ? (:load16[@name+510] != 0xaa55)+(:load16[@name+11] != 512)+((:load8[@name] != 235)*(:load8[@name] != 233))+(:load16[@name+17] != 0)+(:load16[@name+19] != 0)+(:load16[@name+22] != 0)+(:load16[@name+42] != 0)+(@c0 == 0)+(@c0 > 128)+:bitand[@c0|@c0-1]+(@c1 == 0)+(@c2 < 1)+(@c2 > 2)+(@c3 == 0)+(@c4*512 != @name_length)+:bitand[@c5|0xff70] [ 0 -> @valid. ]
+  @c1*512+@c2*@c3 -> @j. ? @j >= @name_length [ 0 -> @valid. ]
+  ? @valid [
+   9 -> @k. 1 -> @i. ?? @i < @c0 [ @k+1 -> @k. @i*2 -> @i. ]
+   :shr[@name_length-@j|@k] -> @i.
+   ? (@i < 65525)+(@i+2 > 131072)+((@i+2)*4 > @c3) [ 0 -> @valid. ]
+   !store64[@validate_ptr+24|@name+@j]. !store64[@validate_ptr+32|@i]. !store64[@validate_ptr+40|@c0*512].
+   @name+@c1*512 -> @j. ? :bitand[@c5|128] [
+    :bitand[@c5|15] -> @i. ? @i >= @c2 [ 0 -> @valid. ] @j+@i*@c3 -> @j.
+   ] ~ [ ? @c2 == 2 [ !store64[@validate_ptr+16|@j+@c3]. ] ]
+   # Reserved FAT entries must agree with the BPB medium and clean end
+   # marker. The active FAT offset is trusted only after geometry passes.
+   ? @valid [
+    :bitand[:load32[@j]|0x0fffffff] -> @i. :bitand[:load32[@j+4]|0x0fffffff] -> @k.
+    ? (@i != 0x0fffff00+:load8[@name+21])+(@k < 0x0ffffff8) [ 0 -> @valid. ]
+    ? :load64[@validate_ptr+16] [
+     ? (@i != :bitand[:load32[:load64[@validate_ptr+16]]|0x0fffffff])+(@k != :bitand[:load32[:load64[@validate_ptr+16]+4]|0x0fffffff]) [ 0 -> @valid. ]
+    ]
+   ]
+   !store64[@validate_ptr+8|@j]. !store64[@validate_ptr+48|:load32[@name+44]]. !store64[@validate_ptr+192|:load32[@name+44]].
+  ]
+  ? @valid [
+   0 -> @i. ?? @i < 16384 [ !store64[@file+@i|0]. @i+8 -> @i. ]
+   "Use fatfiles or fatcopy EXACT LONG NAME or fatcopy #NUMBER on a writable ext4 root.\r\n" -> @message.
+   @arguments -> @name. 0 -> @i. ?? :load8[@name+@i] [ @i+1 -> @i. ]
+   !store64[@validate_ptr+160|@name]. !store64[@validate_ptr+168|@i].
+   ? @operation == 39 [ ? @i [ 0 -> @valid. ] ] ~ [
+    ? (@i == 0)+(@i > 255) [ 0 -> @valid. ]
+    ? :load8[@name] == 35 [
+     1 -> @j. 0 -> @k. ?? (@j < @i)*@valid [
+      :load8[@name+@j] -> @c0. ? (@c0 < 48)+(@c0 > 57)+(@k > 65535) [ 0 -> @valid. ] ~ [ @k*10+@c0-48 -> @k. ] @j+1 -> @j.
+     ]
+     ? @k == 0 [ 0 -> @valid. ] !store64[@validate_ptr+152|@k].
+    ]
+    :load64[@memory+24688] -> @j.
+    ? @j >= :load64[@memory+24704] [ 0 -> @valid. ] ~ [
+     @memory+24832+@j*24 -> @pointer. ? (:load8[@pointer+17] != 1)+:load8[@pointer+19] [ 0 -> @valid. ]
+    ]
+   ]
+   ? @valid [ 0 -> @message. 771 -> @state. ]
+  ]
+ ]
+]
+? @current == 771 [
+ @memory+26400 -> @validate_ptr. :load64[@validate_ptr] -> @free_file.
+ 1 -> @valid. 9 -> @state. "Invalid FAT32 geometry or directory chain. Nothing copied.\r\n" -> @message.
+ :load64[@validate_ptr+48] -> @k.
+ ? (@k < 2)+(@k >= :load64[@validate_ptr+32]+2) [ 0 -> @valid. ] ~ [
+  @free_file+:shr[@k|3] -> @pointer. :shr[128|7-:bitand[@k|7]] -> @j.
+  ? :bitand[:load8[@pointer]|@j] [ 0 -> @valid. ] ~ [ !store8[@pointer|:load8[@pointer]+@j]. ]
+ ]
+ ? @valid [
+  :load64[@validate_ptr+40] -> @io_count. :load64[@validate_ptr+24]+(@k-2)*@io_count -> @io_buffer.
+  :bitand[:load32[:load64[@validate_ptr+8]+@k*4]|0x0fffffff] -> @io_lba.
+  ? :load64[@validate_ptr+16] [
+   ? @io_lba != :bitand[:load32[:load64[@validate_ptr+16]+@k*4]|0x0fffffff] [ 0 -> @valid. ]
+  ]
+  ? :load64[@validate_ptr+56] == 0 [
+   !store64[@validate_ptr+64|:load64[@validate_ptr+64]+@io_count].
+   ? :load64[@validate_ptr+64] > 1048576 [ 0 -> @valid. ]
+   @free_file+16384 -> @text. @free_file+17024 -> @file.
+   :load64[@validate_ptr+80] -> @c3. :load64[@validate_ptr+88] -> @c4. :load64[@validate_ptr+96] -> @c5.
+   0 -> @sector_index. ?? (@sector_index < @io_count)*(:load64[@validate_ptr+104] == 0)*@valid [
+    @io_buffer+@sector_index -> @pointer.
+    ? :load8[@pointer] == 0 [ ? @c3 [ 0 -> @valid. ] !store64[@validate_ptr+104|1]. ] ~ [
+     ? :load8[@pointer] == 229 [ 0 -> @c3. ] ~ [

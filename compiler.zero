@@ -57,6 +57,7 @@
 0 => @emit.
 0 => @id.
 0 => @idx.
+0 => @comparisonEnd.
 :reserve[0] -> @memory.
 :load64[@memory + 4194816] -> @n.
 ? @n > 2 [ !exit[1]. ]
@@ -645,6 +646,12 @@
  # Direct frame-relative IA32 loads and stores. The first operand is EAX.
  !store64[@templates + 1968 | "8b45"]. !store64[@templates + 1976 | 2].
  !store64[@templates + 1984 | "8945"]. !store64[@templates + 1992 | 2].
+ # For a comparison consumed directly by a statement condition, AL already
+ # contains 0 or 1. TEST AL,AL sets the same result flags as the full u64 test.
+ !store64[@templates + 2000 | "84c00f84"]. !store64[@templates + 2008 | 4].
+ # Accumulate the two high/low cross products in the consumed operand register.
+ # The final ADD uses the same two u32 inputs as the original multiply.
+ !store64[@templates + 144 | "0fafd10fafd801d3f7e101da"]. !store64[@templates + 152 | 12].
 ]
 
 @templates + 2048 -> @templates.
@@ -1733,7 +1740,12 @@
   ? @tt != 91 [ !exit[1]. ] @ti + 12 -> @ti.
   @bd + 1 -> @bd. ? @bd > 64 [ !exit[1]. ]
   19 -> @e0. 4 -> @width.
-  @out + :load64[@templates + 19 * 16 + 8] -> @x.
+  # Only the actual last emitted comparison can satisfy this equality.
+  # Its normalize suffix has no consumer before this statement boundary.
+  ? (@mode == 4) * (@out == @comparisonEnd) [
+   @out - :load64[@templates + 18 * 16 + 8] -> @out. 125 -> @e0.
+  ]
+  @out + :load64[@templates + @e0 * 16 + 8] -> @x.
   !store64[@stack + @sp | 41]. !store64[@stack + @sp + 8 | @x]. !store64[@stack + @sp + 16 | @b]. @sp + 24 -> @sp.
   1 -> @next. 1 -> @na.
  ]
@@ -1805,6 +1817,7 @@
   ]
   @idx + 1 -> @idx.
  ]
+ ? (@mode == 4) * (@op == 12) [ @out -> @comparisonEnd. ]
  ? @sp > 32640 [ !exit[1]. ]
  ? @next != 0 [
   !store64[@stack + @sp | @next]. !store64[@stack + @sp + 8 | @na]. !store64[@stack + @sp + 16 | @nb]. @sp + 24 -> @sp.

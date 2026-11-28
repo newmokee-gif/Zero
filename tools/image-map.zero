@@ -1,0 +1,276 @@
+# Trace a range of a Zero optical image back to the original builder inputs.
+# Byte positions and stages shown to the user start at one.
+:reserve[4096] => @bundleHeader. 0 => @bundleStart. 0 => @local.
+:reserve[2880] => @items. :reserve[8000] => @rows. :reserve[4096] => @path.
+:reserve[65536] => @piece. :reserve[164352] => @ctx. :reserve[168] => @args.
+0 => @status. 0 => @source. 0 => @build. 0 => @first. 0 => @last.
+0 => @arg. 0 => @stage. 0 => @n. 0 => @i. 0 => @j. 0 => @k.
+0 => @c. 0 => @sz. 0 => @used. 0 => @want. 0 => @mode. -1 => @fd.
+0 => @base. 0 => @name. 0 => @data. 0 => @cap. 0 => @rc.
+0 => @pow. 0 => @digit. 0 => @number. 0 => @message. 0 => @error.
+0 => @memory. 0 => @cursor. 0 => @index. 0 => @item. 0 => @kind.
+0 => @span. 0 => @size. 0 => @module. 0 => @tool. 0 => @label. 0 => @context.
+0 => @count. 0 => @entry. 0 => @part. 0 => @end. 0 => @from. 0 => @to. 0 => @hash.
+0 => @failedPath.
+# Own decimal output worker.
+:fork[@ctx+128|@ctx+256|81920] -> @status.
+? @status == 1 [ ?? 1 [
+ :load64[@args] -> @number. 1 -> @pow. 0 -> @j.
+ ?? (@pow <= @number)+(@pow == 1) [ !store64[@args+8+@j*8|@pow]. @pow*10 -> @pow. @j+1 -> @j. ]
+ ?? @j [ @j-1 -> @j. :load64[@args+8+@j*8] -> @pow. 0 -> @digit.
+  ?? @number >= @pow [ @number-@pow -> @number. @digit+1 -> @digit. ] !put[48+@digit].
+ ] !switch[@ctx+128|@ctx].
+] ]
+# Read a bounded file into the image or compare its bytes to the given range.
+# Error status and byte length are returned via the shared argument block.
+:fork[@ctx+82176|@ctx+82304|81920] -> @status.
+? @status == 1 [ ?? 1 [
+ :load64[@args+96] -> @base. :load64[@args+104] -> @name.
+ :load64[@args+112] -> @data. :load64[@args+120] -> @cap. :load64[@args+128] -> @mode.
+ 0 -> @rc. 0 -> @i. ?? :load8[@base+@i]*(@rc == 0) [
+  ? @i >= 4090 [ 64 -> @rc. ] ~ [ !store8[@path+@i|:load8[@base+@i]]. @i+1 -> @i. ]
+ ] ? @i == 0 [ 64 -> @rc. ]
+ ? @rc == 0 [ ? (:load8[@path+@i-1] != 47)*(:load8[@path+@i-1] != 92) [ !store8[@path+@i|47]. @i+1 -> @i. ] ]
+ 0 -> @j. ?? :load8[@name+@j]*(@rc == 0) [
+  ? @i >= 4095 [ 64 -> @rc. ] ~ [ !store8[@path+@i|:load8[@name+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+ ] !store8[@path+@i|0]. -1 -> @fd. 0 -> @sz.
+ ? @rc == 0 [ :fileopen[@path|0] -> @fd. ? @fd == -1 [ 66 -> @rc. ] ]
+ ? @rc == 0 [ :filesize[@fd] -> @sz. ? (@sz == -1)+(@sz == 0)+(@sz > @cap) [ 65 -> @rc. ] ]
+ 0 -> @used. ?? (@used < @sz)*(@rc == 0) [
+  @sz-@used -> @want. ? @want > 65536 [ 65536 -> @want. ]
+  @piece -> @base. ? @mode == 1 [ @data+@used -> @base. ]
+  :fileread[@fd|@base|@want] -> @n. ? (@n == 0)+(@n > @want) [ 74 -> @rc. ] ~ [
+   ? @mode == 2 [ 0 -> @j.
+    ?? (@j+8 <= @n)*(@rc == 0) [ ? :load64[@base+@j] != :load64[@data+@used+@j] [ 65 -> @rc. ] @j+8 -> @j. ]
+    ?? (@j < @n)*(@rc == 0) [ ? :load8[@base+@j] != :load8[@data+@used+@j] [ 65 -> @rc. ] @j+1 -> @j. ]
+   ] @used+@n -> @used.
+  ]
+ ] ? @fd != -1 [
+  ? @rc == 0 [ ? (:fileread[@fd|@piece|1] != 0)+(:filesize[@fd] != @sz) [ 74 -> @rc. ] ]
+  ? :fileclose[@fd] != 0 [ 74 -> @rc. ]
+ ] !store64[@args+136|@rc]. !store64[@args+144|@sz].
+ !switch[@ctx+82176|@ctx].
+] ]
+"Usage: zero-image-map PROJECT BUILD FIRST_BYTE LAST_BYTE\n" -> @message.
+? :argcount[] != 4 [ 64 -> @error. ]
+? @error == 0 [
+ :argument[1] -> @source. :argument[2] -> @build. 3 -> @part.
+ ?? (@part <= 4)*(@error == 0) [
+  :argument[@part] -> @arg. 0 -> @i. 0 -> @n.
+  ?? :load8[@arg+@i]*(@error == 0) [ :load8[@arg+@i] -> @c.
+   ? (@c < 48)+(@c > 57) [ 64 -> @error. ] ~ [ @n*10+@c-48 -> @n. ? @n > 18890752 [ 64 -> @error. ] ]
+   @i+1 -> @i.
+  ] ? @n == 0 [ 64 -> @error. ] ? @part == 3 [ @n -> @first. ] ~ [ @n -> @last. ] @part+1 -> @part.
+ ] ? @last < @first [ 64 -> @error. ]
+]
+? @error == 0 [
+ :hostalloc[18890760] -> @memory. ? @memory == 0 [ 71 -> @error. "Cannot allocate image memory.\n" -> @message. ]
+]
+? @error == 0 [
+ !store64[@args+96|@build]. !store64[@args+104|"zero.iso"]. !store64[@args+112|@memory].
+ !store64[@args+120|18890752]. !store64[@args+128|1]. !switch[@ctx|@ctx+82176].
+ :load64[@args+136] -> @error. ? :load64[@args+144] != 18890752 [ ? @error == 0 [ 65 -> @error. ] ]
+ "Cannot read this Zero optical image at its exact size: zero.iso\n" -> @message.
+]
+ # system area
+!store64[@items+0|1]. !store64[@items+8|32768]. !store64[@items+16|"iso.zero"]. !store64[@items+24|"iso64.app"]. !store64[@items+32|27].
+!store64[@items+40|"system area"]. !store64[@items+48|""]. !store64[@items+56|"optical"]. !store64[@items+64|27]. !store64[@items+72|0].
+ # primary volume descriptor
+!store64[@items+80|2]. !store64[@items+88|2048]. !store64[@items+96|"iso.zero"]. !store64[@items+104|"iso64.app"]. !store64[@items+112|27].
+!store64[@items+120|"primary volume descriptor"]. !store64[@items+128|""]. !store64[@items+136|"optical"]. !store64[@items+144|27]. !store64[@items+152|327052654].
+ # El Torito boot record
+!store64[@items+160|2]. !store64[@items+168|2048]. !store64[@items+176|"iso.zero"]. !store64[@items+184|"iso64.app"]. !store64[@items+192|27].
+!store64[@items+200|"El Torito boot record"]. !store64[@items+208|""]. !store64[@items+216|"optical"]. !store64[@items+224|27]. !store64[@items+232|4275640832].
+ # volume set terminator
+!store64[@items+240|2]. !store64[@items+248|2048]. !store64[@items+256|"iso.zero"]. !store64[@items+264|"iso64.app"]. !store64[@items+272|27].
+!store64[@items+280|"volume set terminator"]. !store64[@items+288|""]. !store64[@items+296|"optical"]. !store64[@items+304|27]. !store64[@items+312|3169591721].
+ # reserved sector
+!store64[@items+320|1]. !store64[@items+328|2048]. !store64[@items+336|"iso.zero"]. !store64[@items+344|"iso64.app"]. !store64[@items+352|27].
+!store64[@items+360|"reserved sector"]. !store64[@items+368|""]. !store64[@items+376|"optical"]. !store64[@items+384|27]. !store64[@items+392|0].
+ # root directory
+!store64[@items+400|2]. !store64[@items+408|2048]. !store64[@items+416|"iso.zero"]. !store64[@items+424|"iso64.app"]. !store64[@items+432|27].
+!store64[@items+440|"root directory"]. !store64[@items+448|""]. !store64[@items+456|"optical"]. !store64[@items+464|27]. !store64[@items+472|2489295916].
+ # little-endian path table
+!store64[@items+480|2]. !store64[@items+488|2048]. !store64[@items+496|"iso.zero"]. !store64[@items+504|"iso64.app"]. !store64[@items+512|27].
+!store64[@items+520|"little-endian path table"]. !store64[@items+528|""]. !store64[@items+536|"optical"]. !store64[@items+544|27]. !store64[@items+552|1177443897].
+ # big-endian path table
+!store64[@items+560|2]. !store64[@items+568|2048]. !store64[@items+576|"iso.zero"]. !store64[@items+584|"iso64.app"]. !store64[@items+592|27].
+!store64[@items+600|"big-endian path table"]. !store64[@items+608|""]. !store64[@items+616|"optical"]. !store64[@items+624|27]. !store64[@items+632|4035827451].
+ # boot catalogue
+!store64[@items+640|2]. !store64[@items+648|2048]. !store64[@items+656|"iso.zero"]. !store64[@items+664|"iso64.app"]. !store64[@items+672|27].
+!store64[@items+680|"boot catalogue"]. !store64[@items+688|""]. !store64[@items+696|"optical"]. !store64[@items+704|27]. !store64[@items+712|2492292735].
+ # reserved sectors
+!store64[@items+720|1]. !store64[@items+728|16384]. !store64[@items+736|"iso.zero"]. !store64[@items+744|"iso64.app"]. !store64[@items+752|27].
+!store64[@items+760|"reserved sectors"]. !store64[@items+768|""]. !store64[@items+776|"optical"]. !store64[@items+784|27]. !store64[@items+792|0].
+ # bios.bin
+!store64[@items+800|3]. !store64[@items+808|16384]. !store64[@items+816|"bios.zero"]. !store64[@items+824|"zero-stage2.app"]. !store64[@items+832|6].
+!store64[@items+840|"bios.bin"]. !store64[@items+848|"bios.bin"]. !store64[@items+856|"optical"]. !store64[@items+864|27]. !store64[@items+872|0].
+ # kernel.bin
+!store64[@items+880|3]. !store64[@items+888|475136]. !store64[@items+896|"kernel.zero"]. !store64[@items+904|"zero-stage2.app"]. !store64[@items+912|10].
+!store64[@items+920|"kernel.bin"]. !store64[@items+928|"kernel.bin"]. !store64[@items+936|"optical"]. !store64[@items+944|27]. !store64[@items+952|0].
+ # kernel32.bin
+!store64[@items+960|3]. !store64[@items+968|507904]. !store64[@items+976|"kernel.zero"]. !store64[@items+984|"zero-stage2.app"]. !store64[@items+992|11].
+!store64[@items+1000|"kernel32.bin"]. !store64[@items+1008|"kernel32.bin"]. !store64[@items+1016|"optical"]. !store64[@items+1024|27]. !store64[@items+1032|0].
+ # volume boot sector
+!store64[@items+1040|2]. !store64[@items+1048|512]. !store64[@items+1056|"image.zero"]. !store64[@items+1064|"image64.app"]. !store64[@items+1072|26].
+!store64[@items+1080|"volume boot sector"]. !store64[@items+1088|""]. !store64[@items+1096|"optical/FAT16"]. !store64[@items+1104|27]. !store64[@items+1112|2254922355].
+ # first FAT
+!store64[@items+1120|2]. !store64[@items+1128|65536]. !store64[@items+1136|"image.zero"]. !store64[@items+1144|"image64.app"]. !store64[@items+1152|26].
+!store64[@items+1160|"first FAT"]. !store64[@items+1168|""]. !store64[@items+1176|"optical/FAT16"]. !store64[@items+1184|27]. !store64[@items+1192|1273796331].
+ # second FAT
+!store64[@items+1200|2]. !store64[@items+1208|65536]. !store64[@items+1216|"image.zero"]. !store64[@items+1224|"image64.app"]. !store64[@items+1232|26].
+!store64[@items+1240|"second FAT"]. !store64[@items+1248|""]. !store64[@items+1256|"optical/FAT16"]. !store64[@items+1264|27]. !store64[@items+1272|1273796331].
+ # root directory
+!store64[@items+1280|2]. !store64[@items+1288|16384]. !store64[@items+1296|"image.zero"]. !store64[@items+1304|"image64.app"]. !store64[@items+1312|26].
+!store64[@items+1320|"root directory"]. !store64[@items+1328|""]. !store64[@items+1336|"optical/FAT16"]. !store64[@items+1344|27]. !store64[@items+1352|1549426785].
+ # EFI directory
+!store64[@items+1360|2]. !store64[@items+1368|512]. !store64[@items+1376|"image.zero"]. !store64[@items+1384|"image64.app"]. !store64[@items+1392|26].
+!store64[@items+1400|"EFI directory"]. !store64[@items+1408|""]. !store64[@items+1416|"optical/FAT16"]. !store64[@items+1424|27]. !store64[@items+1432|3143565623].
+ # EFI/BOOT directory
+!store64[@items+1440|2]. !store64[@items+1448|512]. !store64[@items+1456|"image.zero"]. !store64[@items+1464|"image64.app"]. !store64[@items+1472|26].
+!store64[@items+1480|"EFI/BOOT directory"]. !store64[@items+1488|""]. !store64[@items+1496|"optical/FAT16"]. !store64[@items+1504|27]. !store64[@items+1512|1148363371].
+ # BOOTX64.EFI
+!store64[@items+1520|3]. !store64[@items+1528|65536]. !store64[@items+1536|"loader.zero"]. !store64[@items+1544|"zero-stage2.app"]. !store64[@items+1552|7].
+!store64[@items+1560|"BOOTX64.EFI"]. !store64[@items+1568|"BOOTX64.EFI"]. !store64[@items+1576|"optical/FAT16"]. !store64[@items+1584|26]. !store64[@items+1592|0].
+ # BOOTIA32.EFI
+!store64[@items+1600|3]. !store64[@items+1608|65536]. !store64[@items+1616|"loader32.zero"]. !store64[@items+1624|"zero-stage2.app"]. !store64[@items+1632|8].
+!store64[@items+1640|"BOOTIA32.EFI"]. !store64[@items+1648|"BOOTIA32.EFI"]. !store64[@items+1656|"optical/FAT16"]. !store64[@items+1664|26]. !store64[@items+1672|0].
+ # kernel.bin
+!store64[@items+1680|3]. !store64[@items+1688|475136]. !store64[@items+1696|"kernel.zero"]. !store64[@items+1704|"zero-stage2.app"]. !store64[@items+1712|10].
+!store64[@items+1720|"kernel.bin"]. !store64[@items+1728|"kernel.bin"]. !store64[@items+1736|"optical/FAT16"]. !store64[@items+1744|26]. !store64[@items+1752|0].
+ # kernel32.bin
+!store64[@items+1760|3]. !store64[@items+1768|507904]. !store64[@items+1776|"kernel.zero"]. !store64[@items+1784|"zero-stage2.app"]. !store64[@items+1792|11].
+!store64[@items+1800|"kernel32.bin"]. !store64[@items+1808|"kernel32.bin"]. !store64[@items+1816|"optical/FAT16"]. !store64[@items+1824|26]. !store64[@items+1832|0].
+ # ZR BNDL header and records
+!store64[@items+1840|5]. !store64[@items+1848|4096]. !store64[@items+1856|"bundle.zero"]. !store64[@items+1864|"bundle64.app"]. !store64[@items+1872|25].
+!store64[@items+1880|"ZR BNDL header and records"]. !store64[@items+1888|"tools.bin"]. !store64[@items+1896|"optical/FAT16/TOOLS.BIN"]. !store64[@items+1904|27]. !store64[@items+1912|0].
+ # zero64.app
+!store64[@items+1920|3]. !store64[@items+1928|159744]. !store64[@items+1936|"compiler.zero"]. !store64[@items+1944|"zero-stage2.app"]. !store64[@items+1952|15].
+!store64[@items+1960|"zero64.app"]. !store64[@items+1968|"zero64.app"]. !store64[@items+1976|"optical/FAT16/TOOLS.BIN"]. !store64[@items+1984|25]. !store64[@items+1992|0].
+ # frontend64.app
+!store64[@items+2000|3]. !store64[@items+2008|159744]. !store64[@items+2016|"ezero/compiler.zero"]. !store64[@items+2024|"zero-stage2.app"]. !store64[@items+2032|16].
+!store64[@items+2040|"frontend64.app"]. !store64[@items+2048|"frontend64.app"]. !store64[@items+2056|"optical/FAT16/TOOLS.BIN"]. !store64[@items+2064|25]. !store64[@items+2072|0].
+ # pack64.app
+!store64[@items+2080|3]. !store64[@items+2088|16384]. !store64[@items+2096|"ezero/pack.zero"]. !store64[@items+2104|"zero-stage2.app"]. !store64[@items+2112|17].
+!store64[@items+2120|"pack64.app"]. !store64[@items+2128|"pack64.app"]. !store64[@items+2136|"optical/FAT16/TOOLS.BIN"]. !store64[@items+2144|25]. !store64[@items+2152|0].
+ # browser64.app
+!store64[@items+2160|3]. !store64[@items+2168|143360]. !store64[@items+2176|"browser/reader.zero"]. !store64[@items+2184|"zero-stage2.app"]. !store64[@items+2192|23].
+!store64[@items+2200|"browser64.app"]. !store64[@items+2208|"browser64.app"]. !store64[@items+2216|"optical/FAT16/TOOLS.BIN"]. !store64[@items+2224|25]. !store64[@items+2232|0].
+ # zero32.app
+!store64[@items+2240|3]. !store64[@items+2248|159744]. !store64[@items+2256|"compiler.zero"]. !store64[@items+2264|"zero-stage2.app"]. !store64[@items+2272|18].
+!store64[@items+2280|"zero32.app"]. !store64[@items+2288|"zero32.app"]. !store64[@items+2296|"optical/FAT16/TOOLS.BIN"]. !store64[@items+2304|25]. !store64[@items+2312|0].
+ # frontend32.app
+!store64[@items+2320|3]. !store64[@items+2328|159744]. !store64[@items+2336|"ezero/compiler.zero"]. !store64[@items+2344|"zero-stage2.app"]. !store64[@items+2352|19].
+!store64[@items+2360|"frontend32.app"]. !store64[@items+2368|"frontend32.app"]. !store64[@items+2376|"optical/FAT16/TOOLS.BIN"]. !store64[@items+2384|25]. !store64[@items+2392|0].
+ # pack32.app
+!store64[@items+2400|3]. !store64[@items+2408|16384]. !store64[@items+2416|"ezero/pack.zero"]. !store64[@items+2424|"zero-stage2.app"]. !store64[@items+2432|20].
+!store64[@items+2440|"pack32.app"]. !store64[@items+2448|"pack32.app"]. !store64[@items+2456|"optical/FAT16/TOOLS.BIN"]. !store64[@items+2464|25]. !store64[@items+2472|0].
+ # browser32.app
+!store64[@items+2480|3]. !store64[@items+2488|143360]. !store64[@items+2496|"browser/reader.zero"]. !store64[@items+2504|"zero-stage2.app"]. !store64[@items+2512|24].
+!store64[@items+2520|"browser32.app"]. !store64[@items+2528|"browser32.app"]. !store64[@items+2536|"optical/FAT16/TOOLS.BIN"]. !store64[@items+2544|25]. !store64[@items+2552|0].
+ # runtime-prefix.zero.part
+!store64[@items+2560|4]. !store64[@items+2568|4096]. !store64[@items+2576|"ezero/runtime-prefix.zero.part"]. !store64[@items+2584|"zero-build"]. !store64[@items+2592|21].
+!store64[@items+2600|"runtime-prefix.zero.part"]. !store64[@items+2608|"ezero/runtime-prefix.zero.part"]. !store64[@items+2616|"optical/FAT16/TOOLS.BIN"]. !store64[@items+2624|25]. !store64[@items+2632|0].
+ # runtime.zero.part
+!store64[@items+2640|4]. !store64[@items+2648|65536]. !store64[@items+2656|"ezero/runtime.zero.part"]. !store64[@items+2664|"zero-build"]. !store64[@items+2672|22].
+!store64[@items+2680|"runtime.zero.part"]. !store64[@items+2688|"ezero/runtime.zero.part"]. !store64[@items+2696|"optical/FAT16/TOOLS.BIN"]. !store64[@items+2704|25]. !store64[@items+2712|0].
+ # reserved bundle space
+!store64[@items+2720|1]. !store64[@items+2728|16384]. !store64[@items+2736|"bundle.zero"]. !store64[@items+2744|"bundle64.app"]. !store64[@items+2752|25].
+!store64[@items+2760|"reserved bundle space"]. !store64[@items+2768|""]. !store64[@items+2776|"optical/FAT16/TOOLS.BIN"]. !store64[@items+2784|27]. !store64[@items+2792|0].
+ # unallocated sectors
+!store64[@items+2800|1]. !store64[@items+2808|14465536]. !store64[@items+2816|"image.zero"]. !store64[@items+2824|"image64.app"]. !store64[@items+2832|26].
+!store64[@items+2840|"unallocated sectors"]. !store64[@items+2848|""]. !store64[@items+2856|"optical/FAT16"]. !store64[@items+2864|27]. !store64[@items+2872|0].
+# The second bundle has the same layout and inputs as the FAT copy. Physical
+# intervals are stored only after validating their metadata, inputs and padding.
+0 -> @index. 0 -> @cursor. 0 -> @count.
+?? (@index < 48)*(@error == 0) [
+ @index -> @local. ? @index >= 36 [ @index-36+23 -> @local. ] @items+@local*80 -> @item.
+ :load64[@item] -> @kind. :load64[@item+8] -> @span. :load64[@item+16] -> @module.
+ :load64[@item+24] -> @tool. :load64[@item+32] -> @stage. :load64[@item+40] -> @label.
+ :load64[@item+48] -> @name. :load64[@item+56] -> @context. ? @index >= 36 [ "optical/TOOLS.BIN" -> @context. ]
+ @span -> @size. @cursor+@span -> @end.
+ ? @end > 18890752 [ 70 -> @error. "Internal image extent outside the optical layout.\n" -> @message. ]
+ ? @kind == 2 [
+  2166136261 -> @hash. @cursor -> @i. ?? @i < @end [
+   :bitand[:bitxor[@hash|:load8[@memory+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i.
+  ] ? @hash != :load64[@item+72] [ 65 -> @error. "Unexpected generated ISO or FAT16 metadata: " -> @message. @label -> @failedPath. ]
+ ]
+ ? @kind >= 3 [
+  @build -> @base. ? @kind == 4 [ @source -> @base. ]
+  !store64[@args+96|@base]. !store64[@args+104|@name]. !store64[@args+112|@memory+@cursor].
+  @span -> @cap. ? @kind == 5 [ 1048576 -> @cap. ]
+  !store64[@args+120|@cap]. !store64[@args+128|2]. !switch[@ctx|@ctx+82176].
+  :load64[@args+136] -> @error. :load64[@args+144] -> @size.
+  ? @kind == 5 [
+   ? (@size != 1048576)+(:load64[@memory+@cursor] != 0x31304c444e42525a)+(:load64[@memory+@cursor+24] != 8) [ 65 -> @error. ]
+   @span -> @size.
+  ]
+  ? @error [ "Cannot match the image to this required build input: " -> @message. @name -> @failedPath. ]
+ ]
+ # Recreate every byte of the directory in ZRBNDL01 from the measured
+ # input files. The browser payloads have directory indices 7 and 8.
+ ? (@error == 0)*(@local == 23) [
+  @cursor -> @bundleStart. 0 -> @j. ?? @j < 4096 [ !store64[@bundleHeader+@j|0]. @j+8 -> @j. ]
+  !store64[@bundleHeader|0x31304c444e42525a]. !store64[@bundleHeader+8|1].
+  !store64[@bundleHeader+16|1048576]. !store64[@bundleHeader+24|8].
+ ]
+ ? (@error == 0)*(@local >= 24)*(@local <= 31) [
+  @local-24 -> @k. 64 -> @n. @k+1 -> @c.
+  ? @local == 27 [ 6 -> @k. 4 -> @c. ]
+  ? @local >= 28 [ @local-25 -> @k. 32 -> @n. @local-27 -> @c. ]
+  ? @local == 31 [ 7 -> @k. ]
+  @bundleHeader+128+@k*32 -> @entry. !store64[@entry|@cursor-@bundleStart].
+  !store64[@entry+8|@size]. !store64[@entry+16|@n]. !store64[@entry+24|@c].
+ ]
+ ? (@error == 0)*(@local >= 32)*(@local <= 33) [
+  @bundleHeader+32+(@local-32)*16 -> @entry.
+  !store64[@entry|@cursor-@bundleStart]. !store64[@entry+8|@size].
+ ]
+ ? (@error == 0)*(@local == 34) [
+  0 -> @j. ?? (@j < 4096)*(@error == 0) [
+   ? :load64[@bundleHeader+@j] != :load64[@memory+@bundleStart+@j] [ 65 -> @error. "Compiler bundle directory differs from its inputs.\n" -> @message. ]
+   @j+8 -> @j.
+  ]
+ ]
+ ? @error == 0 [
+  @cursor+@size -> @i. ? @kind == 1 [ @cursor -> @i. ]
+  ?? (@i+8 <= @end)*(@error == 0) [ ? :load64[@memory+@i] != 0 [ 65 -> @error. ] @i+8 -> @i. ]
+  ?? (@i < @end)*(@error == 0) [ ? :load8[@memory+@i] != 0 [ 65 -> @error. ] @i+1 -> @i. ]
+  ? @error [ "Unexpected data in reserved space or padding: " -> @message. @label -> @failedPath. ]
+ ]
+ ? @error == 0 [
+  0 -> @part. ?? @part < 2 [
+   @cursor -> @from. @cursor+@size -> @to.
+   ? @part [
+    @to -> @from. @end -> @to. "tools/build.zero" -> @module. "zero-build" -> @tool.
+    :load64[@item+64] -> @stage. "slot padding" -> @label.
+   ]
+   ? @from < @to [
+    @rows+@count*64 -> @entry. !store64[@entry|@from+1]. !store64[@entry+8|@to].
+    !store64[@entry+16|@stage]. !store64[@entry+24|@module]. !store64[@entry+32|@tool].
+    !store64[@entry+40|@context]. !store64[@entry+48|@label]. @count+1 -> @count.
+   ] @part+1 -> @part.
+  ]
+ ] @end -> @cursor. @index+1 -> @index.
+]
+? (@error == 0)*(@cursor != 18890752) [ 70 -> @error. "Incomplete optical layout.\n" -> @message. ]
+? @error == 0 [
+ 0 -> @index. ?? @index < @count [
+  @rows+@index*64 -> @entry. :load64[@entry] -> @from. :load64[@entry+8] -> @to.
+  ? (@from <= @last)*(@to >= @first) [
+   ? @from < @first [ @first -> @from. ] ? @to > @last [ @last -> @to. ]
+   !store64[@args|@from]. !switch[@ctx|@ctx+128]. !put[46]. !put[46].
+   !store64[@args|@to]. !switch[@ctx|@ctx+128]. !put[32]. "stage " -> @arg.
+   0 -> @i. ?? :load8[@arg+@i] [ !put[:load8[@arg+@i]]. @i+1 -> @i. ]
+   !store64[@args|:load64[@entry+16]]. !switch[@ctx|@ctx+128].
+   0 -> @part. ?? @part < 4 [
+    !put[32]. !put[124]. !put[32]. :load64[@entry+24+@part*8] -> @arg.
+    0 -> @i. ?? :load8[@arg+@i] [ !put[:load8[@arg+@i]]. @i+1 -> @i. ] @part+1 -> @part.
+   ] !put[10].
+  ] @index+1 -> @index.
+ ]
+] ~ [
+ 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+ ? @failedPath [ 0 -> @i. ?? :load8[@failedPath+@i] [ !put[:load8[@failedPath+@i]]. @i+1 -> @i. ] !put[10]. ]
+]
+!exit[@error].

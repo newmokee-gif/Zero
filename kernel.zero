@@ -562,6 +562,20 @@
      :load64[@pointer + 8] -> @i. 0 -> @j. ?? @i >= 100 [ @i - 100 -> @i. @j + 1 -> @j. ]
      !store8[@console + 2345 | 48 + @j]. 0 -> @j. ?? @i >= 10 [ @i - 10 -> @i. @j + 1 -> @j. ]
      !store8[@console + 2346 | 48 + @j]. !store8[@console + 2347 | 48 + @i].
+     # Capture the title color with the slot's current volume for this
+     # redraw. The border and text continue to indicate keyboard focus.
+     0x111a2a -> @equal. ? @sector_index == @disk_select [ 0x20263b -> @equal. ]
+     1792 -> @text. :load64[@pointer+56] -> @k.
+     ? (:load64[@console+2416] == 0)*(@k < 26)*(@k < :load64[@memory+24704]) [
+      !store8[@console+2348|32]. !store8[@console+2349|65+@k]. !store16[@console+2350|0x7c3a]. !store8[@console+2352|0].
+      # Red identifies the low two bits. Green and blue mix the remaining
+      # bits so adjacent drive letters have different hues. The mapping
+      # gives all 26 drive letters distinct dark RGB colors.
+      24+:bitand[@k|3]*17 -> @c0. 32+:bitand[@k*3+:shr[@k|2]|3]*13 -> @c1.
+      48+:bitand[@k*2+:shr[@k|4]|3]*11 -> @c2. @c0*65536+@c1*256+@c2 -> @equal.
+      "1425360" -> @message. @k -> @j. ?? @j >= 7 [ @j-7 -> @j. ]
+      (:load8[@message+@j]-48)*4096+3840 -> @text.
+     ]
      ? :load64[@console+2416] >= 2 [
       "ZERO BROWSER" -> @message. ? :load64[@console+2416] == 3 [ "ZERO STUDIO " -> @message. ]
       0 -> @i. ?? @i < 13 [ !store8[@console+2336+@i|:load8[@message+@i]]. @i+1 -> @i. ]
@@ -575,7 +589,7 @@
         0 -> @i.
         ?? (@i + @io_return < @io_count) * (@i + @io_lba < @wanted) [
          0x101927 -> @checksum. ? @fs_ready [ 0x102427 -> @checksum. ]
-         ? @j < 35 [ 0x111a2a -> @checksum. ? @sector_index == @disk_select [ 0x20263b -> @checksum. ] ]
+         ? @j < 35 [ @equal -> @checksum. ]
          ? @j >= @io_write - 25 [ 0x0e1522 -> @checksum. ]
          ? (@j == 0) + (@j == @io_write - 1) + (@j == 34) + (@i + @io_return == 0) + (@i + @io_return == @io_count - 1) [
           0x2a374d -> @checksum. ? @sector_index == @disk_select [ 0xac9ae8 -> @checksum. ? @fs_ready [ 0x89d8cd -> @checksum. ] ]
@@ -598,7 +612,7 @@
       # Header, body rows and footer share the same clipped glyph path.
       0 -> @ready.
       ?? (@ready < @text_length + 2) * (@valid == 0) [
-       @console + 2336 -> @message. 12 -> @name_length.
+       @console + 2336 -> @message. 12+4*(:load8[@console+2348] == 32) -> @name_length.
        ? :load64[@console + 2416] [ "WIFI CONNECTION" -> @message. 15 -> @name_length. ? :load64[@console+2472] [ "APPLICATION" -> @message. 11 -> @name_length. ] ]
        ? :load64[@console+2416] == 2 [ "ZERO BROWSER" -> @message. 12 -> @name_length. ]
        ? :load64[@console+2416] == 3 [ "ZERO STUDIO" -> @message. 11 -> @name_length. ]
@@ -659,12 +673,13 @@
         0 -> @i.
         ?? @i < 80 [
          32 -> @character.
-         ? @j == 0 [ ? @i < 12 [ :load8[@console + 2336 + @i] -> @character. ] ]
+         ? @j == 0 [ ? @i < 12+4*(:load8[@console+2348] == 32) [ :load8[@console + 2336 + @i] -> @character. ] ]
          ~ [
           @overflow + @j - 1 -> @k. ? @k >= 24 [ @k - 24 -> @k. ]
           :load8[@console + 3072 + @k * 80 + @i] -> @character.
          ]
-         !store16[0xb8000 + (@j * 80 + @i) * 2 | @character + 1792]. @i + 1 -> @i.
+         1792 -> @c0. ? @j == 0 [ @text -> @c0. ]
+         !store16[0xb8000 + (@j * 80 + @i) * 2 | @character + @c0]. @i + 1 -> @i.
         ]
         !switch[@console + 608 | @console + 512].
        ]
@@ -1687,7 +1702,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.23.0 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.24.0 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -3003,7 +3018,7 @@
    ?? :load8[@arguments] == 32 [ @arguments + 1 -> @arguments. ]
   ]
   # One-based operation numbers retain the original order of the shell commands.
-  "help|info|clear|write|watch|save|read|rm|format|create|tasks|pause|resume|windows|animate|theme|pixel|reset|disks|go|window|wifi|net|fetch|zero|ezero|apps|system|storage|network|search|del|browser|edit|run|" -> @wanted.
+  "help|info|clear|write|watch|save|read|rm|format|create|tasks|pause|resume|windows|animate|theme|pixel|reset|disks|go|window|wifi|net|fetch|zero|ezero|apps|system|storage|network|search|del|browser|edit|run|fatfiles|fatcopy|" -> @wanted.
   0 -> @operation. 1 -> @k.
   ?? :load8[@wanted] * (@operation == 0) [
    0 -> @i. 1 -> @equal.
@@ -3014,6 +3029,7 @@
    ? @equal [ ? :load8[@command + @i] == 0 [ @k -> @operation. ] ]
    @wanted + 1 -> @wanted. @k + 1 -> @k.
   ]
+  ? (@operation == 36)+(@operation == 37) [ @operation+3 -> @operation. ]
   # Shell-only search predicates: flags, exact bytes, UTC day start.
   !store64[@memory+24728|0]. !store64[@memory+24752|1].
   ? @operation == 31 [
@@ -3407,8 +3423,9 @@
  !store64[@c5+56|1]. 10 -> @state. 0 -> @message. 0 -> @operation.
 ]
  # END EDITOR COMPILE AFTER
+  ? (@operation == 39)+(@operation == 40) [ 770 -> @state. ]
   ? @operation == 1 [
-   "help | info | disks | tasks | windows | clear\r\nnet - automatic wired network status\r\nwifi - wireless connection interface\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\ncreate NAME / save NAME TEXT / read NAME [# or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
+   "help | info | disks | tasks | windows | clear\r\nnet - automatic wired network status\r\nwifi - wireless connection interface\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\ncreate NAME / save NAME TEXT / read NAME [# or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\nfatfiles / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
   ]
   ? @operation == 2 [
    "x86-64 monolithic kernel, entirely Zero.\r\n3 cooperative native threads; private stacks.\r\nTerminal sessions share one command engine.\r\n32-bit pixel colors; animated status indicators.\r\nATA volumes: ZeroFS, ext4, NTFS, Btrfs.\r\nBounded file profiles; roots A:| through Z:|.\r\nSingle CPU; automatic PCnet IPv4 networking.\r\n" -> @message.
@@ -4080,6 +4097,9 @@
   :load64[@memory + 24696] -> @i.
   ? @i >= :load64[@memory + 24704] [
    0 -> @disk_select. 9 -> @state.
+   # Windows can already be visible before volume enumeration completes.
+   # Repaint inactive title bars as well as the session that gets the prompt.
+   ? :load64[@console+2048] [ !store64[@console+2088|:load64[@console+2088]+1]. ]
    "Volume discovery complete. Type disks.\r\n" -> @message.
   ] ~ [
    @memory + 24832 + @i * 24 -> @pointer.
@@ -4309,7 +4329,7 @@
   ? @j == 0 [ "No supported ATA volumes. Optical media are not writable volumes.\r\n" -> @message. ]
  ]
  # Both shell reads update the same volume health and write-inhibit flags.
- ? (@current == 140) + (@current == 762) + (@current == 764) + (@current == 765) + (@current == 766) [
+ ? (@current == 140) + (@current == 762) + (@current == 764) + (@current == 765) + (@current == 766) + (@current == 767) + (@current == 768) [
   9 -> @state.
   :load64[@memory + 24640] -> @status.
   @memory + 24832 + :load64[@memory + 24696] * 24 -> @pointer.
@@ -4336,6 +4356,17 @@
     ]
    ]
   ]
+  ? (@status == 0) * (@current == 767) [
+   !store64[@memory+24576|2]. !store64[@memory+24648|768]. 0 -> @message. 200 -> @state.
+  ]
+  ? (@status == 0) * (@current == 768) [
+   :load64[@memory+24632] == :load64[@memory+24608] -> @valid. 0 -> @i.
+   ?? @valid*(@i < :load64[@memory+24608]) [
+    ? :load8[:load64[@memory+24600]+@i] != :load8[:load64[@memory+24616]+@i] [ 0 -> @valid. ] @i+1 -> @i.
+   ]
+   9 -> @state. "FAT32 copy verified and flushed.\r\n" -> @message.
+   ? @valid == 0 [ !store8[@pointer+19|1]. "Read-back mismatch; destination writes blocked.\r\n" -> @message. ]
+  ]
   ? @status == 1 [ "Filesystem feature/profile is not supported. No operation performed.\r\n" -> @message. ]
   ? @status == 2 [ "Corrupt filesystem metadata; further writes blocked.\r\n" -> @message. ]
   ? @status == 3 [ "Disk I/O failed; further writes blocked. Check volume integrity.\r\n" -> @message. ]
@@ -4346,6 +4377,7 @@
   ? @status == 8 [ "File/listing exceeds the supported size.\r\n" -> @message. ]
   ? @status == 9 [ "Volume needs recovery; further writes blocked.\r\n" -> @message. ]
   ? @status == 10 [ "Filesystem signature no longer matches.\r\n" -> @message. ]
+  ? (@current == 768)*(@status != 0) [ "Copy was published; destination read-back failed. Check the disk.\r\n" -> @message. ]
  ]
 # Original Zero read-only physical-disk / volume discovery.
 # H=memory+24576. See discovery-profile.txt. No disk writes are issued.
@@ -4802,18 +4834,21 @@
  ? (@c5 > 5)*((@c5 != 6)+(:load64[@memory+24648] != 766)+(:load64[@memory+26224] == 0)+(:load64[@memory+26224] > 8)) [ 0 -> @valid. !store64[@memory + 24640| 7]. ]
  ? @c5 >= 2 [
   :load64[@memory + 24592] -> @c0. :load64[@memory + 24584] -> @pointer.
-  ? (@c0 == 0) + (@c0 > 31) [ 0 -> @valid. !store64[@memory + 24640| 7]. ]
+  31 -> @c1. 33 -> @c2. 126 -> @c3.
+  ? ((@c5 == 4)*(:load64[@memory+24648] == 767))+((@c5 == 2)*(:load64[@memory+24648] == 768)) [ 255 -> @c1. 32 -> @c2. 255 -> @c3. ]
+  ? (@c0 == 0) + (@c0 > @c1) [ 0 -> @valid. !store64[@memory + 24640| 7]. ]
   0 -> @i. ?? (@i < @c0) * @valid [
    :load8[@pointer + @i] -> @character.
-   ? (@character < 33) + (@character > 126) + (@character == 47) [ 0 -> @valid. !store64[@memory + 24640| 7]. ]
+   ? (@character < @c2) + (@character > @c3) + (@character == 47) [ 0 -> @valid. !store64[@memory + 24640| 7]. ]
    @i + 1 -> @i.
   ]
   ? (@c0 == 1) * (:load8[@pointer] == 46) [ 0 -> @valid. !store64[@memory + 24640| 7]. ]
   ? (@c0 == 2) * (:load8[@pointer] == 46) * (:load8[@pointer + 1] == 46) [ 0 -> @valid. !store64[@memory + 24640| 7]. ]
  ]
  ? @c5 == 4 [
-  ? :load64[@memory + 24608] > 400 [ 0 -> @valid. !store64[@memory + 24640| 8]. ]
-  0 -> @i. ?? (@i < :load64[@memory + 24608]) * @valid [
+  400 -> @c0. ? :load64[@memory+24648] == 767 [ 4096 -> @c0. ]
+  ? :load64[@memory+24608] > @c0 [ 0 -> @valid. !store64[@memory+24640|8]. ]
+  0 -> @i. ?? (@i < :load64[@memory + 24608]) * @valid * (:load64[@memory+24648] != 767) [
    :load8[:load64[@memory + 24600] + @i] -> @character.
    ? ((@character < 32) + (@character > 126)) * (@character != 9) * (@character != 10) * (@character != 13) [ 0 -> @valid. !store64[@memory + 24640| 7]. ]
    @i + 1 -> @i.
@@ -4892,7 +4927,7 @@
     :bitand[8 + :load64[@memory + 24592] + 3| 0xfffffffc] -> @j.
     ? @c0 == 0 [ 0 -> @c3. ]
     1 -> @ready.
-    ? @c5 == 6 [
+    ? (@c5 == 6)+(:load64[@memory+24648] == 767) [
      # Publish the parent's changed record length and the entire new entry
      # inside one 512-byte sector. A failed later sector cannot split them.
      ? :shr[@i|9] != :shr[@i+@c3+7+:load64[@memory+24592]|9] [ 0 -> @ready. ]
@@ -4921,7 +4956,7 @@
     ? (@c5 == 3) + (@c5 == 4) [ 208 -> @state. ]
     ~ [ !store64[@memory + 24640| 4]. 299 -> @state. ]
    ] ~ [
-    ? @c5 == 3 [ !store64[@memory + 24640| 5]. 299 -> @state. ]
+    ? (@c5 == 3)+(:load64[@memory+24648] == 767) [ !store64[@memory + 24640| 5]. 299 -> @state. ]
     ~ [
      (:load64[@memory + 25656] - 1) * :load64[@memory + 25616] -> @c0.
      !store64[@memory + 25664| :load64[@memory + 25640] + :shr[@c0| 12]].
@@ -4955,6 +4990,7 @@
  # A shell source read is identified by its private completion state. The
  # ordinary whole-file, update and removal profiles keep the 400-byte limit.
  400 -> @c3. 1 -> @c1.
+ ? (:load64[@memory+24576] == 2)*(:load64[@memory+24648] == 768) [ 4096 -> @c3. ]
  ? (:load64[@memory+24576] == 2) * (:load64[@memory+24648] == 762) [
   8192 -> @c3. ? :load32[@pointer+4] > 4096 [ 2 -> @c1. ]
  ]
@@ -5040,7 +5076,7 @@
 ]
 ? @current == 209 [
  @io_ok -> @valid. 0 -> @i.
- ?? @i < :load64[@memory + 25712] [
+ ?? (@i < :load64[@memory + 25712])*(:load64[@memory+24648] != 768) [
   :load8[@io_buffer + @i] -> @character.
   ? ((@character < 32) + (@character > 126)) * (@character != 9) * (@character != 10) * (@character != 13) [ 0 -> @valid. ]
   @i + 1 -> @i.
@@ -7411,6 +7447,265 @@
   ? :load64[@c0 + 632] == :load64[@c0 + 336] [ 417 -> @state. ]
   ~ [ !store64[@c0 + 184| 2]. 599 -> @state. ]
  ]
+# Guest FAT32 import uses only the read-only pre-boot USB snapshot. Bounded
+# ext4 creation happens after both the root and file chains are validated.
+# At 26400: work, FAT, mirrored FAT, cluster data, cluster count and bytes,
+# current cluster, stage, root bytes, reserved; plus three LFN state words,
+# end marker, match count, first cluster, size, name length, copied bytes,
+# requested ordinal, name pointer/length, listing bytes and ordinal.
+? @current == 770 [
+ 9 -> @state. 0 -> @valid. "No supported USB FAT32 snapshot. Attach one ZEROFAT USB volume before UEFI boot.\r\n" -> @message.
+ ? @boot_information [
+  ? (:load64[@boot_information+96] == 2)*(:load64[@boot_information+160] == 0x314253555441465a)*(:load64[@boot_information+184] == 1) [
+   :load64[@boot_information+168] -> @name. :load64[@boot_information+176] -> @name_length.
+   :load64[@boot_information+144] -> @file. :load64[@boot_information+16] -> @pointer.
+   :load64[@boot_information] -> @c0. :load64[@boot_information+8] -> @c1.
+   ? (@name > 0)*(:bitand[@name|4095] == 0)*(@name_length >= 33554432)*(@name_length <= 67108864)*(:bitand[@name_length|511] == 0)*(@name+@name_length > @name)*(@name+@name_length <= 4294967296)*(@file != 0)*(:load64[@boot_information+152] == 8388608)*(@file+8388608 > @file)*((@name+@name_length <= @file)+(@file+8388608 <= @name))*(@pointer == @boot_information+4096)*(@c0 <= 65536)*(@c1 >= 40)*(@c1 <= @c0) [
+    0 -> @i. ?? @i+@c1 <= @c0 [
+     @pointer+@i -> @c2. :load64[@c2+8] -> @c3. :load64[@c2+24] -> @c4.
+     ? (:load32[@c2] == 2)*(@c3 <= @name)*(@c4 <= 1048576)*(@name+@name_length <= @c3+@c4*4096) [ 1 -> @valid. ]
+     @i+@c1 -> @i.
+    ]
+   ]
+  ]
+ ]
+ ? @valid [
+  @memory+26400 -> @validate_ptr. 0 -> @i. ?? @i < 208 [ !store64[@validate_ptr+@i|0]. @i+8 -> @i. ]
+  @file+2097152 -> @file. !store64[@validate_ptr|@file].
+  "Invalid FAT32 geometry or directory chain. Nothing copied.\r\n" -> @message.
+  :load8[@name+13] -> @c0. :load16[@name+14] -> @c1. :load8[@name+16] -> @c2.
+  :load32[@name+36]*512 -> @c3. :load32[@name+32] -> @c4. :load16[@name+40] -> @c5.
+  ? (:load16[@name+510] != 0xaa55)+(:load16[@name+11] != 512)+((:load8[@name] != 235)*(:load8[@name] != 233))+(:load16[@name+17] != 0)+(:load16[@name+19] != 0)+(:load16[@name+22] != 0)+(:load16[@name+42] != 0)+(@c0 == 0)+(@c0 > 128)+:bitand[@c0|@c0-1]+(@c1 == 0)+(@c2 < 1)+(@c2 > 2)+(@c3 == 0)+(@c4*512 != @name_length)+:bitand[@c5|0xff70] [ 0 -> @valid. ]
+  @c1*512+@c2*@c3 -> @j. ? @j >= @name_length [ 0 -> @valid. ]
+  ? @valid [
+   9 -> @k. 1 -> @i. ?? @i < @c0 [ @k+1 -> @k. @i*2 -> @i. ]
+   :shr[@name_length-@j|@k] -> @i.
+   ? (@i < 65525)+(@i+2 > 131072)+((@i+2)*4 > @c3) [ 0 -> @valid. ]
+   !store64[@validate_ptr+24|@name+@j]. !store64[@validate_ptr+32|@i]. !store64[@validate_ptr+40|@c0*512].
+   @name+@c1*512 -> @j. ? :bitand[@c5|128] [
+    :bitand[@c5|15] -> @i. ? @i >= @c2 [ 0 -> @valid. ] @j+@i*@c3 -> @j.
+   ] ~ [ ? @c2 == 2 [ !store64[@validate_ptr+16|@j+@c3]. ] ]
+   # Reserved FAT entries must agree with the BPB medium and clean end
+   # marker. The active FAT offset is trusted only after geometry passes.
+   ? @valid [
+    :bitand[:load32[@j]|0x0fffffff] -> @i. :bitand[:load32[@j+4]|0x0fffffff] -> @k.
+    ? (@i != 0x0fffff00+:load8[@name+21])+(@k < 0x0ffffff8) [ 0 -> @valid. ]
+    ? :load64[@validate_ptr+16] [
+     ? (@i != :bitand[:load32[:load64[@validate_ptr+16]]|0x0fffffff])+(@k != :bitand[:load32[:load64[@validate_ptr+16]+4]|0x0fffffff]) [ 0 -> @valid. ]
+    ]
+   ]
+   !store64[@validate_ptr+8|@j]. !store64[@validate_ptr+48|:load32[@name+44]]. !store64[@validate_ptr+192|:load32[@name+44]].
+  ]
+  ? @valid [
+   0 -> @i. ?? @i < 16384 [ !store64[@file+@i|0]. @i+8 -> @i. ]
+   "Use fatfiles or fatcopy EXACT LONG NAME or fatcopy #NUMBER on a writable ext4 root.\r\n" -> @message.
+   @arguments -> @name. 0 -> @i. ?? :load8[@name+@i] [ @i+1 -> @i. ]
+   !store64[@validate_ptr+160|@name]. !store64[@validate_ptr+168|@i].
+   ? @operation == 39 [ ? @i [ 0 -> @valid. ] ] ~ [
+    ? (@i == 0)+(@i > 255) [ 0 -> @valid. ]
+    ? :load8[@name] == 35 [
+     1 -> @j. 0 -> @k. ?? (@j < @i)*@valid [
+      :load8[@name+@j] -> @c0. ? (@c0 < 48)+(@c0 > 57)+(@k > 65535) [ 0 -> @valid. ] ~ [ @k*10+@c0-48 -> @k. ] @j+1 -> @j.
+     ]
+     ? @k == 0 [ 0 -> @valid. ] !store64[@validate_ptr+152|@k].
+    ]
+    :load64[@memory+24688] -> @j.
+    ? @j >= :load64[@memory+24704] [ 0 -> @valid. ] ~ [
+     @memory+24832+@j*24 -> @pointer. ? (:load8[@pointer+17] != 1)+:load8[@pointer+19] [ 0 -> @valid. ]
+    ]
+   ]
+   ? @valid [ 0 -> @message. 771 -> @state. ]
+  ]
+ ]
+]
+? @current == 771 [
+ @memory+26400 -> @validate_ptr. :load64[@validate_ptr] -> @free_file.
+ 1 -> @valid. 9 -> @state. "Invalid FAT32 geometry or directory chain. Nothing copied.\r\n" -> @message.
+ :load64[@validate_ptr+48] -> @k.
+ ? (@k < 2)+(@k >= :load64[@validate_ptr+32]+2) [ 0 -> @valid. ] ~ [
+  @free_file+:shr[@k|3] -> @pointer. :shr[128|7-:bitand[@k|7]] -> @j.
+  ? :bitand[:load8[@pointer]|@j] [ 0 -> @valid. ] ~ [ !store8[@pointer|:load8[@pointer]+@j]. ]
+ ]
+ ? @valid [
+  :load64[@validate_ptr+40] -> @io_count. :load64[@validate_ptr+24]+(@k-2)*@io_count -> @io_buffer.
+  :bitand[:load32[:load64[@validate_ptr+8]+@k*4]|0x0fffffff] -> @io_lba.
+  ? :load64[@validate_ptr+16] [
+   ? @io_lba != :bitand[:load32[:load64[@validate_ptr+16]+@k*4]|0x0fffffff] [ 0 -> @valid. ]
+  ]
+  ? :load64[@validate_ptr+56] == 0 [
+   !store64[@validate_ptr+64|:load64[@validate_ptr+64]+@io_count].
+   ? :load64[@validate_ptr+64] > 1048576 [ 0 -> @valid. ]
+   @free_file+16384 -> @text. @free_file+17024 -> @file.
+   :load64[@validate_ptr+80] -> @c3. :load64[@validate_ptr+88] -> @c4. :load64[@validate_ptr+96] -> @c5.
+   0 -> @sector_index. ?? (@sector_index < @io_count)*(:load64[@validate_ptr+104] == 0)*@valid [
+    @io_buffer+@sector_index -> @pointer.
+    ? :load8[@pointer] == 0 [ ? @c3 [ 0 -> @valid. ] !store64[@validate_ptr+104|1]. ] ~ [
+     ? :load8[@pointer] == 229 [ 0 -> @c3. ] ~ [
+# Feed one non-deleted, non-end directory entry. Caller clears c3 at deletion.
+# pointer=32 bytes; text=520 bytes UTF16 scratch; file=1021 bytes UTF8 output.
+# c3/c4/c5 persist between entries (slot count/next ordinal/short checksum).
+# valid=1 on entry. text_length is nonzero only on a completed long name.
+0 -> @text_length.
+? :load8[@pointer+11] == 15 [
+ :load8[@pointer] -> @c0. :bitand[@c0|31] -> @k.
+ ? (@k == 0)+(@k > 20)+:bitand[@c0|160]+(:load8[@pointer+12] != 0)+(:load16[@pointer+26] != 0) [ 0 -> @valid. ]
+ ? :bitand[@c0|64] [
+  ? @c3 [ 0 -> @valid. ]
+  @k -> @c3. @k -> @c4. :load8[@pointer+13] -> @c5.
+ ]
+ ? (@c3 == 0)+(@k != @c4)+(:load8[@pointer+13] != @c5) [ 0 -> @valid. ]
+ ? @valid [
+  0 -> @j. ?? @j < 13 [
+   1+@j*2 -> @temporary. ? @j >= 5 [ 14+(@j-5)*2 -> @temporary. ] ? @j >= 11 [ 28+(@j-11)*2 -> @temporary. ]
+   !store16[@text+((@k-1)*13+@j)*2|:load16[@pointer+@temporary]]. @j+1 -> @j.
+  ]
+  @c4-1 -> @c4.
+ ]
+] ~ [ ? @c3 [
+ ? @c4 != 0 [ 0 -> @valid. ]
+ 0 -> @c1. 0 -> @i.
+ ?? @i < 11 [
+  :bitand[:shr[@c1|1]+:bitand[@c1|1]*128+:load8[@pointer+@i]|255] -> @c1.
+  @i+1 -> @i.
+ ]
+ ? @c1 != @c5 [ 0 -> @valid. ]
+ 0 -> @i. 0 -> @ready.
+ ?? (@i < @c3*13)*@valid [
+  :load16[@text+@i*2] -> @character. @i+1 -> @i.
+  ? @ready [ ? @character != 65535 [ 0 -> @valid. ] ] ~ [
+   ? @character == 0 [
+    ? @i <= (@c3-1)*13 [ 0 -> @valid. ] 1 -> @ready.
+   ] ~ [
+    ? (@i > 255)+(@character == 65535)+(@character < 32) [ 0 -> @valid. ]
+    ? (@character >= 55296)*(@character <= 56319) [
+     ? (@i >= @c3*13)+(@i >= 255) [ 0 -> @valid. ] ~ [
+      :load16[@text+@i*2] -> @j. ? (@j < 56320)+(@j > 57343) [ 0 -> @valid. ] ~ [
+       65536+(@character-55296)*1024+@j-56320 -> @character. @i+1 -> @i.
+      ]
+     ]
+    ] ~ [ ? (@character >= 56320)*(@character <= 57343) [ 0 -> @valid. ] ]
+    ? @valid [
+     ? @character < 128 [ !store8[@file+@text_length|@character]. @text_length+1 -> @text_length. ] ~ [
+      ? @character < 2048 [ !store8[@file+@text_length|192+:shr[@character|6]]. @text_length+1 -> @text_length. ] ~ [
+       ? @character < 65536 [ !store8[@file+@text_length|224+:shr[@character|12]]. @text_length+1 -> @text_length. ] ~ [
+        !store8[@file+@text_length|240+:shr[@character|18]]. !store8[@file+@text_length+1|128+:bitand[:shr[@character|12]|63]]. @text_length+2 -> @text_length.
+       ]
+       !store8[@file+@text_length|128+:bitand[:shr[@character|6]|63]]. @text_length+1 -> @text_length.
+      ]
+      !store8[@file+@text_length|128+:bitand[@character|63]]. @text_length+1 -> @text_length.
+     ]
+    ]
+   ]
+  ]
+ ]
+ ? (@text_length == 0)+(@text_length > 1020) [ 0 -> @valid. ]
+ 0 -> @c3.
+] ]
+      ? @valid*@text_length*(:bitand[:load8[@pointer+11]|24] == 0) [
+       # The destination is a single relative basename bound to this record.
+       # Reject slash, device punctuation, controls and path separators.
+       0 -> @i. ?? @i < @text_length [
+        :load8[@file+@i] -> @character.
+        ? (@character < 32)+(@character == 34)+(@character == 42)+(@character == 47)+(@character == 58)+(@character == 60)+(@character == 62)+(@character == 63)+(@character == 92)+(@character == 124)+(@character == 127) [ 0 -> @valid. ]
+        @i+1 -> @i.
+       ]
+       :load8[@file+@text_length-1] -> @j. ? (@j == 32)+(@j == 46) [ 0 -> @valid. ]
+       :load64[@validate_ptr+184]+1 -> @k. !store64[@validate_ptr+184|@k].
+       ? @operation == 39 [
+        # Show numbered UTF-8 names. Escape non-ASCII bytes for the ASCII
+        # terminal; fatcopy #N preserves the original on-disk name.
+        :load64[@validate_ptr+176] -> @j. 0 -> @i. 1 -> @ready.
+        ?? @i < @text_length [ ? :load8[@file+@i] >= 128 [ @ready+3 -> @ready. ] @i+1 -> @i. ]
+        ? @j+@ready+@text_length+9 > 2043 [ 0 -> @valid. "FAT32 listing exceeds the terminal limit.\r\n" -> @message. ] ~ [
+         10000 -> @temporary. 0 -> @ready.
+         ?? @temporary [
+          0 -> @i. ?? @k >= @temporary [ @k-@temporary -> @k. @i+1 -> @i. ]
+          ? @i+@ready+(@temporary == 1) [ !store8[@listing+@j|48+@i]. @j+1 -> @j. 1 -> @ready. ]
+          0 -> @c0. ? @temporary == 10000 [ 1000 -> @c0. ] ? @temporary == 1000 [ 100 -> @c0. ] ? @temporary == 100 [ 10 -> @c0. ] ? @temporary == 10 [ 1 -> @c0. ]
+          @c0 -> @temporary.
+         ]
+         !store8[@listing+@j|32]. @j+1 -> @j. 0 -> @i.
+         ?? @i < @text_length [
+          :load8[@file+@i] -> @character.
+          ? @character >= 128 [
+           "0123456789abcdef" -> @wanted. !store16[@listing+@j|0x785c]. !store8[@listing+@j+2|:load8[@wanted+:shr[@character|4]]]. !store8[@listing+@j+3|:load8[@wanted+:bitand[@character|15]]]. @j+4 -> @j.
+          ] ~ [ !store8[@listing+@j|@character]. @j+1 -> @j. ] @i+1 -> @i.
+         ]
+         !store8[@listing+@j|10]. !store64[@validate_ptr+176|@j+1].
+        ]
+       ] ~ [
+        :load64[@validate_ptr+152] -> @j. @j == @k -> @equal.
+        ? @j == 0 [
+         @text_length == :load64[@validate_ptr+168] -> @equal. 0 -> @i.
+         ?? (@i < @text_length)*@equal [ ? :load8[@file+@i] != :load8[:load64[@validate_ptr+160]+@i] [ 0 -> @equal. ] @i+1 -> @i. ]
+        ]
+        ? @equal [
+         !store64[@validate_ptr+112|:load64[@validate_ptr+112]+1]. !store64[@validate_ptr+136|@text_length].
+         ? @text_length <= 255 [
+          0 -> @i. ?? @i < @text_length [ !store8[@free_file+18176+@i|:load8[@file+@i]]. @i+1 -> @i. ]
+         ]
+         !store64[@validate_ptr+120|:load16[@pointer+20]*65536+:load16[@pointer+26]]. !store64[@validate_ptr+128|:load32[@pointer+28]].
+        ]
+       ]
+      ]
+     ]
+    ]
+    @sector_index+32 -> @sector_index.
+   ]
+   ? (@io_lba >= 0x0ffffff8)*@c3 [ 0 -> @valid. ]
+   !store64[@validate_ptr+80|@c3]. !store64[@validate_ptr+88|@c4]. !store64[@validate_ptr+96|@c5].
+   ? @valid [
+    ? @io_lba < 0x0ffffff8 [ !store64[@validate_ptr+48|@io_lba]. 771 -> @state. ] ~ [
+     ? @operation == 39 [
+      !store8[@listing+:load64[@validate_ptr+176]|0]. @listing -> @message. ? :load64[@validate_ptr+184] == 0 [ "No regular FAT32 long names.\r\n" -> @message. ]
+     ] ~ [
+      "FAT32 file not found.\r\n" -> @message.
+      ? :load64[@validate_ptr+112] [
+       "Duplicate FAT32 name or unsupported file (max 255 name bytes, 4096 data bytes).\r\n" -> @message.
+       ? (:load64[@validate_ptr+112] == 1)*(:load64[@validate_ptr+136] <= 255)*(:load64[@validate_ptr+128] <= 4096) [
+        ? :load64[@validate_ptr+152] [
+         # Resolve ordinal to exact UTF-8, then perform the same unique-name
+         # check as a named request, including entries before this ordinal.
+         !store64[@validate_ptr+160|@free_file+18176]. !store64[@validate_ptr+168|:load64[@validate_ptr+136]]. !store64[@validate_ptr+152|0].
+         !store64[@validate_ptr+48|:load64[@validate_ptr+192]]. 64 -> @i.
+         ?? @i < 120 [ !store64[@validate_ptr+@i|0]. @i+8 -> @i. ]
+         !store64[@validate_ptr+184|0]. 0 -> @i. ?? @i < 16384 [ !store64[@free_file+@i|0]. @i+8 -> @i. ] 771 -> @state.
+        ] ~ [
+         772 -> @state.
+         ? :load64[@validate_ptr+128] [
+          !store64[@validate_ptr+48|:load64[@validate_ptr+120]]. !store64[@validate_ptr+56|1]. 771 -> @state.
+         ] ~ [ ? :load64[@validate_ptr+120] [ 9 -> @state. "Invalid empty FAT32 entry.\r\n" -> @message. ] ]
+        ]
+       ]
+      ]
+     ]
+    ]
+   ]
+  ] ~ [
+   :load64[@validate_ptr+144] -> @j. :load64[@validate_ptr+128]-@j -> @k. ? @k > @io_count [ @io_count -> @k. ]
+   0 -> @i. ?? @i < @k [ !store8[@free_file+18432+@j+@i|:load8[@io_buffer+@i]]. @i+1 -> @i. ]
+   @j+@k -> @j. !store64[@validate_ptr+144|@j].
+   ? @valid [
+    ? @j == :load64[@validate_ptr+128] [ ? @io_lba >= 0x0ffffff8 [ 772 -> @state. ] ] ~ [
+     ? @io_lba < 0x0ffffff8 [ !store64[@validate_ptr+48|@io_lba]. 771 -> @state. ]
+    ]
+   ]
+  ]
+ ]
+ ? @state != 9 [ 0 -> @message. ]
+]
+? @current == 772 [
+ :load64[@memory+24688] -> @i. @memory+24832+@i*24 -> @pointer.
+ 9 -> @state. "A writable ext4 destination is required.\r\n" -> @message.
+ ? (@i < :load64[@memory+24704])*(:load8[@pointer+17] == 1)*(:load8[@pointer+19] == 0) [
+  !store64[@memory+24696|@i]. :load8[@pointer+16] -> @disk_select.
+  :load64[@memory+26400] -> @file.
+  !store64[@memory+24576|4]. !store64[@memory+24584|@file+18176]. !store64[@memory+24592|:load64[@memory+26536]].
+  !store64[@memory+24600|@file+18432]. !store64[@memory+24608|:load64[@memory+26528]].
+  !store64[@memory+24616|@file+23040]. !store64[@memory+24624|4097]. !store64[@memory+24648|767].
+  !store64[@memory+24656|:load64[@pointer]]. !store64[@memory+24664|:load64[@pointer+8]]. 0 -> @message. 200 -> @state.
+ ]
+]
 # END GENERATED FILESYSTEM STATES
 # BEGIN GUEST FILE SERVICE
 # Original Zero whole-file service. The service coroutine owns its scalar frame.

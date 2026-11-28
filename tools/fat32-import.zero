@@ -1,0 +1,233 @@
+# Copy one root VFAT long name, exactly as stored, into an existing directory.
+# The input is a complete read-only snapshot of a FAT32 volume or MBR image.
+0 => @image. 0 => @size. 0 => @base. 0 => @bound. 0 => @data. 0 => @fat.
+0 => @fatbytes. 0 => @copies. 0 => @active. 0 => @mirror. 0 => @spc.
+0 => @shift. 0 => @clusters. 0 => @root. 0 => @cluster. 0 => @next.
+0 => @seen. 0 => @work. 0 => @text. 0 => @file. 0 => @request. 0 => @folder.
+0 => @temp. 0 => @output. 0 => @requestlen. 0 => @c4. 0 => @c3.
+0 => @c5. 0 => @i. 0 => @j. 0 => @k. 0 => @temporary. 0 => @c0. 0 => @c1.
+0 => @text_length. 0 => @found. 0 => @first. 0 => @bytes. 0 => @payload.
+0 => @done. 0 => @error. 0 => @message. 0 => @fd. 0 => @stage. 0 => @offset.
+0 => @pointer. 0 => @clusterbase. 0 => @enddir. 0 => @ready. 0 => @attr.
+0 => @reserved. 0 => @sectors. 0 => @pathlen. 0 => @valid.
+0 => @match. 0 => @count. 0 => @result. 0 => @character.
+? :argcount[] != 3 [
+ "Usage: zero-fat32-import VOLUME-IMAGE EXACT-LONG-NAME OUTPUT-DIRECTORY\n" -> @message.
+ ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[64].
+]
+:reserve[23040] -> @work. @work -> @text. @work+640 -> @file.
+@work+2048 -> @output. @work+6144 -> @temp.
+:argument[2] -> @request. :argument[3] -> @folder.
+?? :load8[@request+@requestlen] [ @requestlen+1 -> @requestlen. ]
+? (@requestlen == 0)+(@requestlen > 1020) [ !exit[64]. ]
+?? :load8[@folder+@pathlen] [ @pathlen+1 -> @pathlen. ]
+? (@pathlen == 0)+(@pathlen+@requestlen+1 > 4095)+(@pathlen+11 > 4095) [ !exit[64]. ]
+:fileopen[:argument[1]|0] -> @fd. ? @fd == -1 [ "Cannot open the source image for reading.\n" -> @message. 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[66]. ]
+:filesize[@fd] -> @size.
+? (@size < 512)+(@size > 268435456)+:bitand[@size|511] [ !exit[65]. ]
+:hostalloc[@size] -> @image. ? @image == 0 [ !exit[71]. ]
+?? @text_length < @size [
+ @size-@text_length -> @temporary. ? @temporary > 1048576 [ 1048576 -> @temporary. ]
+ :fileread[@fd|@image+@text_length|@temporary] -> @j. ? (@j == 0)+(@j > @temporary) [ !exit[74]. ]
+ @text_length+@j -> @text_length.
+]
+? (:fileread[@fd|@work|1] != 0)+(:filesize[@fd] != @size) [ !exit[74]. ]
+? :fileclose[@fd] != 0 [ !exit[74]. ]
+@image -> @base. @size -> @bound.
+? :load16[@base+510] != 0xaa55 [ !exit[65]. ]
+# A raw BPB starts with a boot jump. Otherwise choose exactly one FAT32 primary.
+? ((:load8[@base] != 235)*(:load8[@base] != 233))+(:load16[@base+11] != 512) [
+ 0 -> @count. 0 -> @i.
+ ?? @i < 4 [
+  @image+446+@i*16 -> @pointer. :load8[@pointer+4] -> @c0.
+  ? (@c0 == 11)+(@c0 == 12) [
+   :load32[@pointer+8] -> @j. :load32[@pointer+12] -> @k.
+   ? (@j == 0)+(@k == 0)+((@j+@k)*512 > @size) [ !exit[65]. ]
+   @image+@j*512 -> @base. @k*512 -> @bound. @count+1 -> @count.
+  ]
+  @i+1 -> @i.
+ ]
+ ? @count != 1 [ !exit[65]. ]
+]
+? (:load16[@base+510] != 0xaa55)+(:load16[@base+11] != 512)+(:load16[@base+17] != 0)+(:load16[@base+19] != 0)+(:load16[@base+22] != 0)+(:load16[@base+42] != 0) [ !exit[65]. ]
+:load16[@base+14] -> @reserved. :load8[@base+16] -> @copies. :load32[@base+36]*512 -> @fatbytes.
+:load8[@base+13] -> @spc. :load32[@base+32] -> @sectors.
+? (@reserved == 0)+(@copies < 1)+(@copies > 2)+(@fatbytes == 0)+(@spc == 0)+(@spc > 128)+:bitand[@spc|@spc-1]+(@sectors*512 > @bound) [ !exit[65]. ]
+@reserved*512+@copies*@fatbytes -> @data.
+? @data >= @sectors*512 [ !exit[65]. ]
+0 -> @shift. 1 -> @i. ?? @i < @spc [ @shift+1 -> @shift. @i*2 -> @i. ]
+:shr[@sectors-:shr[@data|9]|@shift] -> @clusters.
+? (@clusters < 65525)+(@clusters > 0x0fffffee)+((@clusters+2)*4 > @fatbytes) [ !exit[65]. ]
+@base+@data -> @data. @base+@reserved*512 -> @fat.
+:load16[@base+40] -> @c1.
+? :bitand[@c1|0xff70] [ !exit[65]. ]
+? :bitand[@c1|128] [
+ :bitand[@c1|15] -> @active. ? @active >= @copies [ !exit[65]. ]
+ @fat+@active*@fatbytes -> @fat.
+] ~ [ @copies-1 -> @mirror. ]
+# Reserved FAT entries must name this medium and a clean end marker.
+:bitand[:load32[@fat]|0x0fffffff] -> @i. :bitand[:load32[@fat+4]|0x0fffffff] -> @j.
+? (@i != 0x0fffff00+:load8[@base+21])+(@j < 0x0ffffff8) [ !exit[65]. ]
+? @mirror [
+ ? (@i != :bitand[:load32[@fat+@fatbytes]|0x0fffffff])+(@j != :bitand[:load32[@fat+@fatbytes+4]|0x0fffffff]) [ !exit[65]. ]
+]
+:load32[@base+44] -> @root.
+:hostalloc[@clusters+2] -> @seen. ? @seen == 0 [ !exit[71]. ]
+# Root and file chains use one visited map, forbidding cycles and overlap.
+@root -> @cluster. 0 -> @stage. 0 -> @done.
+?? @stage < 2 [
+ ? (@cluster < 2)+(@cluster >= @clusters+2) [ !exit[65]. ]
+ ? :load8[@seen+@cluster] [ !exit[65]. ] !store8[@seen+@cluster|1].
+ @data+(@cluster-2)*@spc*512 -> @clusterbase.
+ :bitand[:load32[@fat+@cluster*4]|0x0fffffff] -> @next.
+ ? @mirror [ ? @next != :bitand[:load32[@fat+@fatbytes+@cluster*4]|0x0fffffff] [ !exit[65]. ] ]
+ ? @stage == 0 [
+  0 -> @offset.
+  ?? (@offset < @spc*512)*(@enddir == 0) [
+   @clusterbase+@offset -> @pointer. :load8[@pointer] -> @c0. :load8[@pointer+11] -> @attr.
+   ? @c0 == 0 [ ? @c3 [ !exit[65]. ] 1 -> @enddir. ] ~ [ ? @c0 == 229 [ 0 -> @c3. ] ~ [
+1 -> @valid.
+# Feed one non-deleted, non-end directory entry. Caller clears c3 at deletion.
+# pointer=32 bytes; text=520 bytes UTF16 scratch; file=1021 bytes UTF8 output.
+# c3/c4/c5 persist between entries (slot count/next ordinal/short checksum).
+# valid=1 on entry. text_length is nonzero only on a completed long name.
+0 -> @text_length.
+? :load8[@pointer+11] == 15 [
+ :load8[@pointer] -> @c0. :bitand[@c0|31] -> @k.
+ ? (@k == 0)+(@k > 20)+:bitand[@c0|160]+(:load8[@pointer+12] != 0)+(:load16[@pointer+26] != 0) [ 0 -> @valid. ]
+ ? :bitand[@c0|64] [
+  ? @c3 [ 0 -> @valid. ]
+  @k -> @c3. @k -> @c4. :load8[@pointer+13] -> @c5.
+ ]
+ ? (@c3 == 0)+(@k != @c4)+(:load8[@pointer+13] != @c5) [ 0 -> @valid. ]
+ ? @valid [
+  0 -> @j. ?? @j < 13 [
+   1+@j*2 -> @temporary. ? @j >= 5 [ 14+(@j-5)*2 -> @temporary. ] ? @j >= 11 [ 28+(@j-11)*2 -> @temporary. ]
+   !store16[@text+((@k-1)*13+@j)*2|:load16[@pointer+@temporary]]. @j+1 -> @j.
+  ]
+  @c4-1 -> @c4.
+ ]
+] ~ [ ? @c3 [
+ ? @c4 != 0 [ 0 -> @valid. ]
+ 0 -> @c1. 0 -> @i.
+ ?? @i < 11 [
+  :bitand[:shr[@c1|1]+:bitand[@c1|1]*128+:load8[@pointer+@i]|255] -> @c1.
+  @i+1 -> @i.
+ ]
+ ? @c1 != @c5 [ 0 -> @valid. ]
+ 0 -> @i. 0 -> @ready.
+ ?? (@i < @c3*13)*@valid [
+  :load16[@text+@i*2] -> @character. @i+1 -> @i.
+  ? @ready [ ? @character != 65535 [ 0 -> @valid. ] ] ~ [
+   ? @character == 0 [
+    ? @i <= (@c3-1)*13 [ 0 -> @valid. ] 1 -> @ready.
+   ] ~ [
+    ? (@i > 255)+(@character == 65535)+(@character < 32) [ 0 -> @valid. ]
+    ? (@character >= 55296)*(@character <= 56319) [
+     ? (@i >= @c3*13)+(@i >= 255) [ 0 -> @valid. ] ~ [
+      :load16[@text+@i*2] -> @j. ? (@j < 56320)+(@j > 57343) [ 0 -> @valid. ] ~ [
+       65536+(@character-55296)*1024+@j-56320 -> @character. @i+1 -> @i.
+      ]
+     ]
+    ] ~ [ ? (@character >= 56320)*(@character <= 57343) [ 0 -> @valid. ] ]
+    ? @valid [
+     ? @character < 128 [ !store8[@file+@text_length|@character]. @text_length+1 -> @text_length. ] ~ [
+      ? @character < 2048 [ !store8[@file+@text_length|192+:shr[@character|6]]. @text_length+1 -> @text_length. ] ~ [
+       ? @character < 65536 [ !store8[@file+@text_length|224+:shr[@character|12]]. @text_length+1 -> @text_length. ] ~ [
+        !store8[@file+@text_length|240+:shr[@character|18]]. !store8[@file+@text_length+1|128+:bitand[:shr[@character|12]|63]]. @text_length+2 -> @text_length.
+       ]
+       !store8[@file+@text_length|128+:bitand[:shr[@character|6]|63]]. @text_length+1 -> @text_length.
+      ]
+      !store8[@file+@text_length|128+:bitand[@character|63]]. @text_length+1 -> @text_length.
+     ]
+    ]
+   ]
+  ]
+ ]
+ ? (@text_length == 0)+(@text_length > 1020) [ 0 -> @valid. ]
+ 0 -> @c3.
+] ]
+? @valid == 0 [ !exit[65]. ]
+      ? (@text_length == @requestlen)*(:bitand[@attr|24] == 0) [
+       1 -> @match. 0 -> @i. ?? @i < @text_length [
+        :load8[@file+@i] -> @c0. ? @c0 != :load8[@request+@i] [ 0 -> @match. ]
+        @i+1 -> @i.
+       ]
+       ? @match [
+        @found+1 -> @found. :load16[@pointer+20]*65536+:load16[@pointer+26] -> @first.
+        :load32[@pointer+28] -> @bytes.
+       ]
+      ]
+   ] ]
+   @offset+32 -> @offset.
+  ]
+  ? @next >= 0x0ffffff8 [
+   ? @c3 [ !exit[65]. ]
+   ? @found == 0 [ "No regular file with that exact long name in the FAT32 root.\n" -> @message. 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[66]. ] ? @found != 1 [ !exit[65]. ]
+   ? (@bytes > @clusters*@spc*512)+((@bytes == 0)*(@first != 0)) [ !exit[65]. ]
+   :hostalloc[@bytes+1] -> @payload. ? @payload == 0 [ !exit[71]. ]
+   ? @bytes [ @first -> @cluster. 1 -> @stage. ] ~ [ 2 -> @stage. ]
+  ] ~ [ @next -> @cluster. ]
+ ] ~ [
+  @bytes-@done -> @temporary. ? @temporary > @spc*512 [ @spc*512 -> @temporary. ]
+  0 -> @i. ?? @i+8 <= @temporary [
+   !store64[@payload+@done+@i|:load64[@clusterbase+@i]]. @i+8 -> @i.
+  ]
+  ?? @i < @temporary [ !store8[@payload+@done+@i|:load8[@clusterbase+@i]]. @i+1 -> @i. ]
+  @done+@temporary -> @done.
+  ? @done == @bytes [ ? @next < 0x0ffffff8 [ !exit[65]. ] 2 -> @stage. ] ~ [
+   ? @next >= 0x0ffffff8 [ !exit[65]. ] @next -> @cluster.
+  ]
+ ]
+]
+# Publish only a safe single basename. The UTF-8 bytes match the on-disk LFN.
+0 -> @i. ?? @i < @requestlen [
+ :load8[@request+@i] -> @c0.
+ ? (@c0 < 32)+(@c0 == 34)+(@c0 == 42)+(@c0 == 47)+(@c0 == 58)+(@c0 == 60)+(@c0 == 62)+(@c0 == 63)+(@c0 == 92)+(@c0 == 124)+(@c0 == 127) [ !exit[65]. ]
+ @i+1 -> @i.
+]
+:load8[@request+@requestlen-1] -> @c0. ? (@c0 == 32)+(@c0 == 46) [ !exit[65]. ]
+# Windows reserved DOS device basenames also stay unavailable on Linux.
+0 -> @i. 0 -> @c1. ?? (@i < @requestlen)*(:load8[@request+@i] != 46)*(@i < 5) [
+ :load8[@request+@i] -> @c0. ? (@c0 >= 97)*(@c0 <= 122) [ @c0-32 -> @c0. ]
+ !store8[@work+12000+@i|@c0]. @i+1 -> @i.
+]
+:load32[@work+12000] -> @c1.
+? @i == 3 [ ? (@c1 == 0x4e4f43)+(@c1 == 0x4e5250)+(@c1 == 0x585541)+(@c1 == 0x4c554e) [ !exit[65]. ] ]
+? @i == 4 [
+ :bitand[@c1|0xffffff] -> @k. :shr[@c1|24] -> @j.
+ ? ((@k == 0x4d4f43)+(@k == 0x54504c))*(@j >= 49)*(@j <= 57) [ !exit[65]. ]
+]
+0 -> @i. ?? @i < @pathlen [ !store8[@output+@i|:load8[@folder+@i]]. @i+1 -> @i. ]
+:load8[@folder+@pathlen-1] -> @c0. ? (@c0 != 47)*((@c0 != 92)+(:host[] == 1) > 0) [ !store8[@output+@i|47]. @i+1 -> @i. ]
+0 -> @j. ?? @j < @i [ !store8[@temp+@j|:load8[@output+@j]]. @j+1 -> @j. ]
+0 -> @j. ?? @j < @requestlen [ !store8[@output+@i+@j|:load8[@request+@j]]. @j+1 -> @j. ]
+!store8[@output+@i+@j|0].
+".zftmp-" -> @message. ? :load8[@request] == 46 [ "_zftmp-" -> @message. ] 0 -> @j. ?? @j < 7 [ !store8[@temp+@i+@j|:load8[@message+@j]]. @j+1 -> @j. ]
+0 -> @j. -1 -> @fd. ?? (@j < 64)*(@fd == -1) [
+ !store8[@temp+@i+7|65+:shr[@j|3]]. !store8[@temp+@i+8|65+:bitand[@j|7]]. !store8[@temp+@i+9|0].
+ :fileopen[@temp|1] -> @fd. @j+1 -> @j.
+]
+? @fd == -1 [ "Cannot create a temporary file in the output directory.\n" -> @message. 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[73]. ]
+0 -> @done. ?? (@done < @bytes)*(@error == 0) [
+ @bytes-@done -> @temporary. ? @temporary > 65536 [ 65536 -> @temporary. ]
+ :filewrite[@fd|@payload+@done|@temporary] -> @j. ? (@j == 0)+(@j > @temporary) [ 74 -> @error. ] ~ [ @done+@j -> @done. ]
+]
+? :filesync[@fd] != 0 [ 74 -> @error. ] ? :fileclose[@fd] != 0 [ 74 -> @error. ]
+? @error == 0 [
+ :fileopen[@temp|0] -> @fd. ? @fd == -1 [ 74 -> @error. ] ~ [
+  ? :filesize[@fd] != @bytes [ 74 -> @error. ]
+  0 -> @done. ?? (@done < @bytes)*(@error == 0) [
+   @bytes-@done -> @temporary. ? @temporary > 8192 [ 8192 -> @temporary. ]
+   :fileread[@fd|@work+13000|@temporary] -> @j. ? (@j == 0)+(@j > @temporary) [ 74 -> @error. ] ~ [
+    0 -> @i. ?? @i < @j [ ? :load8[@work+13000+@i] != :load8[@payload+@done+@i] [ 74 -> @error. ] @i+1 -> @i. ]
+    @done+@j -> @done.
+   ]
+  ]
+  ? :fileclose[@fd] != 0 [ 74 -> @error. ]
+ ]
+]
+? @error == 0 [ ? :filemove[@temp|@output] != 0 [ 73 -> @error. ] ]
+? @error [ :filedelete[@temp] -> @result. "Could not verify or publish the copy. Check the destination and I/O status.\n" -> @message. 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[@error]. ]
+"Copied and verified: " -> @message. 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+0 -> @i. ?? @i < @requestlen [ !put[:load8[@request+@i]]. @i+1 -> @i. ] !put[10].

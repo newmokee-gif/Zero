@@ -1,0 +1,14 @@
+ZTEXT00100000af6bdf05a8c0000000
+Read-only external FAT32 snapshots on UEFI
+
+Zero's x86-64 and IA32 UEFI loaders can expose one explicitly labelled raw USB FAT32 volume to the kernel. Prepare a whole-device FAT32 filesystem with the eleven-byte boot-sector label ZEROFAT padded with four ASCII spaces. Attach it before boot. The FAT32 reader receives a memory snapshot taken before the loader exits firmware boot services. The ordinary BIOS loader follows its previous boot path.
+
+The current profile accepts 512-byte logical sectors, physical capacities of 32 through 64 MiB inclusive, a conventional extended FAT32 BPB and a complete single-instance firmware path containing a USB messaging node. The BPB total must exactly equal the physical media capacity and the data region must contain at least 65525 FAT32 clusters. A disk exactly 32 MiB may have too few data clusters after FAT overhead. Repartitioning an unknown disk or writing a new label is outside the loader's operations.
+
+The loader asks the firmware to connect PCI USB host controllers identified by their PCI class. It enumerates up to 256 Block I/O handles. It skips logical partitions, media file paths and the boot device handle. It reads one aligned sector from each eligible physical device, checks the BPB, geometry and label, and requires exactly one match. It reacquires the protocol, confirms the media identifier and capacity and reads the selected volume in chunks of at most 128 KiB. The snapshot's first sector must still match the accepted probe. Both removable and fixed-media USB bridges can supply the read-only view. A USB filesystem on an MBR/GPT partition, an ATA volume and an EFI system partition are outside this profile.
+
+The loader allocates contiguous EfiLoaderData below 4 GiB. Every successful Block I/O call uses the original media identifier. Absent, ambiguous or unreadable media and allocation failure leave four zero fields in the handoff. The loader reports the outcome on its serial console and proceeds to the standard memory-map and ExitBootServices sequence when firmware calls return. A backend error returned during copying frees the new pages. No EFI Block I/O write operation is used.
+
+The four u64 fields in the existing boot handoff start at byte 160. A valid snapshot has the eight ASCII bytes ZFATUSB1 at 160, its 4096-byte-aligned physical base at 168, the exact byte length at 176 and revision 1 at 184. The magic is written last. The memory map must contain an EfiLoaderData range covering the whole snapshot. The kernel accepts this extension only with the matching UEFI boot kind, architecture and bounds. The guest sees the bytes captured at boot. Hardware hotplug and post-boot USB writes use separate interfaces.
+
+Virtual-machine results for this implementation are in verification/catalogue-usb-firmware-0.24.ztext.

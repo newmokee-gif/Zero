@@ -10,18 +10,19 @@ The official license text is also available in our own [LICENSE.ztext](LICENSE.z
 
 ## Download
 
-Use the [release page](https://github.com/newmokee-gif/Zero/releases/tag/v0.23.0-preview.1)
-for the system image, native Linux/Windows kits, guest programs and complete
-corresponding source. The release is a preview, not a production-ready system.
+The 0.24 preview includes the system image, native Linux and Windows kits,
+guest programs and their corresponding source. [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.24.0-preview.1)
 
 | Download | Purpose |
 | --- | --- |
-| `zero-os-0.23.zmedia` | Own system-media container, written with Zero Flash |
-| `zero-os-0.23.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
-| `zero-native-linux-x64-0.23.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
-| `zero-native-windows-x64-0.23.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
-| `zero-programs-0.23.zpack` | Guest compiler/reader applications and UEFI utilities |
-| `zero-source-0.23-preview.zpack` | Complete corresponding source, seed and own tests |
+| `zero-os-0.24.zmedia` | Own system-media container, written with Zero Flash |
+| `zero-os-0.24.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
+| `zero-native-linux-x64-0.24.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
+| `zero-native-windows-x64-0.24.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
+| `zero-programs-0.24.zpack` | Guest compiler/reader applications and UEFI utilities |
+| `zero-source-0.24-preview.zpack` | Complete corresponding source, seed and own tests |
+| `terminal-volumes-1080p.zpix` | 1920×1080 capture of two guest terminals on different volumes |
+| `unicode-selection.zpix` | 800×600 capture of the native browser with a selected word |
 | `zero-archive` / `zero-archive.exe` | Standalone original unpacker for the `.zpack` downloads |
 | `zero-text` / `zero-text.exe` | Standalone original reader for `.ztext` documentation |
 
@@ -30,7 +31,7 @@ directory name in the current directory**, preserving its `lib` subdirectory:
 
 ```console
 chmod +x zero-archive
-./zero-archive read zero-native-linux-x64-0.23.zpack zero-tools
+./zero-archive read zero-native-linux-x64-0.24.zpack zero-tools
 cd zero-tools
 ./zero-text read README.ztext
 ./zero examples/hello.zero hello
@@ -42,7 +43,7 @@ cd zero-tools
 On Windows, use the corresponding `.exe` programs and Windows kit:
 
 ```console
-zero-archive.exe read zero-native-windows-x64-0.23.zpack zero-tools
+zero-archive.exe read zero-native-windows-x64-0.24.zpack zero-tools
 cd zero-tools
 zero-text.exe read README.ztext
 zero.exe examples/hello.zero hello.exe
@@ -216,17 +217,55 @@ bytes matched. [1920×1080 Zpix](distributions/zero-web-0.23-1080p.zpix)
 · [421×481 Zpix](distributions/zero-web-0.23-narrow.zpix)
 · [Layout checks](verification/catalogue-layout-0.23.ztext)
 
-The fixed 28 November snapshot contains **85,148 entries in 86 documents**.
-**70 entries** have verified implementations and **85,078** await full
-acceptance. Entries 1–4 and 8 in the browser section have passed their
-catalogue examples. [Catalogue ledger](IDEAS.ztext)
-· [Current verification](verification/catalogue-0.23.ztext) · [Release passport](verification/release-passport-0.23.ztext)
+### Version 0.24
 
-This is **not** a complete Chromium rewrite or an all-sites browser. The new
-engine has no URL fetching, TLS/HTTPS, complete HTML5/ECMAScript, full CSS Flexbox or Grid,
-external scripts/styles or multimedia. It uses an ASCII bitmap font. Website
-server-side Python does not require a Python interpreter in the browser; no
-Python implementation or runtime is shipped in this project.
+**In Zero OS**, each terminal shows its current drive letter and color. In a
+two-window session, `GO B:|` changes the focused terminal. The other terminal
+keeps its own drive. The framebuffer has 26 distinct drive colors. The VGA
+text display uses seven backgrounds and a letter. [Guest checks](verification/catalogue-drive-colors-0.24.ztext)
+· [1920×1080 guest capture](distributions/terminal-volumes-1080p.zpix)
+
+**To copy from a FAT32 USB volume in the tested UEFI guest**, attach one
+32–64 MiB raw FAT32 volume labelled `ZEROFAT` before boot. Use `fatfiles` to
+list root files by number, `GO B:|` to select a supported writable ext4
+destination and `fatcopy #2` to copy the second file with its original long
+name. The guest reads a boot-time snapshot and verifies the copied bytes.
+The profile accepts 512-byte sectors, names through 255 UTF-8 bytes and files
+through 4,096 bytes. Both UEFI architectures were exercised in QEMU with
+256 MiB of RAM and a virtual xHCI USB device. BIOS loading, live insertion
+and FAT32 writes remain outside this USB import path. [Guest FAT32 verification](verification/catalogue-fat-guest-0.24.ztext)
+
+**In the native browser**, open `zero-web browser/engine/unicode-demo.ztext`
+and drag across the first **ёжик**. Press Ctrl+C to copy it to the system
+clipboard and F3 to select the next occurrence. The separate accent example
+keeps a combining acute with its base even across two inline elements.
+The Linux and Windows-under-Wine captures matched pixel for pixel.
+[800×600 selection capture](distributions/unicode-selection.zpix) · [Browser checks](verification/catalogue-unicode-0.24.ztext)
+
+| Native command | What it does |
+| --- | --- |
+| `zero-ruler split` | Split each row at the positions on a supplied ruler. The tool also draws guides, previews overlays and reports glyphs cut by a boundary. |
+| `zero-image-map project build 65535 65538` | Inspect an inclusive range of ISO bytes. The report gives the component, source module, creator and build stage for each interval. |
+| `zero-fat32-import volume.zfixture "Archive garden optical preview 2026.bin" copies` | Copy the named root file from a raw FAT32 or supported primary MBR image into an existing host directory. An existing destination file is preserved. |
+
+Both native kits contain 56 commands in 167 files each, including the
+12 Ezero applications. The two last self-build generations of the Zero
+compiler matched byte for byte for each host target. [Compiler verification](verification/catalogue-generations-0.24.ztext)
+· [Ruler guide](tools/ruler.ztext)
+· [Image map guide](tools/image-map.ztext) · [Native FAT32 guide](tools/fat32-import.ztext)
+
+The fixed 28 November snapshot contains **85,148 entries in 86 documents**.
+**84 entries** have verified implementations and **85,064** await full
+acceptance. This preview adds fourteen verified entries. Browser items 1–5
+and 8 have passed their catalogue examples. [Catalogue ledger](IDEAS.ztext)
+· [Current verification](verification/catalogue-0.24.ztext) · [Release passport](verification/release-passport-0.24.ztext)
+
+The local browser covers a subset of HTML, CSS and JavaScript. Its original
+font draws ASCII, Russian Cyrillic and selected combining marks. Other base
+characters use a fallback glyph while retaining their UTF-8 when selected.
+URL fetching, TLS, full HTML5 and ECMAScript, full CSS Flexbox and Grid,
+external scripts and styles, and multimedia remain open. A site may use
+Python on its server independently of the browser's implementation.
 
 Full physical Wi-Fi support, general Btrfs/NTFS/ext4 read/write, process isolation,
 SMP and broad hardware compatibility must not be inferred from plans or historical
@@ -242,7 +281,7 @@ zero-build PROJECT_DIRECTORY NEW_BUILD_DIRECTORY
 ```
 
 It uses the included original compiler seed and checks its self-hosted fixed
-point. The current build produces **106 artifacts in 110 stages**. It does not
+point. The current build produces **112 artifacts in 116 stages**. It does not
 invoke a foreign compiler, assembler, linker or shell. Read `tools/build.ztext`
 with `zero-text` for the raw compiler entry point and full build contracts.
 
@@ -252,14 +291,14 @@ checks exercise Linux x86-64 and Windows x64 through Wine. The compiler
 fixed point and full output set can be checked from the source package by
 rebuilding into another empty directory and comparing the files.
 
-The release ISO and the disk extracted from Zmedia each passed three cold boots
-in QEMU for x86 and x64 BIOS, UEFI IA32 and UEFI x64. Four additional QEMU
-starts used genuine VirtualBox BIOS firmware. Native VirtualBox is unverified
-for this release. The host still lacks its kernel device and hardened launcher.
-The [VirtualBox report](verification/virtualbox-0.23.ztext) records the firmware
-tests and identifies the earlier native attempts. Wine and QEMU were external
-test tools. Physical hardware was outside this run. The public source archive
-excludes private data disks and personal correspondence.
+The 0.24 ISO and the disk extracted from Zmedia each passed three cold boots
+per guest mode in QEMU, covering x86 BIOS, x86-64 BIOS, UEFI IA32 and UEFI
+X64. The suite checked the shell, compilers and files across restarts. Four
+additional QEMU boots used genuine VirtualBox BIOS firmware. This host lacks
+the kernel device and hardened launcher required to run VirtualBox itself.
+Physical hardware remains unverified. [Media tests](verification/media-0.24.ztext)
+· [VirtualBox firmware test](verification/virtualbox-0.24.ztext)
+· [Previous 0.23 firmware test](verification/virtualbox-0.23.ztext)
 
 Development rules: [AGENTS.md](AGENTS.md). Detailed documentation uses the own
 `.ztext` format; use `zero-text read FILE.ztext`. The Markdown README and official

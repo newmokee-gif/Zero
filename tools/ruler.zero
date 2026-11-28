@@ -1,0 +1,569 @@
+# Edit native Ztext tables with a marked fixed-column ruler.
+:reserve[128] => @docs. :reserve[181600] => @ctx. :reserve[128] => @bus.
+:reserve[4096] => @tempPath. :reserve[4096] => @verifyBuffer. :reserve[96] => @point. :reserve[96] => @border.
+0 => @mode. 0 => @argc. 0 => @arg. 0 => @op. 0 => @ruler. 0 => @rulerSize.
+0 => @parts. 0 => @part. 0 => @side. 0 => @doc. 0 => @source. 0 => @destination.
+0 => @buffer. 0 => @payload. 0 => @size. 0 => @length. 0 => @hash. 0 => @declaredHash.
+0 => @field. 0 => @value. 0 => @extra. 0 => @byte. 0 => @next. 0 => @n.
+0 => @status. 0 => @error. 0 => @message. -1 => @handle. 0 => @taken. 0 => @madeTemp.
+0 => @row. 0 => @rows. 0 => @table. 0 => @start. 0 => @finish. 0 => @ending.
+0 => @i. 0 => @j. 0 => @k. 0 => @a. 0 => @z. 0 => @p. 0 => @q.
+0 => @left. 0 => @right. 0 => @top. 0 => @bottom. 0 => @width. 0 => @col.
+0 => @scalar. 0 => @chunk. 0 => @cells. 0 => @mark. 0 => @phase.
+0 => @output. 0 => @worker.
+:reserve[96] => @signs.
+# UTF-8 bytes at 0: e2 94 8c e2 94 80 e2 94 90 e2 94 82 e2 94 94 e2 94 98
+!store32[@signs+0|0xe28c94e2].
+!store32[@signs+4|0x94e28094].
+!store32[@signs+8|0x8294e290].
+!store32[@signs+12|0xe29494e2].
+!store8[@signs+16|148].
+!store8[@signs+17|152].
+# UTF-8 bytes at 18: c2 b7
+!store8[@signs+18|194].
+!store8[@signs+19|183].
+# The shared writer accepts a byte span, a repetition count and a one-MiB output.
+# Its numeric mode writes one unsigned decimal value. All state is in this process.
+:fork[@ctx+128|@ctx+256|81920] -> @worker.
+? @worker == 1 [ ?? 1 [
+ :load64[@bus] -> @p. :load64[@bus+8] -> @n. :load64[@bus+16] -> @k.
+ :load64[@bus+24] -> @i. :load64[@bus+32] -> @output.
+ ? :load64[@bus+40] [
+  @p -> @value. @bus+96 -> @p. 0 -> @n. 1 -> @width.
+  ?? @width <= @value [ @width*10 -> @width. @n+1 -> @n. ]
+  ? @n == 0 [ 1 -> @n. ]
+  !store32[@bus+48|1000000]. !store32[@bus+52|100000]. !store32[@bus+56|10000].
+  !store32[@bus+60|1000]. !store32[@bus+64|100]. !store32[@bus+68|10]. !store32[@bus+72|1].
+  7-@n -> @j. 0 -> @a.
+  ?? @j < 7 [
+   :load32[@bus+48+@j*4] -> @width. 0 -> @byte.
+   ?? @value >= @width [ @value-@width -> @value. @byte+1 -> @byte. ]
+   !store8[@p+@a|@byte+48]. @a+1 -> @a. @j+1 -> @j.
+  ]
+  1 -> @k. !store64[@bus+40|0].
+ ]
+ ? @i <= 1048576 [
+  ? @n*@k > 1048576-@i [ 1048577 -> @i. ] ~ [
+   ?? @k [ 0 -> @j. ?? @j < @n [
+    !store8[@output+32+@i|:load8[@p+@j]]. @i+1 -> @i. @j+1 -> @j.
+   ] @k-1 -> @k. ]
+  ]
+ ] !store64[@bus+24|@i]. !switch[@ctx+128|@ctx].
+] ]
+# Decode one scalar for the table layout width profile. The caller supplies
+# a validated UTF-8 pointer and the one-based display column for tab stops.
+:fork[@ctx+82304|@ctx+82432|81920] -> @worker.
+? @worker == 1 [ ?? 1 [
+ :load64[@point+32] -> @p. :load64[@point+40] -> @col.
+:load8[@p] -> @byte. @byte -> @scalar. 1 -> @chunk.
+? @byte >= 194 [ 2 -> @chunk. :bitand[@byte|31] -> @scalar. ]
+? @byte >= 224 [ 3 -> @chunk. :bitand[@byte|15] -> @scalar. ]
+? @byte >= 240 [ 4 -> @chunk. :bitand[@byte|7] -> @scalar. ]
+1 -> @j. ?? @j < @chunk [ @scalar*64+:bitand[:load8[@p+@j]|63] -> @scalar. @j+1 -> @j. ]
+1 -> @cells. ? @scalar == 9 [ 4-:bitand[@col-1|3] -> @cells. ]
+? ((@scalar >= 768)*(@scalar <= 879))+((@scalar >= 6832)*(@scalar <= 6911))+((@scalar >= 7616)*(@scalar <= 7679))+((@scalar >= 8400)*(@scalar <= 8447))+((@scalar >= 65024)*(@scalar <= 65039))+((@scalar >= 65056)*(@scalar <= 65071))+(@scalar == 8205) [ 0 -> @cells. ]
+? ((@scalar >= 4352)*(@scalar <= 4447))+((@scalar >= 11904)*(@scalar <= 42191)*(@scalar != 12351))+((@scalar >= 44032)*(@scalar <= 55203))+((@scalar >= 63744)*(@scalar <= 64255))+((@scalar >= 65281)*(@scalar <= 65376))+((@scalar >= 127744)*(@scalar <= 129791))+((@scalar >= 131072)*(@scalar <= 262141)) [ 2 -> @cells. ]
+? ((@scalar < 32)*(@scalar != 9))+((@scalar >= 127)*(@scalar <= 159)) [ !store64[@point+72|1]. ]
+ !store64[@point+48|@scalar]. !store64[@point+56|@chunk]. !store64[@point+64|@cells].
+ !switch[@ctx+82304|@ctx].
+] ]
+:argcount[] -> @argc.
+"Usage: zero-ruler split|guides|crossings|gather INPUT RULER NEW\n       zero-ruler shift-left|shift-right INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-ruler overlay|overlay-preview INPUT BLOCK ROW COL NEW\n       zero-ruler widen INPUT FIELD NEW | frame INPUT ascii|box|PRINTER.ztext NEW\n       zero-ruler vertical INPUT SEPARATOR NEW\n" -> @message.
+? (@argc != 4)*(@argc != 6)*(@argc != 7) [ 64 -> @error. ]
+? @error == 0 [
+ :argument[1] -> @arg. 1 -> @part.
+ ?? @part <= 11 [
+  "split" -> @op. ? @part == 2 [ "guides" -> @op. ] ? @part == 3 [ "crossings" -> @op. ]
+  ? @part == 4 [ "gather" -> @op. ] ? @part == 5 [ "shift-left" -> @op. ]
+  ? @part == 6 [ "shift-right" -> @op. ] ? @part == 7 [ "overlay" -> @op. ]
+  ? @part == 8 [ "overlay-preview" -> @op. ] ? @part == 9 [ "widen" -> @op. ]
+  ? @part == 10 [ "frame" -> @op. ] ? @part == 11 [ "vertical" -> @op. ]
+  0 -> @i. ?? :load8[@op+@i]*(:load8[@arg+@i] == :load8[@op+@i]) [ @i+1 -> @i. ]
+  ? :load8[@arg+@i] == :load8[@op+@i] [ @part -> @mode. ]
+  @part+1 -> @part.
+ ]
+ ? (@mode == 0)+(((@mode <= 4)+(@mode >= 9))*(@argc != 4))+(((@mode == 5)+(@mode == 6))*(@argc != 7))+(((@mode == 7)+(@mode == 8))*(@argc != 6)) [ 64 -> @error. ]
+]
+? @error == 0 [
+ :argument[@argc] -> @destination. :argument[3] -> @ruler. 1 -> @parts.
+ ? (@mode == 7)+(@mode == 8) [ 2 -> @parts. ]
+ ? @mode <= 4 [
+  0 -> @mark. ?? :load8[@ruler+@rulerSize]*(@error == 0) [
+   :load8[@ruler+@rulerSize] -> @byte.
+   ? (@byte != 46)*(@byte != 124) [ 64 -> @error. ] ? (@byte == 124)*(@rulerSize < 4096) [ !store32[@ctx+165120+@mark*4|@rulerSize+1]. @mark+1 -> @mark. ]
+   @rulerSize+1 -> @rulerSize. ? @rulerSize > 4096 [ 64 -> @error. ]
+  ]
+  !store64[@point+80|@mark].
+  ? (@mark == 0)+((@mode != 4)*(:load8[@ruler] != 124)) [ 64 -> @error. ]
+ ]
+ ? (@mode >= 5)*(@mode <= 9) [
+  3 -> @a. 6 -> @z. ? (@mode == 7)+(@mode == 8) [ 4 -> @a. 5 -> @z. ] ? @mode == 9 [ 3 -> @z. ]
+  0 -> @k. @a -> @part. ?? (@part <= @z)*(@error == 0) [
+   :argument[@part] -> @arg. 0 -> @value. 0 -> @i.
+   ?? :load8[@arg+@i]*(@error == 0) [
+    :load8[@arg+@i] -> @byte. ? (@byte < 48)+(@byte > 57) [ 64 -> @error. ] ~ [
+     @value*10+@byte-48 -> @value. ? @value > 1048576 [ 64 -> @error. ]
+    ] @i+1 -> @i.
+   ] ? @value == 0 [ 64 -> @error. ]
+   !store32[@point+@k*4|@value]. @k+1 -> @k. @part+1 -> @part.
+  ]
+  :load32[@point] -> @top. :load32[@point+4] -> @left.
+  :load32[@point+8] -> @bottom. :load32[@point+12] -> @right.
+  ? (@mode == 5)+(@mode == 6) [
+   ? @top > @bottom [ @top -> @i. @bottom -> @top. @i -> @bottom. ]
+   ? @left > @right [ @left -> @i. @right -> @left. @i -> @right. ]
+  ]
+ ]
+ ? @mode == 10 [
+  0 -> @phase. 1 -> @part. ?? @part <= 2 [
+   "ascii" -> @op. ? @part == 2 [ "box" -> @op. ]
+   0 -> @i. ?? :load8[@op+@i]*(:load8[@ruler+@i] == :load8[@op+@i]) [ @i+1 -> @i. ]
+   ? :load8[@ruler+@i] == :load8[@op+@i] [ @part -> @phase. ]
+   @part+1 -> @part.
+  ] ? @phase == 0 [ 3 -> @phase. 2 -> @parts. ]
+ ]
+ ? @mode == 11 [
+  :load8[@ruler] -> @byte. 1 -> @rulerSize.
+  ? @byte >= 128 [
+   ? (@byte < 194)+(@byte > 244) [ 64 -> @error. ]
+   2+(@byte >= 224)+(@byte >= 240) -> @rulerSize.
+  ]
+  1 -> @j. ?? (@j < @rulerSize)*(@error == 0) [
+   :load8[@ruler+@j] -> @next. ? (@next < 128)+(@next > 191) [ 64 -> @error. ]
+   ? @j == 1 [ ? ((@byte == 224)*(@next < 160))+((@byte == 237)*(@next > 159))+((@byte == 240)*(@next < 144))+((@byte == 244)*(@next > 143)) [ 64 -> @error. ] ]
+   @j+1 -> @j.
+  ]
+  ? @byte < 33 [ 64 -> @error. ]
+  ? @error == 0 [ ? :load8[@ruler+@rulerSize] != 0 [ 64 -> @error. ] ]
+ ]
+]
+# First take a checked, immutable snapshot of each input.
+0 -> @side. ?? (@side < @parts)*(@error == 0) [
+ @docs+@side*64 -> @doc. :argument[2+@side] -> @source.
+? @error == 0 [
+ :fileopen[@source|0] -> @handle.
+ ? @handle == -1 [ "Cannot open the input.\n" -> @message. 66 -> @error. ]
+]
+? @error == 0 [
+ :filesize[@handle] -> @size.
+ ? @size == -1 [ "Cannot measure the input.\n" -> @message. 74 -> @error. ] ~ [
+  ? (@size < 32)+(@size > 1048608) [ "Invalid Ztext file size.\n" -> @message. 65 -> @error. ]
+ ]
+]
+? @error == 0 [
+ :hostalloc[@size+8] -> @buffer.
+ ? @buffer == 0 [ "Cannot allocate document memory.\n" -> @message. 71 -> @error. ] ~ [
+  @buffer+32 -> @payload.  @size-32 -> @length.
+ ]
+]
+? @error == 0 [
+ "Incomplete or unstable input.\n" -> @message.
+ 0 -> @i.
+ ?? (@i < @size)*(@error == 0) [
+  :fileread[@handle|@buffer+@i|@size-@i] -> @n.
+  ? (@n == 0)+(@n > @size-@i) [ 74 -> @error. ] ~ [ @i+@n -> @i. ]
+ ]
+ ? @error == 0 [
+  ? (:fileread[@handle|@verifyBuffer|1] != 0)+(:filesize[@handle] != @size) [ 74 -> @error. ]
+ ]
+]
+? @handle != -1 [
+ :fileclose[@handle] -> @status. -1 -> @handle.
+ ? (@status != 0)*(@error == 0) [ "Cannot close input.\n" -> @message. 74 -> @error. ]
+]
+? @error == 0 [
+ "Invalid Ztext header, length or hexadecimal field.\n" -> @message.
+ ? (:load64[@buffer] != 0x313030545845545a)+(:load64[@buffer+24] != 0x0a30303030303030) [ 65 -> @error. ]
+ 0 -> @field.
+ ?? (@field < 2)*(@error == 0) [
+  0 -> @i. 0 -> @value.
+  ?? @i < 8 [
+   :load8[@buffer+8+@field*8+@i] -> @byte.
+   ? (@byte >= 48)*(@byte <= 57) [ @byte-48 -> @n. ] ~ [
+    ? (@byte >= 97)*(@byte <= 102) [ @byte-87 -> @n. ] ~ [ 65 -> @error. 0 -> @n. ]
+   ]
+   @value*16+@n -> @value. @i+1 -> @i.
+  ]
+  ? @field == 0 [ ? @value != @length [ 65 -> @error. ] ] ~ [ @value -> @declaredHash. ]
+  @field+1 -> @field.
+ ]
+]
+# Ztext requires a valid scalar sequence, no NUL and its declared payload hash.
+? @error == 0 [
+ "Invalid UTF-8 or NUL in the input.\n" -> @message.
+ 2166136261 -> @hash. 0 -> @i.
+ ?? (@i < @length)*(@error == 0) [
+  :load8[@payload+@i] -> @byte. 0 -> @extra.
+  ? @byte == 0 [ 65 -> @error. ]
+  ? @byte >= 128 [
+   ? (@byte >= 194)*(@byte <= 223) [ 1 -> @extra. ] ~ [
+    ? (@byte >= 224)*(@byte <= 239) [ 2 -> @extra. ] ~ [
+     ? (@byte >= 240)*(@byte <= 244) [ 3 -> @extra. ] ~ [ 65 -> @error. ]
+    ]
+   ]
+  ]
+  ? @extra >= @length-@i [ 65 -> @error. ]
+  ? @extra*(@error == 0) [
+   :load8[@payload+@i+1] -> @next.
+   ? ((@byte == 224)*(@next < 160))+((@byte == 237)*(@next > 159))+((@byte == 240)*(@next < 144))+((@byte == 244)*(@next > 143)) [ 65 -> @error. ]
+  ]
+  0 -> @j.
+  ?? (@j <= @extra)*(@error == 0) [
+   :load8[@payload+@i+@j] -> @next.
+   ? @j [ ? (@next < 128)+(@next > 191) [ 65 -> @error. ] ]
+   :bitand[:bitxor[@hash|@next]*16777619|4294967295] -> @hash.
+   @j+1 -> @j.
+  ]
+  @i+@extra+1 -> @i.
+ ]
+ ? (@error == 0)*(@hash != @declaredHash) [ "Ztext checksum mismatch.\n" -> @message. 65 -> @error. ]
+]
+? @error == 0 [
+ # A row stores the byte offsets of its first scalar, terminator and next row.
+ :hostalloc[(@length+1)*12] -> @table.
+ ? @table == 0 [ 71 -> @error. "Cannot allocate the row index.\n" -> @message. ]
+]
+? @error == 0 [
+ 0 -> @rows. 0 -> @i. ?? @i < @length [
+  !store32[@table+@rows*12|@i].
+  ?? (@i < @length)*(:load8[@payload+@i] != 10)*(:load8[@payload+@i] != 13) [ @i+1 -> @i. ]
+  !store32[@table+@rows*12+4|@i].
+  ? @i < @length [ :load8[@payload+@i] -> @byte. @i+1 -> @i.
+   ? (@byte == 13)*(@i < @length)*(:load8[@payload+@i] == 10) [ @i+1 -> @i. ]
+  ]
+  !store32[@table+@rows*12+8|@i]. @rows+1 -> @rows.
+ ]
+ !store64[@doc|@payload]. !store64[@doc+8|@length].
+ !store64[@doc+16|@table]. !store64[@doc+24|@rows].
+]
+ @side+1 -> @side.
+]
+? @error == 0 [
+ :hostalloc[1048608] -> @output. !store64[@bus+32|@output].
+ ? @output == 0 [ "Cannot allocate the output.\n" -> @message. 71 -> @error. ]
+]
+? @error == 0 [
+ :load64[@docs] -> @payload. :load64[@docs+16] -> @table. :load64[@docs+24] -> @rows.
+ ? (@mode == 5)+(@mode == 6) [
+  ? @bottom > @rows [ 65 -> @error. "A selected row does not exist.\n" -> @message. ]
+ ]
+ ? (@mode == 7)+(@mode == 8) [
+  :load64[@docs+88] -> @n. ? (@n == 0)+(@top+@n-1 > @rows) [ 65 -> @error. "The overlay needs a nonempty block and existing target rows.\n" -> @message. ]
+  @top+@n-1 -> @bottom.
+ ]
+ ? @mode == 10 [
+  # A printer profile names the printer and supplies exactly the six printable
+  # one-cell border glyphs in TL, horizontal, TR, vertical, BL, BR order.
+  "+-+|++" -> @a. @a+6 -> @z.
+  ? @phase == 2 [ @signs+0 -> @a. @a+18 -> @z. ]
+  ? @phase == 3 [
+   :load64[@docs+80] -> @doc.
+   ? :load64[@docs+88] != 2 [ 65 -> @error. ] ~ [
+    ? :load32[@doc+4] == 0 [ 65 -> @error. ]
+    :load64[@docs+64]+:load32[@doc+12] -> @a. :load64[@docs+64]+:load32[@doc+16] -> @z.
+   ]
+  ]
+  @a -> @p. 1 -> @col. 0 -> @k.
+  ?? (@p < @z)*(@error == 0)*(@k < 6) [
+   !store64[@point+32|@p]. !store64[@point+40|@col]. !switch[@ctx|@ctx+82304].
+   :load64[@point+48] -> @scalar. :load64[@point+56] -> @chunk. :load64[@point+64] -> @cells.
+   ? :load64[@point+72] [ 65 -> @error. "Control characters are outside the display profile.\n" -> @message. ]
+   ? (@cells != 1)+(@scalar <= 32) [ 65 -> @error. ]
+   !store64[@border+@k*16|@p]. !store64[@border+@k*16+8|@chunk].
+   @k+1 -> @k. @p+@chunk -> @p.
+  ]
+  ? (@k != 6)+(@p != @z)+(@error != 0) [ 65 -> @error. "A printer profile needs a name line and six printable single-cell border glyphs.\n" -> @message. ]
+ ]
+ ? @mode == 11 [
+  @ruler -> @p. 1 -> @col.
+  !store64[@point+32|@p]. !store64[@point+40|@col]. !switch[@ctx|@ctx+82304].
+  :load64[@point+48] -> @scalar. :load64[@point+56] -> @chunk. :load64[@point+64] -> @cells.
+  ? :load64[@point+72] [ 65 -> @error. "Control characters are outside the display profile.\n" -> @message. ]
+  @scalar -> @field. ? (@error != 0)+(@cells == 0) [ 64 -> @error. "Choose one visible separator scalar.\n" -> @message. ]
+ ]
+ # Widen measures only the selected field. Frame first measures the longest row.
+ 2 -> @side. ? (@mode == 9)+(@mode == 10) [ 1 -> @side. ] 0 -> @width.
+ ?? (@side <= 2)*(@error == 0) [
+  1 -> @row. ?? (@row <= @rows)*(@error == 0)*(:load64[@bus+24] <= 1048576) [
+   @table+(@row-1)*12 -> @doc. @payload+:load32[@doc] -> @start.
+   @payload+:load32[@doc+4] -> @finish. @payload+:load32[@doc+8] -> @ending.
+   ? @mode <= 4 [
+    # split and guides use display columns. gather selects scalar positions.
+    @start -> @p. 1 -> @col.
+    ?? (@p < @finish)*(@error == 0) [
+     !store64[@point+32|@p]. !store64[@point+40|@col]. !switch[@ctx|@ctx+82304].
+     :load64[@point+48] -> @scalar. :load64[@point+56] -> @chunk. :load64[@point+64] -> @cells.
+     ? :load64[@point+72] [ 65 -> @error. "Control characters are outside the display profile.\n" -> @message. ]
+     ? @mode == 4 [
+      ? @col <= @rulerSize [ ? :load8[@ruler+@col-1] == 124 [ !store64[@bus|@p]. !store64[@bus+8|@chunk]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128]. ] ]
+      @col+1 -> @col.
+     ] ~ [
+      ? (@cells == 2)*(@scalar != 9)*(@col < @rulerSize) [
+       ? :load8[@ruler+@col] == 124 [
+        ? @mode == 3 [
+         !store64[@bus|"Row "]. !store64[@bus+8|4]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+         !store64[@bus|@row]. !store64[@bus+40|1]. !switch[@ctx|@ctx+128].
+         !store64[@bus|" | mark "]. !store64[@bus+8|8]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+         !store64[@bus|@col+1]. !store64[@bus+40|1]. !switch[@ctx|@ctx+128].
+         !store64[@bus|" | "]. !store64[@bus+8|3]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+         !store64[@bus|@p]. !store64[@bus+8|@chunk]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+         !store64[@bus|" | cells "]. !store64[@bus+8|9]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+         !store64[@bus|@col]. !store64[@bus+40|1]. !switch[@ctx|@ctx+128].
+         !store64[@bus|"-"]. !store64[@bus+8|1]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+         !store64[@bus|@col+1]. !store64[@bus+40|1]. !switch[@ctx|@ctx+128].
+         !store64[@bus|"\n"]. !store64[@bus+8|1]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+        ] ~ [ 65 -> @error. "A wide glyph crosses a ruler mark. Run crossings.\n" -> @message. ]
+       ]
+      ]
+      ? @mode <= 2 [
+       # Split assigns the fields in each record to separate output lines.
+       # Guides insert a vertical bar before each start. Tabs occupy four-cell stops.
+       0 -> @k. 1 -> @n. ? @scalar == 9 [ @cells -> @n. ]
+       ?? @k < @n [
+        ? (@cells != 0)*(@col+@k <= @rulerSize) [
+         ? :load8[@ruler+@col+@k-1] == 124 [
+          ? @mode == 2 [ !store64[@bus|"|"]. !store64[@bus+8|1]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+          ] ~ [ ? @col+@k > 1 [ !store64[@bus|"\n"]. !store64[@bus+8|1]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+          ] ]
+         ]
+        ]
+        ? @scalar == 9 [ !store64[@bus|" "]. !store64[@bus+8|1]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+        ] ~ [ !store64[@bus|@p]. !store64[@bus+8|@chunk]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+        ]
+        @k+1 -> @k.
+       ]
+      ] @col+@cells -> @col.
+     ]
+     @p+@chunk -> @p.
+    ]
+    ? (@mode <= 2)*(@error == 0) [
+     # Seek only the remaining marks; long unmarked tails cost one span.
+     ? @col <= @rulerSize [
+      0 -> @k. ?? @k < :load64[@point+80] [
+       :load32[@ctx+165120+@k*4] -> @value.
+       ? @value >= @col [
+        ? @mode == 2 [ !store64[@bus|" "]. !store64[@bus+8|1]. !store64[@bus+16|@value-@col]. !switch[@ctx|@ctx+128].
+        !store64[@bus|"|"]. !store64[@bus+8|1]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+        ] ~ [ ? @value > 1 [ !store64[@bus|"\n"]. !store64[@bus+8|1]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+        ] ]
+        @value -> @col.
+       ]
+       @k+1 -> @k.
+      ]
+      ? (@mode == 2)*(@col < @rulerSize) [ !store64[@bus|" "]. !store64[@bus+8|1]. !store64[@bus+16|@rulerSize-@col]. !switch[@ctx|@ctx+128]. ]
+     ]
+    ]
+    ? @mode == 1 [ ? @row < @rows [ !store64[@bus|"\n\n"]. !store64[@bus+8|2]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128]. ] ]
+    ? (@mode == 2)+(@mode == 4) [ !store64[@bus|@finish]. !store64[@bus+8|@ending-@finish]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128]. ]
+   ]
+   ? (@mode == 5)+(@mode == 6) [
+    ? (@row < @top)+(@row > @bottom) [ !store64[@bus|@start]. !store64[@bus+8|@ending-@start]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128]. ] ~ [
+     @start -> @p. 1 -> @col. 0 -> @a. 0 -> @z.
+     ?? @p < @finish [
+      ? @col == @left [ @p -> @a. ] :load8[@p] -> @byte. @p+1+(@byte >= 194)+(@byte >= 224)+(@byte >= 240) -> @p.
+      ? @col == @right [ @p -> @z. ] @col+1 -> @col.
+     ]
+     ? @z == 0 [ 65 -> @error. "The selected block is outside a row.\n" -> @message. ] ~ [
+      ? @mode == 5 [
+       ? (@a == @start)+(:load8[@a-1] != 32) [ 65 -> @error. "Shift left requires a neighboring space.\n" -> @message. ] ~ [
+        !store64[@bus|@start]. !store64[@bus+8|@a-@start-1]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+        !store64[@bus|@a]. !store64[@bus+8|@z-@a]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+        !store64[@bus|" "]. !store64[@bus+8|1]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+        !store64[@bus|@z]. !store64[@bus+8|@ending-@z]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+       ]
+      ] ~ [
+       ? (@z < @finish)*(:load8[@z] != 32) [ 65 -> @error. "Shift right requires a neighboring space or the row end.\n" -> @message. ] ~ [
+        !store64[@bus|@start]. !store64[@bus+8|@a-@start]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+        !store64[@bus|" "]. !store64[@bus+8|1]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+        !store64[@bus|@a]. !store64[@bus+8|@z-@a]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+        ? @z < @finish [ @z+1 -> @z. ] !store64[@bus|@z]. !store64[@bus+8|@ending-@z]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+       ]
+      ]
+     ]
+    ]
+   ]
+   ? (@mode == 7)+(@mode == 8) [
+    ? (@row < @top)+(@row > @bottom) [ !store64[@bus|@start]. !store64[@bus+8|@ending-@start]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128]. ] ~ [
+     :load64[@docs+80]+(@row-@top)*12 -> @doc. :load64[@docs+64]+:load32[@doc] -> @a.
+     :load64[@docs+64]+:load32[@doc+4] -> @z. 0 -> @n. @a -> @p.
+     ?? @p < @z [ :load8[@p] -> @byte. @p+1+(@byte >= 194)+(@byte >= 224)+(@byte >= 240) -> @p. @n+1 -> @n. ]
+     ? @row == @top [ @n -> @width. ]
+     ? (@n == 0)+(@n != @width) [ 65 -> @error. "The overlay block must be a nonempty rectangle.\n" -> @message. ] ~ [
+      1 -> @col. @start -> @p. ?? (@col < @left)*(@p < @finish) [
+       :load8[@p] -> @byte. @p+1+(@byte >= 194)+(@byte >= 224)+(@byte >= 240) -> @p. @col+1 -> @col.
+      ]
+      !store64[@bus|@start]. !store64[@bus+8|@p-@start]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128]. @left-@col -> @k.
+      ? @mode == 7 [ !store64[@bus|" "]. !store64[@bus+8|1]. !store64[@bus+16|@k]. !switch[@ctx|@ctx+128].
+      ] ~ [ !store64[@bus|@signs+18]. !store64[@bus+8|2]. !store64[@bus+16|@k]. !switch[@ctx|@ctx+128].
+      ]
+      !store64[@bus|@a]. !store64[@bus+8|@z-@a]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+      ?? @n*(@p < @finish) [ :load8[@p] -> @byte. @p+1+(@byte >= 194)+(@byte >= 224)+(@byte >= 240) -> @p. @n-1 -> @n. ]
+      ? (@mode == 8)*(@k+@n != 0) [
+       !store64[@bus|" [added "]. !store64[@bus+8|8]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+       !store64[@bus|@k]. !store64[@bus+40|1]. !switch[@ctx|@ctx+128].
+       !store64[@bus|" pad, "]. !store64[@bus+8|6]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+       !store64[@bus|@n]. !store64[@bus+40|1]. !switch[@ctx|@ctx+128].
+       !store64[@bus|" block]"]. !store64[@bus+8|7]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+      ]
+      !store64[@bus|@p]. !store64[@bus+8|@ending-@p]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+     ]
+    ]
+   ]
+   ? @mode == 9 [
+    1 -> @field. @start -> @p. @start -> @a.
+    ?? (@p < @finish)*(@field < @top) [
+     ? :load8[@p] == 124 [ @field+1 -> @field. @p+1 -> @a. ] @p+1 -> @p.
+    ]
+    ? @field != @top [ 65 -> @error. "The schedule row is missing the selected pipe field.\n" -> @message. ] ~ [
+     @a -> @z. ?? (@z < @finish)*(:load8[@z] != 124) [ @z+1 -> @z. ]
+     @z -> @q. ?? (@q > @a)*(:load8[@q-1] == 32) [ @q-1 -> @q. ]
+     @a -> @p. 1 -> @col. ?? (@p < @q)*(@error == 0) [
+      !store64[@point+32|@p]. !store64[@point+40|@col]. !switch[@ctx|@ctx+82304].
+      :load64[@point+48] -> @scalar. :load64[@point+56] -> @chunk. :load64[@point+64] -> @cells.
+      ? :load64[@point+72] [ 65 -> @error. "Control characters are outside the display profile.\n" -> @message. ]
+      ? @scalar == 9 [ 65 -> @error. "Use spaces in a schedule name.\n" -> @message. ]
+      @col+@cells -> @col. @p+@chunk -> @p.
+     ] @col-1 -> @n.
+     ? @side == 1 [ ? @n > @width [ @n -> @width. ] ] ~ [
+      !store64[@bus|@start]. !store64[@bus+8|@q-@start]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+      !store64[@bus|" "]. !store64[@bus+8|1]. !store64[@bus+16|@width-@n]. !switch[@ctx|@ctx+128].
+      !store64[@bus|@z]. !store64[@bus+8|@ending-@z]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+     ]
+    ]
+   ]
+   ? @mode == 10 [
+    @start -> @p. 1 -> @col.
+    ?? (@p < @finish)*(@error == 0) [
+     !store64[@point+32|@p]. !store64[@point+40|@col]. !switch[@ctx|@ctx+82304].
+     :load64[@point+48] -> @scalar. :load64[@point+56] -> @chunk. :load64[@point+64] -> @cells.
+     ? :load64[@point+72] [ 65 -> @error. "Control characters are outside the display profile.\n" -> @message. ]
+     ? @scalar == 9 [ 65 -> @error. "Expand tabs before framing a printable table.\n" -> @message. ]
+     @col+@cells -> @col. @p+@chunk -> @p.
+    ] @col-1 -> @n.
+    ? @side == 1 [ ? @n > @width [ @n -> @width. ] ] ~ [
+     ? @row == 1 [
+      !store64[@bus|:load64[@border+0]]. !store64[@bus+8|:load64[@border+8]]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+      !store64[@bus|:load64[@border+16]]. !store64[@bus+8|:load64[@border+24]]. !store64[@bus+16|@width]. !switch[@ctx|@ctx+128].
+      !store64[@bus|:load64[@border+32]]. !store64[@bus+8|:load64[@border+40]]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+      !store64[@bus|"\n"]. !store64[@bus+8|1]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+     ]
+     !store64[@bus|:load64[@border+48]]. !store64[@bus+8|:load64[@border+56]]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+     !store64[@bus|@start]. !store64[@bus+8|@finish-@start]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+     !store64[@bus|" "]. !store64[@bus+8|1]. !store64[@bus+16|@width-@n]. !switch[@ctx|@ctx+128].
+     !store64[@bus|:load64[@border+48]]. !store64[@bus+8|:load64[@border+56]]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+     !store64[@bus|"\n"]. !store64[@bus+8|1]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+     ? @row == @rows [
+      !store64[@bus|:load64[@border+64]]. !store64[@bus+8|:load64[@border+72]]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+      !store64[@bus|:load64[@border+16]]. !store64[@bus+8|:load64[@border+24]]. !store64[@bus+16|@width]. !switch[@ctx|@ctx+128].
+      !store64[@bus|:load64[@border+80]]. !store64[@bus+8|:load64[@border+88]]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+     ]
+    ]
+   ]
+   ? @mode == 11 [
+    @start -> @p. 1 -> @col.
+    0 -> @mark.
+    ?? (@p < @finish)*(@mark == 0)*(@error == 0) [
+     !store64[@point+32|@p]. !store64[@point+40|@col]. !switch[@ctx|@ctx+82304].
+     :load64[@point+48] -> @scalar. :load64[@point+56] -> @chunk. :load64[@point+64] -> @cells.
+     ? :load64[@point+72] [ 65 -> @error. "Control characters are outside the display profile.\n" -> @message. ]
+     ? @scalar == @field [ 1 -> @mark. ] @p+@chunk -> @p. @col+@cells -> @col.
+    ]
+    ? @mark == 0 [ !store64[@bus|@start]. !store64[@bus+8|@ending-@start]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128]. ] ~ [
+     @col-1 -> @col. !store64[@bus|@start]. !store64[@bus+8|@p-@start]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128]. 0 -> @k.
+     ?? (@p < @finish)*(@error == 0)*(:load64[@bus+24] <= 1048576) [
+      !store64[@point+32|@p]. !store64[@point+40|@col]. !switch[@ctx|@ctx+82304].
+      :load64[@point+48] -> @scalar. :load64[@point+56] -> @chunk. :load64[@point+64] -> @cells.
+      ? :load64[@point+72] [ 65 -> @error. "Control characters are outside the display profile.\n" -> @message. ]
+      ? @scalar == 9 [ 65 -> @error. "A vertical label cannot contain tabs.\n" -> @message. ]
+      ? @k*(@cells != 0) [
+       ? @ending == @finish [ !store64[@bus|"\n"]. !store64[@bus+8|1]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+       ] ~ [ !store64[@bus|@finish]. !store64[@bus+8|@ending-@finish]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+       ]
+       !store64[@bus|" "]. !store64[@bus+8|1]. !store64[@bus+16|@col]. !switch[@ctx|@ctx+128].
+      ]
+      !store64[@bus|@p]. !store64[@bus+8|@chunk]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128]. @p+@chunk -> @p. ? @cells [ 1 -> @k. ]
+     ]
+     !store64[@bus|@finish]. !store64[@bus+8|@ending-@finish]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+    ]
+   ]
+
+   @row+1 -> @row.
+  ]
+  @side+1 -> @side.
+ ]
+ ? (@mode == 10)*(@rows == 0)*(@error == 0) [ !store64[@bus|:load64[@border+0]]. !store64[@bus+8|:load64[@border+8]]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+ !store64[@bus|:load64[@border+32]]. !store64[@bus+8|:load64[@border+40]]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+ !store64[@bus|"\n"]. !store64[@bus+8|1]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+ !store64[@bus|:load64[@border+64]]. !store64[@bus+8|:load64[@border+72]]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+ !store64[@bus|:load64[@border+80]]. !store64[@bus+8|:load64[@border+88]]. !store64[@bus+16|1]. !switch[@ctx|@ctx+128].
+ ]
+ ? :load64[@bus+24] > 1048576 [ 65 -> @error. "The result exceeds one MiB.\n" -> @message. ]
+]
+? @error == 0 [
+ :load64[@bus+24] -> @length. @length+32 -> @size.
+ !store64[@output|0x313030545845545a]. !store64[@output+24|0x0a30303030303030].
+ 2166136261 -> @hash. 0 -> @i. ?? @i < @length [
+  :bitand[:bitxor[@hash|:load8[@output+32+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i.
+ ]
+ "0123456789abcdef" -> @arg. 0 -> @part.
+ ?? @part < 2 [
+  @length -> @value. ? @part [ @hash -> @value. ] 0 -> @i.
+  ?? @i < 8 [ !store8[@output+8+@part*8+@i|:load8[@arg+:bitand[:shr[@value|(7-@i)*4]|15]]]. @i+1 -> @i. ]
+  @part+1 -> @part.
+ ]
+]
+# Leave space for our temporary suffix and terminator.
+? @error == 0 [
+ "Choose an output path of 1 to 4086 UTF-8 bytes.\n" -> @message.
+ 0 -> @i.
+ ?? (:load8[@destination+@i] != 0)*(@i < 4086) [
+  !store8[@tempPath+@i|:load8[@destination+@i]]. @i+1 -> @i.
+ ]
+ ? (@i == 0)+(:load8[@destination+@i] != 0) [ 64 -> @error. ] ~ [
+  ".zcol-tmp" -> @arg.
+  0 -> @j.
+  ?? @j < 10 [ !store8[@tempPath+@i+@j|:load8[@arg+@j]]. @j+1 -> @j. ]
+ ]
+]
+? @error == 0 [
+ # Verify a private sibling before the exclusive final publication.
+ :fileopen[@tempPath|1] -> @handle.
+ ? @handle == -1 [ "Cannot create the temporary sibling.\n" -> @message. 73 -> @error. ] ~ [ 1 -> @madeTemp. ]
+]
+? @error == 0 [
+ "Cannot write complete output.\n" -> @message. 0 -> @i.
+ ?? (@i < @size)*(@error == 0) [
+  :filewrite[@handle|@output+@i|@size-@i] -> @n.
+  ? (@n == 0)+(@n > @size-@i) [ 74 -> @error. ] ~ [ @i+@n -> @i. ]
+ ]
+ ? :filesync[@handle] != 0 [ 74 -> @error. ]
+ ? :fileclose[@handle] != 0 [ 74 -> @error. ] -1 -> @handle.
+]
+? @error == 0 [
+ "Cannot verify written output.\n" -> @message. :fileopen[@tempPath|0] -> @handle.
+ ? @handle == -1 [ 74 -> @error. ] ~ [
+  0 -> @i.
+  ?? (@i < @size)*(@error == 0) [
+   @size-@i -> @taken. ? @taken > 4096 [ 4096 -> @taken. ]
+   :fileread[@handle|@verifyBuffer|@taken] -> @n.
+   ? (@n == 0)+(@n > @taken) [ 74 -> @error. ] ~ [
+    0 -> @j.
+    ?? (@j < @n)*(@error == 0) [
+     ? :load8[@verifyBuffer+@j] != :load8[@output+@i+@j] [ 74 -> @error. ]
+     @j+1 -> @j.
+    ]
+    @i+@n -> @i.
+   ]
+  ]
+  ? (:fileread[@handle|@verifyBuffer|1] != 0)+(:filesize[@handle] != @size) [ 74 -> @error. ]
+  ? :fileclose[@handle] != 0 [ 74 -> @error. ] -1 -> @handle.
+ ]
+]
+? @error == 0 [
+ ? :filemove[@tempPath|@destination] != 0 [
+  "Cannot publish output. Choose a new destination.\n" -> @message. 73 -> @error.
+ ] ~ [ 0 -> @madeTemp. ]
+]
+? @madeTemp [ ? :filedelete[@tempPath] != 0 [ "Cannot remove incomplete temporary.\n" -> @message. 74 -> @error. ] ]
+? @error [ 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] ]
+!exit[@error].

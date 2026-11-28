@@ -1,0 +1,64 @@
+# Read-only matching of selected, rendered UTF-8. Only whole clusters can be
+# result boundaries. A single forward scan of each half covers wraparound.
+:fork[@web+2048|@web+1966080|81920] -> @v0.
+? @v0 == 1 [
+ !switch[@web+2048|@web+1024].
+ ?? 1 [
+  :load64[@web+304] -> @v0. :load64[@web+320] -> @v1.
+  :load64[@web+344] -> @v2. :load64[@web+352] -> @v3. !store64[@web+448|0].
+  ? (@v0 != 0)*(@v2 != 0)*(@v3 >= @v2)*(@v3 <= @v1) [
+   @v0+(@v2-1)*24 -> @v4. :load32[@v4] -> @v5.
+   @v0+(@v3-1)*24 -> @v4. :load32[@v4]+:load32[@v4+4] -> @v6.
+   @v6-@v5 -> @v7. @v0+6291456 -> @v8. @v8+@v5 -> @v9. @v0+6815744 -> @v10.
+   ? (@v7 > 0)*(@v7 <= 65536)*(@v6 <= :load64[@web+376]) [
+    # Prefix lengths are measured in raw UTF-8 bytes, including separators.
+    !store32[@v10|0]. 0 -> @v11. 1 -> @v12.
+    ?? @v12 < @v7 [
+     ?? (@v11 > 0)*(:load8[@v9+@v12] != :load8[@v9+@v11]) [ :load32[@v10+(@v11-1)*4] -> @v11. ]
+     ? :load8[@v9+@v12] == :load8[@v9+@v11] [ @v11+1 -> @v11. ]
+     !store32[@v10+@v12*4|@v11]. @v12+1 -> @v12.
+    ]
+    0 -> @v13.
+    ?? (@v13 < 2)*(:load64[@web+448] == 0) [
+     @v6 -> @v12. :load64[@web+376] -> @v14. ? @v13 == 1 [ 0 -> @v12. @v5 -> @v14. ]
+     0 -> @v11.
+     ?? (@v12 < @v14)*(:load64[@web+448] == 0) [
+      :load8[@v8+@v12] -> @v15.
+      ?? (@v11 > 0)*(@v15 != :load8[@v9+@v11]) [ :load32[@v10+(@v11-1)*4] -> @v11. ]
+      ? @v15 == :load8[@v9+@v11] [ @v11+1 -> @v11. ] @v12+1 -> @v12.
+      ? @v11 == @v7 [
+       @v12-@v7 -> @v15. 0 -> @v16. @v1 -> @v17.
+       ?? @v16 < @v17 [
+        :shr[@v16+@v17|1] -> @v18.
+        ? :load32[@v0+@v18*24] < @v15 [ @v18+1 -> @v16. ] ~ [ @v18 -> @v17. ]
+       ]
+       ? @v16 < @v1 [
+        ? :load32[@v0+@v16*24] == @v15 [
+         @v16 -> @v19. @v1 -> @v17.
+         ?? @v16 < @v17 [
+          :shr[@v16+@v17|1] -> @v18. @v0+@v18*24 -> @v4.
+          ? :load32[@v4]+:load32[@v4+4] < @v12 [ @v18+1 -> @v16. ] ~ [ @v18 -> @v17. ]
+         ]
+         ? @v16 < @v1 [
+          @v0+@v16*24 -> @v4. ? :load32[@v4]+:load32[@v4+4] == @v12 [
+           !store64[@web+344|@v19+1]. !store64[@web+352|@v16+1]. !store64[@web+448|1].
+           :load32[@v0+@v19*24+12] -> @v20.
+           ? (@v20 < :load64[@web+80])+(:load32[@v4+12]+:load32[@v4+20] > :load64[@web+80]+:load64[@web+48]) [
+            0 -> @v21. ? @v20 > 16 [ @v20-16 -> @v21. ]
+            0 -> @v22. ? :load64[@web+88] > :load64[@web+48] [ :load64[@web+88]-:load64[@web+48] -> @v22. ]
+            ? @v21 > @v22 [ @v22 -> @v21. ] !store64[@web+80|@v21].
+           ]
+          ]
+         ]
+        ]
+       ]
+       :load32[@v10+(@v7-1)*4] -> @v11.
+      ]
+     ] @v13+1 -> @v13.
+    ]
+   ]
+  ]
+  !switch[@web+2048|@web+1024].
+ ]
+]
+!switch[@web+1024|@web+2048].

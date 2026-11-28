@@ -224,6 +224,20 @@
      :load64[@pointer + 8] -> @i. 0 -> @j. ?? @i >= 100 [ @i - 100 -> @i. @j + 1 -> @j. ]
      !store8[@console + 2345 | 48 + @j]. 0 -> @j. ?? @i >= 10 [ @i - 10 -> @i. @j + 1 -> @j. ]
      !store8[@console + 2346 | 48 + @j]. !store8[@console + 2347 | 48 + @i].
+     # Capture the title color with the slot's current volume for this
+     # redraw. The border and text continue to indicate keyboard focus.
+     0x111a2a -> @equal. ? @sector_index == @disk_select [ 0x20263b -> @equal. ]
+     1792 -> @text. :load64[@pointer+56] -> @k.
+     ? (:load64[@console+2416] == 0)*(@k < 26)*(@k < :load64[@memory+24704]) [
+      !store8[@console+2348|32]. !store8[@console+2349|65+@k]. !store16[@console+2350|0x7c3a]. !store8[@console+2352|0].
+      # Red identifies the low two bits. Green and blue mix the remaining
+      # bits so adjacent drive letters have different hues. The mapping
+      # gives all 26 drive letters distinct dark RGB colors.
+      24+:bitand[@k|3]*17 -> @c0. 32+:bitand[@k*3+:shr[@k|2]|3]*13 -> @c1.
+      48+:bitand[@k*2+:shr[@k|4]|3]*11 -> @c2. @c0*65536+@c1*256+@c2 -> @equal.
+      "1425360" -> @message. @k -> @j. ?? @j >= 7 [ @j-7 -> @j. ]
+      (:load8[@message+@j]-48)*4096+3840 -> @text.
+     ]
      ? :load64[@console+2416] >= 2 [
       "ZERO BROWSER" -> @message. ? :load64[@console+2416] == 3 [ "ZERO STUDIO " -> @message. ]
       0 -> @i. ?? @i < 13 [ !store8[@console+2336+@i|:load8[@message+@i]]. @i+1 -> @i. ]
@@ -237,7 +251,7 @@
         0 -> @i.
         ?? (@i + @io_return < @io_count) * (@i + @io_lba < @wanted) [
          0x101927 -> @checksum. ? @fs_ready [ 0x102427 -> @checksum. ]
-         ? @j < 35 [ 0x111a2a -> @checksum. ? @sector_index == @disk_select [ 0x20263b -> @checksum. ] ]
+         ? @j < 35 [ @equal -> @checksum. ]
          ? @j >= @io_write - 25 [ 0x0e1522 -> @checksum. ]
          ? (@j == 0) + (@j == @io_write - 1) + (@j == 34) + (@i + @io_return == 0) + (@i + @io_return == @io_count - 1) [
           0x2a374d -> @checksum. ? @sector_index == @disk_select [ 0xac9ae8 -> @checksum. ? @fs_ready [ 0x89d8cd -> @checksum. ] ]
@@ -260,7 +274,7 @@
       # Header, body rows and footer share the same clipped glyph path.
       0 -> @ready.
       ?? (@ready < @text_length + 2) * (@valid == 0) [
-       @console + 2336 -> @message. 12 -> @name_length.
+       @console + 2336 -> @message. 12+4*(:load8[@console+2348] == 32) -> @name_length.
        ? :load64[@console + 2416] [ "WIFI CONNECTION" -> @message. 15 -> @name_length. ? :load64[@console+2472] [ "APPLICATION" -> @message. 11 -> @name_length. ] ]
        ? :load64[@console+2416] == 2 [ "ZERO BROWSER" -> @message. 12 -> @name_length. ]
        ? :load64[@console+2416] == 3 [ "ZERO STUDIO" -> @message. 11 -> @name_length. ]
@@ -321,12 +335,13 @@
         0 -> @i.
         ?? @i < 80 [
          32 -> @character.
-         ? @j == 0 [ ? @i < 12 [ :load8[@console + 2336 + @i] -> @character. ] ]
+         ? @j == 0 [ ? @i < 12+4*(:load8[@console+2348] == 32) [ :load8[@console + 2336 + @i] -> @character. ] ]
          ~ [
           @overflow + @j - 1 -> @k. ? @k >= 24 [ @k - 24 -> @k. ]
           :load8[@console + 3072 + @k * 80 + @i] -> @character.
          ]
-         !store16[0xb8000 + (@j * 80 + @i) * 2 | @character + 1792]. @i + 1 -> @i.
+         1792 -> @c0. ? @j == 0 [ @text -> @c0. ]
+         !store16[0xb8000 + (@j * 80 + @i) * 2 | @character + @c0]. @i + 1 -> @i.
         ]
         !switch[@console + 608 | @console + 512].
        ]

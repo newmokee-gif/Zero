@@ -50,6 +50,18 @@
 0 => @frameBuffer.
 0 => @frameBytes.
 0 => @screenValid.
+:reserve[128] => @usb.
+0 => @usbIndex.
+0 => @usbStatus.
+0 => @usbHandle.
+0 => @usbIo.
+0 => @usbMedia.
+0 => @usbPath.
+0 => @usbPos.
+0 => @usbSize.
+0 => @usbValid.
+0 => @usbMatches.
+0 => @usbBase.
 # Own UART setup for loader diagnostics.
 !out8[0x3f9|0].
 !out8[0x3fb|128].
@@ -422,6 +434,148 @@
     ]
     !halt.
 ]
+# Optional, opt-in raw FAT32 USB snapshot. Firmware is called only before the memory map.
+# @usb fields: 0 PCI GUID, 16 Block I/O GUID, 32 device-path GUID, 48 count, 56 handles,
+# 64 interface output, 72 PCI class, 80 chosen Block I/O, 88 media id, 96 bytes,
+# 104 allocation output, 112 selected handle, 120 conservative enumeration error.
+0 -> @index. ?? @index < 128 [ !store64[@usb+@index|0]. @index+8 -> @index. ]
+!store64[@usb|0x4ca568b84cf5b200]. !store64[@usb+8|0x9a02503f3eb2ec9e].
+!store64[@usb+16|0x11d26459964e5b21]. !store64[@usb+24|0x3b7269c9a000398e].
+!store64[@usb+32|0x11d26d3f09576e91]. !store64[@usb+40|0x3b7269c9a000398e].
+# Connect existing USB host controllers. Do not ask firmware to connect every controller.
+:call[:load32[@services+168]|2|@usb|0|@usb+48|@usb+56] -> @usbStatus.
+? @usbStatus [ !store64[@usb+56|0]. ]
+? (@usbStatus == 0)*(:load64[@usb+48] <= 256)*(:load64[@usb+56] != 0) [
+ 0 -> @usbIndex. ?? @usbIndex < :load64[@usb+48] [
+  :load32[:load64[@usb+56]+@usbIndex*4] -> @usbHandle.
+  !store64[@usb+64|0]. :call[:load32[@services+88]|@usbHandle|@usb|@usb+64|0|0] -> @usbStatus.
+  ? (@usbStatus == 0)*(:load64[@usb+64] != 0) [
+   :load64[@usb+64] -> @usbIo.
+   :call[:load32[@usbIo+24]|@usbIo|0|9|3|@usb+72] -> @usbStatus.
+   ? (@usbStatus == 0)*(:load8[@usb+73] == 3)*(:load8[@usb+74] == 12) [
+    :call[:load32[@services+144]|@usbHandle|0|0|1|0] -> @usbStatus.
+   ]
+  ] @usbIndex+1 -> @usbIndex.
+ ]
+]
+? :load64[@usb+56] [ :call[:load32[@services+48]|:load64[@usb+56]|0|0|0|0] -> @usbStatus. ]
+!store64[@usb+48|0]. !store64[@usb+56|0].
+:call[:load32[@services+168]|2|@usb+16|0|@usb+48|@usb+56] -> @usbStatus.
+? @usbStatus [ !store64[@usb+56|0]. ]
+? (@usbStatus == 0)*(:load64[@usb+48] <= 256)*(:load64[@usb+56] != 0) [
+ 0 -> @usbIndex. ?? @usbIndex < :load64[@usb+48] [
+  :load32[:load64[@usb+56]+@usbIndex*4] -> @usbHandle.
+  !store64[@usb+64|0]. :call[:load32[@services+88]|@usbHandle|@usb+32|@usb+64|0|0] -> @usbStatus.
+  0 -> @usbValid.
+  ? (@usbStatus == 0)*(:load64[@usb+64] != 0) [
+   # Accept a single complete USB messaging path ending at the physical disk.
+   :load64[@usb+64] -> @usbPath. 0 -> @usbPos. 0 -> @chosenMode. 0 -> @candidate.
+   ?? (@usbPos <= 4092)*(@chosenMode == 0) [
+    :load16[@usbPath+@usbPos+2] -> @width. :load8[@usbPath+@usbPos] -> @height.
+    ? (@width < 4)+(@width > 4096-@usbPos) [ 1 -> @chosenMode. ] ~ [
+     ? (@height == 3)*(:load8[@usbPath+@usbPos+1] == 5)*(@width == 6) [ 1 -> @candidate. ]
+     ? @height == 4 [ 1 -> @chosenMode. ]
+     ? @height == 127 [
+      ? (:load8[@usbPath+@usbPos+1] == 255)*(@width == 4)*@candidate [ 1 -> @usbValid. ]
+      1 -> @chosenMode.
+     ] @usbPos+@width -> @usbPos.
+    ]
+   ]
+  ]
+  ? @usbHandle == @device [ 0 -> @usbValid. ]
+  ? @usbValid [
+   !store64[@usb+64|0]. :call[:load32[@services+88]|@usbHandle|@usb+16|@usb+64|0|0] -> @usbStatus.
+   ? @usbStatus [ 0 -> @usbValid. ] ~ [ :load64[@usb+64] -> @usbIo. ? @usbIo == 0 [ 0 -> @usbValid. ] ]
+  ]
+  ? @usbValid [
+   :load32[@usbIo+8] -> @usbMedia. ? @usbMedia == 0 [ 0 -> @usbValid. ] ~ [
+    # LogicalPartition and MediaPresent matter for a read-only device; media may be write protected.
+    :load64[@usbMedia+24] -> @usbSize. :load32[@usbMedia+16] -> @width.
+    ? (:load8[@usbMedia+5] != 1)+(:load8[@usbMedia+6] != 0)+(:load32[@usbMedia+12] != 512) [ 0 -> @usbValid. ]
+    ? (@usbSize < 65535)+(@usbSize > 131071)+(@width > 4096)+(:bitand[@width|@width-1] != 0) [ 0 -> @usbValid. ]
+   ]
+  ]
+  ? @usbValid [
+   @usbSize+1 -> @usbSize. :load32[@usbMedia] -> @candidate.
+   :call7[:load32[@usbIo+16]|@usbIo|@candidate|0|0|512|@map|0] -> @usbStatus.
+   ? @usbStatus [ 0 -> @usbValid. !store64[@usb+120|1]. ] ~ [
+    # Whole-device FAT32 BPB with a deliberate padded ZEROFAT label; no access to partition payloads.
+    ? (:load16[@map+510] != 0xaa55)+(:load16[@map+11] != 512)+(:load16[@map+17] != 0)+(:load16[@map+19] != 0)+(:load16[@map+22] != 0) [ 0 -> @usbValid. ]
+    ? (:load32[@map+28] != 0)+(:load32[@map+32] != @usbSize)+(:load32[@map+36] == 0)+(:load32[@map+44] < 2)+(:load8[@map+66] != 41) [ 0 -> @usbValid. ]
+    ? (:load8[@map+16] < 1)+(:load8[@map+16] > 2)+(:load16[@map+14] == 0)+(:load16[@map+42] != 0) [ 0 -> @usbValid. ]
+    :load8[@map+13] -> @width. ? (@width == 0)+(@width > 128)+(:bitand[@width|@width-1] != 0) [ 0 -> @usbValid. ]
+    :load16[@map+14]+:load8[@map+16]*:load32[@map+36] -> @height.
+    ? @height >= @usbSize [ 0 -> @usbValid. ] ~ [
+     0 -> @index. ?? (@index < 8)*(@width > 1) [ :shr[@width|1] -> @width. @index+1 -> @index. ]
+     :shr[@usbSize-@height|@index] -> @height.
+     ? (@height < 65525)+(:load32[@map+44] > @height+1)+(:load32[@map+36]*128 < @height+2) [ 0 -> @usbValid. ]
+    ]
+    "ZEROFAT    FAT32   " -> @text. 0 -> @index.
+    ?? @index < 19 [ ? :load8[@map+71+@index] != :load8[@text+@index] [ 0 -> @usbValid. ] @index+1 -> @index. ]
+   ]
+  ]
+  ? @usbValid [
+   @usbMatches+1 -> @usbMatches. ? @usbMatches == 1 [
+    !store64[@usb+80|@usbIo]. !store64[@usb+88|@candidate]. !store64[@usb+96|@usbSize*512]. !store64[@usb+112|@usbHandle].
+    0 -> @index. ?? @index < 512 [ !store64[@map+512+@index|:load64[@map+@index]]. @index+8 -> @index. ]
+   ]
+  ] @usbIndex+1 -> @usbIndex.
+ ]
+] ~ [ !store64[@usb+120|1]. ]
+? :load64[@usb+56] [ :call[:load32[@services+48]|:load64[@usb+56]|0|0|0|0] -> @usbStatus. ]
+"ZERO USB: no labelled FAT32 snapshot\r\n" -> @text.
+? @usbMatches > 1 [ "ZERO USB: ambiguous labelled disks, snapshot omitted\r\n" -> @text. ]
+? :load64[@usb+120] [ "ZERO USB: discovery incomplete, snapshot omitted\r\n" -> @text. ]
+? (@usbMatches == 1)*(:load64[@usb+120] == 0) [
+ :load64[@usb+96] -> @usbSize. :load64[@usb+88] -> @candidate.
+ !store64[@usb+64|0]. :call[:load32[@services+88]|:load64[@usb+112]|@usb+16|@usb+64|0|0] -> @usbStatus.
+ ? (:load64[@usb+64] != :load64[@usb+80])+(@usbStatus != 0) [ 1 -> @usbStatus. ] ~ [
+  :load64[@usb+80] -> @usbIo. :load32[@usbIo+8] -> @usbMedia.
+  ? @usbMedia == 0 [ 1 -> @usbStatus. ] ~ [
+   ? (:load32[@usbMedia] != @candidate)+(:load8[@usbMedia+5] != 1)+(:load8[@usbMedia+6] != 0)+(:load32[@usbMedia+12] != 512)+(:load64[@usbMedia+24] != :shr[@usbSize|9]-1) [ 1 -> @usbStatus. ]
+   :load32[@usbMedia+16] -> @width. ? (@width > 4096)+(:bitand[@width|@width-1] != 0) [ 1 -> @usbStatus. ]
+  ]
+ ]
+ "ZERO USB: selected device changed, snapshot omitted\r\n" -> @text.
+ ? @usbStatus == 0 [
+  !store64[@usb+104|0xffffefff]. :shr[@usbSize+4095|12] -> @height.
+  :call[:load32[@services+32]|1|2|@height|@usb+104|0] -> @usbStatus.
+  "ZERO USB: not enough loader memory for snapshot\r\n" -> @text.
+  ? @usbStatus == 0 [
+   :load64[@usb+104] -> @usbBase.
+   ? (@usbBase == 0)+(:bitand[@usbBase|4095] != 0)+(@usbBase > 0xfffff000-@usbSize) [ 1 -> @usbStatus. ]
+   0 -> @usbPos. ?? (@usbPos < @usbSize)*(@usbStatus == 0) [
+    @usbSize-@usbPos -> @width. ? @width > 131072 [ 131072 -> @width. ]
+    :call7[:load32[@usbIo+16]|@usbIo|@candidate|:shr[@usbPos|9]|0|@width|@usbBase+@usbPos|0] -> @usbStatus.
+    ? @usbStatus == 0 [ @usbPos+@width -> @usbPos. ]
+   ]
+   ? @usbStatus == 0 [
+    0 -> @index. ?? @index < 512 [ ? :load64[@usbBase+@index] != :load64[@map+512+@index] [ 1 -> @usbStatus. ] @index+8 -> @index. ]
+   ]
+   ? @usbStatus == 0 [
+    !store64[@handoff+168|@usbBase]. !store64[@handoff+176|@usbSize]. !store64[@handoff+184|1].
+    !store64[@handoff+160|0x314253555441465a].
+    "ZERO USB: labelled FAT32 snapshot ready (read only)\r\n" -> @text.
+   ] ~ [
+    :call[:load32[@services+36]|@usbBase|0|@height|0|0] -> @usbStatus.
+    "ZERO USB: read failed or media changed, snapshot omitted\r\n" -> @text.
+   ]
+  ]
+ ]
+]
+0 -> @index.
+?? (:load8[@text+@index] != 0) * @serial [
+    0 -> @uart. 0 -> @wait.
+    ?? (@uart < 32) * @serial [
+        :in8[0x3fd] -> @uart.
+        ? @uart >= 128 [ @uart-128 -> @uart. ]
+        ? @uart >= 64 [ @uart-64 -> @uart. ]
+        @wait+1 -> @wait.
+        ? @wait > 1000000 [ 0 -> @serial. ]
+    ]
+    ? @serial [ !out8[0x3f8|:load8[@text+@index]]. ] @index+1 -> @index.
+]
+
 # Handoff header +0 size, +8 stride, +16 map, +24 code pages;
 # +32 map key, +40 descriptor version. All in our allocated LoaderData.
 !store64[@handoff+16|@map].

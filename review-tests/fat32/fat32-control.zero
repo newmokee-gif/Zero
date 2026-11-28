@@ -1,0 +1,71 @@
+# Deterministic test material only. A new private directory receives a complete
+# fixed FAT32 volume and its exact expected binary payload. No input device.
+0 => @path. 0 => @dest. 0 => @size. 0 => @image. 0 => @expected. 0 => @root.
+0 => @fat. 0 => @table. 0 => @name. 0 => @alias. 0 => @label.
+0 => @entry. 0 => @ord. 0 => @i. 0 => @j. 0 => @k. 0 => @c. 0 => @n.
+0 => @sum. 0 => @slot. 0 => @pos. 0 => @v. 0 => @ch. 0 => @fd.
+0 => @used. 0 => @step. 0 => @len. 0 => @part. 0 => @buffer.
+? :argcount[] != 1 [ !exit[64]. ]
+:argument[1] -> @dest. ?? :load8[@dest+@len] [ @len+1 -> @len. ]
+? (@len == 0)+(@len > 4078) [ !exit[64]. ]
+:reserve[4096] -> @path. :reserve[64] -> @table. :reserve[1537] -> @expected.
+35651584 -> @size. :hostalloc[@size] -> @image. ? @image == 0 [ !exit[71]. ]
+# 69632 sectors of 512 bytes, one sector per cluster, 32 reserved sectors,
+# 2 FATs of 544 sectors, 68512 data clusters. Root 2->3; data 4->10->5->8.
+!store8[@image|235]. !store8[@image+1|88]. !store8[@image+2|144].
+"ZEROQA  " -> @part. 0 -> @i. ?? @i < 8 [ !store8[@image+3+@i|:load8[@part+@i]]. @i+1 -> @i. ]
+!store16[@image+11|512]. !store8[@image+13|1]. !store16[@image+14|32]. !store8[@image+16|2].
+!store8[@image+21|248]. !store16[@image+24|32]. !store16[@image+26|64].
+!store32[@image+32|69632]. !store32[@image+36|544]. !store32[@image+44|2].
+!store16[@image+48|1]. !store16[@image+50|6]. !store8[@image+64|128].
+!store8[@image+66|41]. !store32[@image+67|0x5a524f31].
+"ZEROFAT    " -> @label. "FAT32   " -> @part.
+0 -> @i. ?? @i < 11 [ !store8[@image+71+@i|:load8[@label+@i]]. @i+1 -> @i. ]
+0 -> @i. ?? @i < 8 [ !store8[@image+82+@i|:load8[@part+@i]]. @i+1 -> @i. ]
+!store16[@image+510|0xaa55].
+!store32[@image+512|0x41615252]. !store32[@image+512+484|0x61417272].
+!store32[@image+512+488|68506]. !store32[@image+512+492|6]. !store32[@image+512+508|0xaa550000].
+0 -> @i. ?? @i < 1024 [ !store64[@image+3072+@i|:load64[@image+@i]]. @i+8 -> @i. ]
+0 -> @j. ?? @j < 2 [
+ @image+(32+@j*544)*512 -> @fat. !store32[@fat|0x0ffffff8]. !store32[@fat+4|0x0fffffff].
+ !store32[@fat+8|3]. !store32[@fat+12|0x0fffffff]. !store32[@fat+16|10].
+ !store32[@fat+40|5]. !store32[@fat+20|8]. !store32[@fat+32|0x0fffffff]. @j+1 -> @j.
+]
+@image+1120*512 -> @root. 0 -> @i. ?? @i < 11 [ !store8[@root+@i|:load8[@label+@i]]. @i+1 -> @i. ]
+!store8[@root+11|8]. 1 -> @i. ?? @i < 14 [ !store8[@root+@i*32|229]. @i+1 -> @i. ]
+"Archive garden optical preview 2026.bin" -> @name. "ARCHIV~1BIN" -> @alias.
+0 -> @n. ?? :load8[@name+@n] [ @n+1 -> @n. ]
+0 -> @j. ?? @j < 11 [ :bitand[:shr[@sum|1]+:bitand[@sum|1]*128+:load8[@alias+@j]|255] -> @sum. @j+1 -> @j. ]
+3 -> @ord. 0 -> @slot. ?? @ord [
+ @root+(14+@slot)*32 -> @entry. @ord -> @v. ? @ord == 3 [ @ord+64 -> @v. ]
+ !store8[@entry|@v]. !store8[@entry+11|15]. !store8[@entry+13|@sum].
+ 0 -> @j. ?? @j < 13 [
+  (@ord-1)*13+@j -> @k. 65535 -> @v. ? @k == @n [ 0 -> @v. ] ? @k < @n [ :load8[@name+@k] -> @v. ]
+  1+@j*2 -> @pos. ? @j >= 5 [ 14+(@j-5)*2 -> @pos. ] ? @j >= 11 [ 28+(@j-11)*2 -> @pos. ]
+  !store16[@entry+@pos|@v]. @j+1 -> @j.
+ ]
+ @slot+1 -> @slot. @ord-1 -> @ord.
+]
+@root+17*32 -> @entry. 0 -> @i. ?? @i < 11 [ !store8[@entry+@i|:load8[@alias+@i]]. @i+1 -> @i. ]
+!store8[@entry+11|32]. !store16[@entry+24|0x0021]. !store16[@entry+26|4]. !store32[@entry+28|1537].
+!store64[@table|4]. !store64[@table+8|10]. !store64[@table+16|5]. !store64[@table+24|8].
+0 -> @i. ?? @i < 1537 [
+ :bitand[@i*37+19|255] -> @ch. :load64[@table+:shr[@i|9]*8] -> @c.
+ !store8[@expected+@i|@ch]. !store8[@root+(@c-2)*512+:bitand[@i|511]|@ch]. @i+1 -> @i.
+]
+? :makedir[@dest] != 0 [ !exit[73]. ]
+0 -> @i. ?? @i < @len [ !store8[@path+@i|:load8[@dest+@i]]. @i+1 -> @i. ]
+!store8[@path+@len|47].
+0 -> @step. ?? @step < 2 [
+ "volume.zfixture" -> @part. @image -> @buffer. @size -> @n.
+ ? @step [ "expected.zbytes" -> @part. @expected -> @buffer. 1537 -> @n. ]
+ 0 -> @i. ?? :load8[@part+@i] [ !store8[@path+@len+1+@i|:load8[@part+@i]]. @i+1 -> @i. ]
+ !store8[@path+@len+1+@i|0]. :fileopen[@path|1] -> @fd. ? @fd == -1 [ !exit[73]. ]
+ 0 -> @used. ?? @used < @n [
+  @n-@used -> @j. ? @j > 65536 [ 65536 -> @j. ]
+  :filewrite[@fd|@buffer+@used|@j] -> @k. ? (@k == 0)+(@k > @j) [ !exit[74]. ]
+  @used+@k -> @used.
+ ]
+ ? :filesync[@fd] != 0 [ !exit[74]. ] ? :fileclose[@fd] != 0 [ !exit[74]. ]
+ @step+1 -> @step.
+]

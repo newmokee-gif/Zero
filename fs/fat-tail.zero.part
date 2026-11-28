@@ -1,0 +1,105 @@
+      ? @valid*@text_length*(:bitand[:load8[@pointer+11]|24] == 0) [
+       # The destination is a single relative basename bound to this record.
+       # Reject slash, device punctuation, controls and path separators.
+       0 -> @i. ?? @i < @text_length [
+        :load8[@file+@i] -> @character.
+        ? (@character < 32)+(@character == 34)+(@character == 42)+(@character == 47)+(@character == 58)+(@character == 60)+(@character == 62)+(@character == 63)+(@character == 92)+(@character == 124)+(@character == 127) [ 0 -> @valid. ]
+        @i+1 -> @i.
+       ]
+       :load8[@file+@text_length-1] -> @j. ? (@j == 32)+(@j == 46) [ 0 -> @valid. ]
+       :load64[@validate_ptr+184]+1 -> @k. !store64[@validate_ptr+184|@k].
+       ? @operation == 39 [
+        # Show numbered UTF-8 names. Escape non-ASCII bytes for the ASCII
+        # terminal; fatcopy #N preserves the original on-disk name.
+        :load64[@validate_ptr+176] -> @j. 0 -> @i. 1 -> @ready.
+        ?? @i < @text_length [ ? :load8[@file+@i] >= 128 [ @ready+3 -> @ready. ] @i+1 -> @i. ]
+        ? @j+@ready+@text_length+9 > 2043 [ 0 -> @valid. "FAT32 listing exceeds the terminal limit.\r\n" -> @message. ] ~ [
+         10000 -> @temporary. 0 -> @ready.
+         ?? @temporary [
+          0 -> @i. ?? @k >= @temporary [ @k-@temporary -> @k. @i+1 -> @i. ]
+          ? @i+@ready+(@temporary == 1) [ !store8[@listing+@j|48+@i]. @j+1 -> @j. 1 -> @ready. ]
+          0 -> @c0. ? @temporary == 10000 [ 1000 -> @c0. ] ? @temporary == 1000 [ 100 -> @c0. ] ? @temporary == 100 [ 10 -> @c0. ] ? @temporary == 10 [ 1 -> @c0. ]
+          @c0 -> @temporary.
+         ]
+         !store8[@listing+@j|32]. @j+1 -> @j. 0 -> @i.
+         ?? @i < @text_length [
+          :load8[@file+@i] -> @character.
+          ? @character >= 128 [
+           "0123456789abcdef" -> @wanted. !store16[@listing+@j|0x785c]. !store8[@listing+@j+2|:load8[@wanted+:shr[@character|4]]]. !store8[@listing+@j+3|:load8[@wanted+:bitand[@character|15]]]. @j+4 -> @j.
+          ] ~ [ !store8[@listing+@j|@character]. @j+1 -> @j. ] @i+1 -> @i.
+         ]
+         !store8[@listing+@j|10]. !store64[@validate_ptr+176|@j+1].
+        ]
+       ] ~ [
+        :load64[@validate_ptr+152] -> @j. @j == @k -> @equal.
+        ? @j == 0 [
+         @text_length == :load64[@validate_ptr+168] -> @equal. 0 -> @i.
+         ?? (@i < @text_length)*@equal [ ? :load8[@file+@i] != :load8[:load64[@validate_ptr+160]+@i] [ 0 -> @equal. ] @i+1 -> @i. ]
+        ]
+        ? @equal [
+         !store64[@validate_ptr+112|:load64[@validate_ptr+112]+1]. !store64[@validate_ptr+136|@text_length].
+         ? @text_length <= 255 [
+          0 -> @i. ?? @i < @text_length [ !store8[@free_file+18176+@i|:load8[@file+@i]]. @i+1 -> @i. ]
+         ]
+         !store64[@validate_ptr+120|:load16[@pointer+20]*65536+:load16[@pointer+26]]. !store64[@validate_ptr+128|:load32[@pointer+28]].
+        ]
+       ]
+      ]
+     ]
+    ]
+    @sector_index+32 -> @sector_index.
+   ]
+   ? (@io_lba >= 0x0ffffff8)*@c3 [ 0 -> @valid. ]
+   !store64[@validate_ptr+80|@c3]. !store64[@validate_ptr+88|@c4]. !store64[@validate_ptr+96|@c5].
+   ? @valid [
+    ? @io_lba < 0x0ffffff8 [ !store64[@validate_ptr+48|@io_lba]. 771 -> @state. ] ~ [
+     ? @operation == 39 [
+      !store8[@listing+:load64[@validate_ptr+176]|0]. @listing -> @message. ? :load64[@validate_ptr+184] == 0 [ "No regular FAT32 long names.\r\n" -> @message. ]
+     ] ~ [
+      "FAT32 file not found.\r\n" -> @message.
+      ? :load64[@validate_ptr+112] [
+       "Duplicate FAT32 name or unsupported file (max 255 name bytes, 4096 data bytes).\r\n" -> @message.
+       ? (:load64[@validate_ptr+112] == 1)*(:load64[@validate_ptr+136] <= 255)*(:load64[@validate_ptr+128] <= 4096) [
+        ? :load64[@validate_ptr+152] [
+         # Resolve ordinal to exact UTF-8, then perform the same unique-name
+         # check as a named request, including entries before this ordinal.
+         !store64[@validate_ptr+160|@free_file+18176]. !store64[@validate_ptr+168|:load64[@validate_ptr+136]]. !store64[@validate_ptr+152|0].
+         !store64[@validate_ptr+48|:load64[@validate_ptr+192]]. 64 -> @i.
+         ?? @i < 120 [ !store64[@validate_ptr+@i|0]. @i+8 -> @i. ]
+         !store64[@validate_ptr+184|0]. 0 -> @i. ?? @i < 16384 [ !store64[@free_file+@i|0]. @i+8 -> @i. ] 771 -> @state.
+        ] ~ [
+         772 -> @state.
+         ? :load64[@validate_ptr+128] [
+          !store64[@validate_ptr+48|:load64[@validate_ptr+120]]. !store64[@validate_ptr+56|1]. 771 -> @state.
+         ] ~ [ ? :load64[@validate_ptr+120] [ 9 -> @state. "Invalid empty FAT32 entry.\r\n" -> @message. ] ]
+        ]
+       ]
+      ]
+     ]
+    ]
+   ]
+  ] ~ [
+   :load64[@validate_ptr+144] -> @j. :load64[@validate_ptr+128]-@j -> @k. ? @k > @io_count [ @io_count -> @k. ]
+   0 -> @i. ?? @i < @k [ !store8[@free_file+18432+@j+@i|:load8[@io_buffer+@i]]. @i+1 -> @i. ]
+   @j+@k -> @j. !store64[@validate_ptr+144|@j].
+   ? @valid [
+    ? @j == :load64[@validate_ptr+128] [ ? @io_lba >= 0x0ffffff8 [ 772 -> @state. ] ] ~ [
+     ? @io_lba < 0x0ffffff8 [ !store64[@validate_ptr+48|@io_lba]. 771 -> @state. ]
+    ]
+   ]
+  ]
+ ]
+ ? @state != 9 [ 0 -> @message. ]
+]
+? @current == 772 [
+ :load64[@memory+24688] -> @i. @memory+24832+@i*24 -> @pointer.
+ 9 -> @state. "A writable ext4 destination is required.\r\n" -> @message.
+ ? (@i < :load64[@memory+24704])*(:load8[@pointer+17] == 1)*(:load8[@pointer+19] == 0) [
+  !store64[@memory+24696|@i]. :load8[@pointer+16] -> @disk_select.
+  :load64[@memory+26400] -> @file.
+  !store64[@memory+24576|4]. !store64[@memory+24584|@file+18176]. !store64[@memory+24592|:load64[@memory+26536]].
+  !store64[@memory+24600|@file+18432]. !store64[@memory+24608|:load64[@memory+26528]].
+  !store64[@memory+24616|@file+23040]. !store64[@memory+24624|4097]. !store64[@memory+24648|767].
+  !store64[@memory+24656|:load64[@pointer]]. !store64[@memory+24664|:load64[@pointer+8]]. 0 -> @message. 200 -> @state.
+ ]
+]

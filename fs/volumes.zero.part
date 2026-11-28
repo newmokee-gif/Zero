@@ -12,6 +12,9 @@
   :load64[@memory + 24696] -> @i.
   ? @i >= :load64[@memory + 24704] [
    0 -> @disk_select. 9 -> @state.
+   # Windows can already be visible before volume enumeration completes.
+   # Repaint inactive title bars as well as the session that gets the prompt.
+   ? :load64[@console+2048] [ !store64[@console+2088|:load64[@console+2088]+1]. ]
    "Volume discovery complete. Type disks.\r\n" -> @message.
   ] ~ [
    @memory + 24832 + @i * 24 -> @pointer.
@@ -241,7 +244,7 @@
   ? @j == 0 [ "No supported ATA volumes. Optical media are not writable volumes.\r\n" -> @message. ]
  ]
  # Both shell reads update the same volume health and write-inhibit flags.
- ? (@current == 140) + (@current == 762) + (@current == 764) + (@current == 765) + (@current == 766) [
+ ? (@current == 140) + (@current == 762) + (@current == 764) + (@current == 765) + (@current == 766) + (@current == 767) + (@current == 768) [
   9 -> @state.
   :load64[@memory + 24640] -> @status.
   @memory + 24832 + :load64[@memory + 24696] * 24 -> @pointer.
@@ -268,6 +271,17 @@
     ]
    ]
   ]
+  ? (@status == 0) * (@current == 767) [
+   !store64[@memory+24576|2]. !store64[@memory+24648|768]. 0 -> @message. 200 -> @state.
+  ]
+  ? (@status == 0) * (@current == 768) [
+   :load64[@memory+24632] == :load64[@memory+24608] -> @valid. 0 -> @i.
+   ?? @valid*(@i < :load64[@memory+24608]) [
+    ? :load8[:load64[@memory+24600]+@i] != :load8[:load64[@memory+24616]+@i] [ 0 -> @valid. ] @i+1 -> @i.
+   ]
+   9 -> @state. "FAT32 copy verified and flushed.\r\n" -> @message.
+   ? @valid == 0 [ !store8[@pointer+19|1]. "Read-back mismatch; destination writes blocked.\r\n" -> @message. ]
+  ]
   ? @status == 1 [ "Filesystem feature/profile is not supported. No operation performed.\r\n" -> @message. ]
   ? @status == 2 [ "Corrupt filesystem metadata; further writes blocked.\r\n" -> @message. ]
   ? @status == 3 [ "Disk I/O failed; further writes blocked. Check volume integrity.\r\n" -> @message. ]
@@ -278,4 +292,5 @@
   ? @status == 8 [ "File/listing exceeds the supported size.\r\n" -> @message. ]
   ? @status == 9 [ "Volume needs recovery; further writes blocked.\r\n" -> @message. ]
   ? @status == 10 [ "Filesystem signature no longer matches.\r\n" -> @message. ]
+  ? (@current == 768)*(@status != 0) [ "Copy was published; destination read-back failed. Check the disk.\r\n" -> @message. ]
  ]
