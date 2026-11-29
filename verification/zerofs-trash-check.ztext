@@ -1,0 +1,49 @@
+ZTEXT00100000a89b2c93ac80000000
+ZeroFS trash checker for a detached guest disk
+
+Power down the VM. Use a stable copy of a whole disk whose ZeroFS banks begin
+at sector 0 and sector 9. This original Zero program opens its input files
+read-only. It reads the two banks once, validates the generation, header,
+ordinary data checksum and file records, and selects the newest valid bank.
+A legacy zero-filled header extension means that the bin is empty. Newer
+banks use ZRBIN001 with its separate length, record count and FNV-1a checksum.
+The checker validates all names, payload sizes, padding and record boundaries.
+Each name is unique within its own namespace. The same name can represent
+different data in the live files and the trash.
+
+Build with the original Zero compiler and byte-preserving shell redirection.
+
+  zero --host < verification/zerofs-trash-check.zero > zerofs-trash-check
+  chmod +x zerofs-trash-check
+
+On Windows, use cmd.exe and the --windows target. An .exe built by the
+Windows compiler and a PE built by the Linux compiler take the same arguments.
+
+  zero.exe --windows < verification\zerofs-trash-check.zero > zerofs-trash-check.exe
+
+The third argument is one ZeroFS basename of 1 to 31 characters. The fourth
+argument, when required, is a local reference file containing the expected
+bytes including any final newline. Each command independently chooses the
+on-disk generation. The check covers the selected live or deleted file.
+
+  zerofs-trash-check disk.raw trash note original-note
+  zerofs-trash-check disk.raw no-live note
+  zerofs-trash-check disk.raw live note replacement-note
+  zerofs-trash-check disk.raw no-trash guard
+
+Exit 0 indicates a match. Exit 1 distinguishes an unexpected presence,
+missing entry, size mismatch or byte mismatch in its printed message. Exit
+64 reports invalid arguments, 65 unsupported input size or no valid bank,
+66 an unavailable input and 74 an incomplete read, changing input size or
+close error. The guest ZeroFS profile supports 400 content bytes per file.
+
+The Linux native executable and a Windows x64 PE running under Wine each
+passed 47 checks with identical expected statuses and unchanged input hashes.
+They included equal and unequal bytes at the same length, different lengths,
+a zero-byte file, a 400-byte file, a live replacement and retained deleted
+file with the same name, legacy records, truncated images, duplicate live
+and trash entries, unsupported name bytes, oversize records, invalid counts,
+modified reserved bytes and checksum failures. An invalid newer bank must
+leave the previous valid generation usable. Checks on actual VM-produced
+disks also verified the old restored notes, replacement contents and all
+400 bytes of a deleted file.

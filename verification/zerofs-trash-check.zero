@@ -1,0 +1,159 @@
+# Inspect a stopped guest's ZeroFS disk and compare a file against an independent
+# host file. Pointers below refer to the one read-only snapshot of its banks.
+0 => @buffer. 0 => @image. 0 => @expected. 0 => @rows.
+0 => @fd. 0 => @size. 0 => @total. 0 => @got. 0 => @wanted.
+0 => @mode. 0 => @word. 0 => @arg. 0 => @name. 0 => @namebytes.
+0 => @bank. 0 => @generation. 0 => @best. 0 => @valid. 0 => @which.
+0 => @group. 0 => @n. 0 => @count. 0 => @pos. 0 => @used.
+0 => @entry. 0 => @record. 0 => @label. 0 => @length. 0 => @body. 0 => @bytes.
+0 => @k. 0 => @j. 0 => @i. 0 => @ch. 0 => @prior.
+0 => @hash. 0 => @legacy. 0 => @found. 0 => @match. 0 => @actual.
+0 => @selected. 0 => @selectedsize.
+0 => @rc. 0 => @message.
+:hostalloc[11264] -> @buffer. ? @buffer == 0 [ !exit[71]. ]
+@buffer -> @image. @buffer+9216 -> @expected. @buffer+9728 -> @rows.
+? (:argcount[] >= 3)*(:argcount[] <= 4) [
+ :argument[2] -> @arg. 1 -> @n.
+ ?? @n <= 4 [
+  ? @n == 1 [ "live" -> @word. ]
+  ? @n == 2 [ "trash" -> @word. ]
+  ? @n == 3 [ "no-live" -> @word. ]
+  ? @n == 4 [ "no-trash" -> @word. ]
+  0 -> @j. ?? :load8[@word+@j]*(:load8[@word+@j] == :load8[@arg+@j]) [ @j+1 -> @j. ]
+  ? :load8[@word+@j] == :load8[@arg+@j] [ @n -> @mode. ]
+  @n+1 -> @n.
+ ]
+ :argument[3] -> @name.
+ ?? (@namebytes < 32)*(:load8[@name+@namebytes] != 0) [ @namebytes+1 -> @namebytes. ]
+]
+? (@mode == 0)+(@namebytes == 0)+(@namebytes > 31)+((@mode < 3)*(:argcount[] != 4))+((@mode >= 3)*(:argcount[] != 3)) [
+ "Usage: zerofs-trash-check IMAGE live|trash NAME EXPECTED_FILE, or IMAGE no-live|no-trash NAME.\n" -> @message. 64 -> @rc.
+]
+0 -> @i.
+?? (@i < @namebytes)*(@rc == 0) [
+ :load8[@name+@i] -> @ch.
+ ? (((@ch >= 65)*(@ch <= 90))+((@ch >= 97)*(@ch <= 122))+((@ch >= 48)*(@ch <= 57))+(@ch == 45)+(@ch == 46)+(@ch == 95)) == 0 [
+  "Invalid ZeroFS basename.\n" -> @message. 64 -> @rc.
+ ]
+ @i+1 -> @i.
+]
+0 -> @which.
+?? (@which < 1+(@mode < 3))*(@rc == 0) [
+ :argument[1] -> @arg. @image -> @body.
+ ? @which [ :argument[4] -> @arg. @expected -> @body. ]
+ :fileopen[@arg|0] -> @fd.
+ ? @fd == -1 [ "Input file unavailable.\n" -> @message. 66 -> @rc. ] ~ [
+  :filesize[@fd] -> @size. @size -> @wanted.
+  ? @which == 0 [
+   9216 -> @wanted.
+   ? (@size < 9216)+(:bitand[@size|511] != 0) [ "Incomplete or unaligned ZeroFS disk image.\n" -> @message. 65 -> @rc. ]
+  ] ~ [
+   @size -> @actual.
+   ? @size > 400 [ "Expected file exceeds the 400-byte profile.\n" -> @message. 65 -> @rc. ]
+  ]
+  0 -> @total.
+  ?? (@total < @wanted)*(@rc == 0) [
+   :fileread[@fd|@body+@total|@wanted-@total] -> @got.
+   ? (@got == 0)+(@got > @wanted-@total) [ "Incomplete input read.\n" -> @message. 74 -> @rc. ] ~ [ @total+@got -> @total. ]
+  ]
+  ? :filesize[@fd] != @size [ "Input length changed during the read.\n" -> @message. 74 -> @rc. ]
+  ? :fileclose[@fd] != 0 [ "Input close failed.\n" -> @message. 74 -> @rc. ]
+ ]
+ @which+1 -> @which.
+]
+0 -> @which.
+?? (@which < 2)*(@rc == 0) [
+ @image+@which*4608 -> @bank. 1 -> @valid. 0 -> @count. 0 -> @found. 0 -> @match.
+ :load64[@bank+8] -> @generation.
+ ? (:load64[@bank] != 0x31303053464f525a)+(@generation == 0) [ 0 -> @valid. ]
+ 0 -> @hash. 512 -> @i.
+ ?? @i < 4608 [ @hash+(@i+1)*:load8[@bank+@i] -> @hash. @i+1 -> @i. ]
+ ? (:load64[@bank+16] != @hash)+(:load64[@bank+24] != :load64[@bank]+@generation+@hash) [ 0 -> @valid. ]
+ 1 -> @legacy. 32 -> @i.
+ ?? @i < 512 [ ? :load8[@bank+@i] [ 0 -> @legacy. ] @i+1 -> @i. ]
+ 0 -> @used. 0 -> @pos. 0 -> @group.
+ ? (@legacy == 0)*@valid [
+  ? (:load64[@bank+32] != 0x3130304e4942525a)+(:load8[@bank+43] != 0)+(:load32[@bank+44] != 0)+(:load64[@bank+56] != 0) [ 0 -> @valid. ]
+  :load16[@bank+40] -> @used. :load8[@bank+42] -> @group.
+  ? (@used > 448)+(@group > 8) [ 0 -> @valid. ]
+  2166136261 -> @hash. 32 -> @i.
+  ?? @i < 512 [
+   ? (@i < 48)+(@i >= 56) [ :bitand[:bitxor[@hash|:load8[@bank+@i]]*16777619|4294967295] -> @hash. ]
+   @i+1 -> @i.
+  ]
+  ? :load64[@bank+48] != @hash [ 0 -> @valid. ]
+ ]
+ # Assemble at most sixteen descriptors. The payloads stay in the input bank.
+ 0 -> @n.
+ ?? (@n < 8+@group)*@valid [
+  0 -> @entry.
+  ? @n < 8 [
+   @bank+512+@n*512 -> @record.
+   ? :load8[@record] [
+    ? :load8[@record] != 1 [ 0 -> @valid. ]
+    @record+1 -> @label. 0 -> @length.
+    ?? (@length < 32)*(:load8[@label+@length] != 0) [ @length+1 -> @length. ]
+    :load16[@record+34] -> @bytes. @record+36 -> @body.
+    ? @bytes > 400 [ 0 -> @valid. ] ~ [ ? :load8[@body+@bytes] [ 0 -> @valid. ] ]
+    1 -> @entry.
+   ]
+  ] ~ [
+   ? @pos+3 > @used [ 0 -> @valid. ] ~ [
+    @bank+64+@pos -> @record. :load8[@record] -> @length. :load16[@record+1] -> @bytes.
+    @record+3 -> @label. @label+@length -> @body.
+    @pos+3+@length+@bytes -> @pos.
+    ? (@pos > @used)+(@bytes > 400) [ 0 -> @valid. ] 2 -> @entry.
+   ]
+  ]
+  ? @entry*@valid [
+   ? (@length == 0)+(@length > 31) [ 0 -> @valid. ]
+   0 -> @j.
+   ?? (@j < @length)*@valid [
+    :load8[@label+@j] -> @ch.
+    ? (((@ch >= 65)*(@ch <= 90))+((@ch >= 97)*(@ch <= 122))+((@ch >= 48)*(@ch <= 57))+(@ch == 45)+(@ch == 46)+(@ch == 95)) == 0 [ 0 -> @valid. ]
+    @j+1 -> @j.
+   ]
+   0 -> @j.
+   ?? (@j < @bytes)*@valid [
+    :load8[@body+@j] -> @ch.
+    ? (@ch > 126)+((@ch < 32)*(@ch != 9)*(@ch != 10)*(@ch != 13)) [ 0 -> @valid. ]
+    @j+1 -> @j.
+   ]
+   0 -> @j.
+   ?? (@j < @count)*@valid [
+    @rows+24*@j -> @prior.
+    ? (:load64[@prior] == @entry)*(:load64[@prior+8] == @length) [
+     0 -> @k. ?? (@k < @length)*(:load8[@label+@k] == :load8[:load64[@prior+16]+@k]) [ @k+1 -> @k. ]
+     ? @k == @length [ 0 -> @valid. ]
+    ]
+    @j+1 -> @j.
+   ]
+   @rows+24*@count -> @prior. !store64[@prior|@entry]. !store64[@prior+8|@length]. !store64[@prior+16|@label]. @count+1 -> @count.
+   ? ((@mode == @entry)+(@mode == @entry+2))*(@length == @namebytes) [
+    0 -> @j. ?? (@j < @length)*(:load8[@label+@j] == :load8[@name+@j]) [ @j+1 -> @j. ]
+    ? @j == @length [ @body -> @found. @bytes -> @match. ]
+   ]
+  ]
+  @n+1 -> @n.
+ ]
+ ? @pos != @used [ 0 -> @valid. ]
+ 64+@used -> @i.
+ ?? (@i < 512)*@valid [ ? :load8[@bank+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+ ? @valid*(@generation > @best) [ @generation -> @best. @found -> @selected. @match -> @selectedsize. ]
+ @which+1 -> @which.
+]
+? @rc == 0 [
+ ? @best == 0 [ "No valid ZeroFS bank.\n" -> @message. 65 -> @rc. ] ~ [
+  ? @mode >= 3 [
+   ? @selected [ "Entry unexpectedly present.\n" -> @message. 1 -> @rc. ] ~ [ "Entry absent from the selected namespace.\n" -> @message. ]
+  ] ~ [
+   ? @selected == 0 [ "Entry missing from selected namespace.\n" -> @message. 1 -> @rc. ] ~ [
+    ? @selectedsize != @actual [ "Entry size differs from expected file.\n" -> @message. 1 -> @rc. ] ~ [
+     0 -> @i. ?? (@i < @actual)*(:load8[@selected+@i] == :load8[@expected+@i]) [ @i+1 -> @i. ]
+     ? @i < @actual [ "Entry bytes differ from expected file.\n" -> @message. 1 -> @rc. ] ~ [ "Entry name, size and all bytes match.\n" -> @message. ]
+    ]
+   ]
+  ]
+ ]
+]
+0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[@rc].

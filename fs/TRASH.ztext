@@ -1,0 +1,65 @@
+ZTEXT00100000e5d7b66f36c0000000
+Recovering a file in the Zero terminal
+
+del PATH moves an ordinary file from its live name into the trash on the
+same volume. rm is the compatibility spelling. restore PATH returns the file
+to its original parent and name. trash shows the current folder's trash;
+trash V:| selects the root of a particular volume. A directory in the list
+ends with |. Enter its displayed path after trash to list the next level.
+
+For example, with B:|projects|One selected using GO:
+  del report
+  trash B:|projects|One
+  restore B:|projects|One|report
+  read report
+
+A new occupant at the original path prevents restoration. The established
+file and the saved copy keep their bytes. Move the new occupant aside before
+retrying. A second deletion of the same name also preserves the saved copy.
+A full trash returns a capacity error before removing the live file.
+Restoration requires capacity in the original directory. Entries remain
+available across cold restarts on the same disk.
+
+Applications use the existing guest Zero :del and Ezero del(path) calls.
+The Zero result is 0 on success; Ezero returns 1. An open read cursor on
+that disk is invalidated by a mutation request. For a nested Ezero path:
+  del(path(B | projects | One | report)) => show
+The terminal's qualified paths and GO-relative paths use their usual spelling.
+
+The standard BIOS and UEFI images provide the shared filesystem workspace.
+In a custom firmware configuration without the guest language workspace,
+the kernel uses eight spare window slots if available. If neither region is
+present, ZeroFS still supports the commands; other formats return an error
+before the first trash write.
+
+ZeroFS: eight active files and a separate packed bin
+The entire filesystem still fits its original 18 sectors, as two snapshots
+of nine 512-byte sectors each. An explicit delete frees an ordinary file
+slot. Each bank header has 480 reserved bytes from offset 32. A historical
+zero-filled area represents an empty bin. Its first successful mutation
+sets the eight-byte ASCII signature ZRBIN001 at offset 32. Offset 40 holds
+a little-endian 16-bit packed length and byte 42 holds the record count.
+Bytes 43..47 and 56..63 are zero. Offset 48 holds the zero-extended
+little-endian FNV-1a 32-bit result, computed over bytes 32..47 followed by
+56..511. Data begin at offset 64. Each record contains an 8-bit name
+length, a little-endian 16-bit payload length, the basename bytes and the
+original payload bytes. Unused data bytes are zero.
+
+Up to eight records share 448 packed bytes. Each costs three bytes plus
+its name and payload. Any one ordinary 400-byte ZeroFS file with a name
+up to 31 bytes fits an empty bin. Multiple small files share the space.
+Active and archived versions can have the same name. Duplicate names in
+the bin and malformed checksums, lengths, names or contents invalidate that
+snapshot. Successful del and restore compare the inactive data sectors,
+publish and flush the header, then read back and compare all 512 header
+bytes. Boot chooses the newest valid bank. No space outside sectors 0..17
+is used. An explicit whole-volume format clears both banks.
+
+ext4 uses private directories under .zero-trash. The original directory
+structure and the file's inode, payload and mode survive the round trip.
+See the guest ext4 trash verification for supported directory profiles
+and recovery from an interrupted device operation. NTFS and Btrfs use
+their bounded writable root profiles and verified volume-local records
+for regular files up to 400 bytes. These formats require spare filesystem
+records for the backup and its metadata. A disk I/O warning means that the
+device must be checked before further writes.

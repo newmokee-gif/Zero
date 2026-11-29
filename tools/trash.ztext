@@ -1,0 +1,37 @@
+ZTEXT00100001195158e74b10000000
+Zero Trash | Linux and Windows
+
+Install the native kit for your platform in a new directory with Zero Archive. Run the following two commands from the directory containing the release files.
+
+Linux
+  ./zero-archive read zero-native-linux-x64.zpack zero-kit
+  ./zero-archive check-files zero-native-linux-x64.zpack zero-kit
+  ./zero-kit/zero-trash --help
+
+Windows (cmd.exe)
+  zero-archive.exe read zero-native-windows-x64.zpack zero-kit
+  zero-archive.exe check-files zero-native-windows-x64.zpack zero-kit
+  zero-kit\zero-trash.exe --help
+
+Zero Trash moves one regular file from a user-selected volume to a recycle directory and restores it to its original folder and filename. The same source builds a Linux x86-64 ELF and a Windows x64 console PE. The program does not copy the payload or write an index. Its names below .zero-trash mirror the original logical path, so the data and its recoverable name move together.
+
+Use an absolute volume directory. On Linux a path could be /home/alex/Documents. On Windows use a drive-qualified local root such as D:\Documents. Quote the vertical bar in the host shell.
+  zero-trash del VOLUME "Projects|Artwork|Tide.zero"
+  zero-trash watch VOLUME
+  zero-trash watch VOLUME "Projects|Artwork"
+  zero-trash restore VOLUME "Projects|Artwork|Tide.zero"
+
+The terminal displays entries starting at 1. Descend by folder name. A deleted file at the volume root needs only its filename. On Windows the tool looks up and preserves stored spelling, even if a user types a name in another case. Spaces and valid Unicode names work. Paths contain 1..64 components and at most 4095 UTF-8 bytes in all, with each name limited to 255 bytes. Separators, control bytes, empty components, trailing dots/spaces and the reserved first component .zero-trash are refused.
+
+There is one pending item per original pathname. If the user creates a new file at that path, restore refuses replacement and leaves both versions accessible. A second delete to the occupied recycle path also refuses replacement. Identically named files from different original folders can coexist. If the original parent is missing, re-create or return that folder and retry. Moving a directory, following a link or permanently emptying the bin are outside these commands.
+
+Rebuild from an installed kit
+Run zero tools/trash.zero rebuilt-trash --host on Linux or zero.exe tools\trash.zero rebuilt-trash.exe --windows from the extracted Windows kit. Both native builds share tools/trash.zero. The optional verification/trash-fixture.zero program creates and checks a 4099-byte test file. Its Windows hold command opens a file without delete-sharing until a release marker appears.
+
+Filesystem guarantees and scope
+Linux uses openat2 with pinned directory descriptors, rejects symlinks and mount transitions beneath the volume, requires owner-only recycle directories, and serializes cooperating operations with a directory flock. renameat2(RENAME_NOREPLACE) moves the file. Comparing the pinned and moved inode detects an out-of-process directory-entry change; rollback also refuses replacement. Directory fsync records the namespace operation. A failed acknowledgment after the move directs the user to inspect both locations. This requires Linux 5.6 or newer and backing filesystems supporting these operations.
+
+Windows opens one directory component under its pinned parent at a time, checks reparse attributes, canonical paths and volume identity, and retains the selected file handle. NtSetInformationFile(FileRenameInformation) uses the destination directory handle with ReplaceIfExists false. Directory enumeration uses the NT namespace to preserve the on-disk spelling. A handle held without delete sharing returns busy status 77; close the other program and retry. The recycle directories on Windows inherit the chosen volume's access policy. Use a volume folder owned and controlled by the signed-in account. Windows kernel/hardware, power failure, removable media loss and ACL interoperability with arbitrary mount configurations have not been measured here. Linux tests measured interruption after the namespace move.
+
+CLI status
+0 success or empty listing; 64 usage; 65 invalid path; 66 unavailable entry or directory; 67 unsupported object; 68 unsafe Linux recycle-folder permissions; 73 occupied destination; 74 filesystem error; 75 changed identity with a successful return; 76 outcome requires inspection; 77 Windows sharing conflict. Files remain recoverable after ordinary name conflicts.

@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.9
+
+**Restore a deleted file to its original folder.** In the guest terminal, type `del B:|projects|One|report`. Enter `trash B:|projects|One` to see the saved path, then `restore B:|projects|One|report` to bring it back. If the name is occupied, both files are preserved. Nested folders are supported on the guest ext4 profile. ZeroFS, NTFS and Btrfs accept root-level files within their writable profiles. [Guest commands and limits](fs/TRASH.ztext)
+
+The Linux and Windows kits include `zero-trash`. Run `zero-trash --help` for commands that use a directory on a local volume as their root. [Host guide](tools/trash.ztext)
+
+[Download the ISO, native kits and source](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.9) · [Verification](verification/zero-0.44.9.ztext)
+
 ## Zero OS 0.44.8
 
 **Copy a folder between two disks.** In the guest terminal enter `panels A:|in B:|out`. Select a directory and press `F5`. Both panels keep their paths, the destination selects the verified copy, and an existing destination is preserved. The writable guest profile supports a tree of 24 entries, files up to 4 KiB and up to 16 KiB of file data per copy. [Guest controls and supported disks](files/PANELS.ztext)

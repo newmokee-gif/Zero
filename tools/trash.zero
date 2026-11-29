@@ -1,0 +1,429 @@
+# Move a single regular file into a per-volume mirror and restore its pathname.
+# Linux x86-64 and Windows x64. No payload copy, sidecar or permanent unlink.
+# Only empty, private mirror directories are removed after restoration.
+:reserve[221184] => @m. @m+512 => @dirHow. @m+544 => @fileHow. @m+576 => @rootHow.
+@m+640 => @stat. @m+1536 => @names. @m+3072 => @bin.
+@m+4096 => @path. @m+12288 => @stream. @m+49152 => @digits.
+0 => @op. 0 => @arg. 0 => @word. 0 => @i. 0 => @j. 0 => @k. 0 => @c. 0 => @z.
+0 => @size. 0 => @start. 0 => @depth. 0 => @level. 0 => @part. 0 => @count.
+0 => @error. 0 => @message. 0 => @root. 0 => @trash. 0 => @parent.
+0 => @other. 0 => @src. 0 => @dest. 0 => @obj. 0 => @dev. 0 => @ino. 0 => @uid.
+0 => @n. 0 => @rc. 0 => @off. 0 => @entry. 0 => @length. 0 => @number.
+0 => @first. 0 => @second. 0 => @check. 0 => @expected.
+@m+65536 => @win. @win+1024 => @api. 0 => @kernel. 0 => @nt. 0 => @handle. 0 => @name.
+0 => @action. 0 => @access. 0 => @flags. 0 => @disp. 0 => @share.
+? (:host[] != 1)*(:host[] != 2) [ !exit[69]. ]
+? :argcount[] == 1 [
+ :argument[1] -> @arg. "--help" -> @word. 0 -> @i.
+ ?? :load8[@word+@i]*(:load8[@word+@i] == :load8[@arg+@i]) [ @i+1 -> @i. ]
+ ? (@i == 6)*(:load8[@arg+@i] == 0) [
+  "Zero Trash | Restore a deleted file to its original location.\n\nzero-trash del VOLUME PATH\nzero-trash watch VOLUME [FOLDER]\nzero-trash restore VOLUME PATH\n\nUse an absolute local directory for VOLUME. Separate path components with |.\nQuote a path with | in your shell. If the destination exists, both files are kept.\n" -> @message. 0 -> @i.
+  ?? :load8[@message+@i] [ @i+1 -> @i. ] :write[@message|@i] -> @rc. !exit[0].
+ ]
+]
+? (:argcount[] < 2)+(:argcount[] > 3) [ 64 -> @error. ] ~ [
+ :argument[1] -> @arg.
+ !store64[@m|"del"]. !store64[@m+8|"restore"]. !store64[@m+16|"watch"].
+ 0 -> @i. ?? @i < 3 [
+  :load64[@m+@i*8] -> @word. 0 -> @j.
+  ?? :load8[@word+@j]*(:load8[@word+@j] == :load8[@arg+@j]) [ @j+1 -> @j. ]
+  ? (:load8[@word+@j] == 0)*(:load8[@arg+@j] == 0) [ @i+1 -> @op. ] @i+1 -> @i.
+ ]
+ ? (@op == 0)+((@op != 3)*(:argcount[] != 3)) [ 64 -> @error. ]
+]
+# NUL-separated components are bounded before they are passed to the kernel.
+# User-visible paths use one vertical bar between components.
+? (@error == 0)*(:argcount[] == 3) [
+ :argument[3] -> @arg. 0 -> @i. 0 -> @start.
+ ?? (:load8[@arg+@i] != 0)*(@error == 0) [
+  :load8[@arg+@i] -> @c. ? @i >= 4095 [ 65 -> @error. ] ~ [
+   ? (@c < 32)+(@c == 127)+(@c == 47)+(@c == 92)+(@c == 58) [ 65 -> @error. ]
+   ? @c >= 128 [
+    0 -> @expected.
+    ? (@c >= 194)*(@c <= 223) [ 1 -> @expected. ] ? (@c >= 224)*(@c <= 239) [ 2 -> @expected. ]
+    ? (@c >= 240)*(@c <= 244) [ 3 -> @expected. ] ? @expected == 0 [ 65 -> @error. ]
+    1 -> @j. ?? (@j <= @expected)*(@error == 0) [
+     :load8[@arg+@i+@j] -> @z. ? (@z < 128)+(@z > 191) [ 65 -> @error. ]
+     ? @j == 1 [
+      ? ((@c == 224)*(@z < 160))+((@c == 237)*(@z > 159))+((@c == 240)*(@z < 144))+((@c == 244)*(@z > 143)) [ 65 -> @error. ]
+     ] @j+1 -> @j.
+    ]
+   ] ~ [ 0 -> @expected. ]
+   ? @error == 0 [
+   ? @c == 124 [ !store8[@path+@i|0]. @i+1 -> @i. ] ~ [
+    ? @i+@expected >= 4095 [ 65 -> @error. ] ~ [
+     0 -> @j. ?? @j <= @expected [ !store8[@path+@i+@j|:load8[@arg+@i+@j]]. @j+1 -> @j. ]
+     @i+@expected+1 -> @i.
+    ]
+   ]
+   ]
+  ]
+ ]
+ @i -> @size. !store8[@path+@size|0]. 0 -> @i.
+ ?? (@i <= @size)*(@error == 0) [
+  ? :load8[@path+@i] == 0 [
+   @i-@start -> @length. ? (@length == 0)+(@length > 255)+(@depth >= 64) [ 65 -> @error. ] ~ [
+    @path+@start -> @part.
+    ? (:load8[@part+@length-1] == 46)+(:load8[@part+@length-1] == 32) [ 65 -> @error. ]
+    ? (@depth == 0)*(@length == 11) [
+     ".zero-trash" -> @word. 0 -> @j. 1 -> @check. ?? @j < 11 [
+      :load8[@part+@j] -> @c. ? (@c >= 65)*(@c <= 90) [ @c+32 -> @c. ]
+      ? @c != :load8[@word+@j] [ 0 -> @check. ] @j+1 -> @j.
+     ] ? @check [ 65 -> @error. ]
+    ]
+    !store64[@names+@depth*8|@part]. @depth+1 -> @depth. @i+1 -> @start.
+   ]
+  ] @i+1 -> @i.
+ ]
+]
+? :host[] == 1 [
+!store64[@rootHow|0xb0000]. !store64[@rootHow+8|0]. !store64[@rootHow+16|6].
+!store64[@dirHow|0xb0000]. !store64[@dirHow+8|0]. !store64[@dirHow+16|15].
+!store64[@fileHow|0x2a0000]. !store64[@fileHow+8|0]. !store64[@fileHow+16|15].
+? @error == 0 [
+ :argument[2] -> @arg. ? :load8[@arg] != 47 [ 65 -> @error. ] ~ [
+  :hostsyscall[437|-100|@arg|@rootHow|24|0|0] -> @root.
+  ? @root > 0x7fffffff [ 66 -> @error. ]
+ ]
+]
+# Pin all original parent directories. Never follow symlinks or mount points
+# beneath the explicit volume root. A missing restore folder leaves the bin intact.
+? (@error == 0)*(@op != 3) [
+ @root -> @parent. 0 -> @level.
+ ?? (@level+1 < @depth)*(@error == 0) [
+  :load64[@names+@level*8] -> @part. :hostsyscall[437|@parent|@part|@dirHow|24|0|0] -> @n.
+  ? @n > 0x7fffffff [ 66 -> @error. ] ~ [ @n -> @parent. ] @level+1 -> @level.
+ ]
+]
+# Check the selected delete entry before creating any trash hierarchy.
+? (@error == 0)*(@op == 1) [
+ :load64[@names+(@depth-1)*8] -> @part. :hostsyscall[437|@parent|@part|@fileHow|24|0|0] -> @obj.
+ ? @obj > 0x7fffffff [ 66 -> @error. ] ~ [
+  ? :hostsyscall[5|@obj|@stat|0|0|0|0] != 0 [ 74 -> @error. ] ~ [
+   ? :bitand[:load32[@stat+24]|0xf000] != 0x8000 [ 67 -> @error. ]
+   :load64[@stat] -> @dev. :load64[@stat+8] -> @ino.
+  ]
+ ]
+]
+? @error == 0 [
+ :hostsyscall[107|0|0|0|0|0|0] -> @uid.
+ :hostsyscall[437|@root|".zero-trash"|@dirHow|24|0|0] -> @trash.
+ ? (@trash == -2)*(@op == 1) [
+  :hostsyscall[258|@root|".zero-trash"|448|0|0|0] -> @rc.
+  ? (@rc == 0)+(@rc == -17) [
+   :hostsyscall[437|@root|".zero-trash"|@dirHow|24|0|0] -> @trash.
+   ? @rc == 0 [ ? :hostsyscall[74|@root|0|0|0|0|0] != 0 [ 74 -> @error. ] ]
+  ]
+ ]
+ ? @trash > 0x7fffffff [
+  ? (@trash == -2)*(@op == 3) [ 100 -> @error. ] ~ [ 66 -> @error. ]
+ ] ~ [
+  # A private, owner-only directory prevents unrelated users redirecting names.
+  ? :hostsyscall[5|@trash|@stat|0|0|0|0] != 0 [ 74 -> @error. ] ~ [
+   ? (:load32[@stat+28] != @uid)+:bitand[:load32[@stat+24]|63] [ 68 -> @error. ]
+  ]
+  ? @error == 0 [
+   2 -> @k. ? @op == 3 [ 1 -> @k. ] -4 -> @rc.
+   ?? @rc == -4 [ :hostsyscall[73|@trash|@k|0|0|0|0] -> @rc. ] ? @rc != 0 [ 74 -> @error. ]
+  ]
+ ]
+]
+# Mirror only the original DIRECTORY components. The final entry itself moves
+# with one RENAME_NOREPLACE syscall, retaining inode, bytes and metadata.
+? @error == 0 [
+ @trash -> @other. !store64[@bin|@trash]. @depth -> @count. ? @op != 3 [ @depth-1 -> @count. ] 0 -> @level.
+ ?? (@level < @count)*(@error == 0) [
+  :load64[@names+@level*8] -> @part.
+  :hostsyscall[437|@other|@part|@dirHow|24|0|0] -> @n.
+  ? (@n == -2)*(@op == 1) [
+   :hostsyscall[258|@other|@part|448|0|0|0] -> @rc.
+   ? (@rc == 0)+(@rc == -17) [
+    :hostsyscall[437|@other|@part|@dirHow|24|0|0] -> @n.
+    ? @rc == 0 [ ? :hostsyscall[74|@other|0|0|0|0|0] != 0 [ 74 -> @error. ] ]
+   ]
+  ]
+  ? @n > 0x7fffffff [ 66 -> @error. ] ~ [
+   ? :hostsyscall[5|@n|@stat|0|0|0|0] != 0 [ 74 -> @error. ] ~ [
+    ? (:load32[@stat+28] != @uid)+:bitand[:load32[@stat+24]|63] [ 68 -> @error. ]
+   ] @n -> @other. !store64[@bin+(@level+1)*8|@n].
+  ] @level+1 -> @level.
+ ]
+]
+? (@error == 0)*(@op != 3) [
+ :load64[@names+(@depth-1)*8] -> @part. @parent -> @src. @other -> @dest.
+ ? @op == 2 [
+  @other -> @src. @parent -> @dest. :hostsyscall[437|@src|@part|@fileHow|24|0|0] -> @obj.
+  ? @obj > 0x7fffffff [ 66 -> @error. ] ~ [
+   ? :hostsyscall[5|@obj|@stat|0|0|0|0] != 0 [ 74 -> @error. ] ~ [
+    ? :bitand[:load32[@stat+24]|0xf000] != 0x8000 [ 67 -> @error. ]
+    :load64[@stat] -> @dev. :load64[@stat+8] -> @ino.
+   ]
+  ]
+ ]
+ ? @error == 0 [
+  :hostsyscall[316|@src|@part|@dest|@part|1|0] -> @rc.
+  ? @rc != 0 [ ? @rc == -17 [ 73 -> @error. ] ~ [ 74 -> @error. ] ] ~ [
+   # Directory-entry identity can change if another program renames it.
+   # Verify the moved object against the pinned file. A rollback must also
+   # refuse overwriting a newly created source. The object always remains named.
+   ? :hostsyscall[262|@dest|@part|@stat|256|0|0] != 0 [ 76 -> @error. ] ~ [
+    ? (:load64[@stat] != @dev)+(:load64[@stat+8] != @ino) [
+     :hostsyscall[316|@dest|@part|@src|@part|1|0] -> @rc.
+     ? @rc == 0 [ 75 -> @error. ] ~ [ 76 -> @error. ]
+    ]
+   ]
+   :hostsyscall[74|@dest|0|0|0|0|0] -> @first. :hostsyscall[74|@src|0|0|0|0|0] -> @second.
+   ? (@first != 0)+(@second != 0) [ 76 -> @error. ]
+  ]
+ ]
+ # Remove only empty mirror folders after completing the user-visible move.
+ # No code path unlinks a user's file. Concurrently populated folders survive.
+ ? (@error == 0)*(@op == 2) [
+  @depth-1 -> @level. 1 -> @check. ?? @level*@check [
+   @level-1 -> @level. :load64[@bin+@level*8] -> @other. :load64[@names+@level*8] -> @part.
+   :hostsyscall[263|@other|@part|512|0|0|0] -> @rc. ? @rc != 0 [ 0 -> @check. ]
+  ]
+ ]
+]
+? (@error == 0)*(@op == 3) [
+ 0 -> @number. 1 -> @check. ?? @check*(@error == 0) [
+  :hostsyscall[217|@other|@stream|32768|0|0|0] -> @n.
+  ? @n == 0 [ 0 -> @check. ] ~ [
+   ? @n > 32768 [ 74 -> @error. ] ~ [
+    0 -> @off. ?? (@off < @n)*(@error == 0) [
+     @stream+@off -> @entry. ? @n-@off < 24 [ 74 -> @error. ] ~ [
+      :load16[@entry+16] -> @rc.
+      ? (@rc < 24)+(@rc > @n-@off) [ 74 -> @error. ] ~ [
+       @entry+19 -> @word. 0 -> @j. ?? (@j < @rc-19)*(:load8[@word+@j] != 0) [ @j+1 -> @j. ]
+       ? (@j == 0)+(@j >= @rc-19) [ 74 -> @error. ] ~ [
+        ? ((@j != 1)+(:load8[@word] != 46))*((@j != 2)+(:load16[@word] != 0x2e2e)) [
+         ? :hostsyscall[262|@other|@word|@stat|256|0|0] != 0 [ 74 -> @error. ] ~ [
+          @number+1 -> @number. @number -> @k. 0 -> @i.
+          ?? @k [ :shr[@k*429496730|32] -> @z. !store8[@digits+@i|48+@k-@z*10]. @z -> @k. @i+1 -> @i. ]
+          ?? @i [ @i-1 -> @i. !put[:load8[@digits+@i]]. ]
+          "  other   " -> @message. :bitand[:load32[@stat+24]|0xf000] -> @k.
+          ? @k == 0x4000 [ "  folder  " -> @message. ] ? @k == 0x8000 [ "  file    " -> @message. ]
+          0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+          0 -> @i. ?? @i < @j [ :load8[@word+@i] -> @k. ? (@k < 32)+(@k == 127) [ 63 -> @k. ] !put[@k]. @i+1 -> @i. ] !put[10].
+         ]
+        ]
+       ] @off+@rc -> @off.
+      ]
+     ]
+    ]
+   ]
+  ]
+ ]
+ ? (@error == 0)*(@number == 0) [ 100 -> @error. ]
+]
+] ~ [
+# Windows directory-relative handles. The chosen drive root, each original
+# parent and each mirror folder are checked individually before object rename.
+:hostlibrary["kernel32.dll"] -> @kernel. :hostlibrary["ntdll.dll"] -> @nt.
+"MultiByteToWideChar WideCharToMultiByte CreateFileW GetFileInformationByHandle GetFinalPathNameByHandleW CompareStringOrdinal CloseHandle NtCreateFile NtSetInformationFile NtQueryDirectoryFile ReOpenFile " -> @word.
+0 -> @i. 0 -> @j. ?? @j < 11 [
+ 0 -> @k. ?? :load8[@word+@i] > 32 [ !store8[@win+2048+@k|:load8[@word+@i]]. @i+1 -> @i. @k+1 -> @k. ]
+ !store8[@win+2048+@k|0]. @kernel -> @check. ? (@j >= 7)*(@j < 10) [ @nt -> @check. ]
+ :hostsymbol[@check|@win+2048] -> @rc. ? @rc == 0 [ !exit[69]. ] !store64[@api+@j*8|@rc]. @i+1 -> @i. @j+1 -> @j.
+]
+# The single-component worker receives an already-open parent, UTF-16 name,
+# count and mode. Mode 0 traverses, 1 opens the file for exact-handle rename,
+# 2 creates/opens a mirror folder, 3 opens an existing mirror for restore.
+:fork[@win+128|@win+65536|81920] -> @n.
+? @n == 1 [
+ ?? 1 [
+  :load64[@win+400] -> @parent. :load64[@win+408] -> @name. :load64[@win+416] -> @length. :load64[@win+424] -> @action.
+  0 -> @handle. 0 -> @rc.
+  ? (@length < 1)+(@length > 255)+((@length == 1)*(:load16[@name] == 46))+((@length == 2)*(:load32[@name] == 0x002e002e)) [ 65 -> @rc. ]
+  0 -> @i. ?? @i < @length [
+   :load16[@name+@i*2] -> @c. ? (@c < 32)+(@c == 47)+(@c == 58)+(@c == 92) [ 65 -> @rc. ] @i+1 -> @i.
+  ]
+  ? @rc == 0 [
+   0x1000a1 -> @access. 0x200021 -> @flags. 1 -> @disp. 3 -> @share.
+   ? @action == 1 [ 0x110080 -> @access. 0x200060 -> @flags. 1 -> @share. ]
+   ? @action >= 2 [ 0x1100a1 -> @access. 7 -> @share. ? @action == 2 [ 3 -> @disp. ] ]
+   !store16[@win+2200|2*@length]. !store16[@win+2202|2*@length]. !store64[@win+2208|@name].
+   !store64[@win+2240|48]. !store64[@win+2248|@parent]. !store64[@win+2256|@win+2200].
+   !store64[@win+2264|0x1040]. !store64[@win+2272|0]. !store64[@win+2280|0].
+   :hostcall12[:load64[@api+56]|@win+2304|@access|@win+2240|@win+2320|0|0|@share|@disp|@flags|0|0|0] -> @rc.
+   :bitand[@rc|0xffffffff] -> @rc.
+   ? @rc == 0 [
+    :load64[@win+2304] -> @handle. :hostcall12[:load64[@api+24]|@handle|@win+2352|0|0|0|0|0|0|0|0|0|0] -> @n.
+    ? (@n == 0)+:bitand[:load32[@win+2352]|0x440] [ 67 -> @rc. ]
+    ? @action == 1 [ ? :bitand[:load32[@win+2352]|16] [ 67 -> @rc. ] ] ~ [ ? :bitand[:load32[@win+2352]|16] == 0 [ 66 -> @rc. ] ]
+    :load32[@win+2380] -> @dev. !store64[@win+448|@dev].
+    ? :load64[@win+456] [ ? @dev != :load64[@win+464] [ 66 -> @rc. ] ]
+    # Canonical sibling comparisons also reject aliases on Wine filesystems
+    # that expose Unix links without the Windows reparse-point flag.
+    :hostcall12[:load64[@api+32]|@parent|@win+8192|4096|0|0|0|0|0|0|0|0|0] -> @first.
+    :hostcall12[:load64[@api+32]|@handle|@win+16384|4096|0|0|0|0|0|0|0|0|0] -> @second.
+    ? (@first == 0)+(@first >= 4096)+(@second == 0)+(@second >= 4096) [ 66 -> @rc. ] ~ [
+     ? :load16[@win+8192+(@first-1)*2] == 92 [ @first-1 -> @first. ]
+     ? (@second != @first+1+@length)+(:load16[@win+16384+@first*2] != 92) [ 66 -> @rc. ] ~ [
+      ? :hostcall12[:load64[@api+40]|@win+8192|@first|@win+16384|@first|1|0|0|0|0|0|0|0] != 2 [ 66 -> @rc. ]
+      ? :hostcall12[:load64[@api+40]|@name|@length|@win+16384+(@first+1)*2|@length|1|0|0|0|0|0|0|0] != 2 [ 66 -> @rc. ]
+     ]
+    ]
+    # Query the parent for the actual stored spelling. A case-insensitive
+    # user argument must preserve CamelCase on the round trip. Use a fresh
+    # listing handle so other enumerations cannot share this cursor.
+    ? @rc == 0 [
+     :hostcall12[:load64[@api+80]|@parent|0x1000a1|7|0x02200000|0|0|0|0|0|0|0|0] -> @other.
+     ? @other == -1 [ 66 -> @rc. ] ~ [
+      :hostcall12[:load64[@api+72]|@other|0|0|0|@win+2320|@win+6144|2048|1|1|@win+2200|1|0] -> @n.
+      ? :bitand[@n|0xffffffff] [ 66 -> @rc. ] ~ [
+       ? (:load32[@win+6204] != @length*2)+(@length*2+64 > :load64[@win+2328]) [ 66 -> @rc. ] ~ [
+        ? :hostcall12[:load64[@api+40]|@name|@length|@win+6208|@length|1|0|0|0|0|0|0|0] != 2 [ 66 -> @rc. ] ~ [
+         0 -> @i. ?? @i < @length [ !store16[@name+@i*2|:load16[@win+6208+@i*2]]. @i+1 -> @i. ]
+        ]
+       ]
+      ] :hostcall12[:load64[@api+48]|@other|0|0|0|0|0|0|0|0|0|0|0] -> @n.
+     ]
+    ]
+    ? @rc [ :hostcall12[:load64[@api+48]|@handle|0|0|0|0|0|0|0|0|0|0|0] -> @n. 0 -> @handle. ]
+   ]
+  ] !store64[@win+432|@handle]. !store64[@win+440|@rc]. !switch[@win+128|@win].
+ ]
+]
+# Require an explicit drive-qualified absolute root. Open each component
+# relative to its predecessor, including ancestor components of the volume.
+? @error == 0 [
+ :argument[2] -> @arg. :hostcall12[:load64[@api+0]|65001|8|@arg|-1|@win+24576|4096|0|0|0|0|0|0] -> @size.
+ ? (@size < 4)+(@size > 4096) [ 65 -> @error. ] ~ [
+  :load16[@win+24576] -> @c. ? (@c >= 97)*(@c <= 122) [ @c-32 -> @c. ]
+  ? (@c < 65)+(@c > 90)+(:load16[@win+24578] != 58) [ 65 -> @error. ]
+  ? (:load16[@win+24580] != 47)*(:load16[@win+24580] != 92) [ 65 -> @error. ]
+  !store16[@win+2500|@c]. !store16[@win+2502|58]. !store16[@win+2504|92]. !store16[@win+2506|0].
+ ]
+ ? @error == 0 [
+  :hostcall12[:load64[@api+16]|@win+2500|0x1000a1|7|0|3|0x02200000|0|0|0|0|0|0] -> @root. ? @root == -1 [ 66 -> @error. ]
+  3 -> @start. 3 -> @i. ?? (@i < @size)*(@error == 0) [
+   :load16[@win+24576+@i*2] -> @c. ? (@c == 0)+(@c == 47)+(@c == 92) [
+    ? @i != @start [
+     !store64[@win+400|@root]. !store64[@win+408|@win+24576+@start*2]. !store64[@win+416|@i-@start]. !store64[@win+424|0].
+     !switch[@win|@win+128]. :load64[@win+432] -> @handle.
+     ? @handle == 0 [ 66 -> @error. ] ~ [ @handle -> @root. ]
+    ] ~ [ ? @c != 0 [ 65 -> @error. ] ] @i+1 -> @start.
+   ] @i+1 -> @i.
+  ]
+  ? @error == 0 [
+   :hostcall12[:load64[@api+24]|@root|@win+2352|0|0|0|0|0|0|0|0|0|0] -> @rc. ? (@rc == 0)+(:bitand[:load32[@win+2352]|0x410] != 16) [ 66 -> @error. ]
+   !store64[@win+456|1]. !store64[@win+464|:load32[@win+2380]].
+  ]
+ ]
+]
+# Decode once. An argument basename never becomes a DOS command or a
+# standalone path; the kernel gets individual counted UTF-16 components.
+? @error == 0 [
+ 0 -> @i. ?? (@i < @depth)*(@error == 0) [
+  :load64[@names+@i*8] -> @word. @win+32768+@i*512 -> @name.
+  :hostcall12[:load64[@api+0]|65001|8|@word|-1|@name|256|0|0|0|0|0|0] -> @n. ? (@n < 2)+(@n > 256) [ 65 -> @error. ] ~ [
+   !store64[@win+2592+@i*8|@n-1].
+  ] @i+1 -> @i.
+ ]
+]
+? (@error == 0)*(@op != 3) [
+ @root -> @parent. 0 -> @level. ?? (@level+1 < @depth)*(@error == 0) [
+  !store64[@win+400|@parent]. !store64[@win+408|@win+32768+@level*512]. !store64[@win+416|:load64[@win+2592+@level*8]]. !store64[@win+424|0].
+  !switch[@win|@win+128]. :load64[@win+432] -> @n. ? @n == 0 [ 66 -> @error. ] ~ [ @n -> @parent. ] @level+1 -> @level.
+ ]
+]
+? (@error == 0)*(@op == 1) [
+ @depth-1 -> @level. !store64[@win+400|@parent]. !store64[@win+408|@win+32768+@level*512].
+ !store64[@win+416|:load64[@win+2592+@level*8]]. !store64[@win+424|1].
+ !switch[@win|@win+128]. :load64[@win+432] -> @obj. ? @obj == 0 [
+  :load64[@win+440] -> @rc. 66 -> @error.
+  ? (@rc == 67)+(@rc == 0xc00000ba) [ 67 -> @error. ]
+  ? @rc == 0xc0000043 [ 77 -> @error. ]
+ ]
+]
+? @error == 0 [
+ ".zero-trash" -> @word. :hostcall12[:load64[@api+0]|65001|8|@word|-1|@win+3184|12|0|0|0|0|0|0] -> @n.
+ !store64[@win+400|@root]. !store64[@win+408|@win+3184]. !store64[@win+416|11]. !store64[@win+424|0].
+ ? @op == 1 [ !store64[@win+424|2]. ] !switch[@win|@win+128]. :load64[@win+432] -> @trash.
+ ? @trash == 0 [
+  66 -> @error. ? (@op == 3)*((:load64[@win+440] == 0xc0000034)+(:load64[@win+440] == 0xc000003a)) [ 100 -> @error. ]
+ ] ~ [
+  @trash -> @other. !store64[@bin|@trash]. @depth -> @count. ? @op != 3 [ @depth-1 -> @count. ] 0 -> @level.
+  ?? (@level < @count)*(@error == 0) [
+   !store64[@win+400|@other]. !store64[@win+408|@win+32768+@level*512]. !store64[@win+416|:load64[@win+2592+@level*8]].
+   0 -> @action. ? @op == 1 [ 2 -> @action. ] ? @op == 2 [ 3 -> @action. ] !store64[@win+424|@action].
+   !switch[@win|@win+128]. :load64[@win+432] -> @n. ? @n == 0 [ 66 -> @error. ] ~ [ @n -> @other. !store64[@bin+(@level+1)*8|@n]. ] @level+1 -> @level.
+  ]
+ ]
+]
+? (@error == 0)*(@op != 3) [
+ @other -> @dest. @depth-1 -> @level. @win+32768+@level*512 -> @name. :load64[@win+2592+@level*8] -> @length.
+ ? @op == 2 [
+  @parent -> @dest. !store64[@win+400|@other]. !store64[@win+408|@name]. !store64[@win+416|@length]. !store64[@win+424|1].
+  !switch[@win|@win+128]. :load64[@win+432] -> @obj. ? @obj == 0 [
+  :load64[@win+440] -> @rc. 66 -> @error.
+  ? (@rc == 67)+(@rc == 0xc00000ba) [ 67 -> @error. ]
+  ? @rc == 0xc0000043 [ 77 -> @error. ]
+ ]
+ ]
+ ? @error == 0 [
+  # FileRenameInformation, ReplaceIfExists = FALSE, target directory handle.
+  !store64[@win+3584|0]. !store64[@win+3592|@dest]. !store32[@win+3600|@length*2].
+  0 -> @i. ?? @i < @length [ !store16[@win+3604+@i*2|:load16[@name+@i*2]]. @i+1 -> @i. ]
+  :hostcall12[:load64[@api+64]|@obj|@win+2320|@win+3584|20+@length*2|10|0|0|0|0|0|0|0] -> @rc. :bitand[@rc|0xffffffff] -> @rc.
+  ? @rc [ 74 -> @error. ? @rc == 0xc0000035 [ 73 -> @error. ] ]
+  :hostcall12[:load64[@api+48]|@obj|0|0|0|0|0|0|0|0|0|0|0] -> @n.
+  ? (@error == 0)*(@op == 2) [
+   @depth-1 -> @level. 1 -> @check. ?? @level*@check [
+    :load64[@bin+@level*8] -> @handle. !store8[@win+3240|1].
+    :hostcall12[:load64[@api+64]|@handle|@win+2320|@win+3240|1|13|0|0|0|0|0|0|0] -> @rc. :hostcall12[:load64[@api+48]|@handle|0|0|0|0|0|0|0|0|0|0|0] -> @n.
+    ? :bitand[@rc|0xffffffff] [ 0 -> @check. ] @level-1 -> @level.
+   ]
+  ]
+ ]
+]
+? (@error == 0)*(@op == 3) [
+ 0 -> @number. 1 -> @check. 1 -> @first. ?? @check*(@error == 0) [
+  :hostcall12[:load64[@api+72]|@other|0|0|0|@win+2320|@stream|8192|1|1|0|@first|0] -> @rc. :bitand[@rc|0xffffffff] -> @rc. 0 -> @first.
+  ? @rc == 0x80000006 [ 0 -> @check. ] ~ [ ? @rc [ 74 -> @error. ] ~ [
+   :load32[@stream+60] -> @length. ? (@length == 0)+(@length > 510)+:bitand[@length|1]+(@length+64 > :load64[@win+2328]) [ 74 -> @error. ] ~ [
+    @stream+64 -> @name.
+    ? ((@length != 2)+(:load16[@name] != 46))*((@length != 4)+(:load32[@name] != 0x002e002e)) [
+     :hostcall12[:load64[@api+8]|65001|0x80|@name|:shr[@length|1]|@win+5120|1024|0|0|0|0|0|0] -> @n.
+     ? (@n == 0)+(@n > 1024) [ 74 -> @error. ] ~ [
+      @number+1 -> @number. @number -> @k. 0 -> @i. ?? @k [ :shr[@k*429496730|32] -> @z. !store8[@digits+@i|48+@k-@z*10]. @z -> @k. @i+1 -> @i. ]
+      ?? @i [ @i-1 -> @i. !put[:load8[@digits+@i]]. ]
+      "  file    " -> @message. ? :bitand[:load32[@stream+56]|16] [ "  folder  " -> @message. ]
+      ? :bitand[:load32[@stream+56]|0x440] [ "  other   " -> @message. ]
+      0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+      0 -> @i. ?? @i < @n [ :load8[@win+5120+@i] -> @z. ? (@z < 32)+(@z == 127) [ 63 -> @z. ] !put[@z]. @i+1 -> @i. ] !put[10].
+     ]
+    ]
+   ]
+  ] ]
+ ] ? (@error == 0)*(@number == 0) [ 100 -> @error. ]
+]
+# Render the stored spelling for a successful move. The original UTF-16
+# names are bounded to 64 components of 255 code units. Reject oversize
+# diagnostics separately; the file has already moved atomically.
+? (@error == 0)*(@op != 3) [
+ 0 -> @size. 0 -> @level. 1 -> @check. ?? (@level < @depth)*@check [
+  ? @level [ !store8[@stream+@size|124]. @size+1 -> @size. ]
+  :hostcall12[:load64[@api+8]|65001|0x80|@win+32768+@level*512|:load64[@win+2592+@level*8]|@stream+@size|32766-@size|0|0|0|0|0|0] -> @n.
+  ? (@n == 0)+(@n > 32765-@size) [ 0 -> @check. ] ~ [ @size+@n -> @size. ] @level+1 -> @level.
+ ] ? @check [ !store8[@stream+@size|0]. ] ~ [ !store8[@stream|0]. ]
+]
+]
+0 -> @message.
+? (@error == 0)*(@op == 1) [ "Moved to trash: " -> @message. ]
+? (@error == 0)*(@op == 2) [ "Restored original path: " -> @message. ]
+? @error == 64 [ "Usage: zero-trash del VOLUME FOLDER|FILE | restore VOLUME FOLDER|FILE | watch VOLUME [FOLDER]\n" -> @message. ]
+? @error == 65 [ "Invalid volume or Zero relative path.\n" -> @message. ]
+? @error == 66 [ "Selected file, folder or volume is unavailable.\n" -> @message. ]
+? @error == 67 [ "Only a regular file can be moved.\n" -> @message. ]
+? @error == 68 [ "Trash folders require owner-only access.\n" -> @message. ]
+? @error == 73 [ "Destination already exists. Both entries were kept.\n" -> @message. ]
+? @error == 74 [ "Filesystem operation failed.\n" -> @message. ]
+? @error == 75 [ "File identity changed. The moved entry was returned without replacement.\n" -> @message. ]
+? @error == 76 [ "Move outcome requires inspection. Check both original and trash paths.\n" -> @message. ]
+? @error == 77 [ "File is busy. Close the program using it and try again.\n" -> @message. ]
+? @error == 100 [ "Trash folder is empty.\n" -> @message. 0 -> @error. ]
+? @message [ 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] ]
+? (@error == 0)*(@op != 3) [ :argument[3] -> @word. ? :host[] == 2 [ ? :load8[@stream] [ @stream -> @word. ] ] 0 -> @i. ?? :load8[@word+@i] [ !put[:load8[@word+@i]]. @i+1 -> @i. ] !put[10]. ]
+!exit[@error].

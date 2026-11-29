@@ -1,0 +1,57 @@
+ZTEXT001000017ea515a43f80000000
+FLAT RECYCLE BIN FAULT VERIFICATION
+Fixture-backed NTFS and Btrfs checks
+
+The original Zero adapter compiles the same namespace hooks and filesystem state machines used by the guest. FD 3 is a disposable regular image. Raw devices are rejected. The adapter replaces the guest ATA service with bounded pread, 512-byte pwrite, and fsync. Compiler inputs and output paths below refer to a clean source checkout and a new test directory. Keep damaged images separate from original media.
+
+cat verification/trash-flat-adapter-head.zero.part fs/trash-flat-access.zero.part fs/ntfs.zero fs/btrfs.zero fs/trash-flat.zero.part verification/trash-flat-adapter-tail.zero.part > flat-check-input.zero
+zero --host < flat-check-input.zero > flat-check
+zero --host < verification/trash-ntfs-resident-record.zero > ntfs-record-check
+chmod u+x flat-check ntfs-record-check
+
+Provide independent root files called report and guard with known, distinct byte contents. On Linux, the following commands prepare example disposable images. Run them in a new directory. Profile 2 is NTFS with 512-byte sectors, 4096-byte clusters and 1024-byte MFT records. Profile 3 is single-device Btrfs with 4096-byte sectors, 16384-byte nodes, CRC32C and single block groups.
+
+mkdir seed
+printf 'Original NTFS report bytes.\n' > seed/report
+printf 'Unrelated NTFS guard.\n' > seed/guard
+truncate -s 64M clean.ntfs
+mkntfs -F -Q -s 512 -c 4096 clean.ntfs
+ntfscp clean.ntfs seed/report /report
+ntfscp clean.ntfs seed/guard /guard
+printf 'Original Btrfs report bytes.\n' > seed/report
+printf 'Unrelated Btrfs guard.\n' > seed/guard
+truncate -s 128M clean.btrfs
+mkfs.btrfs -f -m single -d single -R '^free-space-tree' -r seed clean.btrfs
+
+Use action 1 to move a regular file into the bin, 2 to restore it, and 3 to list the bin. Action 4 reads the ordinary guest-visible file and 5 lists the ordinary root. Each invocation reopens the same device. Replace the image and profile number together to run the Btrfs example.
+
+cp clean.ntfs run.ntfs
+./flat-check 2 1 'B:|report' 3<>run.ntfs
+./flat-check 2 3 'B:|' 3<run.ntfs
+cp run.ntfs saved.ntfs
+./flat-check 2 2 'B:|report' 3<>run.ntfs
+./flat-check 2 4 'B:|guard' 3<run.ntfs
+
+For an injected fault, supply a fault class and a one-based ordinal after the path. Class 1 fails one full read, class 2 fails one full write request or flush, and class 3 fails one individual 512-byte write or flush. Earlier sectors in that request remain on disk. Use a new copy each time. A normal pass reports the number of ordinals to enumerate. Each of the following examples intentionally returns an error.
+
+cp clean.ntfs failed-delete.ntfs
+./flat-check 2 1 'B:|report' 3 2 3<>failed-delete.ntfs
+cp saved.ntfs failed-restore.ntfs
+./flat-check 2 2 'B:|report' 2 2 3<>failed-restore.ntfs
+
+For each stopped disk, compare guard byte-for-byte and require an exact report either at its live name or in a valid paired slot. On the fixtures the first slot consisted of .z0m-01 and .z0b-01. Validate the complete ZTBIN001 manifest, original basename, version, payload length and FNV-1a over the original name bytes followed by the complete payload. Compare the payload itself with the known independent source bytes as well. A visible isolated body or an invalid manifest does not satisfy the test.
+
+NTFS | The two operations ran on fresh copies of the live and deleted fixture respectively. Delete covered all 55 reads, 31 write requests or flushes and 67 individual sector writes or flushes. Restore covered 55, 32 and 68 respectively. All 308 injected calls returned a disk error. In every case the original bytes, or the valid manifest and exact paired bytes, and the complete unrelated guard were present.
+
+The NTFS volume and its mirror are updated by separate writes. The ordinary NTFS reader initially refused some damaged copies. It read every read-fault image directly. For both delete and restore six whole-request faults and 39 individual sector-or-flush cuts prevented ordinary access. Applying ntfsfix to a second disposable copy restored ordinary access to all six whole-request examples per operation, and to six of the 39 sector-or-flush examples per operation. The other 33 per operation still required filesystem repair beyond ntfsfix. Windows chkdsk recovery was not tested.
+
+For these damaged copies, the independent read-only Zero record checker followed the fixture's single contiguous MFT extent, using either valid record-zero copy. It checked active FILE records, their two update-sequence fixups, root parent, resident filename and data bounds, uniqueness and exact name before returning payload bytes. The original or a valid saved pair, and guard, passed for every image the ordinary NTFS reader could not reopen. The evidence in those cases establishes recoverable named records and file bytes. Ordinary filesystem or guest accessibility may require additional repair. The checker is a bounded fixture reader and performs no writes.
+
+./ntfs-record-check guard 3<failed-delete.ntfs
+./ntfs-record-check report 3<failed-delete.ntfs
+./ntfs-record-check .z0m-01 3<failed-restore.ntfs
+./ntfs-record-check .z0b-01 3<failed-restore.ntfs
+
+Btrfs | Each operation covered 46 reads, 24 write requests or flushes, and 345 sector writes or flushes. All 830 injected calls returned a disk error. The independent Btrfs restore utility extracted the fixture through its superblock mirrors. For every image, the checker found the exact live report or a complete valid slot plus the exact original guard. Each individual sector-or-flush series included 115 intermediate states with both copies. A cold guest may refuse a filesystem with inconsistent superblock mirrors. Extracting file contents is separate from proving a volume immediately writable.
+
+The 1138 cases use complete 512-byte sectors and treat a reported flush error as an error after earlier successful writes may already be visible. Power reordering on hardware that ignores completed flushes, writes torn inside one sector, production NTFS journal recovery, larger mutable filesystem profiles and arbitrary native filesystem features are outside these measurements.

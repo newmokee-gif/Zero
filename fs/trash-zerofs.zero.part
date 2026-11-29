@@ -1,0 +1,108 @@
+# ZeroFS stores the bin in the same checked 512-byte header as the eight
+# live records. Existing all-zero reserved bytes denote a legacy empty bin.
+? (@current==50)*@validate_good [
+ @validate_ptr+32 -> @c5. 0 -> @i. 0 -> @ready.
+ ?? @i<480 [ ? :load64[@c5+@i] [ 1 -> @ready. ] @i+8 -> @i. ]
+ ? @ready [
+  :load16[@c5+8] -> @text_length. :load8[@c5+10] -> @slot.
+  ? (:load64[@c5]!=:load64["ZRBIN001"])+(@text_length>448)+(@slot>8)+(:load8[@c5+11]!=0)+(:load32[@c5+12]!=0)+(:load64[@c5+24]!=0) [ 0 -> @validate_good. ]
+  2166136261 -> @checksum. 0 -> @i. ?? @i<480 [
+   ? (@i<16)+(@i>=24) [ :bitand[:bitxor[@checksum|:load8[@c5+@i]]*16777619|0xffffffff] -> @checksum. ] @i+1 -> @i.
+  ]
+  ? @checksum!=:load64[@c5+16] [ 0 -> @validate_good. ]
+  @c5+32 -> @text. 0 -> @i. 0 -> @j.
+  ?? (@j<@slot)*@validate_good [
+   ? @i+3>@text_length [ 0 -> @validate_good. ] ~ [
+    @text+@i -> @pointer. :load8[@pointer] -> @name_length. :load16[@pointer+1] -> @k.
+    ? (@name_length==0)+(@name_length>31)+(@k>400)+(@i+3+@name_length+@k>@text_length) [ 0 -> @validate_good. ] ~ [
+     ? ((@name_length==1)*(:load8[@pointer+3]==46))+((@name_length==2)*(:load16[@pointer+3]==0x2e2e)) [ 0 -> @validate_good. ]
+     0 -> @c0. ?? @c0<@name_length [
+      :load8[@pointer+3+@c0] -> @character.
+      ? (((@character>=65)*(@character<=90))+((@character>=97)*(@character<=122))+((@character>=48)*(@character<=57))+(@character==45)+(@character==46)+(@character==95))==0 [ 0 -> @validate_good. ]
+      @c0+1 -> @c0.
+     ]
+     0 -> @c0. ?? @c0<@k [
+      :load8[@pointer+3+@name_length+@c0] -> @character.
+      ? ((@character<32)*(@character!=9)*(@character!=10)*(@character!=13))+(@character>126) [ 0 -> @validate_good. ] @c0+1 -> @c0.
+     ]
+     0 -> @c0. ?? @c0<@i [
+      @text+@c0 -> @c1. ? :load8[@c1]==@name_length [
+       0 -> @c2. ?? (@c2<@name_length)*(:load8[@c1+3+@c2]==:load8[@pointer+3+@c2]) [ @c2+1 -> @c2. ]
+       ? @c2==@name_length [ 0 -> @validate_good. ]
+      ] @c0+3+:load8[@c1]+:load16[@c1+1] -> @c0.
+     ]
+     @i+3+@name_length+@k -> @i.
+    ]
+   ] @j+1 -> @j.
+  ]
+  ? @i!=@text_length [ 0 -> @validate_good. ]
+  ?? @i<448 [ ? :load8[@text+@i] [ 0 -> @validate_good. ] @i+1 -> @i. ]
+ ]
+]
+? @current==2770 [
+ :load64[@console+3040] -> @c5. :load64[@c5+8]+3 -> @name.
+ 0 -> @name_length. ?? :load8[@name+@name_length] [ @name_length+1 -> @name_length. ]
+ 0 -> @file. 0 -> @free_file. 0 -> @slot. ?? @slot<8 [
+  @work+512+@slot*512 -> @pointer.
+  ? :load8[@pointer] [
+   0 -> @j. ?? (@j<@name_length)*(:load8[@pointer+1+@j]==:load8[@name+@j]) [ @j+1 -> @j. ]
+   ? (@j==@name_length)*(:load8[@pointer+1+@j]==0) [ @pointer -> @file. ]
+  ] ~ [ ? @free_file==0 [ @pointer -> @free_file. ] ] @slot+1 -> @slot.
+ ]
+ 0 -> @wanted. 0 -> @slot. 0 -> @i. :load16[@work+40] -> @text_length.
+ ?? @i<@text_length [
+  @work+64+@i -> @pointer. :load8[@pointer] -> @k.
+  ? @name_length==@k [
+   0 -> @j. ?? (@j<@k)*(:load8[@pointer+3+@j]==:load8[@name+@j]) [ @j+1 -> @j. ] ? @j==@k [ @pointer -> @wanted. ]
+  ]
+  ? :load64[@c5]==3 [
+   :load64[@c5+40]+@slot*64 -> @c0. !store64[@c0|@slot+1]. !store64[@c0+8|1]. !store64[@c0+16|@k].
+   0 -> @j. ?? @j<@k [ !store8[@c0+24+@j|:load8[@pointer+3+@j]]. @j+1 -> @j. ] !store8[@c0+24+@k|0].
+  ] @slot+1 -> @slot. @i+3+@k+:load16[@pointer+1] -> @i.
+ ]
+ 0 -> @status. :load64[@c5+16] -> @state.
+ ? :load64[@c5]==3 [ !store64[@c5+32|@slot]. ] ~ [
+  ? :load64[@work+8]==18446744073709551615 [ 9 -> @status. ]
+  ? @status==0 [
+   ? :load64[@c5]==1 [
+    ? @file==0 [ 4 -> @status. ] ~ [ ? @wanted [ 5 -> @status. ] ~ [
+     :load16[@file+34] -> @k. ? (@slot>=8)+(@text_length+3+@name_length+@k>448) [ 6 -> @status. ] ~ [
+      @work+64+@text_length -> @c0. !store8[@c0|@name_length]. !store16[@c0+1|@k].
+      0 -> @j. ?? @j<@name_length [ !store8[@c0+3+@j|:load8[@file+1+@j]]. @j+1 -> @j. ]
+      0 -> @j. ?? @j<@k [ !store8[@c0+3+@name_length+@j|:load8[@file+36+@j]]. @j+1 -> @j. ]
+      !store16[@work+40|@text_length+3+@name_length+@k]. !store8[@work+42|@slot+1].
+      0 -> @j. ?? @j<512 [ !store64[@file+@j|0]. @j+8 -> @j. ]
+     ]
+    ] ]
+   ] ~ [
+    ? @wanted==0 [ 4 -> @status. ] ~ [ ? @file [ 5 -> @status. ] ~ [ ? @free_file==0 [ 6 -> @status. ] ~ [
+     :load16[@wanted+1] -> @k. 0 -> @j. ?? @j<512 [ !store64[@free_file+@j|0]. @j+8 -> @j. ]
+     !store8[@free_file|1]. !store16[@free_file+34|@k].
+     0 -> @j. ?? @j<@name_length [ !store8[@free_file+1+@j|:load8[@wanted+3+@j]]. @j+1 -> @j. ]
+     0 -> @j. ?? @j<@k [ !store8[@free_file+36+@j|:load8[@wanted+3+@name_length+@j]]. @j+1 -> @j. ]
+     3+@name_length+@k -> @k. @wanted -> @pointer.
+     ?? @pointer+@k<@work+64+@text_length [ !store8[@pointer|:load8[@pointer+@k]]. @pointer+1 -> @pointer. ]
+     ?? @pointer<@work+64+@text_length [ !store8[@pointer|0]. @pointer+1 -> @pointer. ]
+     !store16[@work+40|@text_length-@k]. !store8[@work+42|@slot-1].
+    ] ] ]
+   ]
+  ]
+  ? @status==0 [
+   !store64[@work+32|:load64["ZRBIN001"]]. 2166136261 -> @checksum. 32 -> @i. ?? @i<512 [
+    ? (@i<48)+(@i>=56) [ :bitand[:bitxor[@checksum|:load8[@work+@i]]*16777619|0xffffffff] -> @checksum. ] @i+1 -> @i.
+   ]
+   !store64[@work+48|@checksum]. !store64[@c5+56|1]. 107 -> @operation. 70 -> @state.
+  ]
+ ]
+ !store64[@c5+24|@status].
+]
+? (@current==74)*(@operation==107)*@io_ok [
+ @active_bank -> @io_lba. @bank_a -> @io_buffer. 1 -> @io_count. 0 -> @io_write. 2771 -> @io_return. 0 -> @message. 90 -> @state.
+]
+? (@current==79)*(@operation==107) [
+ :load64[@console+3040] -> @c5. !store64[@c5+24|3]. 0 -> @operation. 0 -> @message. :load64[@c5+16] -> @state.
+]
+? @current==2771 [
+ 0 -> @i. ?? (@i<512)*@io_ok [ ? :load64[@bank_a+@i]!=:load64[@work+@i] [ 0 -> @io_ok. ] @i+8 -> @i. ]
+ ? @io_ok [ :load64[@console+3040] -> @c5. !store64[@c5+56|0]. 0 -> @operation. :load64[@c5+16] -> @state. ] ~ [ 79 -> @state. ]
+]

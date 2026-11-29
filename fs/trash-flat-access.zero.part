@@ -1,0 +1,142 @@
+# Virtualize only owned backing records in the two flat disk profiles. This
+# hook precedes the raw NTFS and Btrfs state machines. Requests issued by the
+# recycle service and the hook itself use their original driver entry points.
+? (@current == 300)+(@current == 400) [
+ @memory+24576 -> @c1. :load64[@c1] -> @temporary. :load64[@c1+72] -> @i.
+ ? (@temporary >= 1)*(@temporary <= 5)*((@i < 2820)+(@i > 2857)) [
+  0 -> @ready.
+  ? @temporary == 1 [ 1 -> @ready. ] ~ [
+   ? :load64[@c1+16] == 7 [
+    :load64[@c1+8] -> @name. 1 -> @ready. 0 -> @j.
+    ?? @j < 7 [
+     :load8[@name+@j] -> @character. ? (@current == 300)*(@character >= 65)*(@character <= 90) [ @character+32 -> @character. ]
+     ? (@j != 3)*(@j != 6)*(@character != :load8[".z0m-01"+@j]) [ 0 -> @ready. ]
+     ? (@j == 3)*(@character != 98)*(@character != 109) [ 0 -> @ready. ]
+     ? (@j == 6)*((@character < 49)+(@character > 56)) [ 0 -> @ready. ]
+     @j+1 -> @j.
+    ]
+   ]
+  ]
+  ? @ready [
+   @memory+27840 -> @c0. 0 -> @j. ?? @j < 80 [ !store64[@c0+@j|:load64[@c1+@j]]. @j+8 -> @j. ]
+   !store64[@c0+80|@current]. !store64[@c0+176|0]. !store64[@c0+184|0].
+   ? @temporary == 1 [ !store64[@c1+72|2853]. @current -> @state. ] ~ [
+    !store64[@c0+128|:load8[@name+6]-48]. 2850 -> @state.
+   ]
+   18446744073709551615 -> @current.
+  ]
+ ]
+]
+? (@current >= 2850)*(@current <= 2857) [ @memory+27840 -> @c0. @memory+24576 -> @c1. ]
+? @current == 2850 [
+ # One checked manifest read per encountered slot. A legacy user file with
+ # a similar name remains visible if the associated manifest is not ours.
+ 0 -> @i. ?? @i < 7 [ !store8[@c0+200+@i|:load8[".z0m-01"+@i]]. @i+1 -> @i. ]
+ !store8[@c0+206|48+:load64[@c0+128]]. !store8[@c0+207|0].
+ !store64[@c1|2]. !store64[@c1+8|@c0+200]. !store64[@c1+16|7]. !store64[@c1+24|0]. !store64[@c1+32|0].
+ !store64[@c1+40|@c0+256]. !store64[@c1+48|401]. !store64[@c1+72|2851]. :load64[@c0+80] -> @state.
+]
+? @current == 2851 [
+ :load64[@c1+64] -> @status. @c0+256 -> @pointer. :load8[@pointer+8] -> @j.
+ 0 -> @ready.
+ ? (@status == 0)*(:load64[@pointer] == 0x3130304e4942545a)*(:load8[@pointer+9] == 1)*(@j >= 1)*(@j <= 31)*(:load16[@pointer+10] <= 400)*(:load64[@c1+56] == 16+@j) [ 1 -> @ready. ]
+ ? @ready [
+  (:load64[@c0+80] == 300) -> @done. (@j == 12)*@done -> @equal.
+  2166136261 -> @checksum. 0 -> @k.
+  ?? @k < @j [
+   :load8[@pointer+16+@k] -> @character.
+   ? (@character < 33)+(@character > 126)+(@character == 124)+(@character == 47)+(@character == 92) [ 0 -> @ready. ]
+   ? @done [
+    ? ((@character>=65)*(@character<=90))+((@character>=97)*(@character<=122))+((@character>=48)*(@character<=57))+(@character==45)+(@character==46)+(@character==95) [ ] ~ [ 0 -> @ready. ]
+    ? (@k+1 == @j)*(@character == 46) [ 0 -> @ready. ]
+    ? @equal [
+     @character -> @temporary. ? (@temporary>=65)*(@temporary<=90) [ @temporary+32 -> @temporary. ]
+     ? @temporary != :load8["hiberfil.sys"+@k] [ 0 -> @equal. ]
+    ]
+   ]
+   :bitand[:bitxor[@checksum|@character]*16777619|0xffffffff] -> @checksum. @k+1 -> @k.
+  ]
+  ? @equal [ 0 -> @ready. ]
+  ? (@j == 1)*(:load8[@pointer+16] == 46) [ 0 -> @ready. ]
+  ? (@j == 2)*(:load16[@pointer+16] == 11822) [ 0 -> @ready. ]
+ ]
+ !store64[@c0+232|0]. 2857 -> @state.
+ ? @ready [
+  !store64[@c0+208|@checksum]. !store64[@c0+216|:load16[@pointer+10]]. !store64[@c0+224|:load32[@pointer+12]].
+  !store8[@c0+203|98]. !store64[@c1+72|2855]. :load64[@c0+80] -> @state.
+ ]
+]
+? @current == 2855 [
+ :load64[@c1+56] -> @j. :load64[@c0+208] -> @checksum.
+ ? (:load64[@c1+64] == 0)*(@j == :load64[@c0+216]) [
+  0 -> @k. ?? @k < @j [
+   :bitand[:bitxor[@checksum|:load8[@c0+256+@k]]*16777619|0xffffffff] -> @checksum. @k+1 -> @k.
+  ]
+  !store64[@c0+232|(@checksum == :load64[@c0+224])].
+ ]
+ 2857 -> @state.
+]
+? @current == 2857 [
+ :load64[@c1+64] -> @status. :load64[@c0+232] -> @ready.
+ # A missing record, directory or oversized user file also leaves the name visible.
+ ? (@status == 0)+(@status == 4)+(@status == 1)+(@status == 8) [
+  !store8[@c0+175+:load64[@c0+128]|1+@ready].
+  ? :load64[@c0] == 1 [ 2854 -> @state. ] ~ [
+   0 -> @i. ?? @i < 80 [ !store64[@c1+@i|:load64[@c0+@i]]. @i+8 -> @i. ]
+   ? @ready [
+    7 -> @status. ? :load64[@c0] == 2 [ 4 -> @status. ]
+    !store64[@c1+56|0]. !store64[@c1+64|@status]. :load64[@c0+72] -> @state.
+   ] ~ [ !store64[@c1+72|2852]. :load64[@c0+80] -> @state. ]
+  ]
+ ] ~ [
+  !store64[@c0+56|0]. !store64[@c0+64|@status]. 2856 -> @state.
+ ]
+]
+? @current == 2852 [ !store64[@c1+72|:load64[@c0+72]]. :load64[@c0+72] -> @state. ]
+? @current == 2853 [
+ !store64[@c0+56|:load64[@c1+56]]. !store64[@c0+64|:load64[@c1+64]].
+ !store64[@c0+96|0]. !store64[@c0+104|0].
+ ? :load64[@c1+64] [ 2856 -> @state. ] ~ [ 2854 -> @state. ]
+]
+? @current == 2854 [
+ :load64[@c0+40] -> @pointer. :load64[@c0+96] -> @i. :load64[@c0+104] -> @j. 1 -> @valid.
+ ?? (@i < :load64[@c0+56])*@valid [
+  @pointer+@i -> @name. 0 -> @k.
+  ?? (@i+@k < :load64[@c0+56])*(:load8[@name+@k] != 10) [ @k+1 -> @k. ]
+  ? @i+@k >= :load64[@c0+56] [ 0 -> @valid. !store64[@c0+56|0]. !store64[@c0+64|2]. 2856 -> @state. ] ~ [
+   0 -> @ready.
+   ? @k == 7 [
+    1 -> @ready. 0 -> @temporary.
+    ?? @temporary < 7 [
+     :load8[@name+@temporary] -> @character.
+     ? (:load64[@c0+80] == 300)*(@character >= 65)*(@character <= 90) [ @character+32 -> @character. ]
+     ? (@temporary != 3)*(@temporary != 6)*(@character != :load8[".z0m-01"+@temporary]) [ 0 -> @ready. ]
+     ? (@temporary == 3)*(@character != 98)*(@character != 109) [ 0 -> @ready. ]
+     ? (@temporary == 6)*((@character < 49)+(@character > 56)) [ 0 -> @ready. ]
+     @temporary+1 -> @temporary.
+    ]
+   ]
+   1 -> @done. ? @ready [
+    :load8[@name+6]-48 -> @temporary. :load8[@c0+175+@temporary] -> @done.
+    ? @done == 0 [
+     !store64[@c0+128|@temporary]. !store64[@c0+96|@i]. !store64[@c0+104|@j]. 0 -> @valid. 2850 -> @state.
+    ]
+   ]
+   ? @valid [
+    ? @done == 1 [
+     0 -> @temporary. ?? @temporary <= @k [ !store8[@pointer+@j|:load8[@name+@temporary]]. @j+1 -> @j. @temporary+1 -> @temporary. ]
+    ]
+    @i+@k+1 -> @i.
+   ]
+  ]
+ ]
+ ? @valid [
+  # Some older Btrfs raw queries allow a full buffer without terminator.
+  ? @j < :load64[@c0+48] [ !store8[@pointer+@j|0]. ]
+  !store64[@c0+56|@j]. 2856 -> @state.
+ ]
+]
+? @current == 2856 [
+ 0 -> @i. ?? @i < 80 [ !store64[@c1+@i|:load64[@c0+@i]]. @i+8 -> @i. ]
+ :load64[@c0+72] -> @state.
+]

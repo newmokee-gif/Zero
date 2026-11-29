@@ -1,0 +1,307 @@
+# Root-only NTFS and Btrfs recycle bin. Preserve a checked, exclusively
+# created snapshot before releasing the original file. The selected volume,
+# its bounds, and the physical disk were resolved by the shell.
+? (@current >= 2820)*(@current <= 2849) [
+ :load64[@console+3040] -> @c5. @c5+10000 -> @c0. @memory+24576 -> @c1.
+]
+? @current == 2820 [
+ 0 -> @i. ?? @i < 1700 [ !store8[@c0+@i|0]. @i+1 -> @i. ]
+ !store64[@c5+32|0]. !store64[@c5+56|0]. !store64[@c5+24|7].
+ !store64[@c0+48|:load64[@c1+136]]. !store64[@c1+136|0].
+ :load64[@c1+96] -> @i. 0 -> @valid.
+ ? @i == 2 [ !store64[@c0|300]. 1 -> @valid. ]
+ ? @i == 3 [ !store64[@c0|400]. 1 -> @valid. ]
+ ? @valid == 0 [ !store64[@c5+24|1]. ]
+ :load64[@c5+8] -> @name. 0 -> @i.
+ ? (:load64[@c5] < 1)+(:load64[@c5] > 3) [ 0 -> @valid. ]
+ ? @valid [
+  ? (:load8[@name] < 65)+(:load8[@name] > 90) [ 0 -> @valid. ] ~ [
+   ? :load8[@name+1] != 58 [ 0 -> @valid. ] ~ [ ? :load8[@name+2] != 124 [ 0 -> @valid. ] ]
+  ]
+ ]
+ ? @valid [
+  ?? (@i < 32)*(:load8[@name+3+@i] != 0) [
+   :load8[@name+3+@i] -> @character.
+   ? (@character < 33)+(@character > 126)+(@character == 124)+(@character == 47)+(@character == 92) [ 0 -> @valid. ]
+   !store8[@c0+256+@i|@character]. @i+1 -> @i.
+  ]
+  ? @i > 31 [ 0 -> @valid. ]
+  ? (:load64[@c5] != 3)*(@i == 0) [ 0 -> @valid. ]
+  ? (:load64[@c5] == 3)*(@i != 0) [ 0 -> @valid. ]
+  !store64[@c0+32|@i].
+ ]
+ 2849 -> @state.
+ ? @valid [
+  !store64[@c1|1]. !store64[@c1+8|0]. !store64[@c1+16|0]. !store64[@c1+24|0]. !store64[@c1+32|0].
+  !store64[@c1+40|@c0+2048]. !store64[@c1+48|8192]. !store64[@c1+72|2821]. :load64[@c0] -> @state.
+ ]
+]
+? @current == 2821 [
+ :load64[@c1+64] -> @status. !store64[@c5+24|@status]. 2849 -> @state.
+ ? @status == 0 [
+  0 -> @i. 1 -> @valid. 0 -> @c2.
+  ?? (@i < :load64[@c1+56])*@valid [
+   @c0+2048+@i -> @name. 0 -> @j.
+   ?? ((@i+@j) < :load64[@c1+56])*(:load8[@name+@j] != 10) [ @j+1 -> @j. ]
+   ? (@i+@j >= :load64[@c1+56])+(@j == 0) [ 0 -> @valid. ] ~ [
+    # Match the actual stored spelling, including on a case-insensitive disk.
+    0 -> @k. (@j == :load64[@c0+32]) -> @ready.
+    ?? (@k < @j)*@ready [
+     :load8[@name+@k] -> @character. :load8[@c0+256+@k] -> @temporary.
+     ? :load64[@c0] == 300 [
+      ? (@character >= 65)*(@character <= 90) [ @character+32 -> @character. ]
+      ? (@temporary >= 65)*(@temporary <= 90) [ @temporary+32 -> @temporary. ]
+     ]
+     ? @character != @temporary [ 0 -> @ready. ] @k+1 -> @k.
+    ]
+    ? @ready [
+     @c2+1 -> @c2.
+     ? :load64[@c5] == 1 [ 0 -> @k. ?? @k < @j [ !store8[@c0+256+@k|:load8[@name+@k]]. @k+1 -> @k. ] ]
+    ]
+    # Eight paired names .z0m-01/.z0b-01 through 08. Any unrelated
+    # occupant of either name reserves the slot; it is never overwritten.
+    ? @j == 7 [
+     0 -> @k. 1 -> @done.
+     ?? @k < 7 [
+      :load8[@name+@k] -> @character.
+      ? (:load64[@c0] == 300)*(@character >= 65)*(@character <= 90) [ @character+32 -> @character. ]
+      !store8[@c0+216+@k|@character].
+      ? (@k != 3)*(@k != 6)*(@character != :load8[".z0m-01"+@k]) [ 0 -> @done. ]
+      @k+1 -> @k.
+     ]
+     :load8[@c0+222] -> @k. :load8[@c0+219] -> @character.
+     ? @done*(@k >= 49)*(@k <= 56)*((@character == 98)+(@character == 109)) [
+      ? @ready [ !store64[@c0+96|@k-48]. ]
+      1 -> @temporary. ? @character == 98 [ 2 -> @temporary. ]
+      :load8[@c0+128+@k-49] -> @done. ? :bitand[@done|@temporary] [ 0 -> @valid. ] ~ [ !store8[@c0+128+@k-49|@done+@temporary]. ]
+     ]
+    ]
+   ]
+   @i+@j+1 -> @i.
+  ]
+  ? @valid == 0 [ ? :load64[@c5+24] == 0 [ !store64[@c5+24|2]. ] ] ~ [
+   !store64[@c0+80|@c2]. !store64[@c0+8|1]. 2822 -> @state.
+   ? @c2 > 1 [ !store64[@c5+24|2]. 2849 -> @state. ]
+   ? (:load64[@c5] == 1)*(@c2 == 0) [ !store64[@c5+24|4]. 2849 -> @state. ]
+  ]
+ ]
+]
+? @current == 2822 [
+ :load64[@c0+8] -> @i. 2849 -> @state.
+ ? @i <= 8 [
+  0 -> @j. ?? @j < 7 [
+   !store8[@c0+160+@j|:load8[".z0m-01"+@j]]. !store8[@c0+176+@j|:load8[".z0b-01"+@j]]. @j+1 -> @j.
+  ]
+  !store8[@c0+166|48+@i]. !store8[@c0+182|48+@i].
+  :load8[@c0+127+@i] -> @j.
+  ? (@j == 0)*(:load64[@c0+16] == 0) [ !store64[@c0+16|@i]. ]
+  @i+1 -> @i. !store64[@c0+8|@i]. 2822 -> @state.
+  ? @j == 3 [
+   !store64[@c1|2]. !store64[@c1+8|@c0+160]. !store64[@c1+16|7].
+   !store64[@c1+24|0]. !store64[@c1+32|0]. !store64[@c1+40|@c0+1536]. !store64[@c1+48|401].
+   !store64[@c1+72|2823]. :load64[@c0] -> @state.
+  ]
+ ] ~ [
+  ? :load64[@c5] == 1 [
+   ? :load64[@c0+24] [ !store64[@c5+24|5]. ] ~ [
+    :load64[@c0+16] -> @i.
+    ? @i == 0 [ !store64[@c5+24|6]. ] ~ [
+     !store8[@c0+166|48+@i]. !store8[@c0+182|48+@i].
+     !store64[@c1|2]. !store64[@c1+8|@c0+256]. !store64[@c1+16|:load64[@c0+32]].
+     !store64[@c1+24|0]. !store64[@c1+32|0]. !store64[@c1+40|@c0+512]. !store64[@c1+48|401].
+     !store64[@c1+72|2825]. :load64[@c0] -> @state.
+    ]
+   ]
+  ]
+  ? :load64[@c5] == 2 [
+   :load64[@c0+24] -> @i.
+   ? @i == 0 [ !store64[@c5+24|4]. ] ~ [
+    ? :load64[@c0+80] [ !store64[@c5+24|5]. ] ~ [
+     !store8[@c0+166|48+@i]. !store8[@c0+182|48+@i].
+     !store64[@c1|2]. !store64[@c1+8|@c0+176]. !store64[@c1+16|7].
+     !store64[@c1+24|0]. !store64[@c1+32|0]. !store64[@c1+40|@c0+512]. !store64[@c1+48|401].
+     !store64[@c1+72|2832]. :load64[@c0] -> @state.
+    ]
+   ]
+  ]
+ ]
+]
+? @current == 2823 [
+ :load64[@c1+64] -> @status. 2822 -> @state.
+ ? (@status != 0)*(@status != 1)*(@status != 4)*(@status != 8) [ !store64[@c5+24|@status]. 2849 -> @state. ]
+ ? @status == 0 [
+  @c0+1536 -> @pointer. :load8[@pointer+8] -> @j.
+  (:load64[@pointer] == 0x3130304e4942545a)*(@j >= 1)*(@j <= 31)*(:load64[@c1+56] == 16+@j)*(:load16[@pointer+10] <= 400)*(:load8[@pointer+9] == 1) -> @ready.
+  ? @ready [
+  (:load64[@c0+0] == 300) -> @done. (@j == 12)*@done -> @equal.
+  2166136261 -> @checksum. 0 -> @k.
+  ?? @k < @j [
+   :load8[@pointer+16+@k] -> @character.
+   ? (@character < 33)+(@character > 126)+(@character == 124)+(@character == 47)+(@character == 92) [ 0 -> @ready. ]
+   ? @done [
+    ? ((@character>=65)*(@character<=90))+((@character>=97)*(@character<=122))+((@character>=48)*(@character<=57))+(@character==45)+(@character==46)+(@character==95) [ ] ~ [ 0 -> @ready. ]
+    ? (@k+1 == @j)*(@character == 46) [ 0 -> @ready. ]
+    ? @equal [
+     @character -> @temporary. ? (@temporary>=65)*(@temporary<=90) [ @temporary+32 -> @temporary. ]
+     ? @temporary != :load8["hiberfil.sys"+@k] [ 0 -> @equal. ]
+    ]
+   ]
+   :bitand[:bitxor[@checksum|@character]*16777619|0xffffffff] -> @checksum. @k+1 -> @k.
+  ]
+  ? @equal [ 0 -> @ready. ]
+  ? (@j == 1)*(:load8[@pointer+16] == 46) [ 0 -> @ready. ]
+  ? (@j == 2)*(:load16[@pointer+16] == 11822) [ 0 -> @ready. ]
+  ]
+  ? @ready [
+   !store64[@c0+104|@checksum]. !store64[@c1+8|@c0+176]. !store64[@c1+40|@c0+1024]. !store64[@c1+72|2840]. :load64[@c0] -> @state.
+  ]
+ ]
+]
+? @current == 2840 [
+ 2822 -> @state. :load64[@c1+64] -> @status. @c0+1536 -> @pointer.
+ ? (@status != 0)*(@status != 1)*(@status != 4)*(@status != 8) [ !store64[@c5+24|@status]. 2849 -> @state. ]
+ ? (@status == 0)*(:load64[@c1+56] == :load16[@pointer+10]) [
+  :load64[@c0+104] -> @checksum. 0 -> @k.
+  ?? @k < :load64[@c1+56] [
+   :bitand[:bitxor[@checksum|:load8[@c0+1024+@k]]*16777619|0xffffffff] -> @checksum. @k+1 -> @k.
+  ]
+  ? @checksum == :load32[@pointer+12] [
+   :load8[@pointer+8] -> @j. (@j == :load64[@c0+32]) -> @ready. 0 -> @k.
+   ?? (@k < @j)*@ready [
+    :load8[@pointer+16+@k] -> @character. :load8[@c0+256+@k] -> @temporary.
+    ? :load64[@c0] == 300 [
+     ? (@character >= 65)*(@character <= 90) [ @character+32 -> @character. ]
+     ? (@temporary >= 65)*(@temporary <= 90) [ @temporary+32 -> @temporary. ]
+    ]
+    ? @character != @temporary [ 0 -> @ready. ] @k+1 -> @k.
+   ]
+    ? (:load64[@c5] == 1)*(:load64[@c0+96] == :load64[@c0+8]-1) [ !store64[@c5+24|7]. 2849 -> @state. ]
+    ? :load64[@c5] == 3 [
+     :load64[@c5+32] -> @i.
+     ? @i >= :load64[@c5+48] [ !store64[@c5+24|6]. 2849 -> @state. ] ~ [
+      :load64[@c5+40]+@i*64 -> @name. !store64[@name|:load64[@c0+8]-1]. !store64[@name+8|1]. !store64[@name+16|@j].
+      0 -> @k. ?? @k < @j [ !store8[@name+24+@k|:load8[@pointer+16+@k]]. @k+1 -> @k. ] !store8[@name+24+@j|0].
+      !store64[@c5+32|@i+1].
+     ]
+    ]
+    ? @ready [
+     ? :load64[@c0+24] [ !store64[@c5+24|2]. 2849 -> @state. ] ~ [
+      !store64[@c0+24|:load64[@c0+8]-1]. !store64[@c0+40|:load16[@pointer+10]]. !store64[@c0+64|:load32[@pointer+12]].
+      0 -> @k. ?? @k < @j [ !store8[@c0+256+@k|:load8[@pointer+16+@k]]. @k+1 -> @k. ]
+     ]
+    ]
+  ]
+ ]
+]
+? @current == 2825 [
+ :load64[@c1+64] -> @status. !store64[@c5+24|@status]. 2849 -> @state.
+ ? @status == 0 [
+  :load64[@c1+56] -> @j. !store64[@c0+40|@j]. @c0+1536 -> @pointer.
+  !store64[@pointer|0x3130304e4942545a]. !store8[@pointer+8|:load64[@c0+32]]. !store8[@pointer+9|1]. !store16[@pointer+10|@j].
+  2166136261 -> @checksum. 0 -> @i. ?? @i < :load64[@c0+32] [
+   :load8[@c0+256+@i] -> @character. !store8[@pointer+16+@i|@character]. :bitand[:bitxor[@checksum|@character]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+  ]
+  0 -> @i. ?? @i < @j [ :bitand[:bitxor[@checksum|:load8[@c0+512+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i. ]
+  !store32[@pointer+12|@checksum].
+  !store64[@c0+88|1]. !store64[@c1|11]. !store64[@c1+8|@c0+176]. !store64[@c1+16|7].
+  !store64[@c1+24|@c0+512]. !store64[@c1+32|@j]. !store64[@c1+40|@c0+1024]. !store64[@c1+48|401].
+  !store64[@c1+72|2826]. :load64[@c0] -> @state.
+ ]
+]
+? @current == 2826 [
+ :load64[@c1+64] -> @status. !store64[@c5+24|@status]. 2849 -> @state.
+ ? @status == 0 [
+  !store64[@c1|2]. !store64[@c1+24|0]. !store64[@c1+32|0]. !store64[@c1+72|2827]. :load64[@c0] -> @state.
+ ]
+]
+? @current == 2827 [
+ :load64[@c1+64] -> @status. !store64[@c5+24|@status]. 2849 -> @state.
+ ? @status == 0 [
+  (:load64[@c1+56] == :load64[@c0+40]) -> @valid. 0 -> @i.
+  ?? @i < :load64[@c1+56] [ ? :load8[@c0+1024+@i] != :load8[@c0+512+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+  ? @valid [
+   !store64[@c0+88|1]. !store64[@c1|11]. !store64[@c1+8|@c0+160]. !store64[@c1+16|7]. !store64[@c1+24|@c0+1536]. !store64[@c1+32|16+:load64[@c0+32]].
+   !store64[@c1+72|2828]. :load64[@c0] -> @state.
+  ] ~ [ !store64[@c5+24|2]. ]
+ ]
+]
+? @current == 2828 [
+ :load64[@c1+64] -> @status. !store64[@c5+24|@status]. 2849 -> @state.
+ ? @status == 0 [
+  !store64[@c1|2]. !store64[@c1+24|0]. !store64[@c1+32|0]. !store64[@c1+72|2829]. :load64[@c0] -> @state.
+ ] ~ [
+  # Capacity and a pre-existing name are clean refusals. Remove only the
+  # payload exclusively created and verified in this synchronous request.
+  ? (@status == 5)+(@status == 6)+(@status == 1) [
+   !store64[@c0+72|@status]. !store64[@c1|5]. !store64[@c1+8|@c0+176]. !store64[@c1+16|7].
+   !store64[@c1+24|0]. !store64[@c1+32|0]. !store64[@c1+72|2839]. :load64[@c0] -> @state.
+  ]
+ ]
+]
+? @current == 2829 [
+ :load64[@c1+64] -> @status. !store64[@c5+24|@status]. 2849 -> @state.
+ ? @status == 0 [
+  (:load64[@c1+56] == 16+:load64[@c0+32]) -> @valid. 0 -> @i.
+  ?? @i < :load64[@c1+56] [ ? :load8[@c0+1024+@i] != :load8[@c0+1536+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+  ? @valid [
+   !store64[@c1+8|@c0+256]. !store64[@c1+16|:load64[@c0+32]].
+   !store64[@c1+72|2830]. :load64[@c0] -> @state.
+  ] ~ [ !store64[@c5+24|2]. ]
+ ]
+]
+? @current == 2830 [
+ :load64[@c1+64] -> @status. !store64[@c5+24|@status]. 2849 -> @state.
+ ? @status == 0 [
+  (:load64[@c1+56] == :load64[@c0+40]) -> @valid. 0 -> @i.
+  ?? @i < :load64[@c1+56] [ ? :load8[@c0+1024+@i] != :load8[@c0+512+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+  ? @valid [ !store64[@c1|5]. !store64[@c1+72|2831]. :load64[@c0] -> @state. ] ~ [ !store64[@c5+24|2]. ]
+ ]
+]
+? @current == 2831 [
+ !store64[@c5+24|:load64[@c1+64]]. 2849 -> @state.
+]
+? @current == 2832 [
+ :load64[@c1+64] -> @status. !store64[@c5+24|@status]. 2849 -> @state.
+ ? @status == 0 [
+  2166136261 -> @checksum. 0 -> @i. ?? @i < :load64[@c0+32] [
+   :bitand[:bitxor[@checksum|:load8[@c0+256+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+  ]
+  0 -> @i. ?? @i < :load64[@c1+56] [
+   :bitand[:bitxor[@checksum|:load8[@c0+512+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+  ]
+  ? (@checksum == :load64[@c0+64])*(:load64[@c1+56] == :load64[@c0+40]) [
+   !store64[@c0+88|1]. !store64[@c1|11]. !store64[@c1+8|@c0+256]. !store64[@c1+16|:load64[@c0+32]].
+   !store64[@c1+24|@c0+512]. !store64[@c1+32|:load64[@c0+40]]. !store64[@c1+40|@c0+1024]. !store64[@c1+48|401].
+   !store64[@c1+72|2833]. :load64[@c0] -> @state.
+  ] ~ [ !store64[@c5+24|2]. ]
+ ]
+]
+? @current == 2833 [
+ :load64[@c1+64] -> @status. !store64[@c5+24|@status]. 2849 -> @state.
+ ? @status == 0 [ !store64[@c1|2]. !store64[@c1+24|0]. !store64[@c1+32|0]. !store64[@c1+72|2834]. :load64[@c0] -> @state. ]
+]
+? @current == 2834 [
+ :load64[@c1+64] -> @status. !store64[@c5+24|@status]. 2849 -> @state.
+ ? @status == 0 [
+  (:load64[@c1+56] == :load64[@c0+40]) -> @valid. 0 -> @i.
+  ?? @i < :load64[@c1+56] [ ? :load8[@c0+1024+@i] != :load8[@c0+512+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+  ? @valid [
+   !store64[@c1|5]. !store64[@c1+8|@c0+160]. !store64[@c1+16|7]. !store64[@c1+72|2835]. :load64[@c0] -> @state.
+  ] ~ [ !store64[@c5+24|2]. ]
+ ]
+]
+? @current == 2835 [
+ :load64[@c1+64] -> @status. !store64[@c5+24|@status]. 2849 -> @state.
+ ? @status == 0 [
+  !store64[@c1+8|@c0+176]. !store64[@c1+16|7]. !store64[@c1+72|2831]. :load64[@c0] -> @state.
+ ]
+]
+? @current == 2839 [
+ :load64[@c0+72] -> @status. ? :load64[@c1+64] != 0 [ :load64[@c1+64] -> @status. ]
+ !store64[@c5+24|@status]. 2849 -> @state.
+]
+? @current == 2849 [
+ !store64[@c1+136|:load64[@c0+48]].
+ :load64[@c5+24] -> @status. ? :load64[@c0+88]*((@status == 3)+(@status == 9)+(@status == 2)) [ !store64[@c5+56|1]. ]
+ ? @status [ !store64[@c5+32|0]. ] :load64[@c5+16] -> @state.
+]

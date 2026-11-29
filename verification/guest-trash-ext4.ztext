@@ -1,0 +1,34 @@
+ZTEXT0010000110b238e66a20000000
+GUEST EXT4 TRASH VERIFICATION
+Original Zero sector adapter and external filesystem oracle
+
+Build the Zero test adapter from its head, the two exact production fragments and its tail. It substitutes a file-backed sector device for the guest ATA driver. The adapter checks that both inputs are distinct, nonempty, sector-aligned regular files. FD 3 selects reference volume A, FD 4 selects disposable writable volume B. Use fresh files for outputs.
+
+cat verification/trash-ext4-adapter-head.zero.part fs/ext4.zero fs/trash.zero.part verification/trash-ext4-adapter-tail.zero.part > trash-check-input.zero
+zero --host < trash-check-input.zero > guest-trash-check
+zero --host < verification/tree-copy-fixture.zero > zero-tree-fixture
+chmod u+x guest-trash-check zero-tree-fixture
+./zero-tree-fixture trash-layout
+
+Use an independent formatter to prepare the two disposable 16 MiB images. The fixture's populated A tree is deliberately assigned to volume B for this example.
+
+mke2fs -q -F -t ext4 -b 4096 -I 256 -N 512 -m 0 -O none,extent,filetype -d trash-layout/B reference.ext4 4096
+mke2fs -q -F -t ext4 -b 4096 -I 256 -N 512 -m 0 -O none,extent,filetype -d trash-layout/A pristine.ext4 4096
+cp pristine.ext4 candidate.ext4
+./guest-trash-check 1 'B:|in|project|chapter|probe' 3<reference.ext4 4<>candidate.ext4
+./guest-trash-check 3 'B:|in|project|chapter' 3<reference.ext4 4<>candidate.ext4
+./guest-trash-check 2 'B:|in|project|chapter|probe' 3<reference.ext4 4<>candidate.ext4
+e2fsck -fn candidate.ext4
+
+The example moved a 511-byte binary file, listed probe in the correctly mirrored directory, and restored it. Each command ran in a fresh process. The first delete took 67 read requests and 132 individual write-or-flush events including directory creation. Listing used 14 reads and zero writes. Restore used 35 reads and eight write-or-flush events. A write request can contain multiple sectors.
+
+For a fault case, begin with a fresh copy of pristine.ext4. Add a mode and a one-based ordinal after the path. Mode 1 returns an error on that read, mode 2 fails a whole write or flush, and mode 3 fails that individual 512-byte write or flush, preserving earlier successful sectors. In this example the initial operation has 67 possible read positions and 132 possible sector-or-flush positions. Inspect both physical namespaces and the inode numbers before running any repair.
+
+./guest-trash-check 1 'B:|in|project|chapter|probe' 3 127 3<reference.ext4 4<>candidate.ext4
+debugfs -R 'stat /in/project/chapter/probe' candidate.ext4
+debugfs -R 'stat /.zero-trash/in/project/chapter/probe' candidate.ext4
+e2fsck -fn candidate.ext4
+
+A separate matrix used 16 MiB, 512-inode fixtures named projects/One/report and projects/Two/report. Ordinary tests on both extents and classic block maps compared each original inode, every file byte, all visible directory and guard entries, and the output of an independent filesystem checker after each clean move. Cases included an empty file, a 4096-byte binary pattern, 31-byte names, two equally named files plus a third at root, occupied restore and recycle targets, and a missing original parent. Refusals left the whole volume byte-identical. An additional eight-component path moved a 41043-byte binary file and restored it with its full payload intact. A ninth component, a symlink, a multiply linked file, a redirected bin, a public bin and a private bin owned by another uid were refused. The adapter includes no success data or fault hook inside the production backend.
+
+On the extents fixture, each failure ordinal was exercised in isolation starting from an identical saved image. The first move covered all 60 read requests and 116 sector-or-flush positions including the creation of the three missing recycle directories. A move with an existing branch covered 31 reads and eight sector-or-flush positions. A restore covered another 31 reads and eight sector-or-flush positions. All 254 returned an error. Every resulting image still contained the original inode and all original payload bytes under its live name, its recycle name or both. All clean images passed e2fsck -fn. A fresh backend instance refused the dirty images before issuing a write. These tests simulate reported I/O errors and interrupted sector sequences. They do not establish physical drive behavior under a torn sector or a dishonest flush.

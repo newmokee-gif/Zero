@@ -1,0 +1,67 @@
+# Isolated test-only ATA adapter. FD 3 must be a disposable regular image.
+0 => @action. 0 => @c0. 0 => @c1. 0 => @c2. 0 => @c3. 0 => @c4.
+0 => @c5. 0 => @character. 0 => @checksum. 0 => @console. 0 => @current. 0 => @digits.
+0 => @done. 0 => @fault. 0 => @faultOrdinal. 0 => @fd. 0 => @field. 0 => @i.
+0 => @index. 0 => @io_buffer. 0 => @io_count. 0 => @io_lba. 0 => @io_ok. 0 => @io_return.
+0 => @io_write. 0 => @j. 0 => @k. 0 => @kind. 0 => @limit.
+0 => @memory. 0 => @name. 0 => @path. 0 => @pointer. 0 => @reads. 0 => @ready.
+0 => @scratch. 0 => @sectors. 0 => @state. 0 => @status. 0 => @steps.
+0 => @temporary. 0 => @total. 0 => @valid. 0 => @value. 0 => @writes.
+0 => @equal.
+? (:host[]!=1)+((:argcount[]!=3)*(:argcount[]!=5)) [ !exit[64]. ]
+:argument[1] -> @name. :load8[@name]-48 -> @kind.
+? ((@kind!=2)*(@kind!=3))+(:load8[@name+1]!=0) [ !exit[64]. ]
+:argument[2] -> @name. :load8[@name]-48 -> @action. :argument[3] -> @path.
+? (@action<1)+(@action>5)+(:load8[@name+1]!=0)+(:load8[@path]!=66)+(:load16[@path+1]!=0x7c3a) [ !exit[64]. ]
+0 -> @i. ?? (@i<32)*(:load8[@path+3+@i]!=0) [
+ :load8[@path+3+@i] -> @character.
+ ? (@character<33)+(@character>126)+(@character==47)+(@character==92)+(@character==124) [ !exit[64]. ]
+ @i+1 -> @i.
+]
+? (@i>31)+(((@action==3)+(@action==5))*(@i!=0))+(((@action==1)+(@action==2)+(@action==4))*(@i==0)) [ !exit[64]. ]
+? :argcount[]==5 [
+ :argument[4] -> @name. :load8[@name]-48 -> @fault.
+ ? (@fault<1)+(@fault>3)+(:load8[@name+1]!=0) [ !exit[64]. ]
+ :argument[5] -> @name. 0 -> @j. ?? :load8[@name+@j] [
+  :load8[@name+@j] -> @character. ? (@j>=6)+(@character<48)+(@character>57) [ !exit[64]. ]
+  @faultOrdinal*10+@character-48 -> @faultOrdinal. @j+1 -> @j.
+ ] ? @faultOrdinal==0 [ !exit[64]. ]
+]
+:hostalloc[131072] -> @memory. :hostalloc[16384] -> @console.
+? (@memory==0)+(@console==0) [ !exit[71]. ]
+3 -> @fd. ? :hostsyscall[5|@fd|@memory+3000|0|0|0|0]!=0 [ !exit[66]. ]
+:load64[@memory+3048] -> @limit.
+? (:bitand[:load32[@memory+3024]|0xf000]!=0x8000)+(@limit==0)+(:bitand[@limit|511]!=0) [ !exit[66]. ]
+:shr[@limit|9] -> @limit. @memory+98304 -> @scratch. !store64[@console+3040|@scratch].
+!store64[@scratch|@action]. !store64[@scratch+8|@path]. !store64[@scratch+16|888].
+!store64[@scratch+40|@memory+65536]. !store64[@scratch+48|128].
+!store64[@memory+24672|@kind]. !store64[@memory+24664|@limit]. 2820 -> @state.
+? @action>=4 [
+ !store64[@memory+24576|6-@action]. !store64[@memory+24584|@path+3]. !store64[@memory+24592|@i].
+ !store64[@memory+24616|@memory+73728]. !store64[@memory+24624|8192]. !store64[@memory+24648|888].
+ 300 -> @state. ? @kind==3 [ 400 -> @state. ]
+]
+?? @state!=888 [
+ @state -> @current. @steps+1 -> @steps. ? @steps>1000000 [ !exit[78]. ]
+ ? @current==90 [
+  1 -> @io_ok.
+  ? (@io_write>2)+((@io_write!=2)*((@io_count==0)+(@io_count>32)+(@io_lba>=@limit)+(@io_count>@limit-@io_lba)+(@io_buffer<@memory)+(@io_buffer+512*@io_count>@memory+65536))) [ !exit[70]. ]
+  ? @io_write==0 [
+   @reads+1 -> @reads. ? (@fault==1)*(@faultOrdinal==@reads) [ 0 -> @io_ok. ] ~ [
+    :pread[@fd|@io_buffer|512*@io_count|512*@io_lba] -> @status. ? @status!=512*@io_count [ 0 -> @io_ok. ]
+   ]
+  ] ~ [
+   @writes+1 -> @writes. ? (@fault==2)*(@faultOrdinal==@writes) [ 0 -> @io_ok. ]
+   ? @io_write==1 [
+    0 -> @index. ?? @io_ok*(@index<@io_count) [
+     @sectors+1 -> @sectors. ? (@fault==3)*(@faultOrdinal==@sectors) [ 0 -> @io_ok. ] ~ [
+      :pwrite[@fd|@io_buffer+512*@index|512|512*(@io_lba+@index)] -> @status. ? @status!=512 [ 0 -> @io_ok. ]
+     ] @index+1 -> @index.
+    ]
+   ] ~ [
+    @sectors+1 -> @sectors. ? (@fault==3)*(@faultOrdinal==@sectors) [ 0 -> @io_ok. ]
+    ? @io_ok [ ? :fsync[@fd]!=0 [ 0 -> @io_ok. ] ]
+   ]
+  ]
+  @io_return -> @state.
+ ]

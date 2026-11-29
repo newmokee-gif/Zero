@@ -1,0 +1,54 @@
+# Hosted verification adapter, never linked into the guest. FD 3 is a read-only
+# reference volume; FD 4 is a separate, disposable, writable ext4 image.
+0 => @memory. 0 => @console. 0 => @current. 0 => @state. 0 => @pointer.
+0 => @character. 0 => @i. 0 => @j. 0 => @k. 0 => @temporary. 0 => @status.
+0 => @ready. 0 => @valid. 0 => @done. 0 => @c0. 0 => @c1. 0 => @c2. 0 => @c3.
+0 => @c4. 0 => @c5. 0 => @io_lba. 0 => @io_buffer. 0 => @io_count. 0 => @io_write.
+0 => @io_return. 0 => @io_ok. 0 => @disk_select. 0 => @name. 0 => @name_length.
+0 => @slot. 0 => @text. 0 => @fd. 0 => @mode. 0 => @fault. 0 => @reads.
+0 => @writes. 0 => @units. 0 => @sector. 0 => @steps. 0 => @fields.
+? (:host[]!=1)+((:argcount[]!=2)*(:argcount[]!=4)) [ !exit[64]. ]
+:argument[1] -> @name. ? ((:load8[@name]<49)+(:load8[@name]>51))+(:load8[@name+1]!=0) [ !exit[64]. ]
+:hostalloc[65536] -> @memory. :hostalloc[16384] -> @console. :hostalloc[229376] -> @c0.
+? (@memory==0)+(@console==0)+(@c0==0) [ !exit[71]. ]
+!store64[@console+2400|@c0]. @c0+196608 -> @c5. !store64[@console+3040|@c5].
+# Reject missing, non-regular, empty, overlapping or non-sector-sized images.
+:hostsyscall[5|3|@memory+3000|0|0|0|0] -> @c1. :hostsyscall[5|4|@memory+3200|0|0|0|0] -> @c2.
+? (@c1!=0)+(@c2!=0)+((:load64[@memory+3000]==:load64[@memory+3200])*(:load64[@memory+3008]==:load64[@memory+3208])) [ !exit[66]. ]
+!store64[@memory+24704|2]. 0 -> @i. ?? @i<2 [
+ @memory+3000+@i*200 -> @pointer. :load64[@pointer+48] -> @c2.
+ ? (:bitand[:load32[@pointer+24]|0xf000]!=0x8000)+(@c2==0)+(:bitand[@c2|511]!=0) [ !exit[66]. ]
+ @memory+24832+@i*24 -> @text. !store64[@text|0]. !store64[@text+8|:shr[@c2|9]]. !store8[@text+16|@i]. !store8[@text+17|1]. @i+1 -> @i.
+]
+!store8[@memory+24851|1].
+!store64[@c5|:load8[@name]-48]. !store64[@c5+8|:argument[2]].
+!store64[@c5+16|8888]. !store64[@c5+40|@c5-30000]. !store64[@c5+48|128].
+? :argcount[]==4 [
+ :argument[3] -> @name. :load8[@name]-48 -> @mode. ? (@mode<1)+(@mode>3)+(:load8[@name+1]!=0) [ !exit[64]. ]
+ :argument[4] -> @name. 0 -> @i. ?? :load8[@name+@i] [
+  :load8[@name+@i] -> @c1. ? (@c1<48)+(@c1>57)+(@i>=6) [ !exit[64]. ] @fault*10+@c1-48 -> @fault. @i+1 -> @i.
+ ] ? @fault==0 [ !exit[64]. ]
+]
+2800 -> @state. ?? @state!=8888 [
+ @state -> @current. @steps+1 -> @steps. ? @steps>250000 [ !exit[78]. ]
+ ? @current==90 [
+  @disk_select+3 -> @fd. 1 -> @io_ok.
+  ? @io_write==0 [ @reads+1 -> @reads. ? (@mode==1)*(@reads==@fault) [ 0 -> @io_ok. ] ]
+  ? @io_write [ @writes+1 -> @writes. ? (@mode==2)*(@writes==@fault) [ 0 -> @io_ok. ] ]
+  ? @io_write==2 [ @units+1 -> @units. ? (@mode==3)*(@units==@fault) [ 0 -> @io_ok. ] ]
+  ? (@io_write!=2)*((@io_count==0)+(@io_count>32)+(@io_lba+@io_count>:load64[@memory+24656]+:load64[@memory+24664])+(@io_lba<:load64[@memory+24656])+(@io_buffer<@memory)+(@io_buffer+512*@io_count>@memory+65536)) [ !exit[70]. ]
+  ? @io_ok [
+   ? @io_write==0 [ :pread[@fd|@io_buffer|512*@io_count|512*@io_lba] -> @status. ? @status!=512*@io_count [ 0 -> @io_ok. ] ]
+   ? @io_write==1 [
+    0 -> @sector. ?? (@sector<@io_count)*@io_ok [
+     @units+1 -> @units. ? (@mode==3)*(@units==@fault) [ 0 -> @io_ok. ] ~ [
+      :pwrite[@fd|@io_buffer+512*@sector|512|512*(@io_lba+@sector)] -> @status. ? @status!=512 [ 0 -> @io_ok. ]
+     ] @sector+1 -> @sector.
+    ]
+   ]
+   ? @io_write==2 [ ? :fsync[@fd]!=0 [ 0 -> @io_ok. ] ]
+  ]
+  @io_return -> @state.
+  0 -> @i. 0 -> @j. 0 -> @k. 0 -> @c0. 0 -> @c1. 0 -> @c2. 0 -> @c3. 0 -> @c4. 0 -> @c5.
+  0 -> @pointer. 0 -> @character. 0 -> @valid. 0 -> @ready. 0 -> @done. 0 -> @temporary. 0 -> @status.
+ ]

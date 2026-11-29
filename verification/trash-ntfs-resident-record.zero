@@ -1,0 +1,77 @@
+# Independent read-only, fixture-profile NTFS record oracle. Read a valid
+# root FILE record even when the directory index or mirror prevents mounting.
+# This is forensic evidence of the record and its bytes, not path usability.
+0 => @buf. 0 => @record. 0 => @name. 0 => @length. 0 => @base. 0 => @mirror.
+0 => @limit. 0 => @count. 0 => @index. 0 => @pass. 0 => @valid. 0 => @end.
+0 => @i. 0 => @j. 0 => @k. 0 => @p. 0 => @attr. 0 => @size. 0 => @type.
+0 => @offset. 0 => @data. 0 => @n. 0 => @run. 0 => @total. 0 => @number.
+0 => @match. 0 => @found. 0 => @named. 0 => @body. 0 => @bytes. 0 => @result.
+? (:host[]!=1)+(:argcount[]!=1) [ !exit[64]. ]
+:argument[1] -> @name. ?? (@length<32)*(:load8[@name+@length]!=0) [
+ ? (:load8[@name+@length]<33)+(:load8[@name+@length]>126)+(:load8[@name+@length]==47) [ !exit[64]. ]
+ @length+1 -> @length.
+] ? (@length==0)+(@length>31) [ !exit[64]. ]
+:hostalloc[8192] -> @buf. ? @buf==0 [ !exit[71]. ] @buf+1024 -> @record.
+? :hostsyscall[5|3|@buf|0|0|0|0]!=0 [ !exit[66]. ] :load64[@buf+48] -> @limit.
+? (:bitand[:load32[@buf+24]|0xf000]!=0x8000)+(@limit<4096)+(:bitand[@limit|511]!=0) [ !exit[66]. ]
+? :pread[3|@buf|512|0]!=512 [ !exit[74]. ]
+? (:load64[@buf+3]!=0x202020205346544e)+(:load16[@buf+11]!=512)+(:load8[@buf+13]!=8)+(:load8[@buf+64]!=246) [ !exit[65]. ]
+:load64[@buf+48] -> @base. :load64[@buf+56] -> @mirror.
+? (@base>=:shr[@limit|12])+(@mirror>=:shr[@limit|12])+(@base==@mirror) [ !exit[65]. ]
+# The two record-zero copies independently describe the contiguous MFT run.
+# The fixture uses a single positive one-byte LCN offset and one-byte length.
+0 -> @pass. ?? @pass<3 [
+ 0 -> @index. 1 -> @end. ? @pass==2 [ 16 -> @index. @count -> @end. ]
+ ?? @index<@end [
+  @base*4096+@index*1024 -> @offset. ? @pass==1 [ @mirror*4096 -> @offset. ]
+  ? @offset+1024>@limit [ !exit[65]. ] ? :pread[3|@record|1024|@offset]!=1024 [ !exit[74]. ]
+  1 -> @valid. 0 -> @match. 0 -> @body. 0 -> @named.
+  ? (:load32[@record]!=0x454c4946)+(:load16[@record+6]!=3)+(:load32[@record+28]!=1024)+(:load32[@record+44]!=@index) [ 0 -> @valid. ]
+  :load16[@record+4] -> @i. ? (@i<40)+(@i+6>510) [ 0 -> @valid. ] ~ [
+   ? (:load16[@record+510]!=:load16[@record+@i])+(:load16[@record+1022]!=:load16[@record+@i]) [ 0 -> @valid. ] ~ [
+    !store16[@record+510|:load16[@record+@i+2]]. !store16[@record+1022|:load16[@record+@i+4]].
+   ]
+  ]
+  ? :bitand[:load16[@record+22]|3]!=1 [ 0 -> @valid. ]
+  :load16[@record+20] -> @i. :load32[@record+24] -> @n. ? (@n>1024)+(@i<48)+(@i+4>@n) [ 0 -> @valid. ]
+  0 -> @type. ?? @valid*(@i+4<=@n)*(@type!=0xffffffff) [
+   @record+@i -> @attr. :load32[@attr] -> @type. ? @type!=0xffffffff [
+   0 -> @size. ? @i+8<=@n [ :load32[@attr+4] -> @size. ]
+   ? (@size<24)+(@i+@size>@n)+(:bitand[@size|7]!=0) [ 0 -> @valid. ] ~ [
+    ? (@pass<2)*(@type==128)*(:load8[@attr+8]==1)*(:load8[@attr+9]==0)*(@size>=69) [
+     :load16[@attr+32] -> @j. ? (@j>=64)*(@j+4<=@size) [
+      @attr+@j -> @run.
+      ? (:load8[@run]==17)*(:load8[@run+2]==@base)*(:load8[@run+3]==0)*(:load64[@attr+16]==0)*(:load64[@attr+48]<=:load8[@run+1]*4096)*(:load64[@attr+56]==:load64[@attr+48]) [
+       :shr[:load64[@attr+48]|10] -> @total. ? (@total>@count)*(@total<=1024) [ @total -> @number. 1 -> @match. ]
+      ]
+     ]
+    ]
+    ? (@pass==2)*(:load8[@attr+8]==0)*(:load8[@attr+9]==0) [
+     :load16[@attr+20] -> @j. :load32[@attr+16] -> @k.
+     ? (@j<24)+(@j+@k>@size) [ 0 -> @valid. ] ~ [
+      @attr+@j -> @data.
+      ? (@type==48)*(@k>=66+2*@length) [
+       ? (:bitand[:load64[@data]|0xffffffffffff]==5)*(:load8[@data+64]==@length) [
+        0 -> @j. ?? (@j<@length)*(:load16[@data+66+2*@j]==:load8[@name+@j]) [ @j+1 -> @j. ] ? @j==@length [ 1 -> @named. ]
+       ]
+      ]
+      ? @type==128 [
+       ? (@body!=0)+(@k>400) [ 0 -> @valid. ] ~ [ @data -> @body. @k -> @bytes. ]
+      ]
+     ]
+    ]
+    @i+@size -> @i.
+   ]
+   ]
+  ]
+  ? @valid [ ? (@i+4>@n)+(:load32[@record+@i]!=0xffffffff) [ 0 -> @valid. ] ]
+  ? @valid*@match [ @number -> @count. ]
+  ? @valid*@named*(@body!=0) [
+   @found+1 -> @found. @bytes -> @result. 0 -> @j. ?? @j<@bytes [ !store8[@buf+4096+@j|:load8[@body+@j]]. @j+1 -> @j. ]
+  ]
+  @index+1 -> @index.
+ ] @pass+1 -> @pass.
+]
+? @count<16 [ !exit[65]. ] ? @found==0 [ !exit[4]. ] ? @found!=1 [ !exit[65]. ]
+? :write[@buf+4096|@result]!=@result [ !exit[74]. ]
+!exit[0].

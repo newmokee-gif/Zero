@@ -1,0 +1,15 @@
+ZTEXT00100000b72f46e515a0000000
+GUEST EXT4 RECYCLE BIN
+Moving and restoring a regular file in Zero OS
+
+Use GO B:|projects|One to select a directory. The command del report moves the file into the recycle bin on B. Use trash B:|projects|One to inspect that part of the bin and restore B:|projects|One|report to put the file back in its original directory. A trailing bar on a listing row denotes a folder. The same basename in another directory has its own entry.
+
+The bin is an ordinary directory tree under .zero-trash in the root of the selected ext4 volume. Its names mirror the original volume-relative path. There is one pending item per original path. Deleting a second file there or restoring into an occupied path refuses the move and preserves both files. Restore requires the original parent directory to exist. Completed restores can leave empty mirror folders. Both the payload and its inode retain their identities across a successful move or restart.
+
+The guest uses its writable, one-group ext4 profile with 4096-byte blocks and one-block linear directories. Each original path has at most eight components of up to 31 bytes. Directory entries must fit the mutation in a single 512-byte sector in each parent. At most 128 rows are returned by one listing. The shell validates its own command spelling and filename alphabet. The backend supports regular files with one hard link and the volume driver's checked, directly represented block maps. A file can be larger than the guest shell's text reading limit. Symbolic links, directory recycling and journalled ext4 are outside this profile.
+
+The guest creates missing mirror directories with uid 0 and mode 0700. Existing mirror directories must match that ownership and mode. File data and metadata stay on the same inode. Restoring a file allocates no file-data blocks. The on-disk layout has the same mirrored names as hosted Zero Trash. A host process needs the appropriate permissions to access the guest-owned private directory.
+
+Before moving an entry, the driver validates the volume's allocated inode maps and rechecks both directory sectors. It marks the filesystem dirty, installs the destination entry, flushes it, verifies its sector, rechecks the original sector, removes the source entry, and verifies that change. The clean mark is written, flushed and read back last. This ordering assumes complete 512-byte sector operations and a device that honors flushes.
+
+If a write or flush fails, use a backup before repairing the volume offline. A cold guest refuses writes to a dirty ext4 volume. At the boundary between the two directory updates, both paths can name the same inode. A filesystem checker may preserve both names as hard links. Inspect the two paths and their contents before removing a duplicate. An explicit subsequent restore still refuses an occupied original name or a multiply linked file. Guest-side automatic repair of an interrupted move is outside this profile.
