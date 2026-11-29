@@ -1,0 +1,59 @@
+# Encode the staged snapshots as the same data/1..3 + origins.ztext Zpack as Notes.
+# Reject the entire request before writing an archive if it exceeds one ext4 block.
+:load64[@console+2400]+163840 -> @c5. @c5+20480 -> @c4. :load64[@c5] -> @c3.
+!store64[@c5+32|0]. (@c3>=1)*(@c3<=3) -> @valid.
+? @valid [
+ 64+(@c3+1)*288 -> @c2. @c2+51 -> @wanted. 0 -> @slot.
+ ?? (@slot<@c3)*@valid [
+  @c5+4096+@slot*1536 -> @c0. :load64[@c0] -> @text_length. :load64[@c0+8] -> @name_length.
+  ? (@text_length>896)+(@name_length<3)+(@name_length>258) [ 0 -> @valid. ] ~ [
+   @c0+16 -> @name. :load8[@name] -> @character.
+   ((@character>=65)*(@character<=90))+((@character>=97)*(@character<=122)) -> @k.
+   ((@character==47)+((@character==92)*(:load8[@name+1]==92))+(@k*(:load8[@name+1]==58)*((:load8[@name+2]==124)+(:load8[@name+2]==47)+(:load8[@name+2]==92)))!=0) -> @valid.
+   ? :load8[@name+@name_length]!=0 [ 0 -> @valid. ]
+   0 -> @i. ?? (@i<@name_length)*@valid [
+    :load8[@name+@i] -> @character. ? (@character<32)+(@character==127) [ 0 -> @valid. ] @i+1 -> @i.
+   ]
+   @wanted+@text_length+@name_length+3 -> @wanted. ? @wanted>4096 [ 0 -> @valid. ]
+  ] @slot+1 -> @slot.
+ ]
+]
+? @valid [
+ 0 -> @i. ?? @i<@c2 [ !store32[@c4+@i|0]. @i+4 -> @i. ]
+ !store32[@c4|:load32["ZPAC"]]. !store32[@c4+4|:load32["K001"]]. !store32[@c4+8|1].
+ !store32[@c4+16|@c3+1]. !store32[@c4+24|(@c3+1)*288]. !store32[@c4+32|@wanted].
+ 0 -> @slot. ?? @slot<@c3 [
+  @c5+4096+@slot*1536 -> @c0. @c4+64+@slot*288 -> @c1. :load64[@c0] -> @text_length.
+  !store32[@c1|:load32["data"]]. !store8[@c1+4|47]. !store8[@c1+5|49+@slot].
+  !store32[@c1+256|@c2]. !store32[@c1+264|@text_length]. 2166136261 -> @checksum.
+  0 -> @i. ?? @i<@text_length [
+   :load8[@c0+288+@i] -> @character. !store8[@c4+@c2+@i|@character].
+   :bitand[:bitxor[@checksum|@character]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+  ] !store32[@c1+272|@checksum]. @c2+@text_length -> @c2. @slot+1 -> @slot.
+ ]
+ @c4+64+@c3*288 -> @c1. "origins.ztext" -> @name. 0 -> @i.
+ ?? @i<13 [ !store8[@c1+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+ !store32[@c1+256|@c2]. @wanted-@c2 -> @text_length. !store32[@c1+264|@text_length].
+ @c4+@c2 -> @text. !store32[@text|:load32["ZTEX"]]. !store32[@text+4|:load32["T001"]].
+ !store32[@text+24|:load32["0000"]]. !store32[@text+28|:load32["000\n"]].
+ "Zero Notes shelf 1\n" -> @name. 0 -> @i. ?? @i<19 [ !store8[@text+32+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+ 51 -> @k. 0 -> @slot. ?? @slot<@c3 [
+  @c5+4096+@slot*1536 -> @c0. !store8[@text+@k|49+@slot]. !store8[@text+@k+1|9]. @k+2 -> @k.
+  0 -> @i. ?? @i<:load64[@c0+8] [ !store8[@text+@k|:load8[@c0+16+@i]]. @k+1 -> @k. @i+1 -> @i. ]
+  !store8[@text+@k|10]. @k+1 -> @k. @slot+1 -> @slot.
+ ]
+ 2166136261 -> @checksum. 32 -> @i. ?? @i<@text_length [
+  :bitand[:bitxor[@checksum|:load8[@text+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+ ]
+ "0123456789abcdef" -> @name. 0 -> @j. ?? @j<2 [
+  @text_length-32 -> @k. ? @j [ @checksum -> @k. ] 0 -> @i. ?? @i<8 [
+   !store8[@text+8+@j*8+@i|:load8[@name+:bitand[:shr[@k|(7-@i)*4]|15]]]. @i+1 -> @i.
+  ] @j+1 -> @j.
+ ]
+ 2166136261 -> @checksum. 0 -> @i. ?? @i<@text_length [
+  :bitand[:bitxor[@checksum|:load8[@text+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+ ] !store32[@c1+272|@checksum].
+ 2166136261 -> @checksum. 64 -> @i. ?? @i<64+(@c3+1)*288 [
+  :bitand[:bitxor[@checksum|:load8[@c4+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+ ] !store32[@c4+40|@checksum]. !store64[@c5+32|@wanted].
+]

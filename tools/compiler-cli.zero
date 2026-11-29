@@ -104,7 +104,7 @@
  ]
  ? @flag == 1 [ ? :load8[@first + 6] != 0 [ 0 -> @flag. ] ]
  ? @flag == 1 [
-  "Usage: zero INPUT OUTPUT [TARGET]\n       ezero INPUT OUTPUT [TARGET]\n       ezero --console\nTargets: --host --windows --raw --raw32 --efi --efi32 --real --app64 --app32\nDefault target matches the host. Existing output files are never replaced.\n" -> @message.
+  "Usage: zero INPUT OUTPUT [TARGET]\n       ezero INPUT OUTPUT [TARGET]\n       ezero --console\nTargets: --host --windows --raw --raw32 --efi --efi32 --real --app64 --app32 --kernel64 --kernel32\nDefault target matches the host. Existing output files are never replaced.\n" -> @message.
   100 -> @error.
  ]
  # Explicit language selection permits renamed copies of this same executable.
@@ -143,13 +143,13 @@
  ? (@hostkind != 1) * (@hostkind != 2) [ "This compiler command needs Linux or Windows.\n" -> @message. 1 -> @error. ]
 ]
 ? @error == 0 [
- :hostalloc[8388608] -> @work. :hostalloc[1048576] -> @code.
+ :hostalloc[9437184] -> @work. :hostalloc[1048576] -> @code.
  ? (@work == 0) + (@code == 0) [ "Cannot allocate compiler workspace.\n" -> @message. 1 -> @error. ]
  ? (@error == 0)*(@language == 0) [
   :hostalloc[1048576] -> @zeroSource.
   ? @zeroSource == 0 [ "Cannot allocate Zero source buffer.\n" -> @message. 1 -> @error. ]
  ]
- @work -> @context. @work + 2097152 -> @stackbase.
+ @work -> @context. @work + 3145728 -> @stackbase.
 ]
 
 ? @session*(@error == 0) [
@@ -368,13 +368,13 @@
      @work + 270336 -> @outputptr. 70000 -> @outputcapacity.
      ? @step == 2 [ @work + 270336 -> @inputptr. @packagebytes -> @inputbytes. @work + 393216 -> @outputptr. 196608 -> @outputcapacity. ]
      ? @step == 5 [
-      # The raw compiler can return 896 KiB. Other modes enforce their own lower limit.
-      # The shared output window ends 128 KiB below the stack workspace.
-      @work + 1048576 -> @outputptr. 917504 -> @outputcapacity.
+      # The largest explicit kernel target uses the full two-MiB output slot.
+      # The stage enforces its own target limits; the stack starts after this slot.
+      @work + 1048576 -> @outputptr. 2097152 -> @outputcapacity.
       ? @language == 1 [ @work + 589824 -> @inputptr. @combinedbytes -> @inputbytes. ] ~ [ @zeroSource -> @inputptr. ]
      ]
      0 -> @i. ?? @i < 192 [ !store64[@context + @i | 0]. @i + 8 -> @i. ]
-     !store64[@context | 1]. !store64[@context + 8 | @work + 8388608].
+     !store64[@context | 1]. !store64[@context + 8 | @work + 9437184].
      !store64[@context + 16 | @inputptr]. !store64[@context + 24 | @inputbytes].
      !store64[@context + 40 | @outputptr]. !store64[@context + 48 | @outputcapacity].
      !store64[@context + 64 | 1]. !store64[@context + 72 | "zero-native"].
@@ -387,7 +387,7 @@
      ? (@status != 0) + (:load64[@context + 88] != 0) [
       "Zero compilation failed; no output file was created.\n" -> @message. 1 -> @error.
       ? (@step == 5)*(:load64[@context + 88] == 64) [
-       "Unknown target. Use --host, --windows, --raw, --raw32, --efi, --efi32, --real, --app64 or --app32.\n" -> @message. 64 -> @error.
+       "Unknown target. Use --host, --windows, --raw, --raw32, --efi, --efi32, --real, --app64, --app32, --kernel64 or --kernel32.\n" -> @message. 64 -> @error.
       ]
       ? (@step == 5)*(@language == 0) [
        @status -> @flag. :load64[@context + 88] -> @status.
@@ -586,7 +586,7 @@
   ]
   ? @error == 0 [
    0 -> @i. ?? @i < 192 [ !store64[@work+@i|0]. @i+8 -> @i. ]
-   !store64[@work|1]. !store64[@work+8|@work+8388608]. !store64[@work+256|@store].
+   !store64[@work|1]. !store64[@work+8|@work+9437184]. !store64[@work+256|@store].
    !store64[@work+16|@work+256]. !store64[@work+24|8]. !store64[@work+40|@work+1572864]. !store64[@work+48|65536].
    !store64[@work+168|@stackbase]. !store64[@work+176|6291456].
    :call[@code+64|@work|0|0|0|0] -> @status. :load64[@work+56] -> @n.
@@ -634,6 +634,6 @@
 ]
 ? @code != 0 [ :hostfree[@code | 1048576] -> @status. ]
 ? @zeroSource != 0 [ :hostfree[@zeroSource | 1048576] -> @status. ]
-? @work != 0 [ :hostfree[@work | 8388608] -> @status. ]
+? @work != 0 [ :hostfree[@work | 9437184] -> @status. ]
 ? @error == 100 [ !exit[0]. ]
 !exit[@error].

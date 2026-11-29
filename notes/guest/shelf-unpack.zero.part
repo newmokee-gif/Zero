@@ -1,0 +1,74 @@
+# Validate the immutable archive, contiguous directory records and the native
+# origins map. The result count is published only after all rows validate.
+:load64[@console+2400]+163840 -> @c5. @c5+20480 -> @c4. :load64[@c5+32] -> @wanted.
+!store64[@c5+40|0]. (@wanted>=640)*(@wanted<=4096) -> @valid.
+? @valid [
+ :load32[@c4+16] -> @c3.
+ ? (:load32[@c4]!=:load32["ZPAC"])+(:load32[@c4+4]!=:load32["K001"])+(:load32[@c4+8]!=1)+(@c3<2)+(@c3>4)+(:load32[@c4+32]!=@wanted) [ 0 -> @valid. ]
+ # Check high halves explicitly so the 32-bit target rejects impossible offsets.
+ 12 -> @i. ?? @i<48 [ ? :load32[@c4+@i] [ 0 -> @valid. ] @i+8 -> @i. ]
+ 48 -> @i. ?? @i<64 [ ? :load32[@c4+@i] [ 0 -> @valid. ] @i+4 -> @i. ]
+]
+? @valid [
+ 64+@c3*288 -> @c2.
+ ? (:load32[@c4+24]!=@c3*288)+(@c2>@wanted) [ 0 -> @valid. ]
+ 2166136261 -> @checksum. 64 -> @i. ?? (@i<@c2)*@valid [
+  :bitand[:bitxor[@checksum|:load8[@c4+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+ ] ? @checksum!=:load32[@c4+40] [ 0 -> @valid. ]
+ 0 -> @slot. ?? (@slot<@c3)*@valid [
+  @c4+64+@slot*288 -> @c1. :load32[@c1+264] -> @text_length.
+  ? (:load32[@c1+256]!=@c2)+(:load32[@c1+260]!=0)+(:load32[@c1+268]!=0)+(:load32[@c1+276]!=0)+(:load32[@c1+280]!=0)+(:load32[@c1+284]!=0)+(@text_length>@wanted-@c2) [ 0 -> @valid. ]
+  ? @slot+1<@c3 [
+   ? (:load32[@c1]!=:load32["data"])+(:load8[@c1+4]!=47)+(:load8[@c1+5]!=49+@slot)+(@text_length>896) [ 0 -> @valid. ] 6 -> @j.
+  ] ~ [
+   "origins.ztext" -> @name. 0 -> @j. ?? @j<13 [ ? :load8[@c1+@j]!=:load8[@name+@j] [ 0 -> @valid. ] @j+1 -> @j. ]
+   ? @text_length<51 [ 0 -> @valid. ] @c4+@c2 -> @text.
+  ]
+  ?? (@j<256)*@valid [ ? :load8[@c1+@j] [ 0 -> @valid. ] @j+1 -> @j. ]
+  2166136261 -> @checksum. 0 -> @i. ?? (@i<@text_length)*@valid [
+   :bitand[:bitxor[@checksum|:load8[@c4+@c2+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+  ] ? @checksum!=:load32[@c1+272] [ 0 -> @valid. ]
+  ? @valid [ @c2+@text_length -> @c2. ] @slot+1 -> @slot.
+ ] ? @c2!=@wanted [ 0 -> @valid. ]
+]
+? @valid [
+ ? (:load32[@text]!=:load32["ZTEX"])+(:load32[@text+4]!=:load32["T001"])+(:load32[@text+24]!=:load32["0000"])+(:load32[@text+28]!=:load32["000\n"]) [ 0 -> @valid. ]
+ 2166136261 -> @checksum. 32 -> @i. ?? @i<@text_length [
+  :bitand[:bitxor[@checksum|:load8[@text+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+ ]
+ "0123456789abcdef" -> @name. 0 -> @j. ?? @j<2 [
+  @text_length-32 -> @k. ? @j [ @checksum -> @k. ] 0 -> @i. ?? @i<8 [
+   ? :load8[@text+8+@j*8+@i]!=:load8[@name+:bitand[:shr[@k|(7-@i)*4]|15]] [ 0 -> @valid. ] @i+1 -> @i.
+  ] @j+1 -> @j.
+ ]
+ "Zero Notes shelf 1\n" -> @name. 0 -> @i. ?? @i<19 [
+  ? :load8[@text+32+@i]!=:load8[@name+@i] [ 0 -> @valid. ] @i+1 -> @i.
+ ]
+ # Read twice: leave even the previous unpublished result bytes intact until
+ # the entire bounded path map is known to be valid.
+ 0 -> @k. ?? (@k<2)*@valid [
+  51 -> @j. 0 -> @slot. ?? (@slot+1<@c3)*@valid [
+   ? @text_length-@j<6 [ 0 -> @valid. ] ~ [
+    ? (:load8[@text+@j]!=49+@slot)+(:load8[@text+@j+1]!=9) [ 0 -> @valid. ]
+    @text+@j+2 -> @name. @j+2 -> @j. 0 -> @name_length. 0 -> @done.
+    ?? (@j<@text_length)*(@done==0)*@valid [
+     :load8[@text+@j] -> @character. @j+1 -> @j.
+     ? @character==10 [ 1 -> @done. ] ~ [
+      ? (@character<32)+(@character==127)+(@name_length>=258) [ 0 -> @valid. ] @name_length+1 -> @name_length.
+     ]
+    ]
+    ? (@done==0)+(@name_length<3) [ 0 -> @valid. ]
+    ? @valid [
+     :load8[@name] -> @character. ((@character>=65)*(@character<=90))+((@character>=97)*(@character<=122)) -> @i.
+     ((@character==47)+((@character==92)*(:load8[@name+1]==92))+(@i*(:load8[@name+1]==58)*((:load8[@name+2]==124)+(:load8[@name+2]==47)+(:load8[@name+2]==92)))!=0) -> @valid.
+    ]
+    ? @valid*@k [
+     @c5+12288+@slot*1536 -> @c0. @c4+64+@slot*288 -> @c1.
+     !store64[@c0+8|@name_length]. 0 -> @i. ?? @i<@name_length [ !store8[@c0+16+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+     !store8[@c0+16+@name_length|0]. :load32[@c1+264] -> @name_length. !store64[@c0|@name_length].
+     @c4+:load32[@c1+256] -> @name. 0 -> @i. ?? @i<@name_length [ !store8[@c0+288+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+    ]
+   ] @slot+1 -> @slot.
+  ] ? @j!=@text_length [ 0 -> @valid. ] @k+1 -> @k.
+ ] ? @valid [ !store64[@c5+40|@c3-1]. ]
+]

@@ -1,0 +1,66 @@
+# S switches between the open note and its temporary shelf. Save the note
+# framebuffer while the shelf is visible. Ordinary picture drops keep their
+# existing surface and placement semantics in note mode.
+? ((@key==115)+(@key==83))*(@mode==0) [
+ :load64[@ui+120] -> @next.
+ ? @next==0 [ :hostalloc[21400000] -> @next. !store64[@ui+120|@next]. ]
+ ? @next==0 [ "Cannot allocate the file shelf." -> @status. ] ~ [
+  ? :load64[@ui+128] [
+   0 -> @i. ?? @i<4096000 [ !store64[@pixels+@i|:load64[@next+17200000+@i]]. @i+8 -> @i. ]
+   !store64[@next+16|0]. !store64[@ui+128|0]. "Drop a .zpix onto the page. S opens the file shelf." -> @status.
+  ] ~ [
+   0 -> @i. ?? @i<4096000 [ !store64[@next+17200000+@i|:load64[@pixels+@i]]. @i+8 -> @i. ]
+   !store64[@ui+128|1]. "Drop files here. Enter attaches them. R opens attached paths." -> @status.
+  ]
+ ] 1 -> @dirty.
+]
+? :load64[@ui+128] [
+ :load64[@ui+120] -> @next. 0 -> @dropAccepted.
+ ? (@key==10)*(:load64[@next+16]==0) [
+  :load64[@next] -> @count. ? @count [ !store64[@next|@count-1]. ]
+  "Last item removed from shelf." -> @status. 1 -> @dirty.
+ ]
+ ? (@event==32)*(:load64[@next+16]!=0) [
+  0 -> @event. "R returns to the temporary shelf before adding files." -> @status. 1 -> @dirty.
+ ]
+ ? @event==32 [
+  0 -> @event. 1 -> @dirty. :load64[@next] -> @count.
+  "This shelf holds eight files." -> @status.
+  ? @count<8 [
+   0 -> @i. 1 -> @valid.
+   ?? @valid*(@i<4095)*(:load8[@dropPath+@i]!=0) [
+    :load8[@dropPath+@i] -> @c. ? (@c<32)+(@c==127) [ 0 -> @valid. ]
+    0 -> @j. ? @c>=128 [
+     ? (@c>=194)*(@c<=223) [ 1 -> @j. ] ~ [
+      ? (@c>=224)*(@c<=239) [ 2 -> @j. ] ~ [ ? (@c>=240)*(@c<=244) [ 3 -> @j. ] ~ [ 0 -> @valid. ] ]
+     ]
+     ? @i+@j>=4095 [ 0 -> @valid. ] ~ [
+      :load8[@dropPath+@i+1] -> @a.
+      ? ((@c==224)*(@a<160))+((@c==237)*(@a>159))+((@c==240)*(@a<144))+((@c==244)*(@a>143)) [ 0 -> @valid. ]
+      1 -> @k. ?? (@k<=@j)*@valid [ :load8[@dropPath+@i+@k] -> @a. ? (@a<128)+(@a>191) [ 0 -> @valid. ] @k+1 -> @k. ]
+     ]
+    ] @i+@j+1 -> @i.
+   ]
+   ? (@i==0)+(@i>=4096) [ 0 -> @valid. ]
+   ? @valid [ ? :load8[@dropPath+@i]!=0 [ 0 -> @valid. ] ]
+   @i -> @width. "Choose a readable file with a valid path." -> @status.
+   ? @valid [
+    :fileopen[@dropPath|0] -> @fd. ? @fd!=-1 [
+     :filesize[@fd] -> @bytes. ? @bytes>1048576 [ 0 -> @valid. "One shelf file can contain up to 1 MiB." -> @status. ]
+     @next+49152+@count*1048576 -> @target. 0 -> @i.
+     ?? (@i<@bytes)*@valid [
+      :fileread[@fd|@target+@i|@bytes-@i] -> @n.
+      ? (@n==0)+(@n>@bytes-@i) [ 0 -> @valid. ] ~ [ @i+@n -> @i. ]
+     ]
+     ? (:fileread[@fd|@ui+200|1]!=0)+(:filesize[@fd]!=@bytes)+(:fileclose[@fd]!=0) [ 0 -> @valid. ]
+     ? @valid [
+      @next+8192+@count*4096 -> @target. 0 -> @i.
+      ?? @i<=@width [ !store8[@target+@i|:load8[@dropPath+@i]]. @i+1 -> @i. ]
+      !store64[@next+128+@count*16|@bytes]. !store64[@next+136+@count*16|@width].
+      !store64[@next|@count+1]. 1 -> @dropAccepted. "File added to shelf. Enter attaches all items." -> @status.
+     ] -1 -> @fd.
+    ]
+   ]
+  ]
+ ]
+]

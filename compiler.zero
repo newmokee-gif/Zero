@@ -37,7 +37,7 @@
 0 => @ed.
 0 => @bd.
 0 => @out.
-0 => @fail.
+0 => @kernelProfile.
 0 => @done.
 0 => @e0.
 0 => @e1.
@@ -55,7 +55,7 @@
 0 => @count.
 0 => @len.
 0 => @str.
-0 => @emit.
+0 => @recordBytes.
 0 => @id.
 0 => @idx.
 0 => @comparisonEnd.
@@ -64,9 +64,9 @@
 ? @n > 2 [ !exit[64]. ]
 ? @n == 2 [
  :load64[@memory + 4194832] -> @str.
- "--host|--raw|--efi|--raw32|--efi32|--real|--windows|--app64|--app32|" -> @flags.
+ "--host|--raw|--efi|--raw32|--efi32|--real|--windows|--app64|--app32|--kernel64|--kernel32|" -> @flags.
  0 -> @p. 1 -> @k.
- ?? @k < 10 [
+ ?? @k < 12 [
   0 -> @j. 1 -> @x.
   ?? :load8[@flags + @p + @j] != 124 [
    ? @x == 1 [ ? :load8[@flags + @p + @j] != :load8[@str + @j] [ 0 -> @x. ] ]
@@ -77,6 +77,9 @@
   @p + @j + 1 -> @p. @k + 1 -> @k.
  ]
  ? @mode == 0 [ !exit[64]. ]
+ ? @mode >= 10 [
+  1 -> @kernelProfile. ? @mode == 10 [ 2 -> @mode. ] ~ [ 4 -> @mode. ]
+ ]
 ]
 # The source and tokens share the original four-MiB compiler arena.
 # The existing 512-KiB source and 240000-token combination keeps its original layout.
@@ -1317,8 +1320,9 @@
 !store8[@source + @n | 0].
 # Longer, less token-dense input can use up to one MiB of this same area.
 # Align the first token beyond the source and its sixteen lookahead bytes.
-@output -> @tokenFence. 0 -> @lexBytes.
-? @n > 524288 [
+@output -> @tokenFence. 0 -> @lexBytes. 12 -> @recordBytes.
+? @kernelProfile [ 10 -> @recordBytes. ]
+? (@n > 524288)+@kernelProfile [
  @memory+:shr[@n+31|4]*16 -> @tokens.
  # Before emission the output area is available for temporary tokens.
  @stack-16 -> @tokenFence.
@@ -1434,11 +1438,11 @@
    ]
   ]
   # Include the following EOF token before using space up to the output buffer.
-  ? ((@count >= 240000)*((@n <= 524288)+((@mode != 2)*(@mode != 4))))+(@tokens+(@count+2)*12 > @tokenFence) [ !exit[2]. ]
+  ? ((@kernelProfile==0)*(@count >= 240000)*((@n <= 524288)+((@mode != 2)*(@mode != 4))))+(@tokens+(@count+2)*@recordBytes > @tokenFence) [ !exit[2]. ]
   # After lexing, operands only refer to identifier bytes and the original
   # spelling inside string literals. Keep those spans; comments, whitespace
   # and punctuation have already been consumed and are free to reuse.
-  ? (@n > 524288)*((@tt==256)+(@tt==258)+(@tt>=500)) [
+  ? ((@n > 524288)+@kernelProfile)*((@tt==256)+(@tt==258)+(@tt>=500)) [
    @nlen -> @rawSpan. ? @tt==258 [ @p-1-@tv -> @rawSpan. ]
    0 -> @d. 0 -> @z.
    ? ((@tt == 256)+(@tt >= 500))*((@mode == 2)+(@mode == 4)) [
@@ -1457,37 +1461,47 @@
     ? @z [ !store32[@z|@tv+1]. !store32[@z+4|@rawSpan]. ]
    ]
   ]
-  !store32[@tokens + @count * 12 | @tt].
-  !store64[@tokens + @count * 12 + 4 | @tv].
-  ? @tt == 256 [ !store32[@tokens + @count * 12 + 8 | @nlen]. ]
-  ? @tt == 258 [ !store32[@tokens + @count * 12 + 8 | @nlen]. ]
-  ? @tt >= 500 [ !store32[@tokens + @count * 12 + 8 | @nlen]. ]
-  @count + 1 -> @count.
+  # Both layouts use a full 64-bit payload. Names and strings store a
+  # source byte offset and a separately bounded decoded length.
+  @tokens+@count*@recordBytes -> @x. !store16[@x|@tt].
+  @x+@recordBytes-8 -> @x. !store64[@x|@tv].
+  ? (@tt == 256)+(@tt == 258)+(@tt >= 500) [ !store32[@x+4|@nlen]. ]
+  @count+1 -> @count.
  ]
 ]
-!store32[@tokens + @count * 12 | 0]. !store64[@tokens + @count * 12 + 4 | 0].
-# Parser records use a 16-bit kind and the full 64-bit operand. The lexer
-# keeps its original 12-byte records and bounds. Move forward so shrinking
-# the records in place cannot overwrite an unread token, even at EOF.
-@tokens -> @tokenBase.
-? @n > 524288 [
- @memory+:shr[@lexBytes+31|4]*16 -> @tokenBase.
- ? @tokenBase+(@count+1)*12 > @output [ !exit[2]. ]
-]
-0 -> @i. ?? @i <= @count [
- :load32[@tokens+@i*12] -> @tt. :load64[@tokens+@i*12+4] -> @tv.
- !store16[@tokenBase+@i*10|@tt]. !store64[@tokenBase+@i*10+2|@tv].
- @i+1 -> @i.
-]
-@tokenBase -> @tokens.
-# Leave 16 bytes before the parser stack. Preserve the original short-source
-# emission boundary. Long raw kernels can use space released by packing.
-? (@mode == 2)+(@mode == 4) [
- @tokens+(@count+1)*12 -> @x. ? @n > 524288 [ @tokens+(@count+1)*10 -> @x. ]
- :shr[@x+15|4]*16 -> @output.
- @stack-917520 -> @x. ? @n > 524288 [ @stack-1048592 -> @x. ]
- ? @output < @x [ @x -> @output. ]
- @stack-16-@output -> @limit.
+@tokens+@count*@recordBytes -> @x. !store16[@x|0]. !store64[@x+@recordBytes-8|0].
+? @kernelProfile [
+ # Place the packed stream against the top of the shared arena. Both ends
+ # are naturally aligned. Move backward to avoid overwriting unread tokens.
+ :shr[@stack-16-(@count+1)*10|4]*16 -> @tokenBase.
+ ? @tokenBase < @tokens [ !exit[2]. ]
+ @count+1 -> @i. ?? @i [
+  @i-1 -> @i. :load16[@tokens+@i*10] -> @tt. :load64[@tokens+@i*10+2] -> @tv.
+  !store16[@tokenBase+@i*10|@tt]. !store64[@tokenBase+@i*10+2|@tv].
+ ]
+ @tokenBase -> @tokens. @memory+:shr[@lexBytes+31|4]*16 -> @output.
+ ? @output+16 > @tokens [ !exit[2]. ]
+] ~ [
+ # Standard targets preserve their historical capacities. Shrink the
+ # twelve-byte lexer records forward into the parser's ten-byte records.
+ @tokens -> @tokenBase.
+ ? @n > 524288 [
+  @memory+:shr[@lexBytes+31|4]*16 -> @tokenBase.
+  ? @tokenBase+(@count+1)*12 > @output [ !exit[2]. ]
+ ]
+ 0 -> @i. ?? @i <= @count [
+  :load16[@tokens+@i*12] -> @tt. :load64[@tokens+@i*12+4] -> @tv.
+  !store16[@tokenBase+@i*10|@tt]. !store64[@tokenBase+@i*10+2|@tv].
+  @i+1 -> @i.
+ ]
+ @tokenBase -> @tokens.
+ ? (@mode == 2)+(@mode == 4) [
+  @tokens+(@count+1)*12 -> @x. ? @n > 524288 [ @tokens+(@count+1)*10 -> @x. ]
+  :shr[@x+15|4]*16 -> @output.
+  @stack-917520 -> @x. ? @n > 524288 [ @stack-1048592 -> @x. ]
+  ? @output < @x [ @x -> @output. ]
+  @stack-16-@output -> @limit.
+ ]
 ]
 # Action frames contain operation, first operand and second operand (24 bytes).
 @tokens -> @ti. 0 -> @out. 0 -> @vars. 0 -> @ed. 0 -> @bd.
@@ -1522,6 +1536,13 @@
 ]
 ]
 ?? @sp > 0 [
+ # The kernel profile emits from the bottom of free memory. Tokens below
+ # the previous record have already been consumed and can be reused. All
+ # forward writes obey this fence; backward branch fixups target bytes
+ # already emitted. Keep the previous record for literal folding.
+ ? @kernelProfile [
+  @ti-16-@output -> @limit. ? @limit > 2097152 [ 2097152 -> @limit. ]
+ ]
  ? @sp > 32640 [ !exit[4]. ]
  @sp - 24 -> @sp.
  :load64[@stack + @sp] -> @op.

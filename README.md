@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.7
+
+**Attach several files to a note.** In the guest, type `shelf B:|note-coast.ztext` and add files from up to three folders. Press Enter on an empty path field to attach the group. On Linux or Windows, press S in Zero Notes, drag files from the file manager and press Enter. Reopen the note to see the saved paths and snapshot contents. [Guest controls](notes/guest/FILE-SHELF.ztext) · [Desktop controls](notes/canvas/FILE-SHELF.ztext)
+
+**Jump to a saved directory.** Type `GO mark lab A:|projects|zero`, then `GO lab`. Each terminal keeps its own directory. The bookmark survives a cold restart. [Commands and storage limits](fs/GO.ztext) · [Verification](verification/go-bookmark.ztext)
+
+[Download the ISO, native programs and corresponding source](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.7) · [Release checks](verification/zero-0.44.7.ztext)
+
 ## Zero OS 0.44.6
 
 On Linux/X11 you can open a note first and start Thunar afterwards. Drag a Zpix onto the note, move the original file, then reopen the note to see the saved copy at the drop position. The fix also covers a second drop in the same window. [Startup-order checks](verification/note-canvas-x11-startup.ztext) · [Live capture](verification/host-note-x11-startup.zpix)

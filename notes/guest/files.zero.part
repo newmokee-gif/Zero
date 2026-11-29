@@ -2,7 +2,7 @@
 # The GUI owns the first 32 KiB of the modal. Its independent I/O descriptor
 # D begins at network+196608. Every published write uses the driver's exclusive
 # binary create and a second fresh operation comparing the entire disk file.
-? @boot_information*(@current==20)*(:load32[@command]==0x65746f6e)*(:load16[@command+4]==115) [
+? @boot_information*(@current==20)*(((:load32[@command]==0x65746f6e)*(:load16[@command+4]==115))+((:load32[@command]==0x6c656873)*(:load16[@command+4]==102))) [
  9 -> @state. "Zero Notes requires a graphical workspace.\r\n" -> @message.
  ? (:load64[@console+2400]!=0)*(:load64[@console+2048]!=0)*(:load64[@console]==2) [
   0 -> @message. 2250 -> @state.
@@ -11,6 +11,7 @@
 ? @boot_information*(@current==2250) [
  :load64[@console+2400]+196608 -> @c5. 0 -> @i.
  ?? @i<512 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+ !store64[@c5+304|(:load32[@command]==0x6c656873)*(:load16[@command+4]==102)].
  @arguments -> @wanted. 0 -> @slot. 1 -> @valid.
  ?? (@slot<2)*@valid*(:load8[@wanted]!=0) [
   :load64[@memory+24688] -> @k. ? @slot [ :load64[@c5] -> @k. ]
@@ -20,6 +21,29 @@
    @character-65 -> @k. @wanted+3 -> @wanted.
   ] ~ [ ? :load8[@wanted]==124 [ @wanted+1 -> @wanted. ] ]
   ? @slot==0 [ !store64[@c5|@k]. ] ~ [ ? @k!=:load64[@c5] [ 0 -> @valid. ] ]
+  # The optional source may name one actual picture below the note's volume.
+  # Retain its independently owned components until the user releases the drag.
+  ? @slot==1 [
+   0 -> @i. 0 -> @j. 0 -> @k. 0 -> @done.
+   ?? @valid*(@done==0) [
+    :load8[@wanted+@i] -> @character.
+    ? (@character==124)+(@character<=32) [
+     @i-@j -> @name_length.
+     ? (@name_length==0)+(@name_length>31)+(@k>=8)+((@name_length==1)*(:load8[@wanted+@j]==46))+((@name_length==2)*(:load16[@wanted+@j]==0x2e2e)) [ 0 -> @valid. ]
+     ? @valid [
+      !store64[@c5+28928+@k*16|@j]. !store64[@c5+28936+@k*16|@name_length]. @k+1 -> @k.
+     ]
+     ? @character<=32 [ 1 -> @done. ] ~ [ @i+1 -> @j. ]
+    ] ~ [
+     ((@character>=65)*(@character<=90))+((@character>=97)*(@character<=122))+((@character>=48)*(@character<=57))+(@character==46)+(@character==95)+(@character==45) -> @valid.
+    ]
+    ? @i>=256 [ 0 -> @valid. ]
+    ? @valid*(@done==0) [ !store8[@c5+29184+@i|@character]. @i+1 -> @i. ]
+   ]
+   ? @valid*(@k>1) [
+    !store8[@c5+29184+@i|0]. !store64[@c5+280|@j]. !store64[@c5+288|@k]. @wanted+@j -> @wanted.
+   ]
+  ]
   @c5+128+@slot*32 -> @name. 0 -> @i.
   ?? @valid*(@i<32)*(:load8[@wanted+@i]>32) [
    :load8[@wanted+@i] -> @character.
@@ -41,11 +65,11 @@
   ]
   @wanted+@i -> @wanted. ?? :load8[@wanted]==32 [ @wanted+1 -> @wanted. ] @slot+1 -> @slot.
  ]
- ? (@slot==0)+(:load8[@wanted]!=0)+(:load64[@c5]>=:load64[@memory+24704]) [ 0 -> @valid. ]
+ ? (:load64[@c5+304]*(@slot!=1))+(@slot==0)+(:load8[@wanted]!=0)+(:load64[@c5]>=:load64[@memory+24704]) [ 0 -> @valid. ]
  ? @valid [
   @memory+24832+:load64[@c5]*24 -> @pointer. ? :load8[@pointer+17]!=1 [ 0 -> @valid. ]
  ]
- 9 -> @state. "Use notes [V:|]NAME.ztext [[V:|]PICTURE.zpix] in one ext4 root.\r\n" -> @message.
+ 9 -> @state. "Use notes [V:|]NAME.ztext [[V:|]PICTURE.zpix] on one ext4 volume; the note is in the root.\r\n" -> @message.
  ? @valid [
   # Distinct stems share no attachment names, including coast and note-coast.
   @c5+128 -> @name. :load64[@c5+72]-6 -> @k. "image-" -> @text.
@@ -109,6 +133,14 @@
  ]
  ? (@operation==2)+(@operation==7) [
   !store64[@memory+24584|@c5+160]. !store64[@memory+24592|:load64[@c5+80]]. !store64[@memory+24616|@c5+5120].
+  ? :load64[@c5+288] [
+   # Pass the same component frames as nested reads in the whole-file service.
+   !store64[@memory+26224|:load64[@c5+288]]. 0 -> @k. ?? @k<:load64[@c5+288] [
+    @memory+26400+@k*32 -> @pointer. @c5+28928+@k*16 -> @name.
+    !store64[@pointer|@c5+29184+:load64[@name]]. !store64[@pointer+8|:load64[@name+8]]. @k+1 -> @k.
+   ]
+   !store64[@memory+24584|:load64[@memory+26400]]. !store64[@memory+24592|:load64[@memory+26408]].
+  ]
  ]
  ? @operation==4 [
   !store64[@memory+24576|4]. !store64[@memory+24648|767].
@@ -118,14 +150,16 @@
   !store64[@memory+24576|1]. !store64[@memory+24648|2252].
   !store64[@memory+24616|@c5+18432]. !store64[@memory+24624|8192]. !store64[@memory+24712|1].
  ]
- !store64[@console+3056|2451]. 200 -> @state. 0 -> @message.
+ !store64[@console+3056|2451].
+ ? ((@operation==2)+(@operation==7))*(:load64[@c5+288]!=0) [ !store64[@console+3056|2452]. ]
+ 200 -> @state. 0 -> @message.
  ? (@operation==4)*(:load8[@pointer+19]!=0) [
   !store64[@memory+24640|9]. !store64[@memory+24632|0]. 2252 -> @state.
  ]
 ]
 # The ext4 driver's 299 has just finalized length/status. Redirect only our own
 # binary requests, leaving templates, FAT import and every ordinary caller intact.
-? @boot_information*(@current==299)*(:load64[@console+3056]==2451) [ 2252 -> @state. ]
+? @boot_information*(@current==299)*((:load64[@console+3056]==2451)+(:load64[@console+3056]==2452)) [ 2252 -> @state. ]
 ? @boot_information*(@current==2252) [
  !store64[@console+3056|0]. !store64[@memory+24712|0]. :load64[@console+2400]+196608 -> @c5.
  :load64[@c5+88] -> @operation. :load64[@memory+24640] -> @status. :load64[@memory+24632] -> @j.
@@ -134,7 +168,14 @@
  ? (@status==2)+(@status==3)+(@status==9) [ !store8[@pointer+19|1]. ]
  !store64[@c5+8|@status]. 0 -> @message. 2260 -> @state.
  ? @operation==1 [
-  !store64[@c5+16|@j]. ? @status==0 [ !store64[@c5+88|6]. 2251 -> @state. ]
+  !store64[@c5+16|@j]. ? @status==0 [
+   !store64[@c5+88|6]. 2251 -> @state.
+   ? :load64[@c5+288] [
+    # Explicit nested source: the picker represents this single file. Its row
+    # is published only after the initial physical read succeeds.
+    !store64[@c5+88|2].
+   ]
+  ]
  ]
  ? @operation==6 [
   !store64[@c5+120|@status]. !store64[@c5+8|0]. !store64[@c5+112|0].
@@ -162,6 +203,12 @@
  ? (@operation==2)+(@operation==7) [
   !store64[@c5+24|0]. ? (@status==0)*(@j>4064) [ 8 -> @status. ]
   ? @status==0 [ !store64[@c5+24|@j]. ] !store64[@c5+264|@status].
+  ? (@operation==2)*(:load64[@c5+288]!=0) [
+   ? @status==0 [
+    0 -> @i. ?? @i<=:load64[@c5+80] [ !store8[@c5+26624+@i|:load8[@c5+160+@i]]. @i+1 -> @i. ]
+    !store64[@c5+112|1].
+   ] ~ [ !store64[@c5+120|@status]. ]
+  ]
   ? @operation==2 [ !store64[@c5+8|0]. ] ~ [ !store64[@c5+8|@status]. 2263 -> @state. ]
  ]
  ? @operation==3 [

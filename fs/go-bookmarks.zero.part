@@ -1,0 +1,134 @@
+# GO mark NAME V:|PATH creates one exclusive bookmark in the root of A.
+# GO NAME resolves it through the normal GO volume/directory dispatcher.
+# The foreground command borrows 512 bytes of the metadata-listing scratch
+# at memory+27136 exclusively for root file reads and writes. It holds the
+# mode, filename length, record length, filename (+32), record
+# (+80) and private driver ownership (+24). Only the foreground shell uses it.
+? @boot_information*(@current==20)*(@operation==20)*(@state==120) [
+ @memory+27136 -> @c5.
+ @arguments -> @wanted. :load8[@wanted] -> @character.
+ 0 -> @i. 1 -> @ready. ?? :load8[@wanted+@i]>32 [
+  ? :load8[@wanted+@i]==124 [ 0 -> @ready. ] @i+1 -> @i.
+ ]
+ ? ((@character>=65)*(@character<=90)+(@character>=97)*(@character<=122)+(@character>=48)*(@character<=57)+(@character==95)+(@character==45))*(:load8[@wanted+1]!=58)*@ready [
+  1 -> @valid. 2 -> @slot.
+  ? (:load32[@wanted]==0x6b72616d)*(:load8[@wanted+4]==32) [
+   1 -> @slot. @wanted+5 -> @wanted. ?? :load8[@wanted]==32 [ @wanted+1 -> @wanted. ]
+  ]
+  !store64[@c5|@slot]. !store64[@c5+24|0]. !store32[@c5+32|0x002d6f67].
+  0 -> @i.
+  ?? (:load8[@wanted+@i]>32)*(@i<17) [
+   :load8[@wanted+@i] -> @character.
+   ? (@character>=65)*(@character<=90) [ @character+32 -> @character. ]
+   ? ((@character>=97)*(@character<=122)+(@character>=48)*(@character<=57)+(@character==95)+(@character==45))==0 [ 0 -> @valid. ]
+   !store8[@c5+35+@i|@character]. @i+1 -> @i.
+  ]
+  ? (@i==0)+(@i>16) [ 0 -> @valid. ]
+  !store32[@c5+35+@i|0x6f677a2e]. !store8[@c5+39+@i|0]. !store64[@c5+8|@i+7].
+  @wanted+@i -> @wanted. ? @slot==2 [ ? :load8[@wanted] [ 0 -> @valid. ] ]
+  9 -> @state. "Use GO mark NAME V:|path or GO NAME (up to 16 letters, digits, hyphens or underscores).\r\n" -> @message.
+  ? @valid [
+   ? @slot==1 [
+    ?? :load8[@wanted]==32 [ @wanted+1 -> @wanted. ]
+    !store64[@c5+80|:load64["ZGO0001 "]]. 0 -> @i.
+    ?? (:load8[@wanted+@i]!=0)*(@i<256) [ !store8[@c5+88+@i|:load8[@wanted+@i]]. @i+1 -> @i. ]
+    !store8[@c5+88+@i|0]. !store64[@c5+16|@i+8].
+    2321 -> @state.
+   ] ~ [ 2320 -> @state. ]
+   0 -> @message.
+  ]
+ ]
+]
+# Validate both the user argument and the record retrieved from disk. The
+# accepted path is bounded independently of its NUL terminator and file length.
+? @boot_information*(@current==2321) [
+ @memory+27136 -> @c5.
+ :load64[@c5+16] -> @k. (@k>=11)*(@k<=263)*(:load64[@c5+80]==:load64["ZGO0001 "]) -> @valid.
+ @c5+88 -> @text. :load8[@text] -> @character.
+ ? (@character>=97)*(@character<=122) [ @character-32 -> @character. !store8[@text|@character]. ]
+ ? (@character<65)+(@character>90)+(:load16[@text+1]!=0x7c3a) [ 0 -> @valid. ]
+ 3 -> @i. 0 -> @j. 0 -> @slot.
+ ?? @valid*(@i+8<@k) [
+  :load8[@text+@i] -> @character.
+  ? @character==124 [
+   ? (@j==0)+((@j==1)*(:load8[@text+@i-1]==46))+((@j==2)*(:load16[@text+@i-2]==0x2e2e)) [ 0 -> @valid. ]
+   @slot+1 -> @slot. 0 -> @j.
+  ] ~ [
+   ? ((@character>=65)*(@character<=90)+(@character>=97)*(@character<=122)+(@character>=48)*(@character<=57)+(@character==46)+(@character==95)+(@character==45))==0 [ 0 -> @valid. ]
+   @j+1 -> @j. ? @j>31 [ 0 -> @valid. ]
+  ] @i+1 -> @i.
+ ]
+ ? (@k>11)*((@j==0)+((@j==1)*(:load8[@text+@i-1]==46))+((@j==2)*(:load16[@text+@i-2]==0x2e2e))) [ 0 -> @valid. ]
+ ? @slot>=8 [ 0 -> @valid. ]
+ 9 -> @state. "Invalid bookmark path or damaged bookmark.\r\n" -> @message.
+ ? @valid [
+  !store8[@c5+80+@k|0]. 0 -> @message.
+  ? :load64[@c5]==1 [ 2320 -> @state. ] ~ [ @text -> @arguments. 20 -> @operation. 120 -> @state. ]
+ ]
+]
+? @boot_information*(@current==2320) [
+ @memory+27136 -> @c5.
+ @memory+24832 -> @pointer. 9 -> @state. "Bookmark storage requires a ready ZeroFS or ext4 volume A.\r\n" -> @message.
+ ? :load64[@memory+24704] [
+  :load8[@pointer+17] -> @slot.
+  ? (@slot==4)*@fs_ready*(:load8[@pointer+16]==0)*(:load64[@pointer]==0) [
+   0 -> @message. 0 -> @disk_select. @c5+32 -> @arguments.
+   132 -> @operation. 30 -> @state.
+  ]
+  ? @slot==1 [
+   ? (:load64[@c5]!=1)+(:load8[@pointer+19]==0) [
+    0 -> @message. 133 -> @operation. !store64[@memory+24696|0]. :load8[@pointer+16] -> @disk_select.
+    !store64[@memory+24656|:load64[@pointer]]. !store64[@memory+24664|:load64[@pointer+8]].
+    !store64[@memory+24672|1]. !store64[@memory+24680|0]. !store64[@memory+24712|0].
+    !store64[@memory+24576|2]. !store64[@memory+24648|2322]. !store64[@memory+24584|@c5+32].
+    !store64[@memory+24592|:load64[@c5+8]]. !store64[@memory+24600|0]. !store64[@memory+24608|0].
+    !store64[@memory+24616|@c5+80]. !store64[@memory+24624|401]. !store64[@c5+24|1].
+    ? :load64[@c5]==1 [
+     !store64[@memory+24576|4]. !store64[@memory+24648|767]. !store64[@memory+24600|@c5+80]. !store64[@memory+24608|:load64[@c5+16]].
+    ]
+    200 -> @state.
+   ] ~ [ "Bookmark storage on A is read-only.\r\n" -> @message. ]
+  ]
+ ]
+]
+? @boot_information*(@current==299)*(@operation==133) [
+ ? :load64[@memory+27160]==1 [ 2322 -> @state. ]
+]
+? @boot_information*(@current==2322) [
+ @memory+27136 -> @c5.
+ 0 -> @operation. !store64[@c5+24|0]. :load64[@memory+24640] -> @status. 9 -> @state.
+ "Bookmark storage error.\r\n" -> @message.
+ ? @status==4 [ "Bookmark not found.\r\n" -> @message. ]
+ ? @status==5 [ "Bookmark name already exists.\r\n" -> @message. ]
+ ? (@status==2)+(@status==3)+(@status==9) [ !store8[@memory+24851|1]. !store8[@memory+24850|@status]. ]
+ ? @status==0 [
+  ? :load64[@c5]==1 [ "Bookmark saved on A.\r\n" -> @message. ]
+  ~ [ !store64[@c5+16|:load64[@memory+24632]]. 0 -> @message. 2321 -> @state. ]
+ ]
+]
+? @boot_information*(@current==31)*(@operation==132) [
+ @memory+27136 -> @c5.
+ 9 -> @state.
+ ? :load64[@c5]==1 [
+  "Bookmark name already exists.\r\n" -> @message.
+  ? @file==0 [
+   "Bookmark storage is full.\r\n" -> @message.
+   ? @free_file [
+    "Bookmark generation exhausted.\r\n" -> @message.
+    ? :load64[@work+8]!=-1 [
+     @free_file -> @file. @c5+80 -> @text. @c5+32 -> @name. :load64[@c5+8] -> @name_length.
+     # The generation-checked ZeroFS commit rereads its inactive bank before publication.
+     46 -> @operation. 31 -> @state. 0 -> @message.
+    ]
+   ]
+  ]
+ ] ~ [
+  "Bookmark not found.\r\n" -> @message.
+  ? @file [
+   :load16[@file+34] -> @j. ? @j<=400 [
+    0 -> @i. ?? @i<@j [ !store8[@c5+80+@i|:load8[@file+36+@i]]. @i+1 -> @i. ]
+    !store64[@c5+16|@j]. 2321 -> @state. 0 -> @message.
+   ]
+  ]
+ ]
+]

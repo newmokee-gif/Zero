@@ -1,0 +1,53 @@
+# Generate boundary inputs for the two explicit large-kernel compiler targets.
+# Use: fixture 64|32|tokens below|exact|over > source.zero
+? :argcount[] != 2 [ !exit[64]. ]
+:argument[1] => @target. :argument[2] => @test.
+:reserve[192] => @table. 0 => @i. 0 => @j. 0 => @name. 0 => @index. 0 => @kind. 0 => @edge.
+0 => @wide. 0 => @small. 0 => @assign. 0 => @ptr. 0 => @size. 0 => @count. 0 => @bytes. 0 => @n. :reserve[4096] => @chunk. 0 => @used. 0 => @sent.
+!store64[@table|"64"]. !store64[@table+8|"32"]. !store64[@table+16|"tokens"].
+!store64[@table+24|"below"]. !store64[@table+32|"exact"]. !store64[@table+40|"over"].
+?? @index < 6 [
+ :load64[@table+@index*8] -> @name. @target -> @ptr. ? @index >= 3 [ @test -> @ptr. ]
+ 0 -> @j. ?? :load8[@name+@j]*(:load8[@name+@j] == :load8[@ptr+@j]) [ @j+1 -> @j. ]
+ ? (:load8[@name+@j] == 0)*(:load8[@ptr+@j] == 0) [
+  ? @index < 3 [ @index+1 -> @kind. ] ~ [ @index-2 -> @edge. ]
+ ]
+ @index+1 -> @index.
+]
+? (@kind == 0)+(@edge == 0) [ !exit[64]. ]
+# The fixture uses instructions with distinct encoding sizes. All long inputs
+# are valid source. The conditional block is skipped if the code is run.
+? @kind == 1 [ 4253 -> @wide. 3+(@edge-1)*5 -> @small. 21-(@edge-1)*6 -> @assign. ]
+? @kind == 2 [ 3246 -> @wide. 1+@edge -> @small. 11-@edge*2 -> @assign. ]
+0 -> @index. 0 -> @bytes.
+?? @index < 5 [
+ 0 -> @count.
+ ? @kind < 3 [
+  ? @index == 0 [ "0=>@a.\n? 0 [\n" -> @ptr. 1 -> @count. ]
+  ? @index == 1 [ "!switch[@a|@a].\n" -> @ptr. @wide -> @count. ]
+  ? @index == 2 [ "!store64[@a|33].\n" -> @ptr. @small -> @count. ]
+  ? @index == 3 [ "@a->@a.\n" -> @ptr. @assign -> @count. ]
+  ? @index == 4 [ "]\n" -> @ptr. 1 -> @count. ]
+ ] ~ [
+  # At an input length of 1048576 the packed lexer accepts 301107 tokens.
+  ? @index == 0 [ "!halt." -> @ptr. 100369 -> @count. ? @edge == 1 [ 100367 -> @count. ] ? @edge == 3 [ 100368 -> @count. ] ]
+  ? (@index == 1)*(@edge == 1) [ "0=>@a." -> @ptr. 1 -> @count. ]
+  ? (@index == 1)*(@edge == 3) [ "?0[]" -> @ptr. 1 -> @count. ]
+  ? @index == 4 [ " " -> @ptr. 1048576-@bytes -> @count. ]
+ ]
+ ? @count [
+  0 -> @size. ?? :load8[@ptr+@size] [ @size+1 -> @size. ]
+  0 -> @i. ?? @i < @count [
+   0 -> @j. ?? @j < @size [
+    !store8[@chunk+@used|:load8[@ptr+@j]]. @used+1 -> @used. @j+1 -> @j.
+    ? @used == 4096 [
+     0 -> @sent. ?? @sent < @used [ :write[@chunk+@sent|@used-@sent] -> @n. ? (@n == 0)+(@n > @used-@sent) [ !exit[74]. ] @sent+@n -> @sent. ]
+     0 -> @used.
+    ]
+   ] @bytes+@size -> @bytes. @i+1 -> @i.
+  ]
+ ]
+ @index+1 -> @index.
+]
+0 -> @sent. ?? @sent < @used [ :write[@chunk+@sent|@used-@sent] -> @n. ? (@n == 0)+(@n > @used-@sent) [ !exit[74]. ] @sent+@n -> @sent. ]
+!exit[0].

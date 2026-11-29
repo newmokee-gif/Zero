@@ -1,0 +1,84 @@
+# The paper ID identifies the immutable, numbered bundles beside this note.
+# History reads the actual archive, and never reopens files at recorded paths.
+? :load64[@ui+128] [
+ :load64[@ui+120] -> @next. 0 -> @pass.
+ ? (@key==114)+(@key==82) [
+  1 -> @dirty.
+  ? :load64[@next+16] [ !store64[@next+16|0]. "Temporary shelf. Enter attaches these files." -> @status. ] ~ [ 99 -> @slot. 1 -> @pass. ]
+ ]
+ ? :load64[@next+16]*((@key==1)+(@key==2)) [
+  1 -> @dirty. :load64[@next+24] -> @slot. 1 -> @pass.
+  ? @key==1 [ @slot-1 -> @slot. ] ~ [ @slot+1 -> @slot. 2 -> @pass. ]
+ ]
+ ? @pass [
+  @next+43000 -> @path. :load64[@next+48] -> @width. ".zpack" -> @text. 0 -> @i.
+  ?? @i<=6 [ !store8[@path+@width+2+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+  -1 -> @fd. ?? (@slot>=1)*(@slot<=99)*(@fd==-1) [
+   @slot -> @b. 0 -> @a. ?? @b>=10 [ @b-10 -> @b. @a+1 -> @a. ]
+   !store8[@path+@width|48+@a]. !store8[@path+@width+1|48+@b]. :fileopen[@path|0] -> @fd.
+   ? @fd==-1 [ ? @pass==1 [ @slot-1 -> @slot. ] ~ [ @slot+1 -> @slot. ] ]
+  ]
+  "No attached shelf in this direction." -> @status.
+  ? @fd!=-1 [
+   # A failed load cannot retain stale pointers into an earlier archive buffer.
+   !store64[@next+16|1]. !store64[@next+24|@slot]. !store64[@next+32|0].
+   0 -> @i. ?? :load8[@path+@i] [ !store8[@next+1024+@i|:load8[@path+@i]]. @i+1 -> @i. ] !store8[@next+1024+@i|0].
+   :filesize[@fd] -> @limit. @next+8500000 -> @base.
+   (@limit>=640)*(@limit<=8426000) -> @valid. 0 -> @i.
+   ?? (@i<@limit)*@valid [
+    :fileread[@fd|@base+@i|@limit-@i] -> @n. ? (@n==0)+(@n>@limit-@i) [ 0 -> @valid. ] ~ [ @i+@n -> @i. ]
+   ]
+   ? (:fileread[@fd|@ui+200|1]!=0)+(:fileclose[@fd]!=0) [ 0 -> @valid. ]
+   ? @valid [
+    :load64[@base+16] -> @count.
+    ? (:load64[@base]!=:load64["ZPACK001"])+(:load64[@base+8]!=1)+(@count<2)+(@count>9)+(:load64[@base+24]!=@count*288)+(:load64[@base+32]!=@limit)+(:load64[@base+48]!=0)+(:load64[@base+56]!=0) [ 0 -> @valid. ]
+   ]
+   ? @valid [
+    64+@count*288 -> @width. ? @width>@limit [ 0 -> @valid. ]
+    2166136261 -> @hash. 64 -> @i. ?? (@i<@width)*@valid [ :bitand[:bitxor[@hash|:load8[@base+@i]]*16777619|0xffffffff] -> @hash. @i+1 -> @i. ]
+    ? @hash!=:load64[@base+40] [ 0 -> @valid. ]
+    0 -> @row. ?? (@row<@count)*@valid [
+     @base+64+@row*288 -> @target. :load64[@target+264] -> @bytes.
+     ? (:load64[@target+256]!=@width)+(@bytes>@limit-@width)+(:load64[@target+280]!=0) [ 0 -> @valid. ]
+     ? @row+1<@count [
+      ? (:load32[@target]!=:load32["data"])+(:load8[@target+4]!=47)+(:load8[@target+5]!=49+@row)+(:load8[@target+6]!=0)+(@bytes>1048576) [ 0 -> @valid. ]
+      7 -> @j.
+     ] ~ [
+      "origins.ztext" -> @text. 0 -> @j. ?? @j<=12 [ ? :load8[@target+@j]!=:load8[@text+@j] [ 0 -> @valid. ] @j+1 -> @j. ]
+      ? (@bytes<51)+(@bytes>32840) [ 0 -> @valid. ] @base+@width -> @text.
+     ]
+     ?? (@j<256)*@valid [ ? :load8[@target+@j] [ 0 -> @valid. ] @j+1 -> @j. ]
+     2166136261 -> @hash. 0 -> @i. ?? (@i<@bytes)*@valid [ :bitand[:bitxor[@hash|:load8[@base+@width+@i]]*16777619|0xffffffff] -> @hash. @i+1 -> @i. ]
+     ? @hash!=:load64[@target+272] [ 0 -> @valid. ]
+     @width+@bytes -> @width. @row+1 -> @row.
+    ] ? @width!=@limit [ 0 -> @valid. ]
+   ]
+   ? @valid [
+    ? (:load64[@text]!=:load64["ZTEXT001"])+(:load64[@text+24]!=:load64["0000000\n"]) [ 0 -> @valid. ]
+    2166136261 -> @hash. 32 -> @i. ?? @i<@bytes [ :bitand[:bitxor[@hash|:load8[@text+@i]]*16777619|0xffffffff] -> @hash. @i+1 -> @i. ]
+    0 -> @j. ?? @j<2 [
+     @bytes-32 -> @a. ? @j [ @hash -> @a. ] 0 -> @i.
+     ?? @i<8 [ ? :load8[@text+8+@j*8+@i]!=:load8["0123456789abcdef"+:bitand[:shr[@a|(7-@i)*4]|15]] [ 0 -> @valid. ] @i+1 -> @i. ]
+     @j+1 -> @j.
+    ]
+    "Zero Notes shelf 1\n" -> @target. 0 -> @i.
+    ?? :load8[@target+@i] [ ? :load8[@text+32+@i]!=:load8[@target+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+    32+@i -> @i. 0 -> @row.
+    ?? (@row+1<@count)*@valid [
+     ? (@i+3>@bytes)+(:load8[@text+@i]!=49+@row)+(:load8[@text+@i+1]!=9) [ 0 -> @valid. ] ~ [
+      @i+2 -> @i. @i -> @j.
+      ?? (@i<@bytes)*(:load8[@text+@i]>=32)*(:load8[@text+@i]!=127) [ @i+1 -> @i. ]
+      ? (@i==@j)+(@i-@j>4095)+(@i>=@bytes)+(:load8[@text+@i]!=10) [ 0 -> @valid. ] ~ [
+       !store64[@next+256+@row*16|@text+@j]. !store64[@next+264+@row*16|@i-@j]. @i+1 -> @i.
+      ]
+     ] @row+1 -> @row.
+    ] ? @i!=@bytes [ 0 -> @valid. ]
+   ]
+   "This attached bundle could not be read. Its file was kept." -> @status.
+   ? @valid [
+    !store64[@next+32|@count-1].
+    "Saved paths. The original files may be on another drive." -> @status.
+   ]
+  ]
+ ]
+]

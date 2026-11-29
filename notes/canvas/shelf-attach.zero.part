@@ -1,0 +1,84 @@
+# Publish one standard Zpack with all data and a native text map of source
+# paths. Data/1, etc. identify different files even when their names coincide.
+? :load64[@ui+128]*(@key==11) [
+ :load64[@ui+120] -> @next. ? :load64[@next+16]==0 [
+ :load64[@next] -> @count. 1 -> @dirty.
+ ? @count==0 [ "The shelf is empty." -> @status. ] ~ [
+  @next+8500000 -> @base. 64+(@count+1)*288 -> @limit.
+  0 -> @i. ?? @i<@limit [ !store64[@base+@i|0]. @i+8 -> @i. ]
+  !store64[@base|:load64["ZPACK001"]]. !store64[@base+8|1].
+  !store64[@base+16|@count+1]. !store64[@base+24|(@count+1)*288].
+  0 -> @row.
+  ?? @row<=@count [
+   @base+64+@row*288 -> @path.
+   ? @row<@count [
+    !store32[@path|:load32["data"]]. !store8[@path+4|47]. !store8[@path+5|49+@row].
+    :load64[@next+128+@row*16] -> @bytes. @next+49152+@row*1048576 -> @text.
+   ] ~ [
+    "origins.ztext" -> @text. 0 -> @i.
+    ?? :load8[@text+@i] [ !store8[@path+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+    @base+@limit -> @text. !store64[@text|:load64["ZTEXT001"]]. !store64[@text+24|:load64["0000000\n"]].
+    32 -> @bytes. "Zero Notes shelf 1\n" -> @target. 0 -> @i.
+    ?? :load8[@target+@i] [ !store8[@text+@bytes|:load8[@target+@i]]. @i+1 -> @i. @bytes+1 -> @bytes. ]
+    0 -> @j. ?? @j<@count [
+     !store8[@text+@bytes|49+@j]. !store8[@text+@bytes+1|9]. @bytes+2 -> @bytes.
+     @next+8192+@j*4096 -> @target. :load64[@next+136+@j*16] -> @width. 0 -> @i.
+     ?? @i<@width [ !store8[@text+@bytes|:load8[@target+@i]]. @i+1 -> @i. @bytes+1 -> @bytes. ]
+     !store8[@text+@bytes|10]. @bytes+1 -> @bytes. @j+1 -> @j.
+    ]
+    2166136261 -> @hash. 32 -> @i.
+    ?? @i<@bytes [ :bitand[:bitxor[@hash|:load8[@text+@i]]*16777619|0xffffffff] -> @hash. @i+1 -> @i. ]
+    0 -> @j. ?? @j<2 [
+     @bytes-32 -> @a. ? @j [ @hash -> @a. ] 0 -> @i.
+     ?? @i<8 [ !store8[@text+8+@j*8+@i|:load8["0123456789abcdef"+:bitand[:shr[@a|(7-@i)*4]|15]]]. @i+1 -> @i. ]
+     @j+1 -> @j.
+    ]
+   ]
+   !store64[@path+256|@limit]. !store64[@path+264|@bytes]. 2166136261 -> @hash. 0 -> @i.
+   ?? @i<@bytes [
+    :load8[@text+@i] -> @c. !store8[@base+@limit+@i|@c].
+    :bitand[:bitxor[@hash|@c]*16777619|0xffffffff] -> @hash. @i+1 -> @i.
+   ]
+   !store64[@path+272|@hash]. @limit+@bytes -> @limit. @row+1 -> @row.
+  ]
+  !store64[@base+32|@limit]. 2166136261 -> @hash. 64 -> @i.
+  ?? @i<64+(@count+1)*288 [ :bitand[:bitxor[@hash|:load8[@base+@i]]*16777619|0xffffffff] -> @hash. @i+1 -> @i. ]
+  !store64[@base+40|@hash].
+  @next+43000 -> @path. :load64[@next+48] -> @width.
+  @ui+8000 -> @target. 0 -> @j. ?? @j<@width [ !store8[@target+@j|:load8[@path+@j]]. @j+1 -> @j. ]
+  !store32[@target+@width|:load32["tmp-"]]. !store8[@target+@width+5|0]. 0 -> @valid. -1 -> @fd. 1 -> @j.
+  ?? (@j<=8)*(@fd==-1) [ !store8[@target+@width+4|48+@j]. :fileopen[@target|1] -> @fd. @j+1 -> @j. ]
+  "Could not write the shelf. Your staged files are available to retry." -> @status.
+  ? @fd!=-1 [
+   1 -> @valid. 0 -> @i. ?? (@i<@limit)*@valid [
+    :filewrite[@fd|@base+@i|@limit-@i] -> @n. ? (@n==0)+(@n>@limit-@i) [ 0 -> @valid. ] ~ [ @i+@n -> @i. ]
+   ]
+   ? (:filesync[@fd]!=0)+(:fileclose[@fd]!=0) [ 0 -> @valid. ]
+   ? @valid [
+    :fileopen[@target|0] -> @fd. ? @fd==-1 [ 0 -> @valid. ] ~ [
+     :filesize[@fd] -> @n. ? @n!=@limit [ 0 -> @valid. ] 0 -> @i.
+     ?? (@i<@limit)*@valid [
+      @limit-@i -> @a. ? @a>8192 [ 8192 -> @a. ] :fileread[@fd|@ui+40000|@a] -> @n.
+      ? (@n==0)+(@n>@a) [ 0 -> @valid. ] ~ [
+       0 -> @j. ?? (@j<@n)*@valid [ ? :load8[@base+@i+@j]!=:load8[@ui+40000+@j] [ 0 -> @valid. ] @j+1 -> @j. ] @i+@n -> @i.
+      ]
+     ]
+     ? (:fileread[@fd|@ui+200|1]!=0)+(:fileclose[@fd]!=0) [ 0 -> @valid. ]
+    ]
+   ]
+   0 -> @pass. ? @valid [
+    ".zpack" -> @text. 0 -> @i. ?? @i<=6 [ !store8[@path+@width+2+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+    1 -> @j. ?? (@j<=99)*(@pass==0) [
+     0 -> @a. @j -> @b. ?? @b>=10 [ @b-10 -> @b. @a+1 -> @a. ]
+     !store8[@path+@width|48+@a]. !store8[@path+@width+1|48+@b].
+     ? :filemove[@target|@path]==0 [ 1 -> @pass. ] @j+1 -> @j.
+    ]
+   ]
+   ? @pass [
+    0 -> @i. ?? :load8[@path+@i] [ !store8[@next+1024+@i|:load8[@path+@i]]. @i+1 -> @i. ] !store8[@next+1024+@i|0].
+    !store64[@next|0]. "Attached this shelf. Its data and source paths are saved." -> @status.
+   ] ~ [ :filedelete[@target] -> @a. ]
+  ]
+ ]
+ ]
+]

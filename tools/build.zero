@@ -499,14 +499,15 @@
   @work+126877696 -> @temporary. "0 => @x.\n" -> @copyfrom.
   0 -> @i. ?? @i<9 [ !store8[@temporary+@i|:load8[@copyfrom+@i]]. @i+1 -> @i. ]
   ?? @i<524289 [ !store64[@temporary+@i|0x2020202020202020]. @i+8 -> @i. ]
-  0 -> @kind. ?? (@kind<2)*(@error==0) [
+  0 -> @kind. ?? (@kind<3)*(@error==0)*(@kernelReader!=2) [
    0 -> @i. ?? @i<192 [ !store64[@context+@i|0]. @i+8 -> @i. ]
    !store64[@context|1]. !store64[@context+8|@work+7340032].
    !store64[@context+168|@work+1048576]. !store64[@context+176|6291456].
-   !store64[@context+16|@temporary]. 9 -> @n. ? @kind [ 524289 -> @n. ]
+   !store64[@context+16|@temporary]. 9 -> @n. ? @kind==1 [ 524289 -> @n. ]
    !store64[@context+24|@n]. !store64[@context+40|@work+127926272+@kind*4096].
    !store64[@context+48|4096]. !store64[@context+64|2].
    !store64[@context+72|"zero-build"]. !store64[@context+80|@target].
+   ? @kind==2 [ !store64[@context+80|"--kernel64"]. ]
    :call[@code+64|@context|0|0|0|0] -> @status.
    ? (@status==0)*(:load64[@context+88]==0)*(:load64[@context+32]==@n) [
     ? @kind==0 [ :load64[@context+56] -> @copybytes.
@@ -514,20 +515,28 @@
     ] ~ [
      ? :load64[@context+56]!=@copybytes [ 65 -> @error. ]
      0 -> @i. ?? (@i<@copybytes)*(@error==0) [
-      ? :load8[@work+127926272+@i]!=:load8[@work+127930368+@i] [ 65 -> @error. ]
+      ? :load8[@work+127926272+@i]!=:load8[@work+127926272+@kind*4096+@i] [ 65 -> @error. ]
       @i+1 -> @i.
      ]
-     ? @error==0 [ 1 -> @kernelReader. ]
+     ? @error==0 [ 1 -> @kernelReader. ? @kind==2 [ 3 -> @kernelReader. ] ]
     ]
    ] ~ [
-    ? @kind*((@status==1)+(:load64[@context+88]==1))*(:load64[@context+56]==0) [
+    ? (@kind==1)*((@status==1)+(:load64[@context+88]==1))*(:load64[@context+56]==0) [
      2 -> @kernelReader.
-    ] ~ [ 65 -> @error. ]
+    ] ~ [
+     # An older compiler explicitly rejects the optional target flag.
+     # Any other unexpected failure stops before building the user's kernel.
+     ? ((@kind==2)*(@status==64)*(:load64[@context+88]==64)*(:load64[@context+56]==0))==0 [ 65 -> @error. ]
+    ]
    ]
    @kind+1 -> @kind.
   ]
   ? @error [ "The project compiler failed its kernel input-size probe.\n" -> @message. 0 -> @detail. ]
   ? @kernelReader==2 [ :write["Using the project compiler's 512 KiB kernel reader.\n"|52] -> @n. ]
+ ]
+ # Profile 3 accepts a larger emitted kernel in the existing two-MiB media slots.
+ ? @compact*(@kernelReader==3) [
+  "--kernel64" -> @target. ? @step==10 [ "--kernel32" -> @target. ]
  ]
  # Only source whitespace and comments are compacted; quoted bytes are exact.
  # This leaves token separators intact and does not translate program logic.

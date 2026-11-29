@@ -1,0 +1,144 @@
+# Build clipped rectangle/text runs for the same renderer as the note page.
+# The shelf owns renderer scratch at modal+28672..32767. Hit testing consumes
+# only completed frames; no renderer scratch is part of the saved file list.
+@work+28672 -> @text. @work+31504 -> @c5. 0 -> @arguments.
+@io_lba+10 -> @c0. @io_lba+@io_count-10 -> @c1.
+@io_buffer+35 -> @c2. @io_buffer+@io_write-52 -> @c3.
+? @operation==0 [
+ !store64[@c5|0]. !store64[@c5+8|@command_status==2].
+ !store64[@c5+16|@c0]. !store64[@c5+24|@c1]. !store64[@c5+32|@c3].
+ !store64[@c5+40|@c1-124]. !store64[@c5+48|@c1-108]. !store64[@c5+56|@c2].
+ :load64[@work] -> @i. @work+4096 -> @j.
+ ? :load64[@work+8] [ :load64[@work+40] -> @i. @work+12288 -> @j. ]
+ ? @i>3 [ 0 -> @i. ] !store64[@c5+112|@i]. !store64[@c5+120|@j].
+ ? (:load64[@c5+208]!=:load64[@work+16])+(:load64[@c5+224]!=:load64[@work+8])+(:load64[@c5+232]!=:load64[@work+48]) [
+  !store64[@c5+208|:load64[@work+16]]. !store64[@c5+216|0]. !store64[@c5+224|:load64[@work+8]]. !store64[@c5+232|:load64[@work+48]].
+ ]
+ :shr[@c1-@c0-44|3] -> @k. ? @k>255 [ 255 -> @k. ] !store64[@c5+128|@k].
+ @c2+31 -> @k. !store64[@c5+136|@k]. @c3-7 -> @j.
+ ? @io_write>=236 [ @j-40 -> @j. ] !store64[@c5+144|@j].
+ # Limit wrapping to visible rows, prioritizing the selected path when needed.
+ @j-@k -> @ready. 1 -> @j. 0 -> @k.
+ ?? @k<@i [
+  :load64[@c5+120]+@k*1536 -> @temporary. :load64[@temporary+8] -> @overflow.
+  ? @overflow>258 [ 0 -> @overflow. ] 1 -> @j.
+  ?? @overflow>:load64[@c5+128] [ @overflow-:load64[@c5+128] -> @overflow. @j+1 -> @j. ]
+  !store64[@c5+160+@k*8|@j]. @k+1 -> @k.
+ ]
+ 0 -> @k. 0 -> @overflow.
+ ?? @k<@i [ @overflow+6+16*:load64[@c5+160+@k*8] -> @overflow. @k+1 -> @k. ]
+ ? @overflow>@ready [
+  0 -> @k. ?? (@k<@i)*(@overflow>@ready) [
+   ? @k+1!=:load64[@work+16] [
+    ?? (:load64[@c5+160+@k*8]>1)*(@overflow>@ready) [
+     !store64[@c5+160+@k*8|:load64[@c5+160+@k*8]-1]. @overflow-16 -> @overflow.
+    ]
+   ] @k+1 -> @k.
+  ]
+  ? (@overflow>@ready)*(:load64[@work+16]>=1)*(:load64[@work+16]<=@i) [
+   @c5+152+:load64[@work+16]*8 -> @temporary.
+   ?? (:load64[@temporary]>1)*(@overflow>@ready) [ !store64[@temporary|:load64[@temporary]-1]. @overflow-16 -> @overflow. ]
+  ]
+ ]
+ !store64[@text|@c0]. !store64[@text+8|@c2]. !store64[@text+16|@c1-@c0]. !store64[@text+24|@c3+25-@c2]. !store64[@text+32|0xe7ede6].
+ # Header button switches between staged files and attached bundles.
+ !store64[@text+40|@c1-108]. !store64[@text+48|@c2+3]. !store64[@text+56|100]. !store64[@text+64|22]. !store64[@text+72|0xc6d9cf].
+ !store64[@text+80|@c0+8]. !store64[@text+88|@c3]. !store64[@text+96|@c1-@c0-144]. !store64[@text+104|24]. !store64[@text+112|0xf8faf3].
+ !store64[@text+120|@c1-124]. !store64[@text+128|@c3]. !store64[@text+136|116]. !store64[@text+144|24]. !store64[@text+152|0x29635a].
+ 4 -> @arguments. :load64[@c5+136] -> @c2. 0 -> @k.
+ ?? @k<:load64[@c5+112] [
+  !store64[@c5+64+@k*16|@c2]. 16*:load64[@c5+160+@k*8]+4 -> @j.
+  !store64[@c5+72+@k*16|@c2+@j].
+  @text+@arguments*40 -> @temporary.
+  !store64[@temporary|@c0+8]. !store64[@temporary+8|@c2]. !store64[@temporary+16|@c1-@c0-16]. !store64[@temporary+24|@j].
+  !store64[@temporary+32|0xd5e0d8]. ? @k+1==:load64[@work+16] [ !store64[@temporary+32|0x27574f]. ]
+  @c2+@j+2 -> @c2. @k+1 -> @k. @arguments+1 -> @arguments.
+ ]
+] ~ [
+ # Note path and tab. The row numbers and complete source bytes come from the
+ # active staged or decoded slots; the note's unchanged text is never borrowed.
+ @work+30528 -> @message. !store8[@message|65+:load64[@work+72]]. !store16[@message+1|0x7c3a].
+ 0 -> @i. ?? (@i<31)*(@i<:load64[@work+80])*(:load8[@work+512+@i]!=0) [
+  !store8[@message+3+@i|:load8[@work+512+@i]]. @i+1 -> @i.
+ ] !store8[@message+3+@i|0].
+ !store64[@text|@c0+12]. !store64[@text+8|@c2+7]. !store64[@text+16|@message]. !store64[@text+24|:shr[@c1-@c0-128|3]]. !store64[@text+32|0x21483f].
+ !store64[@text+40|@c1-100]. !store64[@text+48|@c2+7]. !store64[@text+56|"History Tab"]. !store64[@text+64|11]. !store64[@text+72|0x20443c].
+ ? :load64[@work+8] [ !store64[@text+56|"Shelf   Tab"]. ]
+ # The entry field follows the tail of long typed paths. History replaces it
+ # with the two working navigation buttons without editing any staged path.
+ @c0+14 -> @j. "Type a file path" -> @message. 0x62776d -> @checksum.
+ :shr[@c1-@c0-151|3] -> @k. ? :load64[@work+64] [
+  @work+1024 -> @message. 0x1e3933 -> @checksum.
+  ? :load64[@work+64]>@k [ @message+:load64[@work+64]-@k -> @message. ]
+ ]
+ ? :load64[@work+8] [ "Previous" -> @message. 0x21483f -> @checksum. ]
+ !store64[@text+80|@j]. !store64[@text+88|@c3+5]. !store64[@text+96|@message]. !store64[@text+104|@k]. !store64[@text+112|@checksum].
+ "Attach files" -> @message. ? :load64[@work+64] [ "Add file" -> @message. ] ? :load64[@work+8] [ "Next" -> @message. ]
+ !store64[@text+120|@c1-115]. !store64[@text+128|@c3+5]. !store64[@text+136|@message]. !store64[@text+144|13]. !store64[@text+152|0xf9fbef].
+ 4 -> @arguments.
+ ? :load64[@work+8] [
+  !store64[@text+24|:shr[@c1-@c0-216|3]]. @work+30912 -> @temporary.
+  !store64[@temporary|:load64["Bundle 00"]]. :load64[@work+48] -> @i. 0 -> @j.
+  ?? (@i>=10)*(@j<9) [ @i-10 -> @i. @j+1 -> @j. ]
+  !store8[@temporary+7|48+@j]. !store8[@temporary+8|48+@i]. !store8[@temporary+9|0].
+  !store64[@text+160|@c1-203]. !store64[@text+168|@c2+7]. !store64[@text+176|@temporary]. !store64[@text+184|9]. !store64[@text+192|0x436359]. 5 -> @arguments.
+ ]
+ 0 -> @k.
+ ?? @k<:load64[@c5+112] [
+  :load64[@c5+120]+@k*1536 -> @message. :load64[@c5+64+@k*16]+3 -> @c2.
+  0x244b40 -> @checksum. ? @k+1==:load64[@work+16] [ 0xf7fbef -> @checksum. ]
+  @work+30608+@k*8 -> @j. !store8[@j|49+@k]. !store8[@j+1|0].
+  @text+@arguments*40 -> @temporary. !store64[@temporary|@c0+14]. !store64[@temporary+8|@c2]. !store64[@temporary+16|@j]. !store64[@temporary+24|1]. !store64[@temporary+32|@checksum].
+  @arguments+1 -> @arguments. 0 -> @i. 0 -> @j.
+  ? :load64[@message+8]>:load64[@c5+160+@k*8]*:load64[@c5+128] [
+   ? (@k+1==:load64[@work+16])*(:load64[@c5+216]<:load64[@message+8]) [ :load64[@c5+216] -> @i. ]
+   @text+@arguments*40 -> @temporary. !store64[@temporary|@c1-16]. !store64[@temporary+8|@c2].
+   !store64[@temporary+16|">"]. ? @i+:load64[@c5+160+@k*8]*:load64[@c5+128]>=:load64[@message+8] [ !store64[@temporary+16|"<"]. ]
+   !store64[@temporary+24|1]. !store64[@temporary+32|@checksum]. @arguments+1 -> @arguments.
+  ]
+  ?? (@j<:load64[@c5+160+@k*8])*(@i<:load64[@message+8]) [
+   @text+@arguments*40 -> @temporary. !store64[@temporary|@c0+32]. !store64[@temporary+8|@c2+16*@j].
+   !store64[@temporary+16|@message+16+@i]. :load64[@message+8]-@i -> @overflow.
+   ? @overflow>:load64[@c5+128] [ :load64[@c5+128] -> @overflow. ]
+   !store64[@temporary+24|@overflow]. !store64[@temporary+32|@checksum].
+   @i+@overflow -> @i. @j+1 -> @j. @arguments+1 -> @arguments.
+  ] @k+1 -> @k.
+ ]
+ ? :load64[@c5+112]==0 [
+  @text+@arguments*40 -> @temporary. !store64[@temporary|@c0+14]. !store64[@temporary+8|:load64[@c5+136]+3].
+  !store64[@temporary+16|"The shelf is empty."]. ? :load64[@work+8] [ !store64[@temporary+16|"No readable files in this attachment."]. ]
+  !store64[@temporary+24|:shr[@c1-@c0-30|3]]. !store64[@temporary+32|0x48645a]. @arguments+1 -> @arguments.
+ ]
+ ? (@io_write>=236)*(:load64[@work+16]>=1)*(:load64[@work+16]<=:load64[@c5+112]) [
+  :load64[@c5+120]+(:load64[@work+16]-1)*1536 -> @message. :load64[@message] -> @ready.
+  ? @ready>896 [ 0 -> @ready. ] :load64[@work+232] -> @i. ? @i>@ready [ 0 -> @i. ]
+  @work+30656 -> @temporary. 0 -> @j. "Byte " -> @c4.
+  ?? :load8[@c4+@j] [ !store8[@temporary+@j|:load8[@c4+@j]]. @j+1 -> @j. ]
+  @i+1 -> @k. ? @ready==0 [ 0 -> @k. ] 100 -> @overflow.
+  ?? @overflow>0 [
+   0 -> @equal. ?? @k>=@overflow [ @k-@overflow -> @k. @equal+1 -> @equal. ]
+   ? (@equal!=0)+(@j>5)+(@overflow==1) [ !store8[@temporary+@j|48+@equal]. @j+1 -> @j. ]
+   ? @overflow==100 [ 10 -> @overflow. ] ~ [ ? @overflow==10 [ 1 -> @overflow. ] ~ [ 0 -> @overflow. ] ]
+  ]
+  " / " -> @c4. 0 -> @overflow. ?? @overflow<3 [ !store8[@temporary+@j|:load8[@c4+@overflow]]. @j+1 -> @j. @overflow+1 -> @overflow. ]
+  @ready -> @k. 100 -> @overflow. 0 -> @equal. ?? @k>=100 [ @k-100 -> @k. @equal+1 -> @equal. ]
+  ? @equal [ !store8[@temporary+@j|48+@equal]. @j+1 -> @j. ] @equal -> @overflow. 0 -> @equal.
+  ?? @k>=10 [ @k-10 -> @k. @equal+1 -> @equal. ]
+  ? @equal+@overflow [ !store8[@temporary+@j|48+@equal]. @j+1 -> @j. ]
+  !store8[@temporary+@j|48+@k]. @j+1 -> @j. !store8[@temporary+@j|0]. @work+30736 -> @c4.
+  0 -> @k. ?? (@k<16)*(@i+@k<@ready) [
+   :load8[@message+288+@i+@k] -> @overflow. ? (@overflow<32)+(@overflow>126) [ 46 -> @overflow. ]
+   !store8[@c4+@k|@overflow]. @k+1 -> @k.
+  ] !store8[@c4+@k|0].
+  @text+@arguments*40 -> @temporary. !store64[@temporary|@c0+14]. !store64[@temporary+8|@c3-40].
+  !store64[@temporary+16|@work+30656]. !store64[@temporary+24|16]. !store64[@temporary+32|0x436359].
+  !store64[@temporary+40|@c0+150]. !store64[@temporary+48|@c3-40]. !store64[@temporary+56|@c4]. !store64[@temporary+64|16]. !store64[@temporary+72|0x203d36].
+  @work+30800 -> @c4. 3 -> @equal. ? @io_count<428 [ 2 -> @equal. ] 0 -> @k. @i -> @j. ?? (@k<16)*(@j<@ready) [
+   :load8[@message+288+@j] -> @overflow.
+   !store8[@c4+@k*@equal|:load8["0123456789ABCDEF"+:shr[@overflow|4]]]. !store8[@c4+@k*@equal+1|:load8["0123456789ABCDEF"+:bitand[@overflow|15]]]. !store8[@c4+@k*@equal+2|32].
+   @k+1 -> @k. @j+1 -> @j.
+  ] !store8[@c4+@k*@equal|0].
+  !store64[@temporary+80|@c0+14]. !store64[@temporary+88|@c3-22]. !store64[@temporary+96|@c4]. !store64[@temporary+104|:shr[@c1-@c0-24|3]]. !store64[@temporary+112|0x3b554c].
+  @arguments+3 -> @arguments.
+ ]
+]

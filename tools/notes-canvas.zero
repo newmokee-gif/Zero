@@ -354,7 +354,7 @@
  ]
  !store64[@xd+16|2]. !switch[@xd+384|@xd+288].
  ? :load64[@xd+24] == 0 [ !store64[@xd+32|0]. ] ~ [ !store64[@xd+272|:load32[@xd+32780]]. ]
- "XdndAware|XdndEnter|XdndLeave|XdndPosition|XdndStatus|XdndDrop|XdndFinished|XdndActionCopy|XdndSelection|XdndTypeList|text/uri-list|_ZERO_NOTE_DROP|" -> @x.
+ "XdndAware|XdndEnter|XdndLeave|XdndPosition|XdndStatus|XdndDrop|XdndFinished|XdndActionCopy|XdndSelection|XdndTypeList|text/uri-list|_ZERO_NOTE_DROP|XdndActionList|" -> @x.
  0 -> @y. ?? :load8[@x]*:load64[@xd+32] [
   0 -> @i. ?? :load8[@x+@i]!=124 [ !store8[@xd+520+@i|:load8[@x+@i]]. @i+1 -> @i. ]
   :bitand[@i+11|0xfffffffffffffffc] -> @a.
@@ -464,7 +464,7 @@
   @i+1 -> @i. ?? (:load8[@text+@i]>=128)*(:load8[@text+@i]<192) [ @i+1 -> @i. ]
  ] @pass+1 -> @pass.
 ]
-"Drop a .zpix file onto the page." -> @status. 1 -> @slot. 1 -> @mode.
+"Drop a .zpix onto the page. S opens the file shelf." -> @status. 1 -> @slot. 1 -> @mode.
 ]
 ?? @running [
  0 -> @key. 0 -> @event.
@@ -523,7 +523,7 @@
    :load32[@message+8] -> @x. :load32[@message+12] -> @y.
    ? (@x==:load64[@xd+72])*(:load64[@xd+216]==0) [
     !store64[@xd+168|@y]. !store64[@xd+176|:load8[@message+19]].
-    !store64[@xd+184|0]. !store64[@xd+192|0].
+    !store64[@xd+184|0]. !store64[@xd+192|0]. !store64[@xd+280|0].
     ? (@y!=0)*(:load64[@xd+176]>=3)*(:load64[@xd+176]<=5) [
      ? :bitand[:load8[@message+16]|1] [
       # A source with more than three MIME offers publishes an ATOM list.
@@ -546,11 +546,24 @@
      ]
     ]
    ]
+   # In shelf mode there is no use for a move. Negotiate a copy when the
+   # source lists it, even if its preferred default action is move or ask.
+   ? (@x==:load64[@xd+72])*(:load64[@ui+128]!=0)*(:load64[@xd+184]!=0)*(@y==:load64[@xd+168])*(@y!=0) [
+    !store32[@xd+512|0x00060014]. !store32[@xd+516|@y].
+    !store32[@xd+520|:load64[@xd+160]]. !store32[@xd+524|4].
+    !store32[@xd+528|0]. !store32[@xd+532|32].
+    !store64[@xd+8|24]. !store64[@xd+16|1]. !switch[@xd+384|@xd+288].
+    ? :load64[@xd+24]*(:load8[@xd+1025]==32)*(:load32[@xd+1032]==4)*(:load32[@xd+1036]==0) [
+     :load32[@xd+1040] -> @d. 0 -> @i. ?? (@i<@d)*(@i<32) [
+      ? :load32[@xd+32768+@i*4]==:load64[@xd+120] [ !store64[@xd+280|1]. ] @i+1 -> @i.
+     ]
+    ]
+   ]
    ? (@y!=0)*(@y==:load64[@xd+168])*(:load64[@xd+216]==0) [
     ? @x==:load64[@xd+80] [ !store64[@xd+168|0]. !store64[@xd+192|0]. ]
     ? @x==:load64[@xd+88] [
      !store64[@xd+192|0].
-     ? (:load64[@xd+184]!=0)*(:load32[@message+28]==:load64[@xd+120]) [
+     ? (:load64[@xd+184]!=0)*((:load32[@message+28]==:load64[@xd+120])+(:load64[@ui+128]*:load64[@xd+280])) [
       # Xdnd supplies root coordinates. Translate with the server so reparenting,
       # borders and moving a window are all handled in client pixels.
       !store32[@xd+512|0x00040028]. !store32[@xd+516|:load64[@e+432]].
@@ -571,7 +584,9 @@
      # If a motion occurred in this window at/after the release, the live point
      # is ambiguous; refuse it. On servers without motion history, require
      # agreement with the source's last acknowledged Position.
-     ? :load64[@xd+192]*(:load32[@message+20]!=0) [
+     # Unlike paper placement, a shelf copy stores no drop coordinate. The
+     # accepted XdndPosition already established the source and shelf target.
+     ? :load64[@xd+192]*(:load32[@message+20]!=0)*(:load64[@ui+128]==0) [
       !store32[@xd+512|0x00020026]. !store32[@xd+516|@window].
       !store64[@xd+8|8]. !store64[@xd+16|1]. !switch[@xd+384|@xd+288].
       :load16[@xd+1044] -> @a. :load16[@xd+1046] -> @b.
@@ -648,8 +663,11 @@
       ]
       @j -> @i. ?? (@i<@d)*((:load8[@x+@i]==10)+(:load8[@x+@i]==13)) [ @i+1 -> @i. ]
      ]
-     ? (@target>=6)*(@row==1)*@b [
-      ? (:load8[@dropPath+@target-5]==46)*(:load32[@dropPath+@target-4]==0x7869707a) [
+     ? (@target>=1)*(@row==1)*@b [
+      :load64[@ui+128] -> @a. ? @target>=6 [
+       ? (:load8[@dropPath+@target-5]==46)*(:load32[@dropPath+@target-4]==0x7869707a) [ 1 -> @a. ]
+      ]
+      ? @a [
        !store8[@dropPath+@target|0]. :load64[@xd+200] -> @dropX. :load64[@xd+208] -> @dropY.
        32 -> @event. 0 -> @dropAccepted. !store64[@xd+224|1].
       ]
@@ -688,16 +706,263 @@
   :hostcall12[:load64[@ui+88]|@next|0|0|0|0|0|0|0|0|0|0|0] -> @a.
   ] ~ [
    ? (@b==16)+(@b==18)+((@b==256)*(:load64[@message+16]==27)) [ 1004 -> @key. ] ~ [
-    ? @b==15 [ 1 -> @dirty. ] ~ [
+    ? (@b==256)*((:load64[@message+16]==83)+(:load64[@message+16]==82)+(:load64[@message+16]==37)+(:load64[@message+16]==39)+(:load64[@message+16]==13)+(:load64[@message+16]==8)) [
+     115 -> @key. ? :load64[@message+16]==82 [ 114 -> @key. ] ? :load64[@message+16]==37 [ 1 -> @key. ] ? :load64[@message+16]==39 [ 2 -> @key. ] ? :load64[@message+16]==13 [ 11 -> @key. ] ? :load64[@message+16]==8 [ 10 -> @key. ]
+    ] ~ [ ? @b==15 [ 1 -> @dirty. ] ~ [
      :hostcall12[:load64[@api+24]|@message|0|0|0|0|0|0|0|0|0|0|0] -> @a.
+    ] ]
+   ]
+  ]
+ ]
+]
+# S switches between the open note and its temporary shelf. Save the note
+# framebuffer while the shelf is visible. Ordinary picture drops keep their
+# existing surface and placement semantics in note mode.
+? ((@key==115)+(@key==83))*(@mode==0) [
+ :load64[@ui+120] -> @next.
+ ? @next==0 [ :hostalloc[21400000] -> @next. !store64[@ui+120|@next]. ]
+ ? @next==0 [ "Cannot allocate the file shelf." -> @status. ] ~ [
+  ? :load64[@ui+128] [
+   0 -> @i. ?? @i<4096000 [ !store64[@pixels+@i|:load64[@next+17200000+@i]]. @i+8 -> @i. ]
+   !store64[@next+16|0]. !store64[@ui+128|0]. "Drop a .zpix onto the page. S opens the file shelf." -> @status.
+  ] ~ [
+   0 -> @i. ?? @i<4096000 [ !store64[@next+17200000+@i|:load64[@pixels+@i]]. @i+8 -> @i. ]
+   !store64[@ui+128|1]. "Drop files here. Enter attaches them. R opens attached paths." -> @status.
+  ]
+ ] 1 -> @dirty.
+]
+? :load64[@ui+128] [
+ :load64[@ui+120] -> @next. 0 -> @dropAccepted.
+ ? (@key==10)*(:load64[@next+16]==0) [
+  :load64[@next] -> @count. ? @count [ !store64[@next|@count-1]. ]
+  "Last item removed from shelf." -> @status. 1 -> @dirty.
+ ]
+ ? (@event==32)*(:load64[@next+16]!=0) [
+  0 -> @event. "R returns to the temporary shelf before adding files." -> @status. 1 -> @dirty.
+ ]
+ ? @event==32 [
+  0 -> @event. 1 -> @dirty. :load64[@next] -> @count.
+  "This shelf holds eight files." -> @status.
+  ? @count<8 [
+   0 -> @i. 1 -> @valid.
+   ?? @valid*(@i<4095)*(:load8[@dropPath+@i]!=0) [
+    :load8[@dropPath+@i] -> @c. ? (@c<32)+(@c==127) [ 0 -> @valid. ]
+    0 -> @j. ? @c>=128 [
+     ? (@c>=194)*(@c<=223) [ 1 -> @j. ] ~ [
+      ? (@c>=224)*(@c<=239) [ 2 -> @j. ] ~ [ ? (@c>=240)*(@c<=244) [ 3 -> @j. ] ~ [ 0 -> @valid. ] ]
+     ]
+     ? @i+@j>=4095 [ 0 -> @valid. ] ~ [
+      :load8[@dropPath+@i+1] -> @a.
+      ? ((@c==224)*(@a<160))+((@c==237)*(@a>159))+((@c==240)*(@a<144))+((@c==244)*(@a>143)) [ 0 -> @valid. ]
+      1 -> @k. ?? (@k<=@j)*@valid [ :load8[@dropPath+@i+@k] -> @a. ? (@a<128)+(@a>191) [ 0 -> @valid. ] @k+1 -> @k. ]
+     ]
+    ] @i+@j+1 -> @i.
+   ]
+   ? (@i==0)+(@i>=4096) [ 0 -> @valid. ]
+   ? @valid [ ? :load8[@dropPath+@i]!=0 [ 0 -> @valid. ] ]
+   @i -> @width. "Choose a readable file with a valid path." -> @status.
+   ? @valid [
+    :fileopen[@dropPath|0] -> @fd. ? @fd!=-1 [
+     :filesize[@fd] -> @bytes. ? @bytes>1048576 [ 0 -> @valid. "One shelf file can contain up to 1 MiB." -> @status. ]
+     @next+49152+@count*1048576 -> @target. 0 -> @i.
+     ?? (@i<@bytes)*@valid [
+      :fileread[@fd|@target+@i|@bytes-@i] -> @n.
+      ? (@n==0)+(@n>@bytes-@i) [ 0 -> @valid. ] ~ [ @i+@n -> @i. ]
+     ]
+     ? (:fileread[@fd|@ui+200|1]!=0)+(:filesize[@fd]!=@bytes)+(:fileclose[@fd]!=0) [ 0 -> @valid. ]
+     ? @valid [
+      @next+8192+@count*4096 -> @target. 0 -> @i.
+      ?? @i<=@width [ !store8[@target+@i|:load8[@dropPath+@i]]. @i+1 -> @i. ]
+      !store64[@next+128+@count*16|@bytes]. !store64[@next+136+@count*16|@width].
+      !store64[@next|@count+1]. 1 -> @dropAccepted. "File added to shelf. Enter attaches all items." -> @status.
+     ] -1 -> @fd.
     ]
    ]
   ]
  ]
 ]
+? :load64[@ui+128]*((@key==11)+(@key==114)+(@key==82)+(@key==1)+(@key==2)) [
+ :load64[@ui+120] -> @next.
+  # Shared stable-ID prefix for both exclusive creation and reopening.
+  :argument[1] -> @text. 0 -> @i. 0 -> @j.
+  ?? :load8[@text+@i] [ ? (:load8[@text+@i]==47)+((@platform==2)*(:load8[@text+@i]==92)) [ @i+1 -> @j. ] @i+1 -> @i. ]
+  @next+43000 -> @path. 0 -> @i.
+  ?? @i<@j [ !store8[@path+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+  "shelf-" -> @text. 0 -> @j. ?? :load8[@text+@j] [ !store8[@path+@i|:load8[@text+@j]]. @j+1 -> @j. @i+1 -> @i. ]
+  @doc+41 -> @text. 0 -> @j. ?? :load8[@text+@j] [ !store8[@path+@i|:load8[@text+@j]]. @j+1 -> @j. @i+1 -> @i. ]
+  !store8[@path+@i|45]. @i+1 -> @i. !store64[@next+48|@i].
+ ]
+# The paper ID identifies the immutable, numbered bundles beside this note.
+# History reads the actual archive, and never reopens files at recorded paths.
+? :load64[@ui+128] [
+ :load64[@ui+120] -> @next. 0 -> @pass.
+ ? (@key==114)+(@key==82) [
+  1 -> @dirty.
+  ? :load64[@next+16] [ !store64[@next+16|0]. "Temporary shelf. Enter attaches these files." -> @status. ] ~ [ 99 -> @slot. 1 -> @pass. ]
+ ]
+ ? :load64[@next+16]*((@key==1)+(@key==2)) [
+  1 -> @dirty. :load64[@next+24] -> @slot. 1 -> @pass.
+  ? @key==1 [ @slot-1 -> @slot. ] ~ [ @slot+1 -> @slot. 2 -> @pass. ]
+ ]
+ ? @pass [
+  @next+43000 -> @path. :load64[@next+48] -> @width. ".zpack" -> @text. 0 -> @i.
+  ?? @i<=6 [ !store8[@path+@width+2+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+  -1 -> @fd. ?? (@slot>=1)*(@slot<=99)*(@fd==-1) [
+   @slot -> @b. 0 -> @a. ?? @b>=10 [ @b-10 -> @b. @a+1 -> @a. ]
+   !store8[@path+@width|48+@a]. !store8[@path+@width+1|48+@b]. :fileopen[@path|0] -> @fd.
+   ? @fd==-1 [ ? @pass==1 [ @slot-1 -> @slot. ] ~ [ @slot+1 -> @slot. ] ]
+  ]
+  "No attached shelf in this direction." -> @status.
+  ? @fd!=-1 [
+   # A failed load cannot retain stale pointers into an earlier archive buffer.
+   !store64[@next+16|1]. !store64[@next+24|@slot]. !store64[@next+32|0].
+   0 -> @i. ?? :load8[@path+@i] [ !store8[@next+1024+@i|:load8[@path+@i]]. @i+1 -> @i. ] !store8[@next+1024+@i|0].
+   :filesize[@fd] -> @limit. @next+8500000 -> @base.
+   (@limit>=640)*(@limit<=8426000) -> @valid. 0 -> @i.
+   ?? (@i<@limit)*@valid [
+    :fileread[@fd|@base+@i|@limit-@i] -> @n. ? (@n==0)+(@n>@limit-@i) [ 0 -> @valid. ] ~ [ @i+@n -> @i. ]
+   ]
+   ? (:fileread[@fd|@ui+200|1]!=0)+(:fileclose[@fd]!=0) [ 0 -> @valid. ]
+   ? @valid [
+    :load64[@base+16] -> @count.
+    ? (:load64[@base]!=:load64["ZPACK001"])+(:load64[@base+8]!=1)+(@count<2)+(@count>9)+(:load64[@base+24]!=@count*288)+(:load64[@base+32]!=@limit)+(:load64[@base+48]!=0)+(:load64[@base+56]!=0) [ 0 -> @valid. ]
+   ]
+   ? @valid [
+    64+@count*288 -> @width. ? @width>@limit [ 0 -> @valid. ]
+    2166136261 -> @hash. 64 -> @i. ?? (@i<@width)*@valid [ :bitand[:bitxor[@hash|:load8[@base+@i]]*16777619|0xffffffff] -> @hash. @i+1 -> @i. ]
+    ? @hash!=:load64[@base+40] [ 0 -> @valid. ]
+    0 -> @row. ?? (@row<@count)*@valid [
+     @base+64+@row*288 -> @target. :load64[@target+264] -> @bytes.
+     ? (:load64[@target+256]!=@width)+(@bytes>@limit-@width)+(:load64[@target+280]!=0) [ 0 -> @valid. ]
+     ? @row+1<@count [
+      ? (:load32[@target]!=:load32["data"])+(:load8[@target+4]!=47)+(:load8[@target+5]!=49+@row)+(:load8[@target+6]!=0)+(@bytes>1048576) [ 0 -> @valid. ]
+      7 -> @j.
+     ] ~ [
+      "origins.ztext" -> @text. 0 -> @j. ?? @j<=12 [ ? :load8[@target+@j]!=:load8[@text+@j] [ 0 -> @valid. ] @j+1 -> @j. ]
+      ? (@bytes<51)+(@bytes>32840) [ 0 -> @valid. ] @base+@width -> @text.
+     ]
+     ?? (@j<256)*@valid [ ? :load8[@target+@j] [ 0 -> @valid. ] @j+1 -> @j. ]
+     2166136261 -> @hash. 0 -> @i. ?? (@i<@bytes)*@valid [ :bitand[:bitxor[@hash|:load8[@base+@width+@i]]*16777619|0xffffffff] -> @hash. @i+1 -> @i. ]
+     ? @hash!=:load64[@target+272] [ 0 -> @valid. ]
+     @width+@bytes -> @width. @row+1 -> @row.
+    ] ? @width!=@limit [ 0 -> @valid. ]
+   ]
+   ? @valid [
+    ? (:load64[@text]!=:load64["ZTEXT001"])+(:load64[@text+24]!=:load64["0000000\n"]) [ 0 -> @valid. ]
+    2166136261 -> @hash. 32 -> @i. ?? @i<@bytes [ :bitand[:bitxor[@hash|:load8[@text+@i]]*16777619|0xffffffff] -> @hash. @i+1 -> @i. ]
+    0 -> @j. ?? @j<2 [
+     @bytes-32 -> @a. ? @j [ @hash -> @a. ] 0 -> @i.
+     ?? @i<8 [ ? :load8[@text+8+@j*8+@i]!=:load8["0123456789abcdef"+:bitand[:shr[@a|(7-@i)*4]|15]] [ 0 -> @valid. ] @i+1 -> @i. ]
+     @j+1 -> @j.
+    ]
+    "Zero Notes shelf 1\n" -> @target. 0 -> @i.
+    ?? :load8[@target+@i] [ ? :load8[@text+32+@i]!=:load8[@target+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+    32+@i -> @i. 0 -> @row.
+    ?? (@row+1<@count)*@valid [
+     ? (@i+3>@bytes)+(:load8[@text+@i]!=49+@row)+(:load8[@text+@i+1]!=9) [ 0 -> @valid. ] ~ [
+      @i+2 -> @i. @i -> @j.
+      ?? (@i<@bytes)*(:load8[@text+@i]>=32)*(:load8[@text+@i]!=127) [ @i+1 -> @i. ]
+      ? (@i==@j)+(@i-@j>4095)+(@i>=@bytes)+(:load8[@text+@i]!=10) [ 0 -> @valid. ] ~ [
+       !store64[@next+256+@row*16|@text+@j]. !store64[@next+264+@row*16|@i-@j]. @i+1 -> @i.
+      ]
+     ] @row+1 -> @row.
+    ] ? @i!=@bytes [ 0 -> @valid. ]
+   ]
+   "This attached bundle could not be read. Its file was kept." -> @status.
+   ? @valid [
+    !store64[@next+32|@count-1].
+    "Saved paths. The original files may be on another drive." -> @status.
+   ]
+  ]
+ ]
+]
+# Publish one standard Zpack with all data and a native text map of source
+# paths. Data/1, etc. identify different files even when their names coincide.
+? :load64[@ui+128]*(@key==11) [
+ :load64[@ui+120] -> @next. ? :load64[@next+16]==0 [
+ :load64[@next] -> @count. 1 -> @dirty.
+ ? @count==0 [ "The shelf is empty." -> @status. ] ~ [
+  @next+8500000 -> @base. 64+(@count+1)*288 -> @limit.
+  0 -> @i. ?? @i<@limit [ !store64[@base+@i|0]. @i+8 -> @i. ]
+  !store64[@base|:load64["ZPACK001"]]. !store64[@base+8|1].
+  !store64[@base+16|@count+1]. !store64[@base+24|(@count+1)*288].
+  0 -> @row.
+  ?? @row<=@count [
+   @base+64+@row*288 -> @path.
+   ? @row<@count [
+    !store32[@path|:load32["data"]]. !store8[@path+4|47]. !store8[@path+5|49+@row].
+    :load64[@next+128+@row*16] -> @bytes. @next+49152+@row*1048576 -> @text.
+   ] ~ [
+    "origins.ztext" -> @text. 0 -> @i.
+    ?? :load8[@text+@i] [ !store8[@path+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+    @base+@limit -> @text. !store64[@text|:load64["ZTEXT001"]]. !store64[@text+24|:load64["0000000\n"]].
+    32 -> @bytes. "Zero Notes shelf 1\n" -> @target. 0 -> @i.
+    ?? :load8[@target+@i] [ !store8[@text+@bytes|:load8[@target+@i]]. @i+1 -> @i. @bytes+1 -> @bytes. ]
+    0 -> @j. ?? @j<@count [
+     !store8[@text+@bytes|49+@j]. !store8[@text+@bytes+1|9]. @bytes+2 -> @bytes.
+     @next+8192+@j*4096 -> @target. :load64[@next+136+@j*16] -> @width. 0 -> @i.
+     ?? @i<@width [ !store8[@text+@bytes|:load8[@target+@i]]. @i+1 -> @i. @bytes+1 -> @bytes. ]
+     !store8[@text+@bytes|10]. @bytes+1 -> @bytes. @j+1 -> @j.
+    ]
+    2166136261 -> @hash. 32 -> @i.
+    ?? @i<@bytes [ :bitand[:bitxor[@hash|:load8[@text+@i]]*16777619|0xffffffff] -> @hash. @i+1 -> @i. ]
+    0 -> @j. ?? @j<2 [
+     @bytes-32 -> @a. ? @j [ @hash -> @a. ] 0 -> @i.
+     ?? @i<8 [ !store8[@text+8+@j*8+@i|:load8["0123456789abcdef"+:bitand[:shr[@a|(7-@i)*4]|15]]]. @i+1 -> @i. ]
+     @j+1 -> @j.
+    ]
+   ]
+   !store64[@path+256|@limit]. !store64[@path+264|@bytes]. 2166136261 -> @hash. 0 -> @i.
+   ?? @i<@bytes [
+    :load8[@text+@i] -> @c. !store8[@base+@limit+@i|@c].
+    :bitand[:bitxor[@hash|@c]*16777619|0xffffffff] -> @hash. @i+1 -> @i.
+   ]
+   !store64[@path+272|@hash]. @limit+@bytes -> @limit. @row+1 -> @row.
+  ]
+  !store64[@base+32|@limit]. 2166136261 -> @hash. 64 -> @i.
+  ?? @i<64+(@count+1)*288 [ :bitand[:bitxor[@hash|:load8[@base+@i]]*16777619|0xffffffff] -> @hash. @i+1 -> @i. ]
+  !store64[@base+40|@hash].
+  @next+43000 -> @path. :load64[@next+48] -> @width.
+  @ui+8000 -> @target. 0 -> @j. ?? @j<@width [ !store8[@target+@j|:load8[@path+@j]]. @j+1 -> @j. ]
+  !store32[@target+@width|:load32["tmp-"]]. !store8[@target+@width+5|0]. 0 -> @valid. -1 -> @fd. 1 -> @j.
+  ?? (@j<=8)*(@fd==-1) [ !store8[@target+@width+4|48+@j]. :fileopen[@target|1] -> @fd. @j+1 -> @j. ]
+  "Could not write the shelf. Your staged files are available to retry." -> @status.
+  ? @fd!=-1 [
+   1 -> @valid. 0 -> @i. ?? (@i<@limit)*@valid [
+    :filewrite[@fd|@base+@i|@limit-@i] -> @n. ? (@n==0)+(@n>@limit-@i) [ 0 -> @valid. ] ~ [ @i+@n -> @i. ]
+   ]
+   ? (:filesync[@fd]!=0)+(:fileclose[@fd]!=0) [ 0 -> @valid. ]
+   ? @valid [
+    :fileopen[@target|0] -> @fd. ? @fd==-1 [ 0 -> @valid. ] ~ [
+     :filesize[@fd] -> @n. ? @n!=@limit [ 0 -> @valid. ] 0 -> @i.
+     ?? (@i<@limit)*@valid [
+      @limit-@i -> @a. ? @a>8192 [ 8192 -> @a. ] :fileread[@fd|@ui+40000|@a] -> @n.
+      ? (@n==0)+(@n>@a) [ 0 -> @valid. ] ~ [
+       0 -> @j. ?? (@j<@n)*@valid [ ? :load8[@base+@i+@j]!=:load8[@ui+40000+@j] [ 0 -> @valid. ] @j+1 -> @j. ] @i+@n -> @i.
+      ]
+     ]
+     ? (:fileread[@fd|@ui+200|1]!=0)+(:fileclose[@fd]!=0) [ 0 -> @valid. ]
+    ]
+   ]
+   0 -> @pass. ? @valid [
+    ".zpack" -> @text. 0 -> @i. ?? @i<=6 [ !store8[@path+@width+2+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+    1 -> @j. ?? (@j<=99)*(@pass==0) [
+     0 -> @a. @j -> @b. ?? @b>=10 [ @b-10 -> @b. @a+1 -> @a. ]
+     !store8[@path+@width|48+@a]. !store8[@path+@width+1|48+@b].
+     ? :filemove[@target|@path]==0 [ 1 -> @pass. ] @j+1 -> @j.
+    ]
+   ]
+   ? @pass [
+    0 -> @i. ?? :load8[@path+@i] [ !store8[@next+1024+@i|:load8[@path+@i]]. @i+1 -> @i. ] !store8[@next+1024+@i|0].
+    !store64[@next|0]. "Attached this shelf. Its data and source paths are saved." -> @status.
+   ] ~ [ :filedelete[@target] -> @a. ]
+  ]
+ ]
+ ]
+]
 # Slots 1..16 are independent append-only placements. Native filemove publishes
 # a verified temporary file with no overwrite. Two writers cannot replace a slot.
-0 -> @valid. 0 -> @dropAccepted.
+0 -> @valid. ? :load64[@ui+128]==0 [ 0 -> @dropAccepted. ]
 ? @mode==2 [ 0 -> @mode. ]
 ? (@event==32)*(@mode==0) [
  "Drop one .zpix inside the page." -> @status. 1 -> @dirty.
@@ -842,6 +1107,47 @@
    ] @row+1 -> @row.
   ] @i+1 -> @i.
  ]
+# A temporary shelf occupies the canvas only while the user has opened it.
+? :load64[@ui+128] [
+ :load64[@ui+120] -> @next. 0 -> @y.
+ ?? @y<748 [
+  0 -> @x. ?? @x<1280 [
+   0xf5f2e9 -> @ink. ? @y<80 [ 0x193432 -> @ink. ]
+   ? (@x>=40)*(@x<1240)*(@y>=145)*(@y<641) [ 0xfffdf5 -> @ink. ]
+   !store32[@pixels+(@y*1280+@x)*4|@ink]. @x+1 -> @x.
+  ] @y+1 -> @y.
+ ]
+ 0 -> @pass.
+ ?? @pass<12 [
+  40 -> @x. 24 -> @y. 4 -> @step. 0xf0f7e9 -> @ink. "File shelf" -> @text. ? :load64[@next+16] [ "Attached shelf" -> @text. ]
+  ? @pass==1 [ 103 -> @y. 2 -> @step. 0x35554b -> @ink. "Enter attaches. Backspace removes the last file. R opens attached paths. S returns to the note." -> @text. ? :load64[@next+16] [ "Left and Right change bundle. R returns to the temporary shelf. S returns to the note." -> @text. ] ]
+  ? (@pass>=2)*(@pass<10) [
+   @pass-2 -> @a. 162+@a*60 -> @y. 60 -> @x. 2 -> @step. 0x264842 -> @ink.
+   "" -> @text.
+   ? (@a<:load64[@next])*(:load64[@next+16]==0)+(@a<:load64[@next+32])*:load64[@next+16] [
+    @next+5400 -> @text. !store8[@text|49+@a]. !store8[@text+1|46]. !store8[@text+2|32].
+    @next+8192+@a*4096 -> @target. :load64[@next+136+@a*16] -> @width. ? :load64[@next+16] [ :load64[@next+256+@a*16] -> @target. :load64[@next+264+@a*16] -> @width. ] 0 -> @i. 3 -> @j.
+    ? @width>90 [ @width-86 -> @i. !store32[@text+3|:load32["... "]]. 7 -> @j. ]
+    ?? @i<@width [ !store8[@text+@j|:load8[@target+@i]]. @i+1 -> @i. @j+1 -> @j. ] !store8[@text+@j|0].
+   ]
+  ]
+  ? @pass==10 [ 665 -> @y. 2 -> @step. 0x35554b -> @ink. "" -> @text. ? :load8[@next+1024] [ "Attached to this note:" -> @text. ] ]
+  ? @pass==11 [ 693 -> @y. 2 -> @step. 0x264842 -> @ink. @next+1024 -> @text. ]
+  0 -> @i. ?? :load8[@text+@i]*(@x<1220) [
+   :load8[@text+@i] -> @c. ? (@c<32)+(@c>126) [ 63 -> @c. ]
+   @font+(@c-32)*7 -> @target. 0 -> @row.
+   ?? @row<7 [
+    :load8[@target+@row]-48 -> @a. 0 -> @j.
+    ?? @j<5 [ ? :bitand[@a|:shr[16|@j]] [
+     0 -> @b. ?? @b<@step [ 0 -> @d. ?? @d<@step [
+      !store32[@pixels+((@y+@row*@step+@b)*1280+@x+@j*@step+@d)*4|@ink]. @d+1 -> @d.
+     ] @b+1 -> @b. ]
+    ] @j+1 -> @j. ] @row+1 -> @row.
+   ] @x+6*@step -> @x. @i+1 -> @i.
+   ?? (:load8[@text+@i]>=128)*(:load8[@text+@i]<192) [ @i+1 -> @i. ]
+  ] @pass+1 -> @pass.
+ ]
+]
 ? @platform == 1 [
  0 -> @y. ?? (@y < 800) * @running [
   48 -> @row. ? @row > 800 - @y [ 800 - @y -> @row. ]

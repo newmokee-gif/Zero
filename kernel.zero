@@ -378,6 +378,15 @@
   !store64[@c3|@i]. !store64[@c0+840|@c3].
  ]
 ]
+# Reserve optional directory state after existing window-pool consumers.
+# Every window has private CWD storage indexed by the session slot. A newly
+# allocated window's cleared +936 field keeps it at its selected volume root.
+!store64[@memory+24824|0]. :load64[@console+2056] -> @i. @i -> @j.
+?? (@j>2)*((@i-@j)*8192 < @j*264+1536) [ @j-1 -> @j. ]
+? (@j>=2)*((@i-@j)*8192 >= @j*264+1536) [
+ :load64[@console+2048]+@j*8192 -> @c1. !store64[@console+2056|@j].
+ !store64[@memory+24824|@c1]. !store8[@c1+8|0].
+]
 # END NET INIT
   :load64[@boot_information + 112] -> @c0.
   :load64[@boot_information + 120] -> @c1.
@@ -654,6 +663,11 @@
        "DRAG TITLE TO EDGE" -> @message.
       ]
       ? @io_ok [ "CONNECTION SETUP" -> @message. ? :load64[@console+2472] [ "KEYBOARD APPS" -> @message. ] ] 0x89d8cd -> @checksum.
+     ]
+     ? @io_ok==10 [
+      ? @ready==0 [ "ZERO / NOTES" -> @message. ] ? @ready==2 [ "EXT4" -> @message. ]
+      ? @ready==3 [ "TAB HISTORY   ARROWS SELECT   HOME/END BYTES   CLICK LONG PATH   ESC CLOSE" -> @message. ]
+      ? @ready==4 [ "FILE SHELF" -> @message. ]
      ]
      ? @io_ok==9 [
       ? @ready==0 [ "ZERO / NOTES" -> @message. ] ? @ready==2 [ "EXT4" -> @message. ]
@@ -1755,6 +1769,7 @@
        ? (@io_ok==1)*(:load64[@console+2472]==9) [ "CIRCUIT WORKSHOP" -> @message. 16 -> @name_length. ]
        ? @io_ok == 2 [ "ZERO BROWSER" -> @message. 12 -> @name_length. ]
        ? @io_ok == 3 [ "ZERO STUDIO" -> @message. 11 -> @name_length. ]
+       ? @io_ok==10 [ "FILE SHELF" -> @message. 10 -> @name_length. ]
        ? @io_ok == 9 [ "FILES + NOTES" -> @message. 13 -> @name_length. ]
        ? @io_ok == 4 [ "ZERO PICTURE" -> @message. 12 -> @name_length. ]
        ? @io_ok == 6 [ "MANDELBROT WORKSHOP" -> @message. 19 -> @name_length. ]
@@ -1778,6 +1793,11 @@
          "PANEL TOO SMALL TO COMPARE" -> @message. 26 -> @name_length.
          ? (@io_count>=224)*(@io_write>=132) [ :load64[@console+2400]+164096 -> @message. 43 -> @name_length. ]
         ] ]
+        ? @io_ok==10 [
+         :load64[:load64[@console+2400]+163896] -> @message. 0 -> @name_length.
+         ? @message [ ?? (@name_length<160)*(:load8[@message+@name_length]>=32) [ @name_length+1 -> @name_length. ] ]
+         ? (@io_count<360)+(@io_write<190) [ "Larger panel needed for this view." -> @message. 34 -> @name_length. ]
+        ]
         ? @io_ok==9 [ :load64[:load64[@console+2400]+163936] -> @message. 0 -> @name_length. ?? :load8[@message+@name_length] [ @name_length+1 -> @name_length. ] ]
         ? @io_ok==6 [ "CLICK A REGION TO MAGNIFY IT" -> @message. 28 -> @name_length. ]
         ? @pointer==@disk_ready [
@@ -1843,10 +1863,11 @@
        ]
        @ready + 1 -> @ready.
       ]
-? (@io_ok==9)*(@valid==0)*(@io_count>=360)*(@io_write>=190) [
+? ((@io_ok==9)+(@io_ok==10))*(@valid==0)*(@io_count>=360)*(@io_write>=190) [
  :load64[@console+2400]+163840 -> @work.
  # Clipped, logical geometry. Store scratch rectangles and text runs only
  # in the renderer-owned subrange. The shell writes no draw-list pointers.
+ ? @io_ok==9 [
  @io_lba+8 -> @c0. @io_buffer+35 -> @c1.
  :shr[@io_count|2] -> @c2. ? @c2<146 [ 146 -> @c2. ] ? @c2>216 [ 216 -> @c2. ]
  @c0+@c2+12 -> @c3. @c1+26 -> @c4.
@@ -1858,7 +1879,9 @@
  0 -> @k. ?? (@k<15)*(@k*24+30<=:load64[@work+168]) [ @k+1 -> @k. ] !store64[@work+232|@k].
  # Each command has x,y,width,height,RGB in rectangle mode, or x,y,
  # text pointer, maximum glyphs and ink in text mode.
+ ]
  0 -> @operation. ?? (@operation<2)*(@valid==0) [
+  ? @io_ok==9 [
   @work+1200 -> @text. 0 -> @arguments.
   ? @operation==0 [
    !store64[@text|:load64[@work+120]-6]. !store64[@text+8|:load64[@work+152]]. !store64[@text+16|:load64[@work+136]+12]. !store64[@text+24|:load64[@work+168]]. !store64[@text+32|0x243743].
@@ -1875,6 +1898,11 @@
    !store64[@text+40|:load64[@work+144]]. !store64[@text+48|:load64[@work+152]-17]. !store64[@text+56|:load64[@work+176]]. !store64[@text+64|:shr[:load64[@work+160]|3]]. !store64[@text+72|0xf2ca81].
    !store64[@text+80|:load64[@work+120]+58]. !store64[@text+88|:load64[@work+152]-17].
    !store8[@work+1168|65+:load64[@work+32768]]. !store32[@work+1169|0x7c3a]. !store64[@text+96|@work+1168]. !store64[@text+104|3]. !store64[@text+112|0xb6c3cb].
+   ? :load64[@work+33056] [
+    !store64[@text+96|@work+61952]. :load64[@work+33048]-1 -> @i.
+    :shr[:load64[@work+136]-60|3] -> @j. ? @i>@j [ @i -> @k. @j -> @i. !store64[@text+96|@work+61952+@k-@i]. ]
+    !store64[@text+104|@i].
+   ]
    3 -> @arguments. 0 -> @k.
    ?? (@k<:load64[@work+232])*(@k+:load64[@work+72]<:load64[@work+32880]) [
     @text+@arguments*40 -> @temporary.
@@ -1890,6 +1918,152 @@
     ?? (@message<:load64[@work+192])*(:load8[@message]<32) [ @message+1 -> @message. ]
     @k+1 -> @k. @arguments+1 -> @arguments.
    ]
+  ]
+  ] ~ [
+# Build clipped rectangle/text runs for the same renderer as the note page.
+# The shelf owns renderer scratch at modal+28672..32767. Hit testing consumes
+# only completed frames; no renderer scratch is part of the saved file list.
+@work+28672 -> @text. @work+31504 -> @c5. 0 -> @arguments.
+@io_lba+10 -> @c0. @io_lba+@io_count-10 -> @c1.
+@io_buffer+35 -> @c2. @io_buffer+@io_write-52 -> @c3.
+? @operation==0 [
+ !store64[@c5|0]. !store64[@c5+8|@command_status==2].
+ !store64[@c5+16|@c0]. !store64[@c5+24|@c1]. !store64[@c5+32|@c3].
+ !store64[@c5+40|@c1-124]. !store64[@c5+48|@c1-108]. !store64[@c5+56|@c2].
+ :load64[@work] -> @i. @work+4096 -> @j.
+ ? :load64[@work+8] [ :load64[@work+40] -> @i. @work+12288 -> @j. ]
+ ? @i>3 [ 0 -> @i. ] !store64[@c5+112|@i]. !store64[@c5+120|@j].
+ ? (:load64[@c5+208]!=:load64[@work+16])+(:load64[@c5+224]!=:load64[@work+8])+(:load64[@c5+232]!=:load64[@work+48]) [
+  !store64[@c5+208|:load64[@work+16]]. !store64[@c5+216|0]. !store64[@c5+224|:load64[@work+8]]. !store64[@c5+232|:load64[@work+48]].
+ ]
+ :shr[@c1-@c0-44|3] -> @k. ? @k>255 [ 255 -> @k. ] !store64[@c5+128|@k].
+ @c2+31 -> @k. !store64[@c5+136|@k]. @c3-7 -> @j.
+ ? @io_write>=236 [ @j-40 -> @j. ] !store64[@c5+144|@j].
+ # Limit wrapping to visible rows, prioritizing the selected path when needed.
+ @j-@k -> @ready. 1 -> @j. 0 -> @k.
+ ?? @k<@i [
+  :load64[@c5+120]+@k*1536 -> @temporary. :load64[@temporary+8] -> @overflow.
+  ? @overflow>258 [ 0 -> @overflow. ] 1 -> @j.
+  ?? @overflow>:load64[@c5+128] [ @overflow-:load64[@c5+128] -> @overflow. @j+1 -> @j. ]
+  !store64[@c5+160+@k*8|@j]. @k+1 -> @k.
+ ]
+ 0 -> @k. 0 -> @overflow.
+ ?? @k<@i [ @overflow+6+16*:load64[@c5+160+@k*8] -> @overflow. @k+1 -> @k. ]
+ ? @overflow>@ready [
+  0 -> @k. ?? (@k<@i)*(@overflow>@ready) [
+   ? @k+1!=:load64[@work+16] [
+    ?? (:load64[@c5+160+@k*8]>1)*(@overflow>@ready) [
+     !store64[@c5+160+@k*8|:load64[@c5+160+@k*8]-1]. @overflow-16 -> @overflow.
+    ]
+   ] @k+1 -> @k.
+  ]
+  ? (@overflow>@ready)*(:load64[@work+16]>=1)*(:load64[@work+16]<=@i) [
+   @c5+152+:load64[@work+16]*8 -> @temporary.
+   ?? (:load64[@temporary]>1)*(@overflow>@ready) [ !store64[@temporary|:load64[@temporary]-1]. @overflow-16 -> @overflow. ]
+  ]
+ ]
+ !store64[@text|@c0]. !store64[@text+8|@c2]. !store64[@text+16|@c1-@c0]. !store64[@text+24|@c3+25-@c2]. !store64[@text+32|0xe7ede6].
+ # Header button switches between staged files and attached bundles.
+ !store64[@text+40|@c1-108]. !store64[@text+48|@c2+3]. !store64[@text+56|100]. !store64[@text+64|22]. !store64[@text+72|0xc6d9cf].
+ !store64[@text+80|@c0+8]. !store64[@text+88|@c3]. !store64[@text+96|@c1-@c0-144]. !store64[@text+104|24]. !store64[@text+112|0xf8faf3].
+ !store64[@text+120|@c1-124]. !store64[@text+128|@c3]. !store64[@text+136|116]. !store64[@text+144|24]. !store64[@text+152|0x29635a].
+ 4 -> @arguments. :load64[@c5+136] -> @c2. 0 -> @k.
+ ?? @k<:load64[@c5+112] [
+  !store64[@c5+64+@k*16|@c2]. 16*:load64[@c5+160+@k*8]+4 -> @j.
+  !store64[@c5+72+@k*16|@c2+@j].
+  @text+@arguments*40 -> @temporary.
+  !store64[@temporary|@c0+8]. !store64[@temporary+8|@c2]. !store64[@temporary+16|@c1-@c0-16]. !store64[@temporary+24|@j].
+  !store64[@temporary+32|0xd5e0d8]. ? @k+1==:load64[@work+16] [ !store64[@temporary+32|0x27574f]. ]
+  @c2+@j+2 -> @c2. @k+1 -> @k. @arguments+1 -> @arguments.
+ ]
+] ~ [
+ # Note path and tab. The row numbers and complete source bytes come from the
+ # active staged or decoded slots; the note's unchanged text is never borrowed.
+ @work+30528 -> @message. !store8[@message|65+:load64[@work+72]]. !store16[@message+1|0x7c3a].
+ 0 -> @i. ?? (@i<31)*(@i<:load64[@work+80])*(:load8[@work+512+@i]!=0) [
+  !store8[@message+3+@i|:load8[@work+512+@i]]. @i+1 -> @i.
+ ] !store8[@message+3+@i|0].
+ !store64[@text|@c0+12]. !store64[@text+8|@c2+7]. !store64[@text+16|@message]. !store64[@text+24|:shr[@c1-@c0-128|3]]. !store64[@text+32|0x21483f].
+ !store64[@text+40|@c1-100]. !store64[@text+48|@c2+7]. !store64[@text+56|"History Tab"]. !store64[@text+64|11]. !store64[@text+72|0x20443c].
+ ? :load64[@work+8] [ !store64[@text+56|"Shelf   Tab"]. ]
+ # The entry field follows the tail of long typed paths. History replaces it
+ # with the two working navigation buttons without editing any staged path.
+ @c0+14 -> @j. "Type a file path" -> @message. 0x62776d -> @checksum.
+ :shr[@c1-@c0-151|3] -> @k. ? :load64[@work+64] [
+  @work+1024 -> @message. 0x1e3933 -> @checksum.
+  ? :load64[@work+64]>@k [ @message+:load64[@work+64]-@k -> @message. ]
+ ]
+ ? :load64[@work+8] [ "Previous" -> @message. 0x21483f -> @checksum. ]
+ !store64[@text+80|@j]. !store64[@text+88|@c3+5]. !store64[@text+96|@message]. !store64[@text+104|@k]. !store64[@text+112|@checksum].
+ "Attach files" -> @message. ? :load64[@work+64] [ "Add file" -> @message. ] ? :load64[@work+8] [ "Next" -> @message. ]
+ !store64[@text+120|@c1-115]. !store64[@text+128|@c3+5]. !store64[@text+136|@message]. !store64[@text+144|13]. !store64[@text+152|0xf9fbef].
+ 4 -> @arguments.
+ ? :load64[@work+8] [
+  !store64[@text+24|:shr[@c1-@c0-216|3]]. @work+30912 -> @temporary.
+  !store64[@temporary|:load64["Bundle 00"]]. :load64[@work+48] -> @i. 0 -> @j.
+  ?? (@i>=10)*(@j<9) [ @i-10 -> @i. @j+1 -> @j. ]
+  !store8[@temporary+7|48+@j]. !store8[@temporary+8|48+@i]. !store8[@temporary+9|0].
+  !store64[@text+160|@c1-203]. !store64[@text+168|@c2+7]. !store64[@text+176|@temporary]. !store64[@text+184|9]. !store64[@text+192|0x436359]. 5 -> @arguments.
+ ]
+ 0 -> @k.
+ ?? @k<:load64[@c5+112] [
+  :load64[@c5+120]+@k*1536 -> @message. :load64[@c5+64+@k*16]+3 -> @c2.
+  0x244b40 -> @checksum. ? @k+1==:load64[@work+16] [ 0xf7fbef -> @checksum. ]
+  @work+30608+@k*8 -> @j. !store8[@j|49+@k]. !store8[@j+1|0].
+  @text+@arguments*40 -> @temporary. !store64[@temporary|@c0+14]. !store64[@temporary+8|@c2]. !store64[@temporary+16|@j]. !store64[@temporary+24|1]. !store64[@temporary+32|@checksum].
+  @arguments+1 -> @arguments. 0 -> @i. 0 -> @j.
+  ? :load64[@message+8]>:load64[@c5+160+@k*8]*:load64[@c5+128] [
+   ? (@k+1==:load64[@work+16])*(:load64[@c5+216]<:load64[@message+8]) [ :load64[@c5+216] -> @i. ]
+   @text+@arguments*40 -> @temporary. !store64[@temporary|@c1-16]. !store64[@temporary+8|@c2].
+   !store64[@temporary+16|">"]. ? @i+:load64[@c5+160+@k*8]*:load64[@c5+128]>=:load64[@message+8] [ !store64[@temporary+16|"<"]. ]
+   !store64[@temporary+24|1]. !store64[@temporary+32|@checksum]. @arguments+1 -> @arguments.
+  ]
+  ?? (@j<:load64[@c5+160+@k*8])*(@i<:load64[@message+8]) [
+   @text+@arguments*40 -> @temporary. !store64[@temporary|@c0+32]. !store64[@temporary+8|@c2+16*@j].
+   !store64[@temporary+16|@message+16+@i]. :load64[@message+8]-@i -> @overflow.
+   ? @overflow>:load64[@c5+128] [ :load64[@c5+128] -> @overflow. ]
+   !store64[@temporary+24|@overflow]. !store64[@temporary+32|@checksum].
+   @i+@overflow -> @i. @j+1 -> @j. @arguments+1 -> @arguments.
+  ] @k+1 -> @k.
+ ]
+ ? :load64[@c5+112]==0 [
+  @text+@arguments*40 -> @temporary. !store64[@temporary|@c0+14]. !store64[@temporary+8|:load64[@c5+136]+3].
+  !store64[@temporary+16|"The shelf is empty."]. ? :load64[@work+8] [ !store64[@temporary+16|"No readable files in this attachment."]. ]
+  !store64[@temporary+24|:shr[@c1-@c0-30|3]]. !store64[@temporary+32|0x48645a]. @arguments+1 -> @arguments.
+ ]
+ ? (@io_write>=236)*(:load64[@work+16]>=1)*(:load64[@work+16]<=:load64[@c5+112]) [
+  :load64[@c5+120]+(:load64[@work+16]-1)*1536 -> @message. :load64[@message] -> @ready.
+  ? @ready>896 [ 0 -> @ready. ] :load64[@work+232] -> @i. ? @i>@ready [ 0 -> @i. ]
+  @work+30656 -> @temporary. 0 -> @j. "Byte " -> @c4.
+  ?? :load8[@c4+@j] [ !store8[@temporary+@j|:load8[@c4+@j]]. @j+1 -> @j. ]
+  @i+1 -> @k. ? @ready==0 [ 0 -> @k. ] 100 -> @overflow.
+  ?? @overflow>0 [
+   0 -> @equal. ?? @k>=@overflow [ @k-@overflow -> @k. @equal+1 -> @equal. ]
+   ? (@equal!=0)+(@j>5)+(@overflow==1) [ !store8[@temporary+@j|48+@equal]. @j+1 -> @j. ]
+   ? @overflow==100 [ 10 -> @overflow. ] ~ [ ? @overflow==10 [ 1 -> @overflow. ] ~ [ 0 -> @overflow. ] ]
+  ]
+  " / " -> @c4. 0 -> @overflow. ?? @overflow<3 [ !store8[@temporary+@j|:load8[@c4+@overflow]]. @j+1 -> @j. @overflow+1 -> @overflow. ]
+  @ready -> @k. 100 -> @overflow. 0 -> @equal. ?? @k>=100 [ @k-100 -> @k. @equal+1 -> @equal. ]
+  ? @equal [ !store8[@temporary+@j|48+@equal]. @j+1 -> @j. ] @equal -> @overflow. 0 -> @equal.
+  ?? @k>=10 [ @k-10 -> @k. @equal+1 -> @equal. ]
+  ? @equal+@overflow [ !store8[@temporary+@j|48+@equal]. @j+1 -> @j. ]
+  !store8[@temporary+@j|48+@k]. @j+1 -> @j. !store8[@temporary+@j|0]. @work+30736 -> @c4.
+  0 -> @k. ?? (@k<16)*(@i+@k<@ready) [
+   :load8[@message+288+@i+@k] -> @overflow. ? (@overflow<32)+(@overflow>126) [ 46 -> @overflow. ]
+   !store8[@c4+@k|@overflow]. @k+1 -> @k.
+  ] !store8[@c4+@k|0].
+  @text+@arguments*40 -> @temporary. !store64[@temporary|@c0+14]. !store64[@temporary+8|@c3-40].
+  !store64[@temporary+16|@work+30656]. !store64[@temporary+24|16]. !store64[@temporary+32|0x436359].
+  !store64[@temporary+40|@c0+150]. !store64[@temporary+48|@c3-40]. !store64[@temporary+56|@c4]. !store64[@temporary+64|16]. !store64[@temporary+72|0x203d36].
+  @work+30800 -> @c4. 3 -> @equal. ? @io_count<428 [ 2 -> @equal. ] 0 -> @k. @i -> @j. ?? (@k<16)*(@j<@ready) [
+   :load8[@message+288+@j] -> @overflow.
+   !store8[@c4+@k*@equal|:load8["0123456789ABCDEF"+:shr[@overflow|4]]]. !store8[@c4+@k*@equal+1|:load8["0123456789ABCDEF"+:bitand[@overflow|15]]]. !store8[@c4+@k*@equal+2|32].
+   @k+1 -> @k. @j+1 -> @j.
+  ] !store8[@c4+@k*@equal|0].
+  !store64[@temporary+80|@c0+14]. !store64[@temporary+88|@c3-22]. !store64[@temporary+96|@c4]. !store64[@temporary+104|:shr[@c1-@c0-24|3]]. !store64[@temporary+112|0x3b554c].
+  @arguments+3 -> @arguments.
+ ]
+]
   ]
   0 -> @command. ?? (@command<@arguments)*(@valid==0) [
    @text+@command*40 -> @temporary. :load64[@temporary] -> @c0. :load64[@temporary+8] -> @c1. :load64[@temporary+16] -> @c2. :load64[@temporary+24] -> @c3. :load64[@temporary+32] -> @checksum.
@@ -1915,6 +2089,7 @@
    ] @command+1 -> @command.
   ] @operation+1 -> @operation.
  ]
+ ? @io_ok==9 [
 # Render from validated original runs, retaining native scale and clipping
 # against paper edges. Straight alpha blends with text and older placements.
 0 -> @command. ?? (@command<16)*(@valid==0) [
@@ -1944,7 +2119,10 @@
   ]
  ] @command+1 -> @command.
 ]
- ? (@valid==0)*(:load64[@console+2088]==@current) [ !store64[@work+104|@current]. ]
+  ? (@valid==0)*(:load64[@console+2088]==@current) [ !store64[@work+104|@current]. ]
+ ] ~ [
+  ? (@valid==0)*(:load64[@console+2088]==@current) [ !store64[@work+31504|@current]. ]
+ ]
 ]
      ] ~ [
       # VGA fallback displays the focused terminal, with a one-row title.
@@ -3434,7 +3612,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.44.5 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.44.7 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -3869,6 +4047,37 @@
    !store64[@c4+8|0].
   ]
  ] ~ [ !store64[@c4+8|0]. ]
+]
+# Button-down acts on controls from a completed frame of the active shelf.
+# The foreground loop validates queued actions and owns disk operations.
+? :load64[@console+2416]==10 [
+ :load64[@console+2400]+163840 -> @c4.
+ ? :bitand[:load64[@console+2568]|1]*(:bitand[@c2|1]==0)*(:load64[@c4+31504]==:load64[@console+2088])*(:load64[@c4+224]==0) [
+  :shr[:load64[@console+2552]|:load64[@c4+31512]] -> @c3. :shr[:load64[@console+2560]|:load64[@c4+31512]] -> @c5.
+  ? (@c3>=:load64[@c4+31520]+8)*(@c3<:load64[@c4+31528]-8) [
+   ? (@c3>=:load64[@c4+31552])*(@c5>=:load64[@c4+31560]+3)*(@c5<:load64[@c4+31560]+25) [ !store64[@c4+224|9]. ]
+   ? (@c5>=:load64[@c4+31536])*(@c5<:load64[@c4+31536]+24) [
+    ? @c3>=:load64[@c4+31544] [
+     !store64[@c4+224|13]. ? :load64[@c4+8] [ !store64[@c4+224|259]. ]
+    ] ~ [
+     ? (:load64[@c4+8]!=0)*(@c3<:load64[@c4+31544]-12) [ !store64[@c4+224|258]. ]
+    ]
+   ]
+   0 -> @c3. ?? @c3<:load64[@c4+31616] [
+    ? (@c5>=:load64[@c4+31568+@c3*16])*(@c5<:load64[@c4+31576+@c3*16]) [
+     ? @c3+1==:load64[@c4+16] [
+      # One full visible page per click. The last partial page wraps to the
+      # beginning on the next click. Keep the group's stored bytes untouched.
+      :load64[@c4+31632]*:load64[@c4+31664+@c3*8] -> @c5.
+      :load64[@c4+31720]+@c5 -> @c5.
+      ? @c5>=:load64[:load64[@c4+31624]+@c3*1536+8] [ 0 -> @c5. ]
+      !store64[@c4+31720|@c5].
+     ]
+     !store64[@c4+16|@c3+1]. !store64[@c4+232|0]. !store64[@console+2088|:load64[@console+2088]+1]. 3 -> @c3.
+    ] @c3+1 -> @c3.
+   ]
+  ]
+ ]
 ]
 # Queue complete PS/2 positions before any canvas scaling. c2 is the prior buttons.
 ? (:load64[@console+2472] == 8)*(:load64[@console+2416] == 1) [
@@ -8390,7 +8599,7 @@
    ]
   ]
   ? @operation == 1 [
-   "help | info | devices | disks | tasks | windows | clear\r\ndisks errors [probes] - last ATA rejection this boot\r\nbrush - paint and measure tool footprints\r\nlatch - mark the capture on a timing diagram\r\nadder / open B:|NAME.zlogic - logic patch board\r\nfractal [save A:|NAME / open V:|NAME] - Mandelbrot workshop\r\ntyping - Zero expression typing practice\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\nmail - local notes; mail open shows your Ethernet address\r\npair - transfer a file by code on local Ethernet\r\nnotes B:|note-ID.ztext - drag a picture from a folder onto a note\r\nmix panel - program volume controls for player and game\r\nwifi - wireless connection interface\r\nsettings [pointer|pointerlab] - display, pointer weights and input tests\r\nsettings sample [A:|]NAME - save a Trail hit and pointer profile\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\nfiles - select and rename a file on ZeroFS; copy copies its path\r\nclip [1-8|paste] - history; Studio Ctrl+G mark, Ctrl+C copy, Ctrl+V paste\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nread NAME [# or FIRST[-LAST]] print - 80 columns, 60 rows per LPT1 page\r\nprint [B:|]NAME - LPT1\r\nfatfiles [capacity] / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
+   "help | info | devices | disks | tasks | windows | clear\r\ndisks errors [probes] - last ATA rejection this boot\r\nbrush - paint and measure tool footprints\r\nlatch - mark the capture on a timing diagram\r\nadder / open B:|NAME.zlogic - logic patch board\r\nfractal [save A:|NAME / open V:|NAME] - Mandelbrot workshop\r\ntyping - Zero expression typing practice\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\nmail - local notes; mail open shows your Ethernet address\r\npair - transfer a file by code on local Ethernet\r\nnotes B:|note-ID.ztext - drag a picture; S opens the file shelf\r\nshelf B:|note-ID.ztext - stage files and attach them together\r\nmix panel - program volume controls for player and game\r\nwifi - wireless connection interface\r\nsettings [pointer|pointerlab] - display, pointer weights and input tests\r\nsettings sample [A:|]NAME - save a Trail hit and pointer profile\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:|folder - open a directory; GO mark NAME PATH / GO NAME\r\nwatch [B:|] - list the current/selected root\r\nfiles - select and rename a file on ZeroFS; copy copies its path\r\nclip [1-8|paste] - history; Studio Ctrl+G mark, Ctrl+C copy, Ctrl+V paste\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nread NAME [# or FIRST[-LAST]] print - 80 columns, 60 rows per LPT1 page\r\nprint [B:|]NAME - LPT1\r\nfatfiles [capacity] / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
   ]
   ? @operation == 2 [
    "x86-64 monolithic kernel, entirely Zero.\r\n3 cooperative native threads; private stacks.\r\nTerminal sessions share one command engine.\r\n32-bit pixel colors; animated status indicators.\r\nATA volumes: ZeroFS, ext4, NTFS, Btrfs.\r\nBounded file profiles; roots A:| through Z:|.\r\nSingle CPU; automatic PCnet IPv4 networking.\r\n" -> @message.
@@ -9778,7 +9987,22 @@
  ? @current == 119 [
   !store64[@memory + 24696| :load64[@memory + 24696] + 1]. 110 -> @state.
  ]
- ? @current == 120 [
+ ? @boot_information*(@current==120)*(:load64[@memory+24824]!=0) [
+  ? @operation==20 [ 2530 -> @state. ]
+  :load64[@memory+24824]+8 -> @c5. ? :load64[@console+2112] [ :load64[:load64[@console+2112]+936] -> @c5. ]
+  0 -> @ready. ? @c5 [ ? (:load8[@c5]==65+:load64[@memory+24688])*(:load8[@c5+3]!=0) [ 1 -> @ready. ] ]
+  @arguments -> @pointer. 0 -> @equal.
+  ? (:load8[@pointer]!=0)*(:load8[@pointer+1]==58) [ @pointer+3 -> @pointer. 1 -> @equal. ]
+  ~ [ ? :load8[@pointer]==124 [ @pointer+1 -> @pointer. 1 -> @equal. ] ]
+  ? @operation==5 [
+   ? (@ready*(@equal==0))+((:load8[@pointer]!=0)*((:load8[@pointer]!=46)+(:load8[@pointer+1]!=0))) [ 2530 -> @state. ]
+  ]
+  ? @ready*(@equal==0)*((@operation==6)+(@operation==8)+(@operation==10)+(@operation==31)+(@operation==35)+(@operation==38)+(@operation==46)+(@operation==48)+((@operation>=50)*(@operation<=53))) [
+   2532 -> @state. "Use an explicit volume path for this operation inside a directory. No file changed.\r\n" -> @message.
+  ]
+ ]
+ ? @current==2532 [ 9 -> @state. ]
+ ? (@current==120)*(@state!=2530)*(@state!=2532) [
   9 -> @state. 1 -> @valid.
   :load64[@memory + 24688] -> @i. @arguments -> @name.
   # Only explicit X:| roots are absolute; no slash/backslash aliases.
@@ -10117,6 +10341,101 @@
   ]
  ]
  ? @valid [ @text+9 -> @arguments. 0 -> @message. 120 -> @state. ]
+]
+# GO and watch resolve directories using ext4's existing checked component
+# frames. The location belongs to the focused session and is committed only
+# after validation of the final directory, including its dot and dot-dot.
+# memory+24824 points into the checked window pool. Within it serial CWD
+# is +8, pending directory +272, resolved read +536 and session records +1536.
+? @boot_information*(@current==2530) [
+ 9 -> @state. "Invalid directory path or unavailable volume.\r\n" -> @message.
+ 1 -> @valid. :load64[@memory+24688] -> @slot. @arguments -> @name.
+ 0 -> @equal. 0 -> @ready. :load64[@memory+24824]+8 -> @c5.
+ ? :load64[@console+2112] [ :load64[:load64[@console+2112]+936] -> @c5. ]
+ ? @c5 [ ? :load8[@c5]!=65+@slot [ 0 -> @c5. ] ]
+ ? (:load8[@name]!=0)*(:load8[@name+1]==58) [
+  :load8[@name] -> @character. ? (@character>=97)*(@character<=122) [ @character-32 -> @character. ]
+  ? (@character<65)+(@character>90)+(:load8[@name+2]!=124) [ 0 -> @valid. ]
+  @character-65 -> @slot. @name+3 -> @name. 1 -> @equal.
+ ] ~ [ ? :load8[@name]==124 [ 1 -> @equal. @name+1 -> @name. ] ]
+ ? @slot>=:load64[@memory+24704] [ 0 -> @valid. ]
+ ? @valid [
+  :load64[@memory+24824]+272 -> @text. !store8[@text|65+@slot]. !store16[@text+1|0x7c3a]. 3 -> @j.
+  ? (@equal==0)*(@c5!=0) [
+   ?? (:load8[@c5+@j]!=0)*(@j<258) [ !store8[@text+@j|:load8[@c5+@j]]. @j+1 -> @j. ]
+  ]
+  ? (:load8[@name]==46)*(:load8[@name+1]==0) [ @name+1 -> @name. ]
+  ? (:load16[@name]==0x7c2e)*(@equal==0) [ @name+2 -> @name. ]
+  ? (:load16[@name]==0x2e2e)*(:load8[@name+2]==0)*(@equal==0) [
+   ?? (@j>3)*(:load8[@text+@j-1]!=124) [ @j-1 -> @j. ]
+   ? @j>3 [ @j-1 -> @j. ] @name+2 -> @name.
+  ]
+  ? (@j>3)*(:load8[@name]!=0) [ !store8[@text+@j|124]. @j+1 -> @j. ]
+  0 -> @i. ?? (:load8[@name+@i]!=0)*(@j<259) [
+   !store8[@text+@j|:load8[@name+@i]]. @i+1 -> @i. @j+1 -> @j.
+  ]
+  ? (:load8[@name+@i]!=0)+(@j>258) [ 0 -> @valid. ]
+  !store8[@text+@j|0]. @text+3 -> @name. 0 -> @k. 0 -> @done.
+  ?? @valid*(@done==0)*(:load8[@name]!=0) [
+   0 -> @i. ?? (:load8[@name+@i]!=0)*(:load8[@name+@i]!=124)*(@i<32) [
+    :load8[@name+@i] -> @character.
+    ? (((@character>=65)*(@character<=90))+((@character>=97)*(@character<=122))+((@character>=48)*(@character<=57))+(@character==46)+(@character==45)+(@character==95))==0 [ 0 -> @valid. ]
+    @i+1 -> @i.
+   ]
+   ? (@i==0)+(@i>31)+(@k>=8)+((@i==1)*(:load8[@name]==46))+((@i==2)*(:load16[@name]==0x2e2e)) [ 0 -> @valid. ]
+   ? @valid [
+    @memory+26400+@k*32 -> @pointer. !store64[@pointer|@name]. !store64[@pointer+8|@i]. @k+1 -> @k.
+    @name+@i -> @name. ? :load8[@name] [ @name+1 -> @name. ? :load8[@name]==0 [ 0 -> @valid. ] ] ~ [ 1 -> @done. ]
+   ]
+  ]
+  ? @valid [
+   @memory+24832+@slot*24 -> @pointer.
+   ? (@k>0)*(:load8[@pointer+17]!=1) [ 0 -> @valid. "Nested directories require a supported ext4 volume.\r\n" -> @message. ]
+   ? @valid [
+    !store64[@memory+24696|@slot]. :load8[@pointer+16] -> @disk_select. !store64[@memory+24640|0].
+    ? @k==0 [
+     2531 -> @state. 0 -> @message.
+     ? @operation==5 [ :load64[@memory+24824]+272 -> @arguments. 120 -> @state. ]
+    ] ~ [
+     !store64[@memory+26224|@k]. !store64[@memory+24576|2].
+     !store64[@memory+24584|:load64[@memory+26400]]. !store64[@memory+24592|:load64[@memory+26408]].
+     !store64[@memory+24616|@listing]. !store64[@memory+24624|2044]. !store64[@memory+24712|0].
+     ? @operation==5 [
+      :load64[@boot_information+144] -> @c0. ? (@c0!=0)*(:load64[@boot_information+152]==8388608) [
+       !store64[@memory+24616|@c0+1622016]. !store64[@memory+24624|65537].
+      ]
+     ]
+     !store64[@memory+24648|2531]. ? @operation==5 [ !store64[@memory+24648|2533]. ]
+     !store64[@memory+24656|:load64[@pointer]]. !store64[@memory+24664|:load64[@pointer+8]].
+     !store64[@memory+24672|1]. 200 -> @state. 0 -> @message.
+    ]
+   ]
+  ]
+ ]
+]
+? @boot_information*((@current==2531)+(@current==2533)) [
+ 9 -> @state. :load64[@memory+24640] -> @status. :load64[@memory+24696] -> @slot.
+ ? @status [
+  "Directory does not exist or cannot be opened.\r\n" -> @message.
+  ? (@status==2)+(@status==3)+(@status==9) [
+   @memory+24832+@slot*24 -> @pointer. !store8[@pointer+18|@status]. !store8[@pointer+19|1].
+   "Directory check failed; further writes are blocked on this volume.\r\n" -> @message.
+  ]
+ ] ~ [
+  ? @current==2533 [ :load64[@memory+24616] -> @message. 12 -> @state. ] ~ [
+   !store64[@memory+24688|@slot]. :load64[@memory+24824]+8 -> @c5.
+   ? :load64[@console+2112] [
+    :load64[@memory+24824]+1536+:load64[@console+2064]*264 -> @c5.
+    !store64[:load64[@console+2112]+936|@c5].
+   ]
+   :load64[@memory+24824]+272 -> @text. 0 -> @i.
+   ?? :load8[@text+@i] [ !store8[@c5+@i|:load8[@text+@i]]. @i+1 -> @i. ] !store8[@c5+@i|0].
+   "Current directory: " -> @wanted. ? @i==3 [ "Current volume changed. " -> @wanted. ]
+   0 -> @j. ?? :load8[@wanted+@j] [ !store8[@listing+@j|:load8[@wanted+@j]]. @j+1 -> @j. ]
+   0 -> @i. ?? :load8[@text+@i] [ !store8[@listing+@j|:load8[@text+@i]]. @j+1 -> @j. @i+1 -> @i. ]
+   !store16[@listing+@j|0x0a0d]. !store8[@listing+@j+2|0]. @listing -> @message.
+  ]
+ ]
 ]
 # State 74 is reached after ZeroFS wrote and flushed the inactive bank's new header.
 # Only this successful first confirmation may release the staged receipt to PCnet.
@@ -11509,7 +11828,7 @@
     !store64[@memory+26112|0]. !store64[@memory+26120|0]. !store64[@memory+26136|-1]. 296 -> @state.
    ] ~ [ 299 -> @state. ]
    ? (:load64[@memory+24648] == 765) * (:load64[@memory+24640] == 0) [ 280 -> @state. ]
-  ] ~ [ ? (@c5 == 6) + ((@c5 == 2)*((:load64[@memory+24648] == 720)+(:load64[@memory+24648] == 724))*(:load64[@memory+26232]+1 < :load64[@memory+26224])) [ 250 -> @state. ] ~ [
+  ] ~ [ ? ((@c5==2)*((:load64[@memory+24648]==2531)+(:load64[@memory+24648]==2533))) + (@c5 == 6) + ((@c5 == 2)*((:load64[@memory+24648] == 720)+(:load64[@memory+24648] == 724)+((:load64[@memory+24648] == 768)*((:load64[@console+3056] == 2452)+(:load64[@console+3056] == 2460))))*(:load64[@memory+26232]+1 < :load64[@memory+26224])) [ 250 -> @state. ] ~ [
    ? :load64[@memory + 25680] == 4096 [
     ? (@c5 == 3) + (@c5 == 4) [ 208 -> @state. ]
     ~ [ !store64[@memory + 24640| 4]. 299 -> @state. ]
@@ -12048,6 +12367,12 @@
      ? @k < :load64[@memory+26224] [
       !store64[@memory+24584|:load64[@c0+32]]. !store64[@memory+24592|:load64[@c0+40]].
      ]
+     # The final GO or watch target must itself pass the complete directory
+     # checks. The same descent never allocates during a read-only request.
+     ? @k==:load64[@memory+26224] [
+      ? :load64[@memory+24648]==2531 [ !store64[@memory+24576|0]. ]
+      ? :load64[@memory+24648]==2533 [ !store64[@memory+24576|1]. ]
+     ]
      (@c1-1)*:load64[@memory+25616] -> @c2.
      :load64[@memory+24656]+(:load64[@memory+25640]+:shr[@c2|12])*8 -> @io_lba.
      @memory+49152 -> @io_buffer. 8 -> @io_count. 0 -> @io_write. 205 -> @io_return. 90 -> @state.
@@ -12376,7 +12701,7 @@
 # The GUI owns the first 32 KiB of the modal. Its independent I/O descriptor
 # D begins at network+196608. Every published write uses the driver's exclusive
 # binary create and a second fresh operation comparing the entire disk file.
-? @boot_information*(@current==20)*(:load32[@command]==0x65746f6e)*(:load16[@command+4]==115) [
+? @boot_information*(@current==20)*(((:load32[@command]==0x65746f6e)*(:load16[@command+4]==115))+((:load32[@command]==0x6c656873)*(:load16[@command+4]==102))) [
  9 -> @state. "Zero Notes requires a graphical workspace.\r\n" -> @message.
  ? (:load64[@console+2400]!=0)*(:load64[@console+2048]!=0)*(:load64[@console]==2) [
   0 -> @message. 2250 -> @state.
@@ -12385,6 +12710,7 @@
 ? @boot_information*(@current==2250) [
  :load64[@console+2400]+196608 -> @c5. 0 -> @i.
  ?? @i<512 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+ !store64[@c5+304|(:load32[@command]==0x6c656873)*(:load16[@command+4]==102)].
  @arguments -> @wanted. 0 -> @slot. 1 -> @valid.
  ?? (@slot<2)*@valid*(:load8[@wanted]!=0) [
   :load64[@memory+24688] -> @k. ? @slot [ :load64[@c5] -> @k. ]
@@ -12394,6 +12720,29 @@
    @character-65 -> @k. @wanted+3 -> @wanted.
   ] ~ [ ? :load8[@wanted]==124 [ @wanted+1 -> @wanted. ] ]
   ? @slot==0 [ !store64[@c5|@k]. ] ~ [ ? @k!=:load64[@c5] [ 0 -> @valid. ] ]
+  # The optional source may name one actual picture below the note's volume.
+  # Retain its independently owned components until the user releases the drag.
+  ? @slot==1 [
+   0 -> @i. 0 -> @j. 0 -> @k. 0 -> @done.
+   ?? @valid*(@done==0) [
+    :load8[@wanted+@i] -> @character.
+    ? (@character==124)+(@character<=32) [
+     @i-@j -> @name_length.
+     ? (@name_length==0)+(@name_length>31)+(@k>=8)+((@name_length==1)*(:load8[@wanted+@j]==46))+((@name_length==2)*(:load16[@wanted+@j]==0x2e2e)) [ 0 -> @valid. ]
+     ? @valid [
+      !store64[@c5+28928+@k*16|@j]. !store64[@c5+28936+@k*16|@name_length]. @k+1 -> @k.
+     ]
+     ? @character<=32 [ 1 -> @done. ] ~ [ @i+1 -> @j. ]
+    ] ~ [
+     ((@character>=65)*(@character<=90))+((@character>=97)*(@character<=122))+((@character>=48)*(@character<=57))+(@character==46)+(@character==95)+(@character==45) -> @valid.
+    ]
+    ? @i>=256 [ 0 -> @valid. ]
+    ? @valid*(@done==0) [ !store8[@c5+29184+@i|@character]. @i+1 -> @i. ]
+   ]
+   ? @valid*(@k>1) [
+    !store8[@c5+29184+@i|0]. !store64[@c5+280|@j]. !store64[@c5+288|@k]. @wanted+@j -> @wanted.
+   ]
+  ]
   @c5+128+@slot*32 -> @name. 0 -> @i.
   ?? @valid*(@i<32)*(:load8[@wanted+@i]>32) [
    :load8[@wanted+@i] -> @character.
@@ -12415,11 +12764,11 @@
   ]
   @wanted+@i -> @wanted. ?? :load8[@wanted]==32 [ @wanted+1 -> @wanted. ] @slot+1 -> @slot.
  ]
- ? (@slot==0)+(:load8[@wanted]!=0)+(:load64[@c5]>=:load64[@memory+24704]) [ 0 -> @valid. ]
+ ? (:load64[@c5+304]*(@slot!=1))+(@slot==0)+(:load8[@wanted]!=0)+(:load64[@c5]>=:load64[@memory+24704]) [ 0 -> @valid. ]
  ? @valid [
   @memory+24832+:load64[@c5]*24 -> @pointer. ? :load8[@pointer+17]!=1 [ 0 -> @valid. ]
  ]
- 9 -> @state. "Use notes [V:|]NAME.ztext [[V:|]PICTURE.zpix] in one ext4 root.\r\n" -> @message.
+ 9 -> @state. "Use notes [V:|]NAME.ztext [[V:|]PICTURE.zpix] on one ext4 volume; the note is in the root.\r\n" -> @message.
  ? @valid [
   # Distinct stems share no attachment names, including coast and note-coast.
   @c5+128 -> @name. :load64[@c5+72]-6 -> @k. "image-" -> @text.
@@ -12483,6 +12832,14 @@
  ]
  ? (@operation==2)+(@operation==7) [
   !store64[@memory+24584|@c5+160]. !store64[@memory+24592|:load64[@c5+80]]. !store64[@memory+24616|@c5+5120].
+  ? :load64[@c5+288] [
+   # Pass the same component frames as nested reads in the whole-file service.
+   !store64[@memory+26224|:load64[@c5+288]]. 0 -> @k. ?? @k<:load64[@c5+288] [
+    @memory+26400+@k*32 -> @pointer. @c5+28928+@k*16 -> @name.
+    !store64[@pointer|@c5+29184+:load64[@name]]. !store64[@pointer+8|:load64[@name+8]]. @k+1 -> @k.
+   ]
+   !store64[@memory+24584|:load64[@memory+26400]]. !store64[@memory+24592|:load64[@memory+26408]].
+  ]
  ]
  ? @operation==4 [
   !store64[@memory+24576|4]. !store64[@memory+24648|767].
@@ -12492,14 +12849,16 @@
   !store64[@memory+24576|1]. !store64[@memory+24648|2252].
   !store64[@memory+24616|@c5+18432]. !store64[@memory+24624|8192]. !store64[@memory+24712|1].
  ]
- !store64[@console+3056|2451]. 200 -> @state. 0 -> @message.
+ !store64[@console+3056|2451].
+ ? ((@operation==2)+(@operation==7))*(:load64[@c5+288]!=0) [ !store64[@console+3056|2452]. ]
+ 200 -> @state. 0 -> @message.
  ? (@operation==4)*(:load8[@pointer+19]!=0) [
   !store64[@memory+24640|9]. !store64[@memory+24632|0]. 2252 -> @state.
  ]
 ]
 # The ext4 driver's 299 has just finalized length/status. Redirect only our own
 # binary requests, leaving templates, FAT import and every ordinary caller intact.
-? @boot_information*(@current==299)*(:load64[@console+3056]==2451) [ 2252 -> @state. ]
+? @boot_information*(@current==299)*((:load64[@console+3056]==2451)+(:load64[@console+3056]==2452)) [ 2252 -> @state. ]
 ? @boot_information*(@current==2252) [
  !store64[@console+3056|0]. !store64[@memory+24712|0]. :load64[@console+2400]+196608 -> @c5.
  :load64[@c5+88] -> @operation. :load64[@memory+24640] -> @status. :load64[@memory+24632] -> @j.
@@ -12508,7 +12867,14 @@
  ? (@status==2)+(@status==3)+(@status==9) [ !store8[@pointer+19|1]. ]
  !store64[@c5+8|@status]. 0 -> @message. 2260 -> @state.
  ? @operation==1 [
-  !store64[@c5+16|@j]. ? @status==0 [ !store64[@c5+88|6]. 2251 -> @state. ]
+  !store64[@c5+16|@j]. ? @status==0 [
+   !store64[@c5+88|6]. 2251 -> @state.
+   ? :load64[@c5+288] [
+    # Explicit nested source: the picker represents this single file. Its row
+    # is published only after the initial physical read succeeds.
+    !store64[@c5+88|2].
+   ]
+  ]
  ]
  ? @operation==6 [
   !store64[@c5+120|@status]. !store64[@c5+8|0]. !store64[@c5+112|0].
@@ -12536,6 +12902,12 @@
  ? (@operation==2)+(@operation==7) [
   !store64[@c5+24|0]. ? (@status==0)*(@j>4064) [ 8 -> @status. ]
   ? @status==0 [ !store64[@c5+24|@j]. ] !store64[@c5+264|@status].
+  ? (@operation==2)*(:load64[@c5+288]!=0) [
+   ? @status==0 [
+    0 -> @i. ?? @i<=:load64[@c5+80] [ !store8[@c5+26624+@i|:load8[@c5+160+@i]]. @i+1 -> @i. ]
+    !store64[@c5+112|1].
+   ] ~ [ !store64[@c5+120|@status]. ]
+  ]
   ? @operation==2 [ !store64[@c5+8|0]. ] ~ [ !store64[@c5+8|@status]. 2263 -> @state. ]
  ]
  ? @operation==3 [
@@ -12618,9 +12990,9 @@
    ]
    ? @valid [
    !store64[@c5+176|@name]. !store64[@c5+184|@pointer]. !store64[@c5+192|@temporary].
-   !store64[@c5+32|1]. !store64[@c4+32|1]. !store64[@c5+96|"Hold a picture in the folder and release it on the paper."].
+   !store64[@c5+32|1]. !store64[@c4+32|1]. !store64[@c5+96|"Drag a picture onto paper. S opens the file shelf."].
    ? :load64[@c4+120] [ !store64[@c5+96|"The folder list is incomplete. Existing placements are still accessible."]. ]
-   2253 -> @state. 0 -> @message.
+   2253 -> @state. ? :load64[@c4+304] [ 2330 -> @state. ] 0 -> @message.
    ]
   ]
  ]
@@ -12699,6 +13071,7 @@
 ]
 ? @boot_information*(@current==10)*(:load64[@console+2416]==9) [
  :load64[@console+2400]+163840 -> @c5. :load64[@console+2448] -> @character. !store64[@console+2448|0].
+ ? (@character==83)+(@character==115) [ 2330 -> @state. ]
  ? @character==27 [
   !store64[@console+2416|0]. !store64[@console+2424|0]. !store64[@console+2088|:load64[@console+2088]+1]. 9 -> @state.
  ] ~ [
@@ -12710,6 +13083,388 @@
    !store64[@c5+33024|:load64[@c5+24]]. !store64[@c5+24|0]. !store64[@c5|1]. 2255 -> @state.
   ]
  ]
+]
+# The shelf shares the Notes modal's 64 KiB only while it has focus.
+# A note's identity has already passed full Ztext and ZNOTE validation.
+? @boot_information*(@current==2330) [
+ :load64[@console+2400]+163840 -> @c5. @c5+32768 -> @c4.
+ 0 -> @i. ?? @i<32768 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+ !store64[@c5+72|:load64[@c4]]. !store64[@c5+80|:load64[@c4+72]].
+ 0 -> @i. ?? @i<=:load64[@c5+80] [ !store8[@c5+512+@i|:load8[@c4+128+@i]]. @i+1 -> @i. ]
+ @c4+544 -> @text. "shelf-plain-" -> @wanted. @c4+128 -> @name. :load64[@c5+80]-6 -> @name_length.
+ ? (:load64[@c4+16]>=43)*(:load64[@text]==0x31303045544f4e5a)*(:load8[@text+8]==10) [
+  "shelf-" -> @wanted. @text+9 -> @name. 0 -> @name_length.
+  ?? (@name_length<32)*(:load8[@name+@name_length]!=10) [ @name_length+1 -> @name_length. ]
+ ]
+ 0 -> @i. ?? :load8[@wanted+@i] [ !store8[@c5+640+@i|:load8[@wanted+@i]]. @i+1 -> @i. ]
+ 0 -> @j. ?? @j<@name_length [ !store8[@c5+640+@i|:load8[@name+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+ !store8[@c5+640+@i|45]. !store64[@c5+88|@i+1].
+ !store64[@c5+56|"Enter a file path to take a snapshot."].
+ !store64[@console+2424|:load64[@console+2064]]. !store64[@console+2448|0]. !store64[@console+2416|10].
+ !store64[@console+2088|:load64[@console+2088]+1]. 0 -> @line_length. 0 -> @overflow.
+ "File shelf opened. Tab shows saved shelves. Esc closes.\r\n" -> @message. 10 -> @state.
+]
+? @boot_information*(@current==10)*(:load64[@console+2416]==10) [
+ :load64[@console+2400]+163840 -> @c5. :load64[@console+2448] -> @character. !store64[@console+2448|0].
+ ? @character==0 [ :load64[@c5+224] -> @character. ] !store64[@c5+224|0].
+ ? @character [
+  !store64[@console+2088|:load64[@console+2088]+1].
+  ? @character==27 [
+   !store64[@console+2416|0]. !store64[@console+2424|0]. 9 -> @state.
+  ]
+  ? @character==9 [
+   !store64[@c5+16|1]. !store64[@c5+232|0].
+   ? :load64[@c5+8] [ !store64[@c5+8|0]. !store64[@c5+56|"Current shelf. Enter a path or attach the staged files."]. ] ~ [
+    !store64[@c5+8|1]. !store64[@c5+40|0]. !store64[@c5+48|0]. !store64[@c5+104|5]. 2333 -> @state.
+   ]
+  ]
+  ? (@character==256)+(@character==257) [
+   :load64[@c5] -> @k. ? :load64[@c5+8] [ :load64[@c5+40] -> @k. ]
+   :load64[@c5+16] -> @i.
+   ? (@character==256)*(@i>1) [ @i-1 -> @i. ]
+   ? (@character==257)*(@i<@k) [ @i+1 -> @i. ]
+   !store64[@c5+16|@i]. !store64[@c5+232|0].
+  ]
+  ? (@character==260)+(@character==261) [
+   :load64[@c5+16] -> @i. @c5+4096 -> @pointer. :load64[@c5] -> @k.
+   ? :load64[@c5+8] [ @c5+12288 -> @pointer. :load64[@c5+40] -> @k. ]
+   ? (@i>0)*(@i<=@k) [
+    :load64[@c5+232] -> @j. :load64[@pointer+(@i-1)*1536] -> @k.
+    ? (@character==260)*(@j>=16) [ !store64[@c5+232|@j-16]. ]
+    ? (@character==261)*(@j+16<@k) [ !store64[@c5+232|@j+16]. ]
+   ]
+  ]
+  ? (:load64[@c5+8]!=0)*((@character==258)+(@character==259)) [
+   :load64[@c5+48] -> @j. 0 -> @k.
+   ? @character==258 [ ?? (@j>1)*(@k==0) [ @j-1 -> @j. ? :load8[@c5+768+@j] [ @j -> @k. ] ] ]
+   ~ [ ?? (@j<99)*(@k==0) [ @j+1 -> @j. ? :load8[@c5+768+@j] [ @j -> @k. ] ] ]
+   ? @k [ !store64[@c5+48|@k]. !store64[@c5+16|1]. !store64[@c5+232|0]. !store64[@c5+104|6]. 2333 -> @state. ]
+  ]
+  ? :load64[@c5+8]==0 [
+   ? (@character>=32)*(@character<127) [
+    :load64[@c5+64] -> @j. ? @j<258 [
+     !store8[@c5+1024+@j|@character]. !store8[@c5+1025+@j|0]. !store64[@c5+64|@j+1].
+    ] ~ [ !store64[@c5+56|"Path field full. Shorten the path before adding it."]. !store64[@c5+152|1]. ]
+   ]
+   ? @character==262 [
+    !store64[@c5+64|0]. !store8[@c5+1024|0]. !store64[@c5+152|0]. !store64[@c5+56|"Path field cleared. Your staged files are retained."].
+   ]
+   ? (@character==8)+(@character==127) [
+    :load64[@c5+64] -> @j. ? @j [
+     @j-1 -> @j. !store64[@c5+64|@j]. !store8[@c5+1024+@j|0]. !store64[@c5+152|0].
+    ] ~ [
+     :load64[@c5] -> @j. ? @j [
+      !store64[@c5|@j-1]. !store64[@c5+16|@j-1]. !store64[@c5+232|0]. !store64[@c5+56|"Last staged file removed."].
+     ]
+    ]
+   ]
+   ? (@character==10)+(@character==13) [
+    ? :load64[@c5+64] [ 2331 -> @state. ] ~ [
+     ? :load64[@c5] [ !store64[@c5+248|0]. 2332 -> @state. ] ~ [
+      !store64[@c5+56|"The shelf is empty."]. "The shelf is empty.\r\n" -> @message.
+     ]
+    ]
+   ]
+  ]
+ ]
+]
+? @boot_information*(@current==2331) [
+ :load64[@console+2400]+163840 -> @c5. 10 -> @state.
+ !store64[@c5+56|"Use a valid ext4 file path (up to eight components)."].
+ "Invalid shelf source path.\r\n" -> @message.
+ ? :load64[@c5]>=3 [
+  !store64[@c5+56|"The shelf holds three files. Attach them or remove one."]. "The shelf holds three files.\r\n" -> @message.
+ ] ~ [
+  @c5+1024 -> @text. :load64[@c5+72] -> @k. :load64[@c5+152]==0 -> @valid.
+  ? :load8[@text+1]==58 [
+   :load8[@text] -> @character. ? (@character>=97)*(@character<=122) [ @character-32 -> @character. ]
+   ? (@character<65)+(@character>90)+(:load8[@text+2]!=124) [ 0 -> @valid. ] @character-65 -> @k. @text+3 -> @text.
+  ] ~ [ ? :load8[@text]==124 [ @text+1 -> @text. ] ]
+  ? @k>=:load64[@memory+24704] [ 0 -> @valid. ]
+  ? @valid [ ? :load8[@memory+24849+@k*24]!=1 [ 0 -> @valid. ] ]
+  @c5+1320 -> @name. !store8[@name|65+@k]. !store16[@name+1|0x7c3a].
+  0 -> @i. 0 -> @j. 0 -> @slot. 0 -> @done.
+  ?? @valid*(@done==0) [
+   :load8[@text+@i] -> @character.
+   ? (@character==124)+(@character==0) [
+    @i-@j -> @name_length.
+    ? (@name_length==0)+(@name_length>31)+(@slot>=8)+((@name_length==1)*(:load8[@text+@j]==46))+((@name_length==2)*(:load16[@text+@j]==0x2e2e)) [ 0 -> @valid. ]
+    ? @valid [
+     @memory+26400+@slot*32 -> @pointer. !store64[@pointer|@name+3+@j]. !store64[@pointer+8|@name_length]. @slot+1 -> @slot.
+    ]
+    ? @character==0 [ 1 -> @done. ] ~ [ @i+1 -> @j. ]
+   ] ~ [
+    ((@character>=65)*(@character<=90))+((@character>=97)*(@character<=122))+((@character>=48)*(@character<=57))+(@character==46)+(@character==95)+(@character==45) -> @valid.
+   ]
+   ? @i>255 [ 0 -> @valid. ]
+   ? @valid [ !store8[@name+3+@i|@character]. ] @i+1 -> @i.
+  ]
+  ? @valid [
+   !store64[@memory+26224|@slot]. !store64[@c5+120|@k]. !store64[@c5+136|@i+2]. !store64[@c5+104|1].
+   0 -> @message. 2333 -> @state.
+  ]
+ ]
+ !store64[@console+2088|:load64[@console+2088]+1].
+]
+? @boot_information*(@current==2332) [
+# Encode the staged snapshots as the same data/1..3 + origins.ztext Zpack as Notes.
+# Reject the entire request before writing an archive if it exceeds one ext4 block.
+:load64[@console+2400]+163840 -> @c5. @c5+20480 -> @c4. :load64[@c5] -> @c3.
+!store64[@c5+32|0]. (@c3>=1)*(@c3<=3) -> @valid.
+? @valid [
+ 64+(@c3+1)*288 -> @c2. @c2+51 -> @wanted. 0 -> @slot.
+ ?? (@slot<@c3)*@valid [
+  @c5+4096+@slot*1536 -> @c0. :load64[@c0] -> @text_length. :load64[@c0+8] -> @name_length.
+  ? (@text_length>896)+(@name_length<3)+(@name_length>258) [ 0 -> @valid. ] ~ [
+   @c0+16 -> @name. :load8[@name] -> @character.
+   ((@character>=65)*(@character<=90))+((@character>=97)*(@character<=122)) -> @k.
+   ((@character==47)+((@character==92)*(:load8[@name+1]==92))+(@k*(:load8[@name+1]==58)*((:load8[@name+2]==124)+(:load8[@name+2]==47)+(:load8[@name+2]==92)))!=0) -> @valid.
+   ? :load8[@name+@name_length]!=0 [ 0 -> @valid. ]
+   0 -> @i. ?? (@i<@name_length)*@valid [
+    :load8[@name+@i] -> @character. ? (@character<32)+(@character==127) [ 0 -> @valid. ] @i+1 -> @i.
+   ]
+   @wanted+@text_length+@name_length+3 -> @wanted. ? @wanted>4096 [ 0 -> @valid. ]
+  ] @slot+1 -> @slot.
+ ]
+]
+? @valid [
+ 0 -> @i. ?? @i<@c2 [ !store32[@c4+@i|0]. @i+4 -> @i. ]
+ !store32[@c4|:load32["ZPAC"]]. !store32[@c4+4|:load32["K001"]]. !store32[@c4+8|1].
+ !store32[@c4+16|@c3+1]. !store32[@c4+24|(@c3+1)*288]. !store32[@c4+32|@wanted].
+ 0 -> @slot. ?? @slot<@c3 [
+  @c5+4096+@slot*1536 -> @c0. @c4+64+@slot*288 -> @c1. :load64[@c0] -> @text_length.
+  !store32[@c1|:load32["data"]]. !store8[@c1+4|47]. !store8[@c1+5|49+@slot].
+  !store32[@c1+256|@c2]. !store32[@c1+264|@text_length]. 2166136261 -> @checksum.
+  0 -> @i. ?? @i<@text_length [
+   :load8[@c0+288+@i] -> @character. !store8[@c4+@c2+@i|@character].
+   :bitand[:bitxor[@checksum|@character]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+  ] !store32[@c1+272|@checksum]. @c2+@text_length -> @c2. @slot+1 -> @slot.
+ ]
+ @c4+64+@c3*288 -> @c1. "origins.ztext" -> @name. 0 -> @i.
+ ?? @i<13 [ !store8[@c1+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+ !store32[@c1+256|@c2]. @wanted-@c2 -> @text_length. !store32[@c1+264|@text_length].
+ @c4+@c2 -> @text. !store32[@text|:load32["ZTEX"]]. !store32[@text+4|:load32["T001"]].
+ !store32[@text+24|:load32["0000"]]. !store32[@text+28|:load32["000\n"]].
+ "Zero Notes shelf 1\n" -> @name. 0 -> @i. ?? @i<19 [ !store8[@text+32+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+ 51 -> @k. 0 -> @slot. ?? @slot<@c3 [
+  @c5+4096+@slot*1536 -> @c0. !store8[@text+@k|49+@slot]. !store8[@text+@k+1|9]. @k+2 -> @k.
+  0 -> @i. ?? @i<:load64[@c0+8] [ !store8[@text+@k|:load8[@c0+16+@i]]. @k+1 -> @k. @i+1 -> @i. ]
+  !store8[@text+@k|10]. @k+1 -> @k. @slot+1 -> @slot.
+ ]
+ 2166136261 -> @checksum. 32 -> @i. ?? @i<@text_length [
+  :bitand[:bitxor[@checksum|:load8[@text+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+ ]
+ "0123456789abcdef" -> @name. 0 -> @j. ?? @j<2 [
+  @text_length-32 -> @k. ? @j [ @checksum -> @k. ] 0 -> @i. ?? @i<8 [
+   !store8[@text+8+@j*8+@i|:load8[@name+:bitand[:shr[@k|(7-@i)*4]|15]]]. @i+1 -> @i.
+  ] @j+1 -> @j.
+ ]
+ 2166136261 -> @checksum. 0 -> @i. ?? @i<@text_length [
+  :bitand[:bitxor[@checksum|:load8[@text+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+ ] !store32[@c1+272|@checksum].
+ 2166136261 -> @checksum. 64 -> @i. ?? @i<64+(@c3+1)*288 [
+  :bitand[:bitxor[@checksum|:load8[@c4+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+ ] !store32[@c4+40|@checksum]. !store64[@c5+32|@wanted].
+]
+ :load64[@console+2400]+163840 -> @c5. 10 -> @state.
+ ? :load64[@c5+248] [
+  # The last slot is tentative. Admit it only if the complete real package
+  # fits. Every history visible to the user can therefore be attached whole.
+  !store64[@c5+248|0].
+  ? @valid [
+   !store64[@c5+16|:load64[@c5]]. !store64[@c5+232|0].
+   !store64[@c5+64|0]. !store8[@c5+1024|0]. !store64[@c5+152|0].
+   !store64[@c5+56|"File snapshot added. Enter another path or attach this shelf."].
+   "File snapshot added.\r\n" -> @message.
+  ] ~ [
+   !store64[@c5|:load64[@c5]-1]. !store64[@c5+56|"This file would exceed the 4096-byte bundle. Earlier snapshots are retained."].
+   "File exceeds remaining shelf space.\r\n" -> @message.
+  ]
+ ] ~ [ ? @valid [
+  !store64[@c5+96|1]. !store64[@c5+104|2]. 2333 -> @state. 0 -> @message.
+ ] ~ [
+  !store64[@c5+56|"Snapshots exceed the 4096-byte package. Remove the last item before attaching."].
+  "Shelf exceeds the package limit.\r\n" -> @message.
+ ] ] !store64[@console+2088|:load64[@console+2088]+1].
+]
+# Operation 1 stages a source, 2 creates one new bundle exclusively, 3
+# reads it back, 5 finds note-owned bundles, and 6 loads a selected bundle.
+? @boot_information*(@current==2333) [
+ :load64[@console+2400]+163840 -> @c5. :load64[@c5+104] -> @operation.
+ :load64[@c5+72] -> @i. ? @operation==1 [ :load64[@c5+120] -> @i. ]
+ @memory+24832+@i*24 -> @pointer. :load8[@pointer+16] -> @disk_select. !store64[@memory+24696|@i].
+ !store64[@memory+24656|:load64[@pointer]]. !store64[@memory+24664|:load64[@pointer+8]].
+ !store64[@memory+24672|1]. !store64[@memory+24680|0]. !store64[@memory+24712|0].
+ !store64[@memory+24576|2]. !store64[@memory+24648|768].
+ !store64[@memory+24600|0]. !store64[@memory+24608|0].
+ !store64[@memory+24616|@c5+34816]. !store64[@memory+24624|4097].
+ ? @operation==1 [
+  !store64[@memory+24584|:load64[@memory+26400]]. !store64[@memory+24592|:load64[@memory+26408]].
+ ] ~ [
+  !store64[@memory+26224|1]. :load64[@c5+88] -> @i. @c5+640+@i -> @text.
+  :load64[@c5+96] -> @j. ? @operation==6 [ :load64[@c5+48] -> @j. ]
+  0 -> @k. ?? @j>=10 [ @j-10 -> @j. @k+1 -> @k. ]
+  !store8[@text|48+@k]. !store8[@text+1|48+@j]. !store32[@text+2|0x61707a2e]. !store16[@text+6|0x6b63]. !store8[@text+8|0].
+  !store64[@memory+24584|@c5+640]. !store64[@memory+24592|@i+8].
+  ? @operation==2 [
+   !store64[@memory+24576|4]. !store64[@memory+24648|767].
+   !store64[@memory+24600|@c5+20480]. !store64[@memory+24608|:load64[@c5+32]].
+  ]
+  ? @operation==5 [
+   !store64[@memory+24576|1]. !store64[@memory+24648|2334].
+   !store64[@memory+24616|@c5+40960]. !store64[@memory+24624|16385]. !store64[@memory+24712|1].
+  ]
+ ]
+ !store64[@console+3056|2460]. 200 -> @state. 0 -> @message.
+ ? (@operation==2)*(:load8[@pointer+19]!=0) [
+  !store64[@memory+24640|9]. !store64[@memory+24632|0]. 2334 -> @state.
+ ]
+]
+? @boot_information*(@current==299)*(:load64[@console+3056]==2460) [ 2334 -> @state. ]
+? @boot_information*(@current==2334) [
+ !store64[@console+3056|0]. !store64[@memory+24712|0]. :load64[@console+2400]+163840 -> @c5.
+ :load64[@c5+104] -> @operation. :load64[@memory+24640] -> @status. :load64[@memory+24632] -> @j.
+ :load64[@c5+72] -> @i. ? @operation==1 [ :load64[@c5+120] -> @i. ] @memory+24832+@i*24 -> @pointer.
+ ? (@status<=3)+(@status==9)+(@status==10) [ !store8[@pointer+18|@status]. ]
+ ? (@status==2)+(@status==3)+(@status==9) [ !store8[@pointer+19|1]. ]
+ 0 -> @message. 10 -> @state.
+ ? @operation==1 [
+  !store64[@c5+56|"File unavailable, unsupported, or larger than 896 bytes."].
+  "Shelf source refused.\r\n" -> @message.
+  ? (@status==0)*(@j<=896)*(:load64[@c5]<3) [
+   @c5+4096+:load64[@c5]*1536 -> @pointer. !store64[@pointer|@j]. :load64[@c5+136] -> @k. !store64[@pointer+8|@k].
+   0 -> @i. ?? @i<=@k [ !store8[@pointer+16+@i|:load8[@c5+1320+@i]]. @i+1 -> @i. ]
+   0 -> @i. ?? @i<@j [ !store8[@pointer+288+@i|:load8[@c5+34816+@i]]. @i+1 -> @i. ]
+   !store64[@c5|:load64[@c5]+1]. !store64[@c5+248|1]. 2332 -> @state. 0 -> @message.
+  ]
+ ]
+ ? @operation==2 [
+  !store64[@c5+56|"Could not create the bundle. Your staged files are retained."].
+  "Shelf save failed; staged files retained.\r\n" -> @message.
+  ? @status==5 [
+   ? :load64[@c5+96]<99 [ !store64[@c5+96|:load64[@c5+96]+1]. 2333 -> @state. 0 -> @message. ]
+   ~ [ !store64[@c5+56|"All 99 bundle names are occupied. Your staged files are retained."]. ]
+  ]
+  ? @status==0 [ !store64[@c5+104|3]. 2333 -> @state. 0 -> @message. ]
+ ]
+ ? @operation==3 [
+  (@status==0)*(@j==:load64[@c5+32]) -> @valid. 0 -> @i.
+  ?? (@i<@j)*@valid [ ? :load8[@c5+34816+@i]!=:load8[@c5+20480+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+  ? @valid [
+   !store64[@c5|0]. !store64[@c5+16|0]. !store64[@c5+232|0].
+   !store64[@c5+56|"Attached all files. Tab opens the saved shelf."].
+   "Shelf attached and verified.\r\n" -> @message.
+  ] ~ [
+   !store8[@pointer+19|1]. !store64[@c5+56|"Readback failed. Staged files retained. Reopen after checking the disk."].
+   "Shelf readback failed; staged files retained.\r\n" -> @message.
+  ]
+ ]
+ ? @operation==5 [
+  !store64[@c5+56|"No saved shelf for this note."]. "No saved shelf.\r\n" -> @message.
+  0 -> @i. ?? @i<100 [ !store8[@c5+768+@i|0]. @i+1 -> @i. ]
+  ? @status==0 [
+   0 -> @i. @c5+40960 -> @text. :load64[@c5+88] -> @name_length. 0 -> @slot.
+   ?? @i<@j [
+    @i -> @k. ?? (@i<@j)*(:load8[@text+@i]!=10) [ @i+1 -> @i. ]
+    @i-@k==@name_length+8 -> @valid. 0 -> @c0.
+    ?? @valid*(@c0<@name_length) [ ? :load8[@text+@k+@c0]!=:load8[@c5+640+@c0] [ 0 -> @valid. ] @c0+1 -> @c0. ]
+    ? @valid [
+     @text+@k+@name_length -> @name. :load8[@name] -> @c0. :load8[@name+1] -> @c1.
+     ? (@c0>=48)*(@c0<=57)*(@c1>=48)*(@c1<=57)*(:load32[@name+2]==0x61707a2e)*(:load16[@name+6]==0x6b63) [
+      (@c0-48)*10+@c1-48 -> @c2. ? @c2 [
+       !store8[@c5+768+@c2|1]. ? @c2>@slot [ @c2 -> @slot. ]
+      ]
+     ]
+    ] @i+1 -> @i.
+   ]
+   ? @slot [ !store64[@c5+48|@slot]. !store64[@c5+104|6]. 2333 -> @state. 0 -> @message. ]
+  ] ~ [ !store64[@c5+56|"Could not list this note's shelves."]. "Shelf list unavailable.\r\n" -> @message. ]
+ ]
+ ? @operation==6 [
+  !store64[@c5+40|0]. !store64[@c5+16|1]. !store64[@c5+232|0]. 0 -> @valid.
+  ? (@status==0)*(@j<=4096) [
+   0 -> @i. ?? @i<@j [ !store8[@c5+20480+@i|:load8[@c5+34816+@i]]. @i+1 -> @i. ] !store64[@c5+32|@j].
+# Validate the immutable archive, contiguous directory records and the native
+# origins map. The result count is published only after all rows validate.
+:load64[@console+2400]+163840 -> @c5. @c5+20480 -> @c4. :load64[@c5+32] -> @wanted.
+!store64[@c5+40|0]. (@wanted>=640)*(@wanted<=4096) -> @valid.
+? @valid [
+ :load32[@c4+16] -> @c3.
+ ? (:load32[@c4]!=:load32["ZPAC"])+(:load32[@c4+4]!=:load32["K001"])+(:load32[@c4+8]!=1)+(@c3<2)+(@c3>4)+(:load32[@c4+32]!=@wanted) [ 0 -> @valid. ]
+ # Check high halves explicitly so the 32-bit target rejects impossible offsets.
+ 12 -> @i. ?? @i<48 [ ? :load32[@c4+@i] [ 0 -> @valid. ] @i+8 -> @i. ]
+ 48 -> @i. ?? @i<64 [ ? :load32[@c4+@i] [ 0 -> @valid. ] @i+4 -> @i. ]
+]
+? @valid [
+ 64+@c3*288 -> @c2.
+ ? (:load32[@c4+24]!=@c3*288)+(@c2>@wanted) [ 0 -> @valid. ]
+ 2166136261 -> @checksum. 64 -> @i. ?? (@i<@c2)*@valid [
+  :bitand[:bitxor[@checksum|:load8[@c4+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+ ] ? @checksum!=:load32[@c4+40] [ 0 -> @valid. ]
+ 0 -> @slot. ?? (@slot<@c3)*@valid [
+  @c4+64+@slot*288 -> @c1. :load32[@c1+264] -> @text_length.
+  ? (:load32[@c1+256]!=@c2)+(:load32[@c1+260]!=0)+(:load32[@c1+268]!=0)+(:load32[@c1+276]!=0)+(:load32[@c1+280]!=0)+(:load32[@c1+284]!=0)+(@text_length>@wanted-@c2) [ 0 -> @valid. ]
+  ? @slot+1<@c3 [
+   ? (:load32[@c1]!=:load32["data"])+(:load8[@c1+4]!=47)+(:load8[@c1+5]!=49+@slot)+(@text_length>896) [ 0 -> @valid. ] 6 -> @j.
+  ] ~ [
+   "origins.ztext" -> @name. 0 -> @j. ?? @j<13 [ ? :load8[@c1+@j]!=:load8[@name+@j] [ 0 -> @valid. ] @j+1 -> @j. ]
+   ? @text_length<51 [ 0 -> @valid. ] @c4+@c2 -> @text.
+  ]
+  ?? (@j<256)*@valid [ ? :load8[@c1+@j] [ 0 -> @valid. ] @j+1 -> @j. ]
+  2166136261 -> @checksum. 0 -> @i. ?? (@i<@text_length)*@valid [
+   :bitand[:bitxor[@checksum|:load8[@c4+@c2+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+  ] ? @checksum!=:load32[@c1+272] [ 0 -> @valid. ]
+  ? @valid [ @c2+@text_length -> @c2. ] @slot+1 -> @slot.
+ ] ? @c2!=@wanted [ 0 -> @valid. ]
+]
+? @valid [
+ ? (:load32[@text]!=:load32["ZTEX"])+(:load32[@text+4]!=:load32["T001"])+(:load32[@text+24]!=:load32["0000"])+(:load32[@text+28]!=:load32["000\n"]) [ 0 -> @valid. ]
+ 2166136261 -> @checksum. 32 -> @i. ?? @i<@text_length [
+  :bitand[:bitxor[@checksum|:load8[@text+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+ ]
+ "0123456789abcdef" -> @name. 0 -> @j. ?? @j<2 [
+  @text_length-32 -> @k. ? @j [ @checksum -> @k. ] 0 -> @i. ?? @i<8 [
+   ? :load8[@text+8+@j*8+@i]!=:load8[@name+:bitand[:shr[@k|(7-@i)*4]|15]] [ 0 -> @valid. ] @i+1 -> @i.
+  ] @j+1 -> @j.
+ ]
+ "Zero Notes shelf 1\n" -> @name. 0 -> @i. ?? @i<19 [
+  ? :load8[@text+32+@i]!=:load8[@name+@i] [ 0 -> @valid. ] @i+1 -> @i.
+ ]
+ # Read twice: leave even the previous unpublished result bytes intact until
+ # the entire bounded path map is known to be valid.
+ 0 -> @k. ?? (@k<2)*@valid [
+  51 -> @j. 0 -> @slot. ?? (@slot+1<@c3)*@valid [
+   ? @text_length-@j<6 [ 0 -> @valid. ] ~ [
+    ? (:load8[@text+@j]!=49+@slot)+(:load8[@text+@j+1]!=9) [ 0 -> @valid. ]
+    @text+@j+2 -> @name. @j+2 -> @j. 0 -> @name_length. 0 -> @done.
+    ?? (@j<@text_length)*(@done==0)*@valid [
+     :load8[@text+@j] -> @character. @j+1 -> @j.
+     ? @character==10 [ 1 -> @done. ] ~ [
+      ? (@character<32)+(@character==127)+(@name_length>=258) [ 0 -> @valid. ] @name_length+1 -> @name_length.
+     ]
+    ]
+    ? (@done==0)+(@name_length<3) [ 0 -> @valid. ]
+    ? @valid [
+     :load8[@name] -> @character. ((@character>=65)*(@character<=90))+((@character>=97)*(@character<=122)) -> @i.
+     ((@character==47)+((@character==92)*(:load8[@name+1]==92))+(@i*(:load8[@name+1]==58)*((:load8[@name+2]==124)+(:load8[@name+2]==47)+(:load8[@name+2]==92)))!=0) -> @valid.
+    ]
+    ? @valid*@k [
+     @c5+12288+@slot*1536 -> @c0. @c4+64+@slot*288 -> @c1.
+     !store64[@c0+8|@name_length]. 0 -> @i. ?? @i<@name_length [ !store8[@c0+16+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+     !store8[@c0+16+@name_length|0]. :load32[@c1+264] -> @name_length. !store64[@c0|@name_length].
+     @c4+:load32[@c1+256] -> @name. 0 -> @i. ?? @i<@name_length [ !store8[@c0+288+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+    ]
+   ] @slot+1 -> @slot.
+  ] ? @j!=@text_length [ 0 -> @valid. ] @k+1 -> @k.
+ ] ? @valid [ !store64[@c5+40|@c3-1]. ]
+]
+  ]
+  :load64[@console+2400]+163840 -> @c5.
+  ? @valid [ !store64[@c5+56|"Stored paths and bytes. Arrows select files or saved shelves."]. "Saved shelf opened.\r\n" -> @message. ]
+  ~ [ !store64[@c5+40|0]. !store64[@c5+56|"Damaged or unsupported bundle. Other shelves are still available."].
+      "Stored shelf could not be read.\r\n" -> @message. ]
+ ]
+ !store64[@console+2088|:load64[@console+2088]+1].
 ]
 # Original Zero NTFS backend, bounded resident-file profile. See ntfs-profile.txt.
 # Every request reloads its volume. Private state is memory+25600.
@@ -14722,6 +15477,140 @@
   !store64[@memory+24656|:load64[@pointer]]. !store64[@memory+24664|:load64[@pointer+8]]. 0 -> @message. 200 -> @state.
  ]
 ]
+# GO mark NAME V:|PATH creates one exclusive bookmark in the root of A.
+# GO NAME resolves it through the normal GO volume/directory dispatcher.
+# The foreground command borrows 512 bytes of the metadata-listing scratch
+# at memory+27136 exclusively for root file reads and writes. It holds the
+# mode, filename length, record length, filename (+32), record
+# (+80) and private driver ownership (+24). Only the foreground shell uses it.
+? @boot_information*(@current==20)*(@operation==20)*(@state==120) [
+ @memory+27136 -> @c5.
+ @arguments -> @wanted. :load8[@wanted] -> @character.
+ 0 -> @i. 1 -> @ready. ?? :load8[@wanted+@i]>32 [
+  ? :load8[@wanted+@i]==124 [ 0 -> @ready. ] @i+1 -> @i.
+ ]
+ ? ((@character>=65)*(@character<=90)+(@character>=97)*(@character<=122)+(@character>=48)*(@character<=57)+(@character==95)+(@character==45))*(:load8[@wanted+1]!=58)*@ready [
+  1 -> @valid. 2 -> @slot.
+  ? (:load32[@wanted]==0x6b72616d)*(:load8[@wanted+4]==32) [
+   1 -> @slot. @wanted+5 -> @wanted. ?? :load8[@wanted]==32 [ @wanted+1 -> @wanted. ]
+  ]
+  !store64[@c5|@slot]. !store64[@c5+24|0]. !store32[@c5+32|0x002d6f67].
+  0 -> @i.
+  ?? (:load8[@wanted+@i]>32)*(@i<17) [
+   :load8[@wanted+@i] -> @character.
+   ? (@character>=65)*(@character<=90) [ @character+32 -> @character. ]
+   ? ((@character>=97)*(@character<=122)+(@character>=48)*(@character<=57)+(@character==95)+(@character==45))==0 [ 0 -> @valid. ]
+   !store8[@c5+35+@i|@character]. @i+1 -> @i.
+  ]
+  ? (@i==0)+(@i>16) [ 0 -> @valid. ]
+  !store32[@c5+35+@i|0x6f677a2e]. !store8[@c5+39+@i|0]. !store64[@c5+8|@i+7].
+  @wanted+@i -> @wanted. ? @slot==2 [ ? :load8[@wanted] [ 0 -> @valid. ] ]
+  9 -> @state. "Use GO mark NAME V:|path or GO NAME (up to 16 letters, digits, hyphens or underscores).\r\n" -> @message.
+  ? @valid [
+   ? @slot==1 [
+    ?? :load8[@wanted]==32 [ @wanted+1 -> @wanted. ]
+    !store64[@c5+80|:load64["ZGO0001 "]]. 0 -> @i.
+    ?? (:load8[@wanted+@i]!=0)*(@i<256) [ !store8[@c5+88+@i|:load8[@wanted+@i]]. @i+1 -> @i. ]
+    !store8[@c5+88+@i|0]. !store64[@c5+16|@i+8].
+    2321 -> @state.
+   ] ~ [ 2320 -> @state. ]
+   0 -> @message.
+  ]
+ ]
+]
+# Validate both the user argument and the record retrieved from disk. The
+# accepted path is bounded independently of its NUL terminator and file length.
+? @boot_information*(@current==2321) [
+ @memory+27136 -> @c5.
+ :load64[@c5+16] -> @k. (@k>=11)*(@k<=263)*(:load64[@c5+80]==:load64["ZGO0001 "]) -> @valid.
+ @c5+88 -> @text. :load8[@text] -> @character.
+ ? (@character>=97)*(@character<=122) [ @character-32 -> @character. !store8[@text|@character]. ]
+ ? (@character<65)+(@character>90)+(:load16[@text+1]!=0x7c3a) [ 0 -> @valid. ]
+ 3 -> @i. 0 -> @j. 0 -> @slot.
+ ?? @valid*(@i+8<@k) [
+  :load8[@text+@i] -> @character.
+  ? @character==124 [
+   ? (@j==0)+((@j==1)*(:load8[@text+@i-1]==46))+((@j==2)*(:load16[@text+@i-2]==0x2e2e)) [ 0 -> @valid. ]
+   @slot+1 -> @slot. 0 -> @j.
+  ] ~ [
+   ? ((@character>=65)*(@character<=90)+(@character>=97)*(@character<=122)+(@character>=48)*(@character<=57)+(@character==46)+(@character==95)+(@character==45))==0 [ 0 -> @valid. ]
+   @j+1 -> @j. ? @j>31 [ 0 -> @valid. ]
+  ] @i+1 -> @i.
+ ]
+ ? (@k>11)*((@j==0)+((@j==1)*(:load8[@text+@i-1]==46))+((@j==2)*(:load16[@text+@i-2]==0x2e2e))) [ 0 -> @valid. ]
+ ? @slot>=8 [ 0 -> @valid. ]
+ 9 -> @state. "Invalid bookmark path or damaged bookmark.\r\n" -> @message.
+ ? @valid [
+  !store8[@c5+80+@k|0]. 0 -> @message.
+  ? :load64[@c5]==1 [ 2320 -> @state. ] ~ [ @text -> @arguments. 20 -> @operation. 120 -> @state. ]
+ ]
+]
+? @boot_information*(@current==2320) [
+ @memory+27136 -> @c5.
+ @memory+24832 -> @pointer. 9 -> @state. "Bookmark storage requires a ready ZeroFS or ext4 volume A.\r\n" -> @message.
+ ? :load64[@memory+24704] [
+  :load8[@pointer+17] -> @slot.
+  ? (@slot==4)*@fs_ready*(:load8[@pointer+16]==0)*(:load64[@pointer]==0) [
+   0 -> @message. 0 -> @disk_select. @c5+32 -> @arguments.
+   132 -> @operation. 30 -> @state.
+  ]
+  ? @slot==1 [
+   ? (:load64[@c5]!=1)+(:load8[@pointer+19]==0) [
+    0 -> @message. 133 -> @operation. !store64[@memory+24696|0]. :load8[@pointer+16] -> @disk_select.
+    !store64[@memory+24656|:load64[@pointer]]. !store64[@memory+24664|:load64[@pointer+8]].
+    !store64[@memory+24672|1]. !store64[@memory+24680|0]. !store64[@memory+24712|0].
+    !store64[@memory+24576|2]. !store64[@memory+24648|2322]. !store64[@memory+24584|@c5+32].
+    !store64[@memory+24592|:load64[@c5+8]]. !store64[@memory+24600|0]. !store64[@memory+24608|0].
+    !store64[@memory+24616|@c5+80]. !store64[@memory+24624|401]. !store64[@c5+24|1].
+    ? :load64[@c5]==1 [
+     !store64[@memory+24576|4]. !store64[@memory+24648|767]. !store64[@memory+24600|@c5+80]. !store64[@memory+24608|:load64[@c5+16]].
+    ]
+    200 -> @state.
+   ] ~ [ "Bookmark storage on A is read-only.\r\n" -> @message. ]
+  ]
+ ]
+]
+? @boot_information*(@current==299)*(@operation==133) [
+ ? :load64[@memory+27160]==1 [ 2322 -> @state. ]
+]
+? @boot_information*(@current==2322) [
+ @memory+27136 -> @c5.
+ 0 -> @operation. !store64[@c5+24|0]. :load64[@memory+24640] -> @status. 9 -> @state.
+ "Bookmark storage error.\r\n" -> @message.
+ ? @status==4 [ "Bookmark not found.\r\n" -> @message. ]
+ ? @status==5 [ "Bookmark name already exists.\r\n" -> @message. ]
+ ? (@status==2)+(@status==3)+(@status==9) [ !store8[@memory+24851|1]. !store8[@memory+24850|@status]. ]
+ ? @status==0 [
+  ? :load64[@c5]==1 [ "Bookmark saved on A.\r\n" -> @message. ]
+  ~ [ !store64[@c5+16|:load64[@memory+24632]]. 0 -> @message. 2321 -> @state. ]
+ ]
+]
+? @boot_information*(@current==31)*(@operation==132) [
+ @memory+27136 -> @c5.
+ 9 -> @state.
+ ? :load64[@c5]==1 [
+  "Bookmark name already exists.\r\n" -> @message.
+  ? @file==0 [
+   "Bookmark storage is full.\r\n" -> @message.
+   ? @free_file [
+    "Bookmark generation exhausted.\r\n" -> @message.
+    ? :load64[@work+8]!=-1 [
+     @free_file -> @file. @c5+80 -> @text. @c5+32 -> @name. :load64[@c5+8] -> @name_length.
+     # The generation-checked ZeroFS commit rereads its inactive bank before publication.
+     46 -> @operation. 31 -> @state. 0 -> @message.
+    ]
+   ]
+  ]
+ ] ~ [
+  "Bookmark not found.\r\n" -> @message.
+  ? @file [
+   :load16[@file+34] -> @j. ? @j<=400 [
+    0 -> @i. ?? @i<@j [ !store8[@c5+80+@i|:load8[@file+36+@i]]. @i+1 -> @i. ]
+    !store64[@c5+16|@j]. 2321 -> @state. 0 -> @message.
+   ]
+  ]
+ ]
+]
 # END GENERATED FILESYSTEM STATES
 # BEGIN GUEST FILE SERVICE
 # Original Zero whole-file service. The service coroutine owns its scalar frame.
@@ -15366,6 +16255,16 @@
  ]
 ]
 ? @boot_information*(@current==20)*(@operation==7) [
+ ? :load64[@memory+24824] [
+ # Resolve a relative name before the existing nested-file pager binds it.
+ :load64[@memory+24824]+8 -> @c5. ? :load64[@console+2112] [ :load64[:load64[@console+2112]+936] -> @c5. ]
+ ? @c5 [ ? (:load8[@c5]==65+:load64[@memory+24688])*(:load8[@c5+3]!=0)*(:load8[@arguments]!=124)*(:load8[@arguments+1]!=58) [
+  :load64[@memory+24824]+536 -> @text. 0 -> @j. ?? :load8[@c5+@j] [ !store8[@text+@j|:load8[@c5+@j]]. @j+1 -> @j. ]
+  !store8[@text+@j|124]. @j+1 -> @j. 0 -> @i.
+  ?? (:load8[@arguments+@i]!=0)*(@j<511) [ !store8[@text+@j|:load8[@arguments+@i]]. @j+1 -> @j. @i+1 -> @i. ]
+  !store8[@text+@j|0]. @text -> @arguments.
+ ] ]
+ ]
  :load64[@boot_information+144] -> @c1.
  ? ((@c1==0)+(:load64[@boot_information+152]!=8388608))*(:load64[@console+3056]==2048) [ "Pager workspace unavailable.\r\n" -> @message. 9 -> @state. ]
  ? (@c1!=0)*(:load64[@boot_information+152]==8388608)*((:load64[@console+3056]<=2045)+(:load64[@console+3056]==2048)) [

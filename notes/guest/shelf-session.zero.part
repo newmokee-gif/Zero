@@ -1,0 +1,145 @@
+# The shelf shares the Notes modal's 64 KiB only while it has focus.
+# A note's identity has already passed full Ztext and ZNOTE validation.
+? @boot_information*(@current==2330) [
+ :load64[@console+2400]+163840 -> @c5. @c5+32768 -> @c4.
+ 0 -> @i. ?? @i<32768 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+ !store64[@c5+72|:load64[@c4]]. !store64[@c5+80|:load64[@c4+72]].
+ 0 -> @i. ?? @i<=:load64[@c5+80] [ !store8[@c5+512+@i|:load8[@c4+128+@i]]. @i+1 -> @i. ]
+ @c4+544 -> @text. "shelf-plain-" -> @wanted. @c4+128 -> @name. :load64[@c5+80]-6 -> @name_length.
+ ? (:load64[@c4+16]>=43)*(:load64[@text]==0x31303045544f4e5a)*(:load8[@text+8]==10) [
+  "shelf-" -> @wanted. @text+9 -> @name. 0 -> @name_length.
+  ?? (@name_length<32)*(:load8[@name+@name_length]!=10) [ @name_length+1 -> @name_length. ]
+ ]
+ 0 -> @i. ?? :load8[@wanted+@i] [ !store8[@c5+640+@i|:load8[@wanted+@i]]. @i+1 -> @i. ]
+ 0 -> @j. ?? @j<@name_length [ !store8[@c5+640+@i|:load8[@name+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+ !store8[@c5+640+@i|45]. !store64[@c5+88|@i+1].
+ !store64[@c5+56|"Enter a file path to take a snapshot."].
+ !store64[@console+2424|:load64[@console+2064]]. !store64[@console+2448|0]. !store64[@console+2416|10].
+ !store64[@console+2088|:load64[@console+2088]+1]. 0 -> @line_length. 0 -> @overflow.
+ "File shelf opened. Tab shows saved shelves. Esc closes.\r\n" -> @message. 10 -> @state.
+]
+? @boot_information*(@current==10)*(:load64[@console+2416]==10) [
+ :load64[@console+2400]+163840 -> @c5. :load64[@console+2448] -> @character. !store64[@console+2448|0].
+ ? @character==0 [ :load64[@c5+224] -> @character. ] !store64[@c5+224|0].
+ ? @character [
+  !store64[@console+2088|:load64[@console+2088]+1].
+  ? @character==27 [
+   !store64[@console+2416|0]. !store64[@console+2424|0]. 9 -> @state.
+  ]
+  ? @character==9 [
+   !store64[@c5+16|1]. !store64[@c5+232|0].
+   ? :load64[@c5+8] [ !store64[@c5+8|0]. !store64[@c5+56|"Current shelf. Enter a path or attach the staged files."]. ] ~ [
+    !store64[@c5+8|1]. !store64[@c5+40|0]. !store64[@c5+48|0]. !store64[@c5+104|5]. 2333 -> @state.
+   ]
+  ]
+  ? (@character==256)+(@character==257) [
+   :load64[@c5] -> @k. ? :load64[@c5+8] [ :load64[@c5+40] -> @k. ]
+   :load64[@c5+16] -> @i.
+   ? (@character==256)*(@i>1) [ @i-1 -> @i. ]
+   ? (@character==257)*(@i<@k) [ @i+1 -> @i. ]
+   !store64[@c5+16|@i]. !store64[@c5+232|0].
+  ]
+  ? (@character==260)+(@character==261) [
+   :load64[@c5+16] -> @i. @c5+4096 -> @pointer. :load64[@c5] -> @k.
+   ? :load64[@c5+8] [ @c5+12288 -> @pointer. :load64[@c5+40] -> @k. ]
+   ? (@i>0)*(@i<=@k) [
+    :load64[@c5+232] -> @j. :load64[@pointer+(@i-1)*1536] -> @k.
+    ? (@character==260)*(@j>=16) [ !store64[@c5+232|@j-16]. ]
+    ? (@character==261)*(@j+16<@k) [ !store64[@c5+232|@j+16]. ]
+   ]
+  ]
+  ? (:load64[@c5+8]!=0)*((@character==258)+(@character==259)) [
+   :load64[@c5+48] -> @j. 0 -> @k.
+   ? @character==258 [ ?? (@j>1)*(@k==0) [ @j-1 -> @j. ? :load8[@c5+768+@j] [ @j -> @k. ] ] ]
+   ~ [ ?? (@j<99)*(@k==0) [ @j+1 -> @j. ? :load8[@c5+768+@j] [ @j -> @k. ] ] ]
+   ? @k [ !store64[@c5+48|@k]. !store64[@c5+16|1]. !store64[@c5+232|0]. !store64[@c5+104|6]. 2333 -> @state. ]
+  ]
+  ? :load64[@c5+8]==0 [
+   ? (@character>=32)*(@character<127) [
+    :load64[@c5+64] -> @j. ? @j<258 [
+     !store8[@c5+1024+@j|@character]. !store8[@c5+1025+@j|0]. !store64[@c5+64|@j+1].
+    ] ~ [ !store64[@c5+56|"Path field full. Shorten the path before adding it."]. !store64[@c5+152|1]. ]
+   ]
+   ? @character==262 [
+    !store64[@c5+64|0]. !store8[@c5+1024|0]. !store64[@c5+152|0]. !store64[@c5+56|"Path field cleared. Your staged files are retained."].
+   ]
+   ? (@character==8)+(@character==127) [
+    :load64[@c5+64] -> @j. ? @j [
+     @j-1 -> @j. !store64[@c5+64|@j]. !store8[@c5+1024+@j|0]. !store64[@c5+152|0].
+    ] ~ [
+     :load64[@c5] -> @j. ? @j [
+      !store64[@c5|@j-1]. !store64[@c5+16|@j-1]. !store64[@c5+232|0]. !store64[@c5+56|"Last staged file removed."].
+     ]
+    ]
+   ]
+   ? (@character==10)+(@character==13) [
+    ? :load64[@c5+64] [ 2331 -> @state. ] ~ [
+     ? :load64[@c5] [ !store64[@c5+248|0]. 2332 -> @state. ] ~ [
+      !store64[@c5+56|"The shelf is empty."]. "The shelf is empty.\r\n" -> @message.
+     ]
+    ]
+   ]
+  ]
+ ]
+]
+? @boot_information*(@current==2331) [
+ :load64[@console+2400]+163840 -> @c5. 10 -> @state.
+ !store64[@c5+56|"Use a valid ext4 file path (up to eight components)."].
+ "Invalid shelf source path.\r\n" -> @message.
+ ? :load64[@c5]>=3 [
+  !store64[@c5+56|"The shelf holds three files. Attach them or remove one."]. "The shelf holds three files.\r\n" -> @message.
+ ] ~ [
+  @c5+1024 -> @text. :load64[@c5+72] -> @k. :load64[@c5+152]==0 -> @valid.
+  ? :load8[@text+1]==58 [
+   :load8[@text] -> @character. ? (@character>=97)*(@character<=122) [ @character-32 -> @character. ]
+   ? (@character<65)+(@character>90)+(:load8[@text+2]!=124) [ 0 -> @valid. ] @character-65 -> @k. @text+3 -> @text.
+  ] ~ [ ? :load8[@text]==124 [ @text+1 -> @text. ] ]
+  ? @k>=:load64[@memory+24704] [ 0 -> @valid. ]
+  ? @valid [ ? :load8[@memory+24849+@k*24]!=1 [ 0 -> @valid. ] ]
+  @c5+1320 -> @name. !store8[@name|65+@k]. !store16[@name+1|0x7c3a].
+  0 -> @i. 0 -> @j. 0 -> @slot. 0 -> @done.
+  ?? @valid*(@done==0) [
+   :load8[@text+@i] -> @character.
+   ? (@character==124)+(@character==0) [
+    @i-@j -> @name_length.
+    ? (@name_length==0)+(@name_length>31)+(@slot>=8)+((@name_length==1)*(:load8[@text+@j]==46))+((@name_length==2)*(:load16[@text+@j]==0x2e2e)) [ 0 -> @valid. ]
+    ? @valid [
+     @memory+26400+@slot*32 -> @pointer. !store64[@pointer|@name+3+@j]. !store64[@pointer+8|@name_length]. @slot+1 -> @slot.
+    ]
+    ? @character==0 [ 1 -> @done. ] ~ [ @i+1 -> @j. ]
+   ] ~ [
+    ((@character>=65)*(@character<=90))+((@character>=97)*(@character<=122))+((@character>=48)*(@character<=57))+(@character==46)+(@character==95)+(@character==45) -> @valid.
+   ]
+   ? @i>255 [ 0 -> @valid. ]
+   ? @valid [ !store8[@name+3+@i|@character]. ] @i+1 -> @i.
+  ]
+  ? @valid [
+   !store64[@memory+26224|@slot]. !store64[@c5+120|@k]. !store64[@c5+136|@i+2]. !store64[@c5+104|1].
+   0 -> @message. 2333 -> @state.
+  ]
+ ]
+ !store64[@console+2088|:load64[@console+2088]+1].
+]
+? @boot_information*(@current==2332) [
+ # INCLUDE SHELF pack.zero.part
+ :load64[@console+2400]+163840 -> @c5. 10 -> @state.
+ ? :load64[@c5+248] [
+  # The last slot is tentative. Admit it only if the complete real package
+  # fits. Every history visible to the user can therefore be attached whole.
+  !store64[@c5+248|0].
+  ? @valid [
+   !store64[@c5+16|:load64[@c5]]. !store64[@c5+232|0].
+   !store64[@c5+64|0]. !store8[@c5+1024|0]. !store64[@c5+152|0].
+   !store64[@c5+56|"File snapshot added. Enter another path or attach this shelf."].
+   "File snapshot added.\r\n" -> @message.
+  ] ~ [
+   !store64[@c5|:load64[@c5]-1]. !store64[@c5+56|"This file would exceed the 4096-byte bundle. Earlier snapshots are retained."].
+   "File exceeds remaining shelf space.\r\n" -> @message.
+  ]
+ ] ~ [ ? @valid [
+  !store64[@c5+96|1]. !store64[@c5+104|2]. 2333 -> @state. 0 -> @message.
+ ] ~ [
+  !store64[@c5+56|"Snapshots exceed the 4096-byte package. Remove the last item before attaching."].
+  "Shelf exceeds the package limit.\r\n" -> @message.
+ ] ] !store64[@console+2088|:load64[@console+2088]+1].
+]
