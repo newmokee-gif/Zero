@@ -1,0 +1,124 @@
+# Foreground modal 9. The lower 32 KiB belong to the scene; the upper
+# 32 KiB to the ext4 I/O descriptor. The file names in the folder are read
+# from the same volume as the note. Press/release edges arrive via PS/2.
+? @boot_information*(@current==2260) [
+ :load64[@console+2400]+163840 -> @c5. @c5+32768 -> @c4.
+ 9 -> @state. "Cannot open this ext4 note. Use notes B:|note-ID.ztext\r\n" -> @message.
+ ? :load64[@c4+8]==0 [
+  0 -> @i. ?? @i<4096 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+  @c4+512 -> @text. :load64[@c4+16] -> @text_length. 0 -> @valid.
+  ? (@text_length>=32)*(@text_length<=4096)*(:load32[@text]==0x5845545a)*(:load32[@text+4]==0x31303054)*(:load32[@text+24]==0x30303030)*(:load32[@text+28]==0x0a303030) [
+   0 -> @j. 1 -> @valid.
+   ?? @j<2 [
+    0 -> @checksum. 0 -> @i. ?? @i<8 [
+     :load8[@text+8+@j*8+@i] -> @character.
+     ? (@character>=48)*(@character<=57) [ @character-48 -> @character. ] ~ [
+      ? (@character>=97)*(@character<=102) [ @character-87 -> @character. ] ~ [ 0 -> @valid. ]
+     ]
+     :bitand[@checksum*16+@character|0xffffffff] -> @checksum. @i+1 -> @i.
+    ]
+    ? @j==0 [ ? @checksum!=@text_length-32 [ 0 -> @valid. ] ] ~ [ @checksum -> @wanted. ]
+    @j+1 -> @j.
+   ]
+   32 -> @i. 2166136261 -> @checksum. ?? @i<@text_length [
+    :bitand[:bitxor[@checksum|:load8[@text+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+   ]
+   ? @wanted!=@checksum [ 0 -> @valid. ]
+  ]
+  "Invalid Ztext note.\r\n" -> @message.
+  ? @valid [
+   @c4+128 -> @name. @text+32 -> @pointer. @text+@text_length -> @temporary.
+   ? (@text_length>=43)*(:load32[@pointer]==0x544f4e5a)*(:load32[@pointer+4]==0x31303045)*(:load8[@pointer+8]==10) [
+    @pointer+9 -> @pointer. 0 -> @j.
+    ?? (@pointer+@j<@temporary)*(:load8[@pointer+@j]!=10) [
+     :load8[@pointer+@j] -> @character.
+     ? ((@character>=97)*(@character<=122)+(@character>=48)*(@character<=57)+(@character==95))==0 [ 0 -> @valid. ]
+     @j+1 -> @j.
+    ]
+    ? (@j==0)+(@j>32)+(@pointer+@j>=@temporary) [ 0 -> @valid. ]
+    ? @valid [
+     "picture-" -> @wanted. 0 -> @i. ?? @i<8 [ !store8[@c4+192+@i|:load8[@wanted+@i]]. @i+1 -> @i. ]
+     0 -> @i. ?? @i<@j [ !store8[@c4+200+@i|:load8[@pointer+@i]]. @i+1 -> @i. ]
+     !store64[@c4+200+@j|0x7474617a2e31302d]. !store8[@c4+208+@j|0]. !store64[@c4+96|16+@j].
+     @pointer+@j+1 -> @name. @name -> @pointer.
+     ?? (@pointer<@temporary)*(:load8[@pointer]>=32) [ @pointer+1 -> @pointer. ]
+     ? (@pointer==@name)+(@pointer-@name>255)+(@pointer>=@temporary)+(:load8[@pointer]!=10) [ 0 -> @valid. ] ~ [ @pointer+1 -> @pointer. ]
+    ]
+   ]
+   ? @valid [
+   !store64[@c5+176|@name]. !store64[@c5+184|@pointer]. !store64[@c5+192|@temporary].
+   !store64[@c5+32|1]. !store64[@c4+32|1]. !store64[@c5+96|"Hold a picture in the folder and release it on the paper."].
+   ? :load64[@c4+120] [ !store64[@c5+96|"The folder list is incomplete. Existing placements are still accessible."]. ]
+   2253 -> @state. 0 -> @message.
+   ]
+  ]
+ ]
+]
+? @boot_information*((@current==2261)+(@current==2263)) [
+ :load64[@console+2400]+163840 -> @c5. @c5+32768 -> @c4.
+ :load64[@c4+8] -> @status. 0 -> @valid.
+ ? @status==0 [
+  @c4+5120 -> @text. :load64[@c4+24] -> @text_length.
+  ? @current==2261 [ @c4+9760 -> @text. :load64[@c4+56]-32 -> @text_length. ]
+  # INCLUDE NOTES verify-picture.zero.part
+  ? @valid==0 [ 7 -> @status. ]
+  ? @valid*(@text_length>28672-:load64[@c5+56]) [ 6 -> @status. ]
+ ]
+ ? @current==2261 [
+  ? @status==0 [
+   @c5+512+(:load64[@c4+32]-1)*32 -> @pointer.
+   !store64[@pointer|:load64[@c4+40]]. !store64[@pointer+8|:load64[@c4+48]].
+   @c5+4096+:load64[@c5+56] -> @temporary. !store64[@pointer+16|@temporary]. !store64[@pointer+24|@text_length].
+   0 -> @i. ?? @i<@text_length [ !store8[@temporary+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+   !store64[@c5+56|:load64[@c5+56]+@text_length].
+  ] ~ [
+   ? @status==4 [ !store8[@c5+256+:load64[@c4+32]|1]. ? :load64[@c5+40]==0 [ !store64[@c5+40|:load64[@c4+32]]. ] ] ~ [
+    !store64[@c5+96|"An existing placement could not be displayed. Its file is preserved."].
+   ]
+  ]
+  :load64[@c5+32]+1 -> @i. !store64[@c5+32|@i]. !store64[@c4+32|@i].
+  ? @i<=16 [ 2253 -> @state. ] ~ [
+   !store64[@console+2424|:load64[@console+2064]]. !store64[@console+2448|0]. !store64[@console+2416|9].
+   !store64[@console+2088|:load64[@console+2088]+1]. 0 -> @line_length. 0 -> @overflow.
+   "Notes folder and paper opened. Esc closes.\r\n" -> @message. 10 -> @state.
+  ]
+ ] ~ [
+  ? (@status==0)*(:load64[@c5+40]!=0) [
+   !store64[@c4+32|:load64[@c5+40]]. !store64[@c4+40|:load64[@c5+200]]. !store64[@c4+48|:load64[@c5+208]].
+   2254 -> @state.
+  ] ~ [
+   !store64[@c5+96|"Cannot place this picture. Check its size, format and free slots."].
+   !store64[@c5|0]. !store64[@console+2088|:load64[@console+2088]+1]. 10 -> @state.
+  ]
+ ]
+]
+? @boot_information*(@current==2262) [
+ :load64[@console+2400]+163840 -> @c5. @c5+32768 -> @c4.
+ !store64[@c5+96|"Save failed. Reopen the note before retrying."].
+ ? :load64[@c4+8]==0 [
+  @c5+512+(:load64[@c4+32]-1)*32 -> @pointer. :load64[@c4+24] -> @text_length.
+  !store64[@pointer|:load64[@c4+40]]. !store64[@pointer+8|:load64[@c4+48]].
+  @c5+4096+:load64[@c5+56] -> @temporary. !store64[@pointer+16|@temporary].
+  0 -> @i. ?? @i<@text_length [ !store8[@temporary+@i|:load8[@c4+5120+@i]]. @i+1 -> @i. ]
+  !store64[@c5+56|:load64[@c5+56]+@text_length]. !store64[@pointer+24|@text_length].
+  !store64[@c5+96|"Picture saved in this note."].
+  "Picture saved in this note.\r\n" -> @message.
+ ]
+ !store8[@c5+256+:load64[@c4+32]|0]. 0 -> @i.
+ ? :load64[@c4+8]==0 [ 1 -> @i. ?? (@i<=16)*(:load8[@c5+256+@i]==0) [ @i+1 -> @i. ] ? @i>16 [ 0 -> @i. ] ]
+ !store64[@c5+40|@i]. !store64[@c5|0]. !store64[@console+2088|:load64[@console+2088]+1]. 10 -> @state.
+]
+? @boot_information*(@current==10)*(:load64[@console+2416]==9) [
+ :load64[@console+2400]+163840 -> @c5. :load64[@console+2448] -> @character. !store64[@console+2448|0].
+ ? @character==27 [
+  !store64[@console+2416|0]. !store64[@console+2424|0]. !store64[@console+2088|:load64[@console+2088]+1]. 9 -> @state.
+ ] ~ [
+  ? (@character==256)*(:load64[@c5+72]>0) [ !store64[@c5+72|:load64[@c5+72]-1]. !store64[@c5+8|0]. !store64[@console+2088|:load64[@console+2088]+1]. ]
+  ? (@character==257)*(:load64[@c5+72]+:load64[@c5+232]<:load64[@c5+32880]) [
+   !store64[@c5+72|:load64[@c5+72]+1]. !store64[@c5+8|0]. !store64[@console+2088|:load64[@console+2088]+1].
+  ]
+  ? :load64[@c5+24] [
+   !store64[@c5+33024|:load64[@c5+24]]. !store64[@c5+24|0]. !store64[@c5|1]. 2255 -> @state.
+  ]
+ ]
+]

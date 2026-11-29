@@ -15,15 +15,15 @@
 0 => @pass. 0 => @attempt. 0 => @owned. -1 => @fd. 0 => @status.
 :argcount[] -> @argc.
 ? (@argc >= 2)*(@argc <= 4) [
- :argument[1] -> @opt. 1 -> @i. ?? @i <= 5 [
+ :argument[1] -> @opt. 1 -> @i. ?? @i <= 6 [
   "create" -> @literal. ? @i == 2 [ "link" -> @literal. ] ? @i == 3 [ "read" -> @literal. ]
-  ? @i == 4 [ "follow" -> @literal. ] ? @i == 5 [ "rename" -> @literal. ]
+  ? @i == 4 [ "follow" -> @literal. ] ? @i == 5 [ "rename" -> @literal. ] ? @i == 6 [ "canvas" -> @literal. ]
   0 -> @j. ?? :load8[@literal+@j]*(:load8[@literal+@j] == :load8[@opt+@j]) [ @j+1 -> @j. ]
   ? :load8[@literal+@j] == :load8[@opt+@j] [ @i -> @op. ] @i+1 -> @i.
  ]
 ]
-? (@op == 0)+((@op == 1)*(@argc != 4))+((@op == 3)*(@argc != 2))+(((@op == 2)+(@op >= 4))*(@argc != 3)) [
- 64 -> @err. "Usage: zero-notes create ID TITLE BODY | link SOURCE TARGET | read ID | follow SOURCE TARGET | rename ID NEW.ztext\n" -> @msg.
+? (@op == 0)+((@op == 1)*(@argc != 4))+(((@op == 3)+(@op == 6))*(@argc != 2))+(((@op == 2)+(@op == 4)+(@op == 5))*(@argc != 3)) [
+ 64 -> @err. "Usage: zero-notes create ID TITLE BODY | link SOURCE TARGET | read ID | follow SOURCE TARGET | rename ID NEW.ztext | canvas ID\n" -> @msg.
 ]
 # IDs exclude hyphen, making link-SOURCE-TARGET.ztext unambiguous.
 2 -> @part. 2 -> @last. ? (@op == 2)+(@op == 4) [ 3 -> @last. ]
@@ -198,7 +198,7 @@
    ]
   ]
   ? @op == 2 [ ? @edge [ 73 -> @err. "Link already exists.\n" -> @msg. ] 8 -> @state. ]
-  ? (@op == 3)+(@op == 4) [
+  ? (@op == 3)+(@op == 4)+(@op == 6) [
    ? @op == 4 [ ? @edge == 0 [ 66 -> @err. "No such link from this note.\n" -> @msg. ] @target -> @self. ]
    ? @err == 0 [ :load64[@self+8] -> @file. 1 -> @check. 2 -> @state. ]
   ]
@@ -306,6 +306,7 @@
   @self+16 -> @x. :load64[@fields] -> @y. 0 -> @k.
   ?? :load8[@x+@k]*(:load8[@x+@k] == :load8[@y+@k]) [ @k+1 -> @k. ]
   ? (@tag != 1)+(:load8[@x+@k] != :load8[@y+@k]) [ 65 -> @err. "The selected note changed while reading.\n" -> @msg. ] ~ [
+   ? @op==6 [ 18 -> @state. ] ~ [
    :load64[@fields+8] -> @a. 0 -> @i. ?? :load8[@a+@i] [ !put[:load8[@a+@i]]. @i+1 -> @i. ] !put[10].
    @size-@body -> @len. 0 -> @used. ?? @used < @len [
     :write[@data+@body+@used|@len-@used] -> @n. ? (@n == 0)+(@n > @len-@used) [ !exit[74]. ] @used+@n -> @used.
@@ -323,7 +324,61 @@
      ] @j+1 -> @j.
     ] @pass+1 -> @pass.
    ]
-  ] 0 -> @state.
+   ]
+  ] ? @state!=18 [ 0 -> @state. ]
+ ]
+ ? @current==18 [
+  # The companion is installed beside this executable. Pass the resolved note
+  # as one argument, without a shell or a PATH search.
+  :load64[@self+8] -> @a. @temp -> @file. 0 -> @i.
+  ?? :load8[@a+@i] [ !store8[@file+@i|:load8[@a+@i]]. @i+1 -> @i. ] !store8[@file+@i|0].
+  0 -> @state. 69 -> @err. "Cannot open the Zero Notes canvas companion.\n" -> @msg.
+  ? :host[]==1 [
+   :hostsyscall[89|"/proc/self/exe"|@mem|4095|0|0|0] -> @n.
+   ? @n<4095 [
+    0 -> @j. 0 -> @i. ?? @i<@n [ ? :load8[@mem+@i]==47 [ @i+1 -> @j. ] @i+1 -> @i. ]
+    ? @j*(@j<4078) [
+     "zero-note-canvas" -> @literal. 0 -> @i. ?? @i<=16 [ !store8[@mem+@j+@i|:load8[@literal+@i]]. @i+1 -> @i. ]
+     @mem+16384 -> @base. @mem+164000 -> @target. :fileopen["/proc/self/environ"|0] -> @fd.
+     ? @fd!=-1 [
+      0 -> @len. 1 -> @match. 1 -> @pass.
+      ?? @pass*@match [
+       :fileread[@fd|@base+@len|131073-@len] -> @n.
+       ? @n>131072-@len [ 0 -> @match. ] ~ [ @len+@n -> @len. ? @n==0 [ 0 -> @pass. ] ]
+      ]
+      :fileclose[@fd] -> @n. -1 -> @fd. 0 -> @i. 0 -> @j.
+      ?? (@i<@len)*@match [
+       ? @j>=8192 [ 0 -> @match. ] ~ [ !store64[@target+@j*8|@base+@i]. @j+1 -> @j. ]
+       ?? (@i<@len)*(:load8[@base+@i]!=0) [ @i+1 -> @i. ] ? @i==@len [ 0 -> @match. ] @i+1 -> @i.
+      ] !store64[@target+@j*8|0].
+      ? @match [ !store64[@mem+8192|@mem]. !store64[@mem+8200|@file]. !store64[@mem+8208|0].
+       :hostsyscall[59|@mem|@mem+8192|@target|0|0|0] -> @n.
+      ]
+     ]
+    ]
+   ]
+  ] ~ [
+   :hostlibrary["kernel32.dll"] -> @k. :hostsymbol[@k|"GetModuleFileNameW"] -> @a.
+   :hostcall12[@a|0|@mem|32760|0|0|0|0|0|0|0|0|0] -> @n.
+   ? @n*(@n<32734) [
+    0 -> @i. 0 -> @j. ?? @i<@n [ ? :load16[@mem+@i*2]==92 [ @i+1 -> @j. ] @i+1 -> @i. ]
+    "zero-note-canvas.exe" -> @literal. 0 -> @i. ?? :load8[@literal+@i] [ !store16[@mem+(@j+@i)*2|:load8[@literal+@i]]. @i+1 -> @i. ]
+    @j+@i -> @len. !store16[@mem+@len*2|0]. @mem+70000 -> @base. !store16[@base|34].
+    0 -> @i. ?? @i<@len [ !store16[@base+2+@i*2|:load16[@mem+@i*2]]. @i+1 -> @i. ]
+    !store16[@base+(@len+1)*2|34]. !store16[@base+(@len+2)*2|32]. !store16[@base+(@len+3)*2|34]. @len+4 -> @len.
+    :hostsymbol[@k|"MultiByteToWideChar"] -> @a. :hostcall12[@a|65001|8|@file|-1|@base+@len*2|32764-@len|0|0|0|0|0|0] -> @n.
+    ? @n [ !store16[@base+(@len+@n-1)*2|34]. !store16[@base+(@len+@n)*2|0].
+     @mem+180000 -> @target. 0 -> @i. ?? @i<160 [ !store64[@target+@i|0]. @i+8 -> @i. ] !store32[@target|104].
+     :hostsymbol[@k|"CreateProcessW"] -> @a. :hostcall12[@a|@mem|@base|0|0|0|0|0|0|@target|@target+112|0|0] -> @n.
+     ? @n [ :hostsymbol[@k|"CloseHandle"] -> @b. :hostcall12[@b|:load64[@target+120]|0|0|0|0|0|0|0|0|0|0|0] -> @n.
+      :hostsymbol[@k|"WaitForSingleObject"] -> @a. :hostcall12[@a|:load64[@target+112]|0xffffffff|0|0|0|0|0|0|0|0|0|0] -> @n.
+      ? @n==0 [ :hostsymbol[@k|"GetExitCodeProcess"] -> @a. :hostcall12[@a|:load64[@target+112]|@target+144|0|0|0|0|0|0|0|0|0|0] -> @n.
+       ? @n [ :load32[@target+144] -> @err. ]
+      ] :hostcall12[@b|:load64[@target+112]|0|0|0|0|0|0|0|0|0|0|0] -> @n.
+     ]
+    ]
+   ]
+  ]
  ]
 ]
 ? @fd != -1 [ :fileclose[@fd] -> @status. ]

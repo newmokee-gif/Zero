@@ -1,0 +1,26 @@
+? @valid*(@mode==2) [
+ # A separately opened original is never used for output. Publish only after
+ # sync, close and full byte comparison. Failed allocations leave other slots alone.
+ @bytes+32 -> @limit. @ui+1024 -> @path. 0 -> @i.
+ ?? :load8[@path+@i] [ !store8[@ui+8000+@i|:load8[@path+@i]]. @i+1 -> @i. ]
+ !store32[@ui+8000+@i|0x706d742e]. !store8[@ui+8000+@i+5|0]. 1 -> @j. -1 -> @fd.
+ ?? (@fd==-1)*(@j<=8) [ !store8[@ui+8000+@i+4|48+@j]. :fileopen[@ui+8000|1] -> @fd. @j+1 -> @j. ]
+ ? @fd==-1 [ 0 -> @valid. "Cannot create the attachment. Check notebook permissions." -> @status. ] ~ [
+  "Could not save the attachment. The original is unchanged." -> @status.
+  0 -> @i. ?? (@i<@limit)*@valid [
+   :filewrite[@fd|@encoded+@i|@limit-@i] -> @n. ? (@n==0)+(@n>@limit-@i) [ 0 -> @valid. ] ~ [ @i+@n -> @i. ]
+  ] ? (:filesync[@fd]!=0)+(:fileclose[@fd]!=0) [ 0 -> @valid. ] -1 -> @fd.
+  ? @valid [ :fileopen[@ui+8000|0] -> @fd. ? @fd==-1 [ 0 -> @valid. ] ]
+  0 -> @i. ?? (@i<@limit)*@valid [
+   @limit-@i -> @a. ? @a>8192 [ 8192 -> @a. ]
+   :fileread[@fd|@ui+40000|@a] -> @n. ? (@n==0)+(@n>@a) [ 0 -> @valid. ] ~ [
+    0 -> @j. ?? (@j<@n)*@valid [ ? :load8[@encoded+@i+@j]!=:load8[@ui+40000+@j] [ 0 -> @valid. ] @j+1 -> @j. ] @i+@n -> @i.
+   ]
+  ] ? @fd!=-1 [ ? (:fileread[@fd|@ui+40000|1]!=0)+(:fileclose[@fd]!=0) [ 0 -> @valid. ] -1 -> @fd. ]
+  ? @valid [
+   ? :filemove[@ui+8000|@path]!=0 [ 0 -> @valid. "Attachment slot changed. Reopen the note and try again." -> @status. ]
+   ~ [ !store64[@ui+40|:load64[@ui+40]+:shr[32768|16-@slot]-:bitand[:load64[@ui+40]|:shr[32768|16-@slot]]]. 1 -> @dropAccepted. "Picture saved in this note." -> @status. ]
+  ]
+  ? @valid==0 [ :filedelete[@ui+8000] -> @a. ]
+ ]
+]

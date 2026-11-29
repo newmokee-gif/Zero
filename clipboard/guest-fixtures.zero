@@ -1,0 +1,43 @@
+# Make four original guest clipboard acceptance fixtures in a new directory.
+# Valid RGB images straddle the guest's exact encoded limit of 4096 bytes.
+# The alpha image tests binary transparency and the last fixture is damaged.
+0 => @image. 0 => @case. 0 => @name. 0 => @width. 0 => @height. 0 => @channels.
+0 => @run. 0 => @runs. 0 => @count. 0 => @red. 0 => @alpha. 0 => @offset.
+0 => @pixel. 0 => @hash. 0 => @handle. 0 => @written. 0 => @amount. 0 => @error.
+:hostalloc[8192] -> @image. ? @image == 0 [ !exit[71]. ]
+0 -> @case. ?? @case < 4 [
+ 0 -> @offset. ?? @offset < 64 [ !store64[@image+@offset|0]. @offset+8 -> @offset. ]
+ "limit.zpix" -> @name. 48 -> @width. 21 -> @height. 3 -> @channels. 1008 -> @runs.
+ ? @case == 1 [ "large.zpix" -> @name. 53 -> @width. 20 -> @height. 1009 -> @runs. ]
+ ? @case == 2 [ "alpha.zpix" -> @name. 4 -> @width. 2 -> @height. 4 -> @channels. 4 -> @runs. ]
+ ? @case == 3 [ "broken.zpix" -> @name. 1 -> @width. 1 -> @height. 1 -> @runs. ]
+ !store64[@image|0x313030305849505a]. ? @channels == 4 [ !store64[@image|0x323030305849505a]. ]
+ !store32[@image+8|@width]. !store32[@image+12|@height]. !store32[@image+16|@channels].
+ !store32[@image+20|@channels-2]. !store64[@image+24|@width*@height].
+ 0 -> @run. 64 -> @offset. 2166136261 -> @hash.
+ ?? @run < @runs [
+  1 -> @count. ? (@case == 1)*(@run == 0) [ 52 -> @count. ] ? @channels == 4 [ 2 -> @count. ]
+  30+145*:bitand[@run|1] -> @red. @run*85 -> @alpha.
+  !store8[@image+@offset|@count]. !store8[@image+@offset+1|@red]. !store8[@image+@offset+2|81]. !store8[@image+@offset+3|200].
+  ? @channels == 4 [ !store8[@image+@offset+4|@alpha]. ]
+  0 -> @pixel. ?? @pixel < @count [
+   :bitand[:bitxor[@hash|@red]*16777619|0xffffffff] -> @hash.
+   :bitand[:bitxor[@hash|81]*16777619|0xffffffff] -> @hash.
+   :bitand[:bitxor[@hash|200]*16777619|0xffffffff] -> @hash.
+   ? @channels == 4 [ :bitand[:bitxor[@hash|@alpha]*16777619|0xffffffff] -> @hash. ]
+   @pixel+1 -> @pixel.
+  ]
+  @offset+@channels+1 -> @offset. @run+1 -> @run.
+ ]
+ ? @case == 3 [ :bitxor[@hash|1] -> @hash. ]
+ !store64[@image+32|@offset-64]. !store32[@image+40|@hash]. !store64[@image+48|@offset].
+ :fileopen[@name|1] -> @handle. ? @handle == -1 [ !exit[73]. ]
+ 0 -> @written. 0 -> @error. ?? (@written < @offset)*(@error == 0) [
+  :filewrite[@handle|@image+@written|@offset-@written] -> @amount.
+  ? (@amount == 0)+(@amount > @offset-@written) [ 74 -> @error. ] ~ [ @written+@amount -> @written. ]
+ ]
+ ? :filesync[@handle] != 0 [ 74 -> @error. ] ? :fileclose[@handle] != 0 [ 74 -> @error. ]
+ ? @error [ :filedelete[@name] -> @amount. !exit[@error]. ]
+ @case+1 -> @case.
+]
+!exit[0].

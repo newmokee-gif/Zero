@@ -1,0 +1,23 @@
+ZTEXT00100000edc3c9973640000000
+Zero OS 0.44.5 • program mixer and virtual AC97
+
+Tested ISO SHA-256
+f9c3ae8615115ffaca343b48b8132b09c39142e470f4666034c35edf37f2b7f8
+
+Four independent QEMU boots covered BIOS x86-64, BIOS x86 with long mode disabled, UEFI x86-64 and UEFI IA32 with long mode disabled. Each used a separate ATA image and one emulated Intel 82801AA AC97 device. The guest mixed two independent built-in program streams into signed stereo PCM. QEMU's WAV audio backend recorded the output of the virtual sound device at 48000 frames per second, two channels, 16 bits per sample. The runner also booted a guest without a sound device and verified that mix, player play and game play returned the audio-unavailable message.
+
+Reproduce in the terminal
+1. Boot the release ISO with an AC97 controller. With QEMU the relevant arguments are -audiodev wav,id=snd,path=/tmp/zero-mixer.wav,out.frequency=48000,out.channels=2,out.format=s16 and -device AC97,audiodev=snd. Choose a new capture path for each run.
+2. Type mix player 4, player play, then game play. Open mix panel. Use the Down arrow to select Tone Hunt, press Left four times to lower it from 6 to 2, then press Escape. Enter mix. Player should show 4/8 playing and Game 2/8 playing.
+3. Enter game low. A correct guess changes the next tone. Enter mix game 0 and game close. The player keeps its four-note phrase and the same gain. Type mix to inspect the two bars. Stop and restart the player and listen again.
+4. Read the live panel image from verification/guest-mixer-panel.zpix with zero-picture. It shows the selected game row at 2/8 and the player at 4/8. The capture came from the running BIOS x86-64 guest. Its 1920 by 1080 pixels were checked against the decoded native screenshot. The other firmware profiles produced the same selected panel.
+
+Measured output
+The measurements used non-overlapping command phases and overlapping 6000-frame Hann windows in each steady interval. The validator measured the four score frequencies and both game pitches directly in the virtual device's recorded PCM. It checked that left and right samples matched. Amplitudes below are linear peaks of the fundamental in signed sample units.
+
+BIOS x86-64, music 4/8. Music alone measured 3320.07. With the game at 6/8 the music measured 3320.09 and the game 4980.14. Lowering the game to 2/8 gave 3320.09 and 1660.05. The game's fundamental dropped by a factor of three. The pitch change in Tone Hunt moved the game's peak from about 1152 Hz to about 1776 Hz. At game level zero, and again after closing the game, the player's measured fundamental stayed within one sample unit of 3320. The test also measured the player after stopping and restarting it. While both programs were stopped the driver drained its queued samples and the recorded stream stopped growing.
+
+A separate BIOS x86-64 run selected player level 8 and stepped the game through all nine levels, from 0 to 8. Nonzero game levels measured approximately 830, 1660, 2490, 3321, 4150, 4980, 5810 and 6640. The music stayed within two sample units of 6640 across these nine measurement phases. Observed peaks stayed inside the 16-bit sample range with both programs at full gain. Game level 8 survived closing and reopening the game. After muting the player the game still measured 6640. The terminal rejected malformed gain values, including 9, 02 and -1.
+
+Scope and controls
+The playable pitch game and melody player run inside the guest. The controller uses DMA on PCI bus zero. Settings remain in memory for the current boot. Physical audio hardware, other PCI audio controllers and arbitrary external software streams have not been qualified. For automated arrow-key checks, wait for the final framebuffer contents before reading the volume. A rapid sequence of keys can supersede an earlier serial repaint.

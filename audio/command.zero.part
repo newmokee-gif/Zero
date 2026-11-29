@@ -1,0 +1,60 @@
+# Terminal controls for an independent melody player and a playable pitch game.
+0 -> @ready.
+? (:load16[@command] == 0x696d)*(:load16[@command+2] == 120) [ 1 -> @ready. ]
+? (:load32[@command] == 0x79616c70)*(:load16[@command+4] == 0x7265)*(:load8[@command+6] == 0) [ 2 -> @ready. ]
+? (:load32[@command] == 0x656d6167)*(:load8[@command+4] == 0) [ 3 -> @ready. ]
+? @ready [
+ 0 -> @operation. 9 -> @state. "Audio unavailable. Use an Intel 82801AA AC97 with assigned I/O ports.\r\n" -> @message.
+ 0 -> @c5. ? :load64[@console+2400] [ :load64[:load64[@console+2400]+848] -> @c5. ]
+ ? @c5 [
+  ? @ready == 1 [
+   0 -> @valid. ? :load8[@arguments] == 0 [ 1 -> @valid. ]
+   0 -> @i.
+   ? (:load32[@arguments] == 0x79616c70)*(:load16[@arguments+4] == 0x7265)*(:load8[@arguments+6] == 32) [ 7 -> @i. ]
+   ? (:load32[@arguments] == 0x656d6167)*(:load8[@arguments+4] == 32) [ 5 -> @i. ]
+   ? @i [ :load8[@arguments+@i] -> @j.
+    ? (@j >= 48)*(@j <= 56)*(:load8[@arguments+@i+1] == 0) [
+     24 -> @k. ? @i == 5 [ 32 -> @k. ] !store64[@c5+@k|@j-48]. 1 -> @valid.
+    ]
+   ]
+   "mix | mix panel | mix player 0..8 | mix game 0..8\r\n" -> @message.
+   ? @valid [
+    "PROGRAM MIXER     AC97 / STEREO\r\n" -> @text. 0 -> @i. ?? :load8[@text+@i] [ !store8[@listing+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+    0 -> @j. ?? @j < 2 [
+     "Player  [" -> @text. ? @j [ "Game    [" -> @text. ] 0 -> @k.
+     ?? :load8[@text+@k] [ !store8[@listing+@i|:load8[@text+@k]]. @i+1 -> @i. @k+1 -> @k. ]
+     0 -> @k. ?? @k < 8 [ 45 -> @c0. ? @k < :load64[@c5+24+@j*8] [ 35 -> @c0. ] !store8[@listing+@i|@c0]. @i+1 -> @i. @k+1 -> @k. ]
+     !store16[@listing+@i|0x205d]. @i+2 -> @i. !store8[@listing+@i|48+:load64[@c5+24+@j*8]]. @i+1 -> @i.
+     " / 8   stopped\r\n" -> @text. ? :load64[@c5+8+@j*8] [ " / 8   playing\r\n" -> @text. ]
+     0 -> @k. ?? :load8[@text+@k] [ !store8[@listing+@i|:load8[@text+@k]]. @i+1 -> @i. @k+1 -> @k. ] @j+1 -> @j.
+    ]
+    !store8[@listing+@i|0]. @listing -> @message.
+   ]
+  ]
+  ? (@ready == 1)*(:load32[@arguments] == 0x656e6170)*(:load16[@arguments+4] == 108) [
+   !store64[@console+2416|1]. !store64[@console+2424|:load64[@console+2064]]. !store64[@console+2448|0].
+   !store64[@console+2088|:load64[@console+2088]+1]. !store64[@console+2472|17]. !store64[@console+2480|1].
+   :load64[@console+2408] -> @c0. !store64[@c0+16|8]. !store64[@c0+72|1]. !store64[@c5+136|0].
+   0 -> @line_length. 0 -> @overflow. 10 -> @state. "Program mixer opened. Escape closes.\r\n" -> @message.
+  ]
+  ? @ready == 2 [
+   "player play | player stop\r\n" -> @message.
+   ? (:load32[@arguments] == 0x79616c70)*(:load8[@arguments+4] == 0) [ !store64[@c5+8|1]. "Player performing Coast Quartet.\r\n" -> @message. ]
+   ? (:load32[@arguments] == 0x706f7473)*(:load8[@arguments+4] == 0) [ !store64[@c5+8|0]. "Player stopped.\r\n" -> @message. ]
+  ]
+  ? @ready == 3 [
+   "game play | game low | game high | game close\r\n" -> @message.
+   ? (:load32[@arguments] == 0x79616c70)*(:load8[@arguments+4] == 0) [
+    ? :load64[@c5+16] == 0 [ !store64[@c5+64|0]. !store64[@c5+72|0]. !store64[@c5+56|0]. ]
+    !store64[@c5+16|1]. "Tone Hunt. Hear the pitch and guess game low or game high.\r\n" -> @message.
+   ]
+   ? (:load32[@arguments] == 0x736f6c63)*(:load16[@arguments+4] == 101) [ !store64[@c5+16|0]. "Tone Hunt closed.\r\n" -> @message. ]
+   ? :load64[@c5+16] [
+    0 -> @valid. ? :load32[@arguments] == 0x776f6c [ 1 -> @valid. ] ? (:load32[@arguments] == 0x68676968)*(:load8[@arguments+4] == 0) [ 2 -> @valid. ]
+    ? @valid [ "Try the other pitch.\r\n" -> @message.
+     ? @valid == :load64[@c5+64]+1 [ !store64[@c5+72|:load64[@c5+72]+1]. !store64[@c5+64|:bitxor[:load64[@c5+64]|1]]. "Correct! Listen to the next pitch.\r\n" -> @message. ]
+    ]
+   ]
+  ]
+ ]
+]

@@ -1,0 +1,47 @@
+? :argcount[] != 1 [ :write["Usage: zero-note-canvas NOTE.ztext\n"|34] -> @a. !exit[64]. ]
+:host[] -> @platform. :hostalloc[1048576] -> @e. :hostalloc[4194304] -> @pixels. :hostalloc[262144] -> @wire.
+:hostalloc[1048640] -> @doc. :hostalloc[41472160] -> @encoded. :hostalloc[33177600] -> @rgba.
+? (@e==0)+(@pixels==0)+(@wire==0)+(@doc==0)+(@encoded==0)+(@rgba==0) [ !exit[71]. ]
+@e+76800 -> @message. @e+131072 -> @keys. @e+2048 -> @api. @e+700000 -> @board. @e+710000 -> @ui.
+"Ready." -> @status.
+"00000004444404:::0000:O::O:04?D>5N4IJ248;C<BD8EB=44800002488842842224804E>E40044O4400000448000O0000000004122488@>ACEIA>4<4444>>A1248ON11611N26:BO22O@@N11N68@NAA>O124888>AA>AA>>AA?12<04004000400448124842100O0O00@84248@>A12404>AGEG@>>AAOAAANAANAAN?@@@@@?NAAAAANO@@N@@OO@@N@@@?@@GAA?AAAOAAA>44444>72222B<ABDHDBA@@@@@@OAKEEAAAAIIECCA>AAAAA>NAAN@@@>AAAEB=NAANDBA?@@>11NO444444AAAAAA>AAAAA:4AAAEEKAAA:4:AAAA:4444O1248@O>88888>@884221>22222>4:A0000000000O842000000>1?A?@@NAAAN00?@@@?11?AAA?00>AO@?698N8880?AA?1>@@NAAAA40<444>20622B<@@BDHDB<44444>00JEEEE00NAAAA00>AAA>0NAAN@@0?AA?1100FI@@@00?@>1N88N889600AAAA?00AAA:400AAEE:00A:4:A0AAA?1>00O248O34484434444444H44244H009F000" -> @font.
+# The existing notebook record owns the stable ID. Attachments live beside it.
+:argument[1] -> @path. 0 -> @i. 0 -> @j.
+?? :load8[@path+@i] [ ? (:load8[@path+@i]==47)+((@platform==2)*(:load8[@path+@i]==92)) [ @i+1 -> @j. ] @i+1 -> @i. ]
+? (@i==0)+(@i>4095)+(@i==@j) [ !exit[65]. ]
+!store64[@ui+48|@j]. 0 -> @i.
+?? @i<@j [ !store8[@ui+1024+@i|:load8[@path+@i]]. @i+1 -> @i. ]
+:fileopen[@path|0] -> @fd. ? @fd==-1 [ !exit[66]. ] :filesize[@fd] -> @bytes.
+? (@bytes<43)+(@bytes>1048608) [ !exit[65]. ] 0 -> @i.
+?? @i<@bytes [ :fileread[@fd|@doc+@i|@bytes-@i] -> @n. ? (@n==0)+(@n>@bytes-@i) [ !exit[74]. ] @i+@n -> @i. ]
+? (:fileread[@fd|@ui|1]!=0)+(:fileclose[@fd]!=0) [ !exit[74]. ] -1 -> @fd.
+? (:load64[@doc]!=0x313030545845545a)+(:load64[@doc+24]!=0x0a30303030303030)+(:load64[@doc+32]!=0x31303045544f4e5a)+(:load8[@doc+40]!=10) [ !exit[65]. ]
+# Validate the text as UTF-8 before treating line endings as field separators.
+32 -> @i. ?? @i<@bytes [
+ :load8[@doc+@i] -> @c. 0 -> @k.
+ ? ((@c<32)*(@c!=9)*(@c!=10)*(@c!=13))+(@c==127) [ !exit[65]. ]
+ ? @c>=128 [
+  ? (@c>=194)*(@c<=223) [ 1 -> @k. ] ~ [
+   ? (@c>=224)*(@c<=239) [ 2 -> @k. ] ~ [ ? (@c>=240)*(@c<=244) [ 3 -> @k. ] ~ [ !exit[65]. ] ]
+  ]
+  ? @k>=@bytes-@i [ !exit[65]. ] :load8[@doc+@i+1] -> @a.
+  ? ((@c==224)*(@a<160))+((@c==237)*(@a>159))+((@c==240)*(@a<144))+((@c==244)*(@a>143)) [ !exit[65]. ]
+  1 -> @j. ?? @j<=@k [ :load8[@doc+@i+@j] -> @a. ? (@a<128)+(@a>191) [ !exit[65]. ] @j+1 -> @j. ]
+ ] @i+@k+1 -> @i.
+]
+2166136261 -> @hash. 32 -> @i. ?? @i<@bytes [ :bitand[:bitxor[@hash|:load8[@doc+@i]]*16777619|0xffffffff] -> @hash. @i+1 -> @i. ]
+0 -> @k. ?? @k<2 [
+ @bytes-32 -> @a. ? @k [ @hash -> @a. ] 0 -> @i.
+ ?? @i<8 [ ? :load8[@doc+8+@k*8+@i]!=:load8["0123456789abcdef"+:bitand[:shr[@a|(7-@i)*4]|15]] [ !exit[65]. ] @i+1 -> @i. ] @k+1 -> @k.
+]
+41 -> @i. ?? (@i<@bytes)*(:load8[@doc+@i]!=10) [ :load8[@doc+@i] -> @c.
+ ? (((@c>=97)*(@c<=122))+((@c>=48)*(@c<=57))+(@c==95))==0 [ !exit[65]. ] @i+1 -> @i.
+] ? (@i==41)+(@i>73)+(@i>=@bytes) [ !exit[65]. ]
+!store8[@doc+@i|0]. @doc+@i+1 -> @text. !store64[@ui+8|@text]. @i+1 -> @a.
+?? (@i+1<@bytes)*(:load8[@doc+@i+1]!=10) [ @i+1 -> @i. ? :load8[@doc+@i]<32 [ !exit[65]. ] ]
+@i+1 -> @i. ? (@i<=@a)+(@i-@a>255)+(@i>=@bytes) [ !exit[65]. ]
+!store8[@doc+@i|0]. @doc+@i+1 -> @a. !store64[@ui+16|@a]. !store8[@doc+@bytes|0].
+:load64[@ui+48] -> @j. "picture-" -> @text. 0 -> @i.
+?? :load8[@text+@i] [ !store8[@ui+1024+@j|:load8[@text+@i]]. @i+1 -> @i. @j+1 -> @j. ]
+0 -> @i. ?? :load8[@doc+41+@i] [ !store8[@ui+1024+@j|:load8[@doc+41+@i]]. @i+1 -> @i. @j+1 -> @j. ]
+!store8[@ui+1024+@j|45]. @j+1 -> @j. !store64[@ui+48|@j].

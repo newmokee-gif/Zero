@@ -1,0 +1,50 @@
+# Slots 1..16 are independent append-only placements. Native filemove publishes
+# a verified temporary file with no overwrite. Two writers cannot replace a slot.
+0 -> @valid. 0 -> @dropAccepted.
+? @mode==2 [ 0 -> @mode. ]
+? (@event==32)*(@mode==0) [
+ "Drop one .zpix inside the page." -> @status. 1 -> @dirty.
+ ? (@dropX>=40)*(@dropX<1240)*(@dropY>=148)*(@dropY<740) [
+  0 -> @i. ?? (:load8[@dropPath+@i]!=0)*(@i<4096) [ @i+1 -> @i. ]
+  ? (@i>=6)*(@i<4096) [
+   ? (:load32[@dropPath+@i-5]==0x69707a2e)*(:load8[@dropPath+@i-1]==120) [
+    1 -> @slot. ?? (@slot<=16)*:bitand[:load64[@ui+40]|:shr[32768|16-@slot]] [ @slot+1 -> @slot. ]
+    "This note already has 16 pictures." -> @status.
+    ? @slot<=16 [ 2 -> @mode. ]
+   ]
+  ]
+ ]
+]
+? @mode [
+ :load64[@ui+48] -> @i. @ui+1024+@i -> @a. 48 -> @b. @slot -> @c.
+ ? @slot>=10 [ 49 -> @b. @slot-10 -> @c. ]
+ !store8[@a|@b]. !store8[@a+1|48+@c]. !store32[@a+2|0x74617a2e]. !store16[@a+6|116].
+ @ui+1024 -> @path. ? @mode==2 [ @dropPath -> @path. "Cannot read this picture." -> @status. ]
+ :fileopen[@path|0] -> @fd. ? @fd!=-1 [
+  1 -> @valid. :filesize[@fd] -> @bytes. @encoded -> @target.
+  ? @mode==1 [
+   !store64[@ui+40|:load64[@ui+40]+:shr[32768|16-@slot]-:bitand[:load64[@ui+40]|:shr[32768|16-@slot]]].
+   ? (@bytes<100)+(@bytes>41472096) [ 0 -> @valid. ]
+  ] ~ [ @encoded+32 -> @target. ? (@bytes<68)+(@bytes>41472064) [ 0 -> @valid. ] ]
+  0 -> @i. ?? (@i<@bytes)*@valid [
+   :fileread[@fd|@target+@i|@bytes-@i] -> @n. ? (@n==0)+(@n>@bytes-@i) [ 0 -> @valid. ] ~ [ @i+@n -> @i. ]
+  ]
+  ? (:fileread[@fd|@ui+200|1]!=0)+(:fileclose[@fd]!=0) [ 0 -> @valid. ] -1 -> @fd.
+  ? @valid [
+   ? @mode==1 [
+    :load32[@encoded+8]+40 -> @dropX. :load32[@encoded+12]+148 -> @dropY.
+    ? (:load64[@encoded]!=0x313030305454415a)+(@dropX>=1240)+(@dropY>=740)+(:load32[@encoded+16]!=@bytes-32)+(:load64[@encoded+24]!=0) [ 0 -> @valid. ]
+    @bytes-32 -> @bytes.
+   ] ~ [
+    !store64[@encoded|0x313030305454415a]. !store32[@encoded+8|@dropX-40]. !store32[@encoded+12|@dropY-148].
+    !store32[@encoded+16|@bytes]. !store64[@encoded+24|0].
+   ]
+   2166136261 -> @hash. 8 -> @i. ?? (@i<@bytes+32)*@valid [
+    :bitand[:bitxor[@hash|:load8[@encoded+@i]]*16777619|0xffffffff] -> @hash.
+    @i+1 -> @i. ? @i==20 [ 32 -> @i. ]
+   ]
+   ? @mode==1 [ ? @hash!=:load32[@encoded+20] [ 0 -> @valid. ] ] ~ [ !store32[@encoded+20|@hash]. ]
+  ]
+  ? (@mode==1)*(@valid==0) [ "A saved picture is damaged. Its file was kept." -> @status. ]
+ ]
+]

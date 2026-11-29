@@ -1,0 +1,104 @@
+# Every successful action is checked through the worker's native selection
+# response. Recall must return immutable bytes while leaving ordering intact.
+# Build two valid, immutable Zpix fixtures. The larger one consists of
+# exactly 16368 alternating one-pixel runs and is precisely 65536 bytes.
+0 -> @step.
+?? @step < 2 [
+ @web+163840 -> @encoded. 1 -> @width. 1 -> @height.
+ ? @step [ @web+172032 -> @encoded. 341 -> @width. 48 -> @height. ]
+ 64+4*@width*@height -> @size. !store64[@encoded|0x313030305849505a].
+ !store32[@encoded+8|@width]. !store32[@encoded+12|@height].
+ !store32[@encoded+16|3]. !store32[@encoded+20|1]. !store64[@encoded+24|@width*@height].
+ !store64[@encoded+32|@size-64]. !store64[@encoded+48|@size].
+ 0 -> @pos. 2166136261 -> @checksum.
+ ?? @pos < @width*@height [
+  2+:bitand[@pos|1] -> @byte.
+  !store32[@encoded+64+4*@pos|0x09050001+@byte*256].
+  :bitand[:bitxor[@checksum|@byte]*16777619|0xffffffff] -> @checksum.
+  :bitand[:bitxor[@checksum|5]*16777619|0xffffffff] -> @checksum.
+  :bitand[:bitxor[@checksum|9]*16777619|0xffffffff] -> @checksum.
+  @pos+1 -> @pos.
+ ]
+ !store32[@encoded+40|@checksum]. @step+1 -> @step.
+]
+0 -> @step.
+?? @step < 38 [
+ 1 -> @op. @data -> @source. 1 -> @length. 1 -> @valid.
+ 1 -> @kind. 1 -> @size. 66 -> @expect. 0 -> @pattern. !store8[@data|66].
+ ? @step == 0 [ 5 -> @op. 0 -> @valid. ]
+ ? @step == 1 [
+  65536 -> @length. 65536 -> @size. 1 -> @pattern. 0 -> @pos.
+  ?? @pos < @length [ !store8[@data+@pos|65+:bitand[@pos|15]]. @pos+1 -> @pos. ]
+ ]
+ ? @step == 3 [ 65537 -> @length. 0 -> @valid. ]
+ ? @step == 4 [ !store8[@data|0]. 0 -> @valid. ]
+ ? @step == 5 [ !store32[@data|0x0080a0ed]. 3 -> @length. 0 -> @valid. ]
+ ? @step == 6 [ 0 -> @length. 0 -> @valid. ]
+ ? @step == 7 [ 5 -> @op. 65536 -> @size. 1 -> @pattern. ]
+ ? @step == 8 [ 6 -> @op. ]
+ ? (@step >= 9)*(@step <= 15) [ @step+58 -> @expect. !store8[@data|@expect]. ]
+ ? @step == 16 [ 5 -> @op. ]
+ ? @step == 17 [ 12 -> @op. 73 -> @expect. ]
+ ? @step == 18 [ 6 -> @op. 67 -> @expect. ]
+ ? @step == 19 [ 13 -> @op. 0 -> @valid. ]
+ ? @step == 20 [ 73 -> @expect. !store8[@data|@expect]. ]
+ ? @step == 21 [ 5 -> @op. 67 -> @expect. ]
+ ? @step == 22 [ !store32[@data|0x80989ff0]. 4 -> @length. 4 -> @size. 2 -> @pattern. ]
+ ? @step == 23 [ 12 -> @op. 4 -> @size. 2 -> @pattern. ]
+ ? @step == 24 [ 0 -> @source. 0 -> @valid. ]
+ ? @step == 25 [ 14 -> @op. 67 -> @length. 0 -> @valid. ]
+ ? @step == 26 [ 14 -> @op. 68 -> @length. 0 -> @valid. ]
+ ? (@step == 27)+(@step == 29) [
+  2 -> @kind. 3 -> @pattern. @web+163840 -> @expect. 68 -> @size.
+  ? @step == 27 [ 14 -> @op. @expect -> @source. @size -> @length. ] ~ [ 11 -> @op. ]
+ ]
+ ? @step == 28 [ 90 -> @expect. !store8[@data|90]. ]
+ ? (@step == 30)+(@step == 31)+(@step == 37) [
+  2 -> @kind. 3 -> @pattern. @web+172032 -> @expect. 65536 -> @size.
+  ? @step == 30 [
+   14 -> @op. @size -> @length. 0 -> @pos.
+   ?? @pos < @size [ !store8[@data+@pos|:load8[@expect+@pos]]. @pos+1 -> @pos. ]
+  ] ~ [ 12 -> @op. ]
+ ]
+ ? @step == 32 [ 14 -> @op. 65537 -> @length. 0 -> @valid. ]
+ ? @step == 33 [ 14 -> @op. 68 -> @length. !store64[@data|0x313030305849505a]. 0 -> @valid. ]
+ ? @step == 34 [ 5 -> @op. 71 -> @expect. ]
+ ? @step == 35 [ 11 -> @op. 90 -> @expect. ]
+ ? @step == 36 [ 14 -> @op. 0 -> @source. 68 -> @length. 0 -> @valid. ]
+ 34 -> @byte. ? @kind == 2 [ 36 -> @byte. ] !store32[@event+20|@byte].
+ !store64[@web+512|@op]. !store64[@web+520|@source]. !store64[@web+528|@length].
+ !switch[@web+1024|@web+1920].
+ ? :load64[@web+536] != @valid [ !exit[80+@step]. ]
+ :hostsyscall[45|@fd|@property|100000|64|0|0] -> @received.
+ ? @valid [
+  ? (@received != 16)+(:load8[@property] != 22) [ !exit[111]. ]
+  !store64[@web+512|2]. !switch[@web+1024|@web+1920].
+  ? :load64[@web+536] != 1 [ !exit[112]. ]
+  :hostsyscall[45|@fd|@property|100000|64|0|0] -> @received.
+  ? (@received != :bitand[24+@size+3|0xfffffffc])+(:load8[@property] != 18)+(:load32[@property+12] != :load32[@event+20])+(:load32[@property+20] != @size) [ !exit[113]. ]
+  0 -> @pos. ?? @pos < @size [
+   @expect -> @byte. ? @pattern == 1 [ 65+:bitand[@pos|15] -> @byte. ]
+   ? @pattern == 3 [ :load8[@expect+@pos] -> @byte. ]
+   ? @pattern == 2 [ :bitand[:shr[0x80989ff0|8*@pos]|255] -> @byte. ]
+   ? :load8[@property+24+@pos] != @byte [ !exit[114]. ]
+   @pos+1 -> @pos.
+  ]
+  :hostsyscall[45|@fd|@property|100000|64|0|0] -> @received.
+  ? (@received != 44)+(:load8[@property] != 25) [ !exit[115]. ]
+ ] ~ [ ? @received != -11 [ !exit[116]. ] ]
+ @step+1 -> @step.
+]
+# A binary selection must never advertise text. Only TARGETS and the Zpix
+# atom are returned. A request for UTF8_STRING gets a refusal and no data.
+!store32[@event+20|33]. !store64[@web+512|2]. !switch[@web+1024|@web+1920].
+:hostsyscall[45|@fd|@property|100000|64|0|0] -> @received.
+? (@received != 32)+(:load32[@property+20] != 2)+(:load32[@property+24] != 33)+(:load32[@property+28] != 36) [ !exit[118]. ]
+:hostsyscall[45|@fd|@property|100000|64|0|0] -> @received. ? @received != 44 [ !exit[119]. ]
+!store32[@event+20|34]. !switch[@web+1024|@web+1920].
+:hostsyscall[45|@fd|@property|100000|64|0|0] -> @received.
+? (@received != 44)+(:load8[@property] != 25)+(:load32[@property+32] != 0) [ !exit[120]. ]
+!store64[@web+512|4]. !switch[@web+1024|@web+1920].
+? :load64[@web+536] != 1 [ !exit[117]. ]
+"40 native clipboard cases passed. Eight slots, immutable UTF-8 and Zpix, 65536-byte boundary, typed targets and refusal.\n" -> @source.
+0 -> @pos. ?? :load8[@source+@pos] [ !put[:load8[@source+@pos]]. @pos+1 -> @pos. ]
+!exit[0].

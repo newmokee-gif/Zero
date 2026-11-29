@@ -1,0 +1,42 @@
+? (@state == 10)*(@message == 0)*(:load64[@console+2400] != 0) [
+ :load64[:load64[@console+2400]+848] -> @c5.
+# Mixer workspace at c5: 0 I/O base, 8/16 player/game active, 24/32 gains,
+# 40 player phase, 48 song position, 56 game phase, 64 target, 72 score,
+# 80 last queued descriptor, 96 DMA running, 112 codec base, 120 silent
+# buffer count, 136 selected mixer row. BDL at 256, eight PCM buffers at 4096.
+# The player and tone-guessing game own independent transport and gain.
+# Keep five buffers queued ahead of CIV; audio appears in both stereo channels.
+? @c5 [ ? :load64[@c5+8]+:load64[@c5+16]+:load64[@c5+96] [
+ :load64[@c5] -> @c4. :in8[@c4+20] -> @c0. :bitand[@c0+5|31] -> @c3.
+ ?? :load64[@c5+80] != @c3 [
+  ? :load64[@c5+8]+:load64[@c5+16] [ !store64[@c5+120|0]. ] ~ [ !store64[@c5+120|:load64[@c5+120]+1]. ]
+  :bitand[:load64[@c5+80]+1|31] -> @c2. @c5+4096+:bitand[@c2|7]*2048 -> @pointer.
+  :load64[@c5+40] -> @valid. :load64[@c5+48] -> @ready. :load64[@c5+56] -> @done.
+  :load64[@c5+24]*:load64[@c5+8] -> @status. :load64[@c5+32]*:load64[@c5+16] -> @timeout.
+  1573 -> @c1. ? :load64[@c5+64] [ 2425 -> @c1. ]
+  0 -> @i. ?? @i < 512 [
+   0 -> @j.
+   ? :load64[@c5+8] [
+    341 -> @k. :bitand[:shr[@ready|14]|3] -> @text.
+    ? @text == 1 [ 430 -> @k. ] ? @text == 2 [ 512 -> @k. ] ? @text == 3 [ 456 -> @k. ]
+    :bitand[@valid+@k|65535] -> @valid. :bitand[@ready+1|65535] -> @ready.
+    @valid -> @temporary. ? @temporary >= 32768 [ 65535-@temporary -> @temporary. ]
+    (:shr[@temporary|4]-1024)*@status -> @j.
+   ]
+   ? :load64[@c5+16] [
+    :bitand[@done+@c1|65535] -> @done.
+    @done -> @temporary. ? @temporary >= 32768 [ 65535-@temporary -> @temporary. ]
+    @j+(:shr[@temporary|4]-1024)*@timeout -> @j.
+   ]
+   !store16[@pointer+@i*4|@j]. !store16[@pointer+@i*4+2|@j].
+   @i+1 -> @i.
+  ]
+  !store64[@c5+40|@valid]. !store64[@c5+48|@ready]. !store64[@c5+56|@done].
+  !store64[@c5+80|@c2]. !out8[@c4+21|@c2].
+ ]
+ ? :load64[@c5+120] >= 14 [
+  !out8[@c4+27|0]. !out8[@c4+27|2]. 0 -> @i. ?? (:bitand[:in8[@c4+27]|2] != 0)*(@i < 10000) [ @i+1 -> @i. ]
+  !out32[@c4+16|@c5+256]. !store64[@c5+80|31]. !store64[@c5+96|0]. !store64[@c5+120|0].
+ ] ~ [ ? :load64[@c5+96] == 0 [ !out8[@c4+27|1]. !store64[@c5+96|1]. ] ]
+] ]
+]

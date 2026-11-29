@@ -1466,22 +1466,24 @@
  ]
 ]
 !store32[@tokens + @count * 12 | 0]. !store64[@tokens + @count * 12 + 4 | 0].
-# Slide tokens down after the retained spans. Copy forward because the
-# destination starts before the temporary token area and may overlap it.
-? @n>524288 [
- @memory+:shr[@lexBytes+31|4]*16 -> @tokenBase. (@count+1)*12 -> @rawSpan.
- ? @tokenBase+@rawSpan>@output [ !exit[2]. ]
- 0 -> @j. ?? @j<@rawSpan [
-  !store32[@tokenBase+@j|:load32[@tokens+@j]]. @j+4 -> @j.
- ]
- @tokenBase -> @tokens.
+# Parser records use a 16-bit kind and the full 64-bit operand. The lexer
+# keeps its original 12-byte records and bounds. Move forward so shrinking
+# the records in place cannot overwrite an unread token, even at EOF.
+@tokens -> @tokenBase.
+? @n > 524288 [
+ @memory+:shr[@lexBytes+31|4]*16 -> @tokenBase.
+ ? @tokenBase+(@count+1)*12 > @output [ !exit[2]. ]
 ]
-# Kernel outputs end sixteen bytes before the parser stack. Reserve every
-# live 12-byte token, including EOF, before using the unused token capacity.
-# The short-source profile retains its 896-KiB ceiling. Long raw kernels
-# can use at most one MiB of unused space before the parser stack.
+0 -> @i. ?? @i <= @count [
+ :load32[@tokens+@i*12] -> @tt. :load64[@tokens+@i*12+4] -> @tv.
+ !store16[@tokenBase+@i*10|@tt]. !store64[@tokenBase+@i*10+2|@tv].
+ @i+1 -> @i.
+]
+@tokenBase -> @tokens.
+# Leave 16 bytes before the parser stack. Preserve the original short-source
+# emission boundary. Long raw kernels can use space released by packing.
 ? (@mode == 2)+(@mode == 4) [
- @tokens+(@count+1)*12 -> @x.
+ @tokens+(@count+1)*12 -> @x. ? @n > 524288 [ @tokens+(@count+1)*10 -> @x. ]
  :shr[@x+15|4]*16 -> @output.
  @stack-917520 -> @x. ? @n > 524288 [ @stack-1048592 -> @x. ]
  ? @output < @x [ @x -> @output. ]
@@ -1525,14 +1527,14 @@
  :load64[@stack + @sp] -> @op.
  :load64[@stack + @sp + 8] -> @a.
  :load64[@stack + @sp + 16] -> @b.
- :load32[@ti] -> @tt. :load64[@ti + 4] -> @tv.
+ :load16[@ti] -> @tt. :load64[@ti + 2] -> @tv.
  -1 -> @e0. -1 -> @e1. -1 -> @e2. -1 -> @e3. -1 -> @suffix.
  0 -> @width. 0 -> @imm. -1 -> @tail. 0 -> @next. 0 -> @na. 0 -> @nb.
  ? @op == 1 [
   ? @tt == 0 [ ? @a != 0 [ !exit[1]. ] ] ~ [
    ? @tt == 93 [
     ? @a == 0 [ !exit[1]. ]
-    @ti + 12 -> @ti. @bd - 1 -> @bd.
+    @ti + 10 -> @ti. @bd - 1 -> @bd.
    ] ~ [
     !store64[@stack + @sp | 1]. !store64[@stack + @sp + 8 | @a]. !store64[@stack + @sp + 16 | 0]. @sp + 24 -> @sp.
     2 -> @next.
@@ -1543,12 +1545,12 @@
   0 -> @x. ? @tt == 63 [ 1 -> @x. ] ? @tt == 406 [ 1 -> @x. ]
   ? @x == 1 [
    -1 -> @b. ? @tt == 406 [ @out -> @b. ]
-   @ti + 12 -> @ti.
+   @ti + 10 -> @ti.
    !store64[@stack + @sp | 40]. !store64[@stack + @sp + 8 | 0]. !store64[@stack + @sp + 16 | @b]. @sp + 24 -> @sp.
    10 -> @next.
   ] ~ [
    ? @tt == 33 [
-    @ti + 12 -> @ti.
+    @ti + 10 -> @ti.
     !store64[@stack + @sp | 4]. @sp + 24 -> @sp.
     31 -> @next. 1 -> @na.
    ] ~ [
@@ -1559,10 +1561,10 @@
  ]
  ? @op == 3 [
   0 -> @x. ? @tt == 404 [ 1 -> @x. ] ? @tt == 405 [ 1 -> @x. ]
-  ? @x == 0 [ !exit[1]. ] @tt -> @b. @ti + 12 -> @ti.
-  ? :load32[@ti] != 64 [ !exit[1]. ] @ti + 12 -> @ti.
-  ? :load32[@ti] != 256 [ !exit[1]. ]
-  :load32[@ti + 4] -> @name. :load32[@ti + 8] -> @nlen.
+  ? @x == 0 [ !exit[1]. ] @tt -> @b. @ti + 10 -> @ti.
+  ? :load16[@ti] != 64 [ !exit[1]. ] @ti + 10 -> @ti.
+  ? :load16[@ti] != 256 [ !exit[1]. ]
+  :load32[@ti + 2] -> @name. :load32[@ti + 6] -> @nlen.
   64 -> @x. 0 -> @i.
   ?? @i < @vars [
    ? :load64[@symbols + @i * 16 + 8] == @nlen [
@@ -1581,12 +1583,12 @@
    !store64[@symbols + @vars * 16 | @name]. !store64[@symbols + @vars * 16 + 8 | @nlen].
    @vars + 1 -> @vars.
   ] ~ [ ? @x == 64 [ !exit[1]. ] ]
-  @ti + 12 -> @ti. ? :load32[@ti] != 46 [ !exit[1]. ] @ti + 12 -> @ti.
+  @ti + 10 -> @ti. ? :load16[@ti] != 46 [ !exit[1]. ] @ti + 10 -> @ti.
   4 -> @e0. 4 -> @width. -8 * (@x + 1) -> @imm.
   ? @arch == 1 [ 50 -> @suffix. ? @x < 16 [ 118 -> @e0. 1 -> @width. ] ]
   ? @arch == 2 [ -4 * (@x + 1) -> @imm. ]
  ]
- ? @op == 4 [ ? @tt != 46 [ !exit[1]. ] @ti + 12 -> @ti. ]
+ ? @op == 4 [ ? @tt != 46 [ !exit[1]. ] @ti + 10 -> @ti. ]
  # Expression precedence: comparison, additive, product, unary/primary.
  ? @op == 10 [
   !store64[@stack + @sp | 11]. @sp + 24 -> @sp. 14 -> @next.
@@ -1597,7 +1599,7 @@
   ? @tt == 60 [ 14 -> @x. ] ? @tt == 62 [ 15 -> @x. ]
   ? @tt == 402 [ 16 -> @x. ] ? @tt == 403 [ 17 -> @x. ]
   ? @x != 0 [
-   @ti + 12 -> @ti. 5 -> @e0.
+   @ti + 10 -> @ti. 5 -> @e0.
    !store64[@stack + @sp | 12]. !store64[@stack + @sp + 8 | @x]. @sp + 24 -> @sp.
    14 -> @next.
   ]
@@ -1607,15 +1609,15 @@
  ? @op == 15 [
   0 -> @x. ? @tt == 43 [ 7 -> @x. ] ? @tt == 45 [ 8 -> @x. ]
   ? @x != 0 [
-   @ti + 12 -> @ti. 5 -> @e0.
+   @ti + 10 -> @ti. 5 -> @e0.
    !store64[@stack + @sp | 15]. @sp + 24 -> @sp.
    !store64[@stack + @sp | 16]. !store64[@stack + @sp + 8 | @x].
    ? @mode == 4 [
     !store64[@stack + @sp + 16 | -1].
-    ? :load32[@ti] == 257 [
+    ? :load16[@ti] == 257 [
      # A lone u32 literal can contribute directly to the live left operand.
      # A following multiply belongs to the right product, so it stays generic.
-     ? (:load32[@ti + 8] == 0) * (:load32[@ti + 12] != 42) [ !store64[@stack + @sp + 16 | @out]. ]
+     ? (:load32[@ti + 6] == 0) * (:load16[@ti + 10] != 42) [ !store64[@stack + @sp + 16 | @out]. ]
     ]
    ]
    @sp + 24 -> @sp.
@@ -1636,7 +1638,7 @@
  ? @op == 17 [ !store64[@stack + @sp | 18]. @sp + 24 -> @sp. 20 -> @next. ]
  ? @op == 18 [
   ? @tt == 42 [
-   @ti + 12 -> @ti. 5 -> @e0.
+   @ti + 10 -> @ti. 5 -> @e0.
    !store64[@stack + @sp | 18]. @sp + 24 -> @sp.
    !store64[@stack + @sp | 16]. !store64[@stack + @sp + 8 | 9]. @sp + 24 -> @sp.
    20 -> @next.
@@ -1646,39 +1648,39 @@
   @ed + 1 -> @ed. ? @ed > 64 [ !exit[4]. ]
   !store64[@stack + @sp | 25]. @sp + 24 -> @sp.
   ? @tt == 45 [
-   @ti + 12 -> @ti.
+   @ti + 10 -> @ti.
    !store64[@stack + @sp | 21]. @sp + 24 -> @sp. 20 -> @next.
   ] ~ [
    ? @tt == 40 [
-    @ti + 12 -> @ti.
+    @ti + 10 -> @ti.
     !store64[@stack + @sp | 24]. @sp + 24 -> @sp. 10 -> @next.
    ] ~ [
     ? @tt == 257 [
      2 -> @e0. 8 -> @width. @tv -> @imm.
      ? @arch != 0 [ 4 -> @width. ]
-     ? (@mode == 2) * (:load32[@ti + 8] == 0) [ 126 -> @e0. 4 -> @width. ]
+     ? (@mode == 2) * (:load32[@ti + 6] == 0) [ 126 -> @e0. 4 -> @width. ]
      ? @arch == 1 [
-      48 -> @suffix. :load32[@ti + 8] -> @tail.
+      48 -> @suffix. :load32[@ti + 6] -> @tail.
       ? @tail == 0 [ 116 -> @suffix. -1 -> @tail. ]
-      ? :load32[@ti + 4] < 128 [
+      ? :load32[@ti + 2] < 128 [
        119 -> @e0. 1 -> @width. 121 -> @suffix.
        ? @tail == -1 [ 120 -> @suffix. ]
       ]
-      ? :load32[@ti + 4] == 0 [
+      ? :load32[@ti + 2] == 0 [
        117 -> @e0. 0 -> @width. 48 -> @suffix.
        ? @tail == -1 [ 116 -> @suffix. ? @mode == 4 [ 122 -> @suffix. ] ]
       ]
      ]
-     @ti + 12 -> @ti.
+     @ti + 10 -> @ti.
     ] ~ [
      ? @tt == 258 [
-      :load32[@ti + 4] -> @na. :load32[@ti + 8] -> @nb.
+      :load32[@ti + 2] -> @na. :load32[@ti + 6] -> @nb.
       20 -> @e0. 4 -> @width. @nb + 1 -> @imm. 23 -> @next.
-      @ti + 12 -> @ti.
+      @ti + 10 -> @ti.
      ] ~ [
       ? @tt == 64 [
-       @ti + 12 -> @ti. ? :load32[@ti] != 256 [ !exit[1]. ]
-       :load32[@ti + 4] -> @name. :load32[@ti + 8] -> @nlen.
+       @ti + 10 -> @ti. ? :load16[@ti] != 256 [ !exit[1]. ]
+       :load32[@ti + 2] -> @name. :load32[@ti + 6] -> @nlen.
        64 -> @x. 0 -> @i.
        ?? @i < @vars [
         ? :load64[@symbols + @i * 16 + 8] == @nlen [
@@ -1692,11 +1694,11 @@
         @i + 1 -> @i.
        ]
        ? @x == 64 [ !exit[1]. ]
-       @ti + 12 -> @ti. 3 -> @e0. 4 -> @width. -8 * (@x + 1) -> @imm.
+       @ti + 10 -> @ti. 3 -> @e0. 4 -> @width. -8 * (@x + 1) -> @imm.
        ? @arch == 1 [ 49 -> @suffix. ? @x < 16 [ 118 -> @e0. 1 -> @width. ] ]
        ? @arch == 2 [ -4 * (@x + 1) -> @imm. ]
       ] ~ [
-       ? @tt == 58 [ @ti + 12 -> @ti. 31 -> @next. ] ~ [ !exit[1]. ]
+       ? @tt == 58 [ @ti + 10 -> @ti. 31 -> @next. ] ~ [ !exit[1]. ]
       ]
      ]
     ]
@@ -1723,7 +1725,7 @@
    21 -> @e0. -(@b + 8) -> @imm.
   ]
  ]
- ? @op == 24 [ ? @tt != 41 [ !exit[1]. ] @ti + 12 -> @ti. ]
+ ? @op == 24 [ ? @tt != 41 [ !exit[1]. ] @ti + 10 -> @ti. ]
  ? @op == 25 [ @ed - 1 -> @ed. ]
  # Builtins share metadata; target restrictions are checked before code emission.
  ? @op == 31 [
@@ -1785,15 +1787,15 @@
   :load64[@meta + @idx * 24] -> @id.
   ? :load64[@templates + @id * 16 + 8] == 0 [ !exit[1]. ]
   :load64[@meta + @idx * 24 + 8] -> @len.
-  @ti + 12 -> @ti.
+  @ti + 10 -> @ti.
   ? @len == 0 [
    ? @a == 0 [
-    ? :load32[@ti] != 91 [ !exit[1]. ] @ti + 12 -> @ti.
-    ? :load32[@ti] != 93 [ !exit[1]. ] @ti + 12 -> @ti.
+    ? :load16[@ti] != 91 [ !exit[1]. ] @ti + 10 -> @ti.
+    ? :load16[@ti] != 93 [ !exit[1]. ] @ti + 10 -> @ti.
    ]
    @id -> @e0.
   ] ~ [
-   ? :load32[@ti] != 91 [ !exit[1]. ] @ti + 12 -> @ti.
+   ? :load16[@ti] != 91 [ !exit[1]. ] @ti + 10 -> @ti.
    !store64[@stack + @sp | 32]. !store64[@stack + @sp + 8 | @id]. @sp + 24 -> @sp.
    !store64[@stack + @sp | 33]. !store64[@stack + @sp + 8 | @len]. !store64[@stack + @sp + 16 | @id]. @sp + 24 -> @sp.
    10 -> @next.
@@ -1809,11 +1811,11 @@
  ]
  ? @op == 33 [
   ? @a > 1 [
-   ? @tt != 124 [ !exit[1]. ] @ti + 12 -> @ti. 5 -> @e0.
+   ? @tt != 124 [ !exit[1]. ] @ti + 10 -> @ti. 5 -> @e0.
    !store64[@stack + @sp | 33]. !store64[@stack + @sp + 8 | @a - 1]. !store64[@stack + @sp + 16 | @b]. @sp + 24 -> @sp.
    10 -> @next.
   ] ~ [
-   ? @tt != 93 [ !exit[1]. ] @ti + 12 -> @ti.
+   ? @tt != 93 [ !exit[1]. ] @ti + 10 -> @ti.
    0 -> @x.
    ? @b == 37 [ 1 -> @x. ] ? @b == 38 [ 1 -> @x. ]
    ? @b == 51 [ 1 -> @x. ] ? @b == 65 [ 1 -> @x. ]
@@ -1841,7 +1843,7 @@
  ]
  # Conditional and loop frames remember displacement locations, not pointers.
  ? @op == 40 [
-  ? @tt != 91 [ !exit[1]. ] @ti + 12 -> @ti.
+  ? @tt != 91 [ !exit[1]. ] @ti + 10 -> @ti.
   @bd + 1 -> @bd. ? @bd > 64 [ !exit[4]. ]
   19 -> @e0. 4 -> @width.
   # Only the actual last emitted comparison can satisfy this equality.
@@ -1860,7 +1862,7 @@
    @b - @x -> @imm. !store32[@output + @a | @x - @a - 4].
   ] ~ [
    ? @tt == 126 [
-    @ti + 12 -> @ti. ? :load32[@ti] != 91 [ !exit[1]. ] @ti + 12 -> @ti.
+    @ti + 10 -> @ti. ? :load16[@ti] != 91 [ !exit[1]. ] @ti + 10 -> @ti.
     @bd + 1 -> @bd. ? @bd > 64 [ !exit[4]. ]
     20 -> @e0. 4 -> @width.
     @out + :load64[@templates + 20 * 16 + 8] -> @x.

@@ -8,6 +8,16 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.5
+
+**Drop a picture into a note.** In the guest, open a note on a writable ext4 volume with `notes B:|note-coast.ztext`. Drag a Zpix from the folder pane and release it on the page. The placement keeps a copy of the picture and its coordinates. On Linux or Windows, open an existing notebook with `zero-notes canvas ID` and drag a local Zpix from the file manager. [Guest guide](notes/guest/GUIDE.ztext) · [Linux and Windows guide](notes/canvas/GUIDE.ztext)
+
+**Choose an earlier clipboard item.** In `files`, choose a filename and type `copy` for its path. Copy selected text in Studio and a picture from the guest viewer. Enter `clip 1` to select the oldest entry and press Ctrl+V in Studio to paste its path. Zero Web on Linux and Windows provides eight entries per running browser. [Guest controls](clipboard/GUEST.ztext) · [Browser controls](verification/clipboard-history.ztext)
+
+**Adjust music and game volume separately.** With an Intel 82801AA AC97 device, enter `player play`, `game play` and `mix panel`. Use Up and Down to choose a program and Left and Right to adjust its volume. Closing Tone Hunt leaves the player's level intact. [Audio controls](audio/GUIDE.ztext)
+
+[Download the ISO, native programs and corresponding source](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.5) · [Release checks](verification/zero-0.44.5.ztext)
+
 ## Zero OS 0.44.4
 
 Two Zero OS guests can transfer a file over a trusted local Ethernet segment. Enter `pair open` and `pair status` in both terminals. The sender offers a ZeroFS file, both users confirm the same six-digit hexadecimal code, and the receiver chooses a free filename. Both terminals show the SHA-256 once the receiver saves the file. The guest supports files of up to 400 bytes containing printable ASCII, tab, CR or LF. [Pairing commands](pair/GUEST.ztext)

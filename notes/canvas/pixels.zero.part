@@ -1,0 +1,21 @@
+# Validate the entire RGB/RGBA envelope and decoded samples before showing them.
+? @valid [
+ @encoded+32 -> @path. :load32[@path+8] -> @width. :load32[@path+12] -> @height. :load32[@path+16] -> @step.
+ ? (:load64[@path]!=0x313030305849505a)*(:load64[@path]!=0x323030305849505a) [ 0 -> @valid. ]
+ ? ((@step!=3)*(@step!=4))+(@width==0)+(@height==0)+(@width>3840)+(@height>2160)+(:load64[@path+24]!=@width*@height)+(:load64[@path+32]!=@bytes-64)+(:load64[@path+48]!=@bytes)+(:load32[@path+44]!=0)+(:load64[@path+56]!=0) [ 0 -> @valid. ]
+ ? (:load32[@path+20]!=@step-2)+(:load8[@path+7]!=46+@step) [ 0 -> @valid. ]
+ 2166136261 -> @hash. 64 -> @k. 0 -> @count.
+ ?? (@k<@bytes)*@valid [
+  :load8[@path+@k] -> @n.
+  ? (@bytes-@k<@step+1)+(@n==0)+(@n>@width*@height-@count) [ 0 -> @valid. ] ~ [
+   :load8[@path+@k+1]*65536+:load8[@path+@k+2]*256+:load8[@path+@k+3] -> @ink.
+   255 -> @a. ? @step==4 [ :load8[@path+@k+4] -> @a. ] @a*16777216+@ink -> @ink.
+   0 -> @j. ?? @j<@n [
+    0 -> @i. ?? @i<@step [ :bitand[:bitxor[@hash|:load8[@path+@k+1+@i]]*16777619|0xffffffff] -> @hash. @i+1 -> @i. ]
+    !store32[@rgba+@count*4|@ink]. @count+1 -> @count. @j+1 -> @j.
+   ] @k+@step+1 -> @k.
+  ]
+ ]
+ ? (@count!=@width*@height)+(@hash!=:load32[@path+40]) [ 0 -> @valid. ]
+ ? @valid==0 [ "Invalid Zpix data. No picture added." -> @status. ]
+]

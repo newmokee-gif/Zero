@@ -1,0 +1,75 @@
+? (@io_ok==9)*(@valid==0)*(@io_count>=360)*(@io_write>=190) [
+ :load64[@console+2400]+163840 -> @work.
+ # Clipped, logical geometry. Store scratch rectangles and text runs only
+ # in the renderer-owned subrange. The shell writes no draw-list pointers.
+ @io_lba+8 -> @c0. @io_buffer+35 -> @c1.
+ :shr[@io_count|2] -> @c2. ? @c2<146 [ 146 -> @c2. ] ? @c2>216 [ 216 -> @c2. ]
+ @c0+@c2+12 -> @c3. @c1+26 -> @c4.
+ !store64[@work+112|@command_status==2]. !store64[@work+120|@c0+6]. !store64[@work+128|@c4+6].
+ !store64[@work+136|@c2-12]. !store64[@work+144|@c3]. !store64[@work+152|@c4].
+ !store64[@work+160|@io_lba+@io_count-8-@c3]. !store64[@work+168|@io_buffer+@io_write-27-@c4].
+ ? :load64[@work+160]>1200 [ !store64[@work+160|1200]. ]
+ ? :load64[@work+168]>592 [ !store64[@work+168|592]. ]
+ 0 -> @k. ?? (@k<15)*(@k*24+30<=:load64[@work+168]) [ @k+1 -> @k. ] !store64[@work+232|@k].
+ # Each command has x,y,width,height,RGB in rectangle mode, or x,y,
+ # text pointer, maximum glyphs and ink in text mode.
+ 0 -> @operation. ?? (@operation<2)*(@valid==0) [
+  @work+1200 -> @text. 0 -> @arguments.
+  ? @operation==0 [
+   !store64[@text|:load64[@work+120]-6]. !store64[@text+8|:load64[@work+152]]. !store64[@text+16|:load64[@work+136]+12]. !store64[@text+24|:load64[@work+168]]. !store64[@text+32|0x243743].
+   !store64[@text+40|:load64[@work+144]]. !store64[@text+48|:load64[@work+152]]. !store64[@text+56|:load64[@work+160]]. !store64[@text+64|:load64[@work+168]]. !store64[@text+72|0xf1e9d7].
+   2 -> @arguments. 0 -> @k.
+   ?? (@k<:load64[@work+232])*(@k+:load64[@work+72]<:load64[@work+32880]) [
+    @text+@arguments*40 -> @temporary.
+    !store64[@temporary|:load64[@work+120]]. !store64[@temporary+8|:load64[@work+128]+@k*24]. !store64[@temporary+16|:load64[@work+136]]. !store64[@temporary+24|21]. !store64[@temporary+32|0x344d56].
+    ? :load64[@work+8]==@k+:load64[@work+72]+1 [ !store64[@temporary+32|0x356f77]. ]
+    @k+1 -> @k. @arguments+1 -> @arguments.
+   ]
+  ] ~ [
+   !store64[@text|:load64[@work+120]]. !store64[@text+8|:load64[@work+152]-17]. !store64[@text+16|"FOLDER"]. !store64[@text+24|6]. !store64[@text+32|0x89d8cd].
+   !store64[@text+40|:load64[@work+144]]. !store64[@text+48|:load64[@work+152]-17]. !store64[@text+56|:load64[@work+176]]. !store64[@text+64|:shr[:load64[@work+160]|3]]. !store64[@text+72|0xf2ca81].
+   !store64[@text+80|:load64[@work+120]+58]. !store64[@text+88|:load64[@work+152]-17].
+   !store8[@work+1168|65+:load64[@work+32768]]. !store32[@work+1169|0x7c3a]. !store64[@text+96|@work+1168]. !store64[@text+104|3]. !store64[@text+112|0xb6c3cb].
+   3 -> @arguments. 0 -> @k.
+   ?? (@k<:load64[@work+232])*(@k+:load64[@work+72]<:load64[@work+32880]) [
+    @text+@arguments*40 -> @temporary.
+    !store64[@temporary|:load64[@work+120]+6]. !store64[@temporary+8|:load64[@work+128]+@k*24+5].
+    !store64[@temporary+16|@work+59392+(@k+:load64[@work+72])*32]. !store64[@temporary+24|:shr[:load64[@work+136]-12|3]]. !store64[@temporary+32|0xf2e6c9].
+    @k+1 -> @k. @arguments+1 -> @arguments.
+   ]
+   :load64[@work+184] -> @message. 0 -> @k. :shr[:load64[@work+160]-20|3] -> @overflow.
+   ?? (@k<5)*(@message<:load64[@work+192])*(@k*16+26<:load64[@work+168]) [
+    @text+@arguments*40 -> @temporary. !store64[@temporary|:load64[@work+144]+10]. !store64[@temporary+8|:load64[@work+152]+10+@k*16].
+    !store64[@temporary+16|@message]. 0 -> @i. ?? (@i<@overflow)*(@message+@i<:load64[@work+192])*(:load8[@message+@i]>=32) [ @i+1 -> @i. ]
+    !store64[@temporary+24|@i]. !store64[@temporary+32|0x39434b]. @message+@i -> @message.
+    ?? (@message<:load64[@work+192])*(:load8[@message]<32) [ @message+1 -> @message. ]
+    @k+1 -> @k. @arguments+1 -> @arguments.
+   ]
+  ]
+  0 -> @command. ?? (@command<@arguments)*(@valid==0) [
+   @text+@command*40 -> @temporary. :load64[@temporary] -> @c0. :load64[@temporary+8] -> @c1. :load64[@temporary+16] -> @c2. :load64[@temporary+24] -> @c3. :load64[@temporary+32] -> @checksum.
+   ? @free_file==0 [ :bitand[@checksum|255]*65536+:bitand[@checksum|65280]+:shr[@checksum|16] -> @checksum. ]
+   ? @operation==0 [
+    0 -> @j. ?? (@j<@c3*@command_status)*(@valid==0) [
+     @file+((@c1*@command_status+@j)*@slot+@c0*@command_status)*4 -> @temporary.
+     0 -> @i. ?? @i<@c2*@command_status [ !store32[@temporary+@i*4|@checksum]. @i+1 -> @i. ]
+     ? :bitand[@j|7]==0 [ !switch[@console+608|@console+512]. ? :load64[@console+2088]!=@current [ 1 -> @valid. ] ] @j+1 -> @j.
+    ]
+   ] ~ [
+    0 -> @k. ?? (@k<@c3)*(:load8[@c2+@k]>=32) [
+     :load8[@c2+@k] -> @character. ? @character>126 [ 63 -> @character. ]
+     0 -> @j. ?? @j<14 [
+      :load8[@font+(@character-32)*7+:shr[@j|1]]-48 -> @c4. 0 -> @i. ?? @i<5 [
+       ? :bitand[@c4|:shr[16|@i]] [
+        @file+((@c1+@j)*@slot+@c0+@k*8+@i)*@command_status*4 -> @temporary. !store32[@temporary|@checksum].
+        ? @command_status==2 [ !store32[@temporary+4|@checksum]. !store32[@temporary+@slot*4|@checksum]. !store32[@temporary+@slot*4+4|@checksum]. ]
+       ] @i+1 -> @i.
+      ] @j+1 -> @j.
+     ] @k+1 -> @k.
+    ]
+   ] @command+1 -> @command.
+  ] @operation+1 -> @operation.
+ ]
+ # INCLUDE NOTES placements.zero.part
+ ? (@valid==0)*(:load64[@console+2088]==@current) [ !store64[@work+104|@current]. ]
+]

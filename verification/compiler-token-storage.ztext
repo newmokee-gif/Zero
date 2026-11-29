@@ -1,0 +1,33 @@
+ZTEXT001000012818d19fb340000000
+Zero compiler • packed parser token records
+
+Release ISO SHA-256 f9c3ae8615115ffaca343b48b8132b09c39142e470f4666034c35edf37f2b7f8.
+
+The compiler lexer first records each token in twelve bytes. After it validates the original token and spelling bounds, the parser stores a two-byte kind followed by the complete eight-byte operand. Identifier and literal tokens retain the original offset and length in that operand. Integer tokens retain all 64 operand bits. The read index advances through twelve-byte records while the write index advances through ten-byte records. Both fields are read before writing the current record. Copying forward also covers in-place compaction. The final record is the explicit EOF token.
+
+On the integrated 765758-byte kernel tested here, 265664 records including EOF retained 47133 bytes of spelling. The earlier emitter had 824560 bytes left and returned status 5 for both raw targets. The new compiler emitted 855573 bytes for x86-64 and 1013803 bytes for IA32. A host-only measurement using the earlier emission logic with a separate output allocation reproduced both byte sequences. The implementation in this source keeps the original four-MiB arena. The parser stack, temporary-token ceiling, spelling limits and one-MiB raw emission ceiling remain checked.
+
+Reproduce in the release source directory. Place both output files in a new scratch directory. The filenames below assume an empty current directory with a copy of kernel.zero and the release tool directory on PATH.
+
+zero --raw < kernel.zero > kernel64.out
+zero --raw32 < kernel.zero > kernel32.out
+zero-sha256 kernel64.out
+zero-sha256 kernel32.out
+
+The full input used for this measurement had SHA-256 0b5d1f1eeeb1f4259984fd0c50ae4748dc7bb6a4db50039dbd78331088c1ba73. Linux and Windows x86-64 compilers, executed on Linux and Wine respectively, returned identical output for each target.
+x86-64  ee72df66bc0d0aa1c91836c4ab139bf308f8677a8d744b0e7b3fd5b9d796f45d
+IA32    6bab36fba6f8f85db97a9b9b41aae2f3abe1efecdba6c0e9b53fb040b0f21a54
+The checksum applies to that exact input. Compiling a subsequent kernel revision yields its own new pair of hashes.
+
+Compile the new compiler twice with the native builder. Both Zero stage applications were 131375 bytes with SHA-256 afafd772880ad24c9a1846ff09eb82cb94eb1376a23323637a7a907a1de59dc1. Both platforms passed 182 ordinary checks each. An additional 23-case matrix produced matching x86-64 and IA32 raw bytes on the two platforms. The two raw backends exercised 1048575, 1048576 and 1048577 output bytes. The last returned status 5 and zero output. The six erroneous invocations of the native compiler-spelling-fixture returned status 64.
+
+The five native fixture modes in verification/compiler-spelling-fixture.zero were built and run for Linux and Windows. All twenty combinations of fixture, host and target returned the expected status. verification/paired-transfer.ztext gives the exact fixture commands and expected capacities. The fixture cases cover 250923 and 250924 temporary tokens, 117388 and 117389 non-interned literal spellings, and 79170 repeated builtin names.
+
+A 69-case suite compared the historical and current compilers across token, input, spelling and output boundaries using 138 invocations. A further 126 differential compilations exercised all nine backends, both short and long raw source profiles, wide numbers and adjacent identifier lengths, immediate-operand lookahead, escaped strings, end of file, comments and incomplete input. The expected successful bytes and controlled failures matched the reference inputs.
+
+Reproduce the storage boundaries
+1. Compile the owned native fixture with zero --host < verification/compiler-spelling-fixture.zero > spelling. On Linux mark it executable using chmod +x spelling. On Windows use zero.exe --windows and name the result spelling.exe.
+2. Run ./spelling tokens-exact > sample.zero and compile with zero --raw < sample.zero > sample.bin. Repeat with --raw32. Both produce output. Run the same commands for tokens-over. With one added token both return status 2 and zero output bytes.
+3. Run spelling-exact and spelling-over through the same two commands. Their 117388 and 117389 standalone literals respectively reach syntax status 1 and lexical bounds status 2. Each emits zero bytes.
+4. Run repeated-builtin. With 79170 occurrences of !disable., both raw targets finish successfully. These examples retain the full one-MiB source length in each mode.
+5. For the earlier IA32 ceiling, also build verification/compiler-capacity-fixture.zero with --host or --windows. The raw-exact mode produces source that compiles to 917504 bytes. The raw-over mode is rejected with status 5. Use a fresh directory for scratch files.

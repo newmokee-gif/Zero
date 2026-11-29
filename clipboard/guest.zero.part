@@ -1,0 +1,71 @@
+# History header: capacity, oldest physical slot, count, chosen physical
+# slot, pending kind, pending source and byte count. Each 4112-byte slot
+# holds a kind, exact byte count and up to 4096 bytes. All writers are in
+# the single foreground command thread. The graphics thread only paints.
+? @boot_information [
+ ? :load64[@console+2400] [
+  ? :load64[:load64[@console+2400]+840] [
+   ? :load64[:load64[:load64[@console+2400]+840]+32] [
+    :load64[:load64[@console+2400]+840] -> @c0.
+    :load64[@c0+8]+:load64[@c0+16] -> @c1. ? @c1 >= :load64[@c0] [ @c1-:load64[@c0] -> @c1. ]
+    @c0+128+@c1*4112 -> @c2. :load64[@c0+40] -> @c3. :load64[@c0+48] -> @c4.
+    ? (@c3 != 0)*(@c4 > 0)*(@c4 <= 4096) [
+     0 -> @i. ?? @i < @c4 [ !store8[@c2+16+@i|:load8[@c3+@i]]. @i+1 -> @i. ]
+     !store64[@c2+8|@c4]. !store64[@c2|:load64[@c0+32]]. !store64[@c0+24|@c1].
+     ? :load64[@c0+16] < :load64[@c0] [ !store64[@c0+16|:load64[@c0+16]+1]. ] ~ [
+      @c1+1 -> @c1. ? @c1 == :load64[@c0] [ 0 -> @c1. ] !store64[@c0+8|@c1].
+     ]
+    ]
+    !store64[@c0+32|0]. !store64[@c0+40|0].
+   ]
+  ]
+ ]
+]
+? @boot_information*(@current == 20) [
+ ? (:load32[@command] == 0x70696c63)*(:load8[@command+4] == 0) [
+  9 -> @state. "Clipboard unavailable.\r\n" -> @message.
+  0 -> @c0. ? :load64[@console+2400] [ :load64[:load64[@console+2400]+840] -> @c0. ]
+  ? @c0 [
+   "Use clip to list, clip 1 to choose, or clip paste.\r\n" -> @message.
+   ? :load8[@arguments] == 0 [
+    "Clipboard history (oldest first)\r\n" -> @text. 0 -> @j.
+    ?? :load8[@text+@j] [ !store8[@listing+@j|:load8[@text+@j]]. @j+1 -> @j. ]
+    0 -> @k. ?? @k < :load64[@c0+16] [
+     :load64[@c0+8]+@k -> @c1. ? @c1 >= :load64[@c0] [ @c1-:load64[@c0] -> @c1. ] @c0+128+@c1*4112 -> @c2.
+     !store8[@listing+@j|49+@k]. !store8[@listing+@j+1|32]. ? @c1 == :load64[@c0+24] [ !store8[@listing+@j+1|42]. ]
+     !store8[@listing+@j+2|32]. @j+3 -> @j.
+     "Path: " -> @text. ? :load64[@c2] == 2 [ "Text: " -> @text. ] ? :load64[@c2] == 3 [ "Zpix image" -> @text. ]
+     0 -> @i. ?? :load8[@text+@i] [ !store8[@listing+@j|:load8[@text+@i]]. @j+1 -> @j. @i+1 -> @i. ]
+     ? :load64[@c2] < 3 [
+      0 -> @i. ?? (@i < 38)*(@i < :load64[@c2+8]) [
+       :load8[@c2+16+@i] -> @c3. ? @c3 < 32 [ 32 -> @c3. ] !store8[@listing+@j|@c3]. @j+1 -> @j. @i+1 -> @i.
+      ]
+     ]
+     !store16[@listing+@j|0x0a0d]. @j+2 -> @j. @k+1 -> @k.
+    ]
+    !store8[@listing+@j|0]. @listing -> @message. ? @k == 0 [ "Clipboard is empty.\r\n" -> @message. ]
+   ]
+   ? (:load8[@arguments] >= 49)*(:load8[@arguments] <= 56)*(:load8[@arguments+1] == 0) [
+    :load8[@arguments]-49 -> @c1. "No such clipboard item.\r\n" -> @message.
+    ? @c1 < :load64[@c0+16] [
+     @c1+:load64[@c0+8] -> @c1. ? @c1 >= :load64[@c0] [ @c1-:load64[@c0] -> @c1. ]
+     !store64[@c0+24|@c1]. "Clipboard item selected.\r\n" -> @message.
+    ]
+   ]
+   ? (:load32[@arguments] == 0x74736170)*(:load16[@arguments+4] == 101) [
+    "Clipboard is empty.\r\n" -> @message.
+    ? :load64[@c0+16] [
+     @c0+128+:load64[@c0+24]*4112 -> @c2. :load64[@c2+8] -> @c3.
+     ? :load64[@c2] == 3 [
+      :load64[@console+2400]+163840 -> @c4. 0 -> @i.
+      ?? @i < @c3 [ !store8[@c4+32768+@i|:load8[@c2+16+@i]]. @i+1 -> @i. ]
+      !store64[@c4+32|@c3]. 810 -> @state. 0 -> @message.
+     ] ~ [
+      0 -> @i. ?? @i < @c3 [ !store8[@listing+@i|:load8[@c2+16+@i]]. @i+1 -> @i. ]
+      !store16[@listing+@i|0x0a0d]. !store8[@listing+@i+2|0]. @listing -> @message.
+     ]
+    ]
+   ]
+  ]
+ ]
+]

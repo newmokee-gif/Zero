@@ -1,0 +1,78 @@
+# Run after the Linux window is mapped, inside linux-init before @compilebytes is reset.
+# An independent X connection serves request/reply traffic. Drawing, key presses,
+# the WM close protocol and selection notifications remain on the UI connection.
+? (@platform == 1)*@running [
+ :bitand[@xd+15|0xfffffffffffffff0] -> @xd. @xd+24576 -> @dropPath. !store64[@xd+40|@compilebytes].
+ :hostsyscall[41|1|0x80001|0|0|0|0] -> @a. !store64[@xd|@a].
+ ? @a <= 2147483647 [
+  :hostsyscall[42|@a|@e+80|:load64[@e+72]|0|0|0] -> @b.
+  ? @b == 0 [
+   !store64[@xd+472|2]. !store64[@xd+480|0].
+   :hostsyscall[54|@a|1|20|@xd+472|16|0] -> @c.
+   :hostsyscall[54|@a|1|21|@xd+472|16|0] -> @c.
+   !store64[@xd+32|1].
+  ]
+ ]
+ # Worker contract: request at 512, byte count +8; reply mode +16:
+ # 0 checked void request, 1 core reply, 2 setup; +24 returns success.
+ # Fixed reply at 1024 and variable bytes at 32768. Only this worker uses
+ # the auxiliary socket. Void requests append a GetInputFocus ordering barrier.
+ :fork[@xd+288|@xd+327680|81920] -> @a.
+ ? @a == 1 [
+  ?? 1 [
+   !store64[@xd+24|0]. :load64[@xd+8] -> @d.
+   ? :load64[@xd+32] [
+    ? :load64[@xd+16] == 0 [
+     !store32[@xd+512+@d|0x0001002b]. @d+4 -> @d.
+    ]
+    0 -> @n. ?? (@n<@d)*:load64[@xd+32] [
+     :hostsyscall[44|:load64[@xd]|@xd+512+@n|@d-@n|16384|0|0] -> @c.
+     ? (@c>0)*(@c<=@d-@n) [ @n+@c -> @n. ] ~ [ !store64[@xd+32|0]. ]
+    ]
+    0 -> @k. 1 -> @j.
+    ?? (:load64[@xd+32] != 0)*(@k==0) [
+     32 -> @d. ? :load64[@xd+16]==2 [ 8 -> @d. ]
+     :hostsyscall[45|:load64[@xd]|@xd+1024|@d|256|0|0] -> @c.
+     ? @c != @d [ !store64[@xd+32|0]. ] ~ [
+      ? :load8[@xd+1024] == 1 [
+       1 -> @k. :load32[@xd+1028]*4 -> @d.
+       ? :load64[@xd+16]==2 [ :load16[@xd+1030]*4 -> @d. ]
+       ? @d>262144 [ !store64[@xd+32|0]. ] ~ [
+        ? @d [ :hostsyscall[45|:load64[@xd]|@xd+32768|@d|256|0|0] -> @c.
+         ? @c!=@d [ !store64[@xd+32|0]. ]
+        ]
+        !store64[@xd+24|@j*:load64[@xd+32]].
+       ]
+      ] ~ [
+       0 -> @j. ? (:load64[@xd+16]!=0)+(:load8[@xd+1024]!=0) [ 1 -> @k. ]
+      ]
+     ]
+    ]
+   ]
+   !switch[@xd+288|@xd+384].
+  ]
+ ]
+ !store8[@xd+512|108]. !store16[@xd+514|11]. !store64[@xd+8|12].
+ ? :load64[@xd+40]==16 [
+  !store16[@xd+518|18]. !store16[@xd+520|16]. "MIT-MAGIC-COOKIE-1" -> @a.
+  0 -> @i. ?? @i<18 [ !store8[@xd+524+@i|:load8[@a+@i]]. @i+1 -> @i. ]
+  !store64[@xd+544|:load64[@e+256]]. !store64[@xd+552|:load64[@e+264]]. !store64[@xd+8|48].
+ ]
+ !store64[@xd+16|2]. !switch[@xd+384|@xd+288].
+ ? :load64[@xd+24] == 0 [ !store64[@xd+32|0]. ] ~ [ !store64[@xd+272|:load32[@xd+32780]]. ]
+ "XdndAware|XdndEnter|XdndLeave|XdndPosition|XdndStatus|XdndDrop|XdndFinished|XdndActionCopy|XdndSelection|XdndTypeList|text/uri-list|_ZERO_NOTE_DROP|" -> @x.
+ 0 -> @y. ?? :load8[@x]*:load64[@xd+32] [
+  0 -> @i. ?? :load8[@x+@i]!=124 [ !store8[@xd+520+@i|:load8[@x+@i]]. @i+1 -> @i. ]
+  :bitand[@i+11|0xfffffffffffffffc] -> @a.
+  !store16[@xd+512|16]. !store16[@xd+514|:shr[@a|2]]. !store16[@xd+516|@i]. !store16[@xd+518|0].
+  !store64[@xd+8|@a]. !store64[@xd+16|1]. !switch[@xd+384|@xd+288].
+  ? :load64[@xd+24] [ !store64[@xd+64+@y*8|:load32[@xd+1032]]. ] ~ [ !store64[@xd+32|0]. ]
+  @x+@i+1 -> @x. @y+1 -> @y.
+ ]
+ ? :load64[@xd+32] [
+  !store32[@xd+512|0x00070012]. !store32[@xd+516|@window]. !store32[@xd+520|:load64[@xd+64]].
+  !store32[@xd+524|4]. !store32[@xd+528|32]. !store32[@xd+532|1]. !store32[@xd+536|5].
+  !store64[@xd+8|28]. !store64[@xd+16|0]. !switch[@xd+384|@xd+288].
+  ? :load64[@xd+24]==0 [ !store64[@xd+32|0]. ]
+ ]
+]
