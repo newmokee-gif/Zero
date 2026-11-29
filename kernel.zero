@@ -3111,7 +3111,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.44.0 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.44.1 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -3159,6 +3159,7 @@
   100 -> @state.
  ]
  ? @current == 9 [
+  !store64[@console+2968|0].
   !store64[@console+2504|0]. !store64[@console+2512|0].
   0 -> @line_length. 0 -> @overflow.
   !store8[@listing| 65 + :load64[@memory + 24688]].
@@ -6506,6 +6507,17 @@
   # The shared command thread owns offsets 3056/3064, between the mouse
   # pixel scratch and the display grid. Only terminal reads set these bounds.
   ? @operation == 7 [
+   # The shared command thread retains the print destination at console+2968.
+   # Remove the final destination before parsing the ordinary read selector.
+   # A sole filename "print" still names a file.
+   0 -> @i. ?? :load8[@arguments+@i] [ @i+1 -> @i. ]
+   ?? (@i>0)*(:load8[@arguments+@i-1]==32) [ @i-1 -> @i. ]
+   ? @i>=6 [
+    ? (:load8[@arguments+@i-6]==32)*(:load32[@arguments+@i-5]==0x6e697270)*(:load8[@arguments+@i-1]==116) [
+     @i-5 -> @i. ?? (@i>0)*(:load8[@arguments+@i-1]==32) [ @i-1 -> @i. ]
+     !store8[@arguments+@i|0]. !store64[@console+2968|1].
+    ]
+   ]
    !store64[@console+3064|@arguments].
    @arguments -> @pointer. ?? :load8[@pointer] > 32 [ @pointer + 1 -> @pointer. ]
    ? :load8[@pointer] == 32 [
@@ -6515,7 +6527,7 @@
      # Marker above the bounded line-number domain requests the full numbered view.
      !store64[@console + 3056|2045]. !store64[@console + 3064|2044].
     ] ~ [ ? (:load32[@pointer] == 0x65676170)*(:load8[@pointer+4] == 0) [
-     !store64[@console+3056|2048].
+     !store64[@console+3056|2048]. ? :load64[@console+2968] [ 36 -> @operation. ]
     ] ~ [ ? :load8[@pointer] [
      1 -> @valid. 0 -> @k.
      ?? @valid * (@k < 2) [
@@ -6542,7 +6554,7 @@
   ? (:load8[@command] == 71) * (:load8[@command + 1] == 79) * (:load8[@command + 2] == 0) [ 20 -> @operation. ]
   9 -> @state.
   ? @operation == 37 [ "Use search PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]; UTC years 1901..2446.\r\n" -> @message. ]
-  ? @operation == 36 [ "Use read NAME FIRST[-LAST], line numbers 1..2044.\r\n" -> @message. ]
+  ? @operation == 36 [ "Use read NAME [page or # or FIRST[-LAST]]; add print to a file, # or range. Lines start at 1.\r\n" -> @message. ]
   ? :load8[@command] [ ? @operation == 0 [ "Unknown command. Type help.\r\n" -> @message. ] ]
   ? :load8[@arguments] [
    ? ((@operation >= 1) * (@operation <= 3)) + (@operation == 11) + ((@operation >= 14) * (@operation <= 16)) + (@operation == 18) [
@@ -7384,7 +7396,7 @@
    ]
   ]
   ? @operation == 1 [
-   "help | info | devices | disks | tasks | windows | clear\r\ndisks errors [probes] - last ATA rejection this boot\r\nbrush - paint and measure tool footprints\r\nlatch - mark the capture on a timing diagram\r\nadder / open B:|NAME.zlogic - logic patch board\r\nfractal [save A:|NAME / open V:|NAME] - Mandelbrot workshop\r\ntyping - Zero expression typing practice\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\nwifi - wireless connection interface\r\nsettings [pointer|pointerlab] - display, pointer weights and input tests\r\nsettings sample [A:|]NAME - save a Trail hit and pointer profile\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nprint [B:|]NAME - LPT1\r\nfatfiles [capacity] / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
+   "help | info | devices | disks | tasks | windows | clear\r\ndisks errors [probes] - last ATA rejection this boot\r\nbrush - paint and measure tool footprints\r\nlatch - mark the capture on a timing diagram\r\nadder / open B:|NAME.zlogic - logic patch board\r\nfractal [save A:|NAME / open V:|NAME] - Mandelbrot workshop\r\ntyping - Zero expression typing practice\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\nwifi - wireless connection interface\r\nsettings [pointer|pointerlab] - display, pointer weights and input tests\r\nsettings sample [A:|]NAME - save a Trail hit and pointer profile\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nread NAME [# or FIRST[-LAST]] print - 80 columns, 60 rows per LPT1 page\r\nprint [B:|]NAME - LPT1\r\nfatfiles [capacity] / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
   ]
   ? @operation == 2 [
    "x86-64 monolithic kernel, entirely Zero.\r\n3 cooperative native threads; private stacks.\r\nTerminal sessions share one command engine.\r\n32-bit pixel colors; animated status indicators.\r\nATA volumes: ZeroFS, ext4, NTFS, Btrfs.\r\nBounded file profiles; roots A:| through Z:|.\r\nSingle CPU; automatic PCnet IPv4 networking.\r\n" -> @message.
@@ -13625,7 +13637,7 @@
     ? @message==0 [
      !store8[@text+@text_length|0]. !store64[@c5+16080|@text].
      !store64[@c5+16016|0]. !store64[@c5+16024|0]. !store64[@c5+16032|0].
-     ? (:load64[@c5+16104]!=2048)*(@text_length<=368) [ !store64[@c5+16096|1]. ] ~ [ 791 -> @state. ]
+     ? :load64[@console+2968]+((:load64[@c5+16104]!=2048)*(@text_length<=368)) [ !store64[@c5+16096|1]. ] ~ [ 791 -> @state. ]
      !store64[@c5+16008|@text_length].
     ]
    ] ~ [ 793 -> @state. ]
@@ -13721,37 +13733,53 @@
     @k + 1 -> @k.
    ]
    ? (@k <= @c3) * (@pointer == @listing) [ "Line range exceeds file.\r\n" -> @message. 9 -> @state. ] ~ [
-    !store8[@pointer + @j|0]. @pointer -> @message.
+    !store8[@pointer + @j|0]. @pointer -> @message. @j -> @text_length.
    ]
   ]
+  ? (@state==12)*:load64[@console+2968] [ 2034 -> @state. ]
  ]
 ]
 
+# A pinned and validated read starts printing only after its descriptor closed.
+? @current==2034 [
+ :load64[@console+2496] -> @c5. :load64[@c5+16080] -> @message. :load64[@c5+16008] -> @text_length.
+]
 # Both a completed file read and the live Ezero form reach this single LPT1
 # writer. Only the validated read path uses the filesystem. A modal snapshot
 # remains valid in private scene memory throughout the bounded port handshake.
-? (@state==2031)+(@state==2032)+(@state==2033) [
+? (@state==2031)+(@state==2032)+(@state==2033)+(@state==2034) [
  @message -> @text.
  ? @state==2033 [ :load64[@boot_information+144]+262144 -> @c5. :load64[@c5+64] -> @text. :load64[@c5+72] -> @text_length. ]
  ? @state==2032 [ :load64[@console+2944] -> @c5. @c5+2560 -> @text. :load64[@c5+1784] -> @text_length. ]
- 0 -> @i. 0 -> @k. 0 -> @ready.
+ 0 -> @i. 0 -> @k. 0 -> @ready. 0 -> @c0. 0 -> @c1.
  "LPT1 printer unavailable.\r\n" -> @message.
  :in8[0x379] -> @status.
- ? (@status != 255)*(@status != 0)*((@text_length <= 400)+((@state==2033)*(@text_length<=2048))) [
+ ? (@status != 255)*(@status != 0)*((@text_length <= 400)+((@state==2033)*(@text_length<=2048))+(@state==2034)) [
   # SPP SELECTIN and INIT at idle. Status bits 7/4/3 mean ready,
   # selected and healthy. Bit 5 indicates paper out.
   !out8[0x37a|12]. 1 -> @ready.
   ?? (@i <= @text_length)*@ready [
-   ? @k [ 10 -> @character. 0 -> @k. ] ~ [
-    12 -> @character.
-    ? @i < @text_length [
-     :load8[@text+@i] -> @character.
-     ? (@character == 13)+(@character == 10) [
-      ? (@character == 13)*(@i+1 < @text_length)*(:load8[@text+@i+1] == 10) [ @i+1 -> @i. ]
-      13 -> @character. 1 -> @k.
+   ? @k [
+    10 -> @character. 0 -> @k. @c0+1 -> @c0. 0 -> @c1.
+   ] ~ [
+    ? @i==@text_length [
+     12 -> @character. @i+1 -> @i.
+    ] ~ [
+     ? (@state==2034)*(@c0==60) [
+      # A following byte requires another sheet. EOF gets just the final FF.
+      12 -> @character. 0 -> @c0.
+     ] ~ [
+      :load8[@text+@i] -> @character.
+      ? (@character==13)+(@character==10) [
+       ? (@character==13)*(@i+1<@text_length)*(:load8[@text+@i+1]==10) [ @i+1 -> @i. ]
+       @i+1 -> @i. 13 -> @character. 1 -> @k.
+      ] ~ [
+       ? (@state==2034)*(@c1==80) [ 13 -> @character. 1 -> @k. ] ~ [
+        @i+1 -> @i. @c1+1 -> @c1. ? @character==9 [ @c1+7-:bitand[@c1-1|7] -> @c1. ]
+       ]
+      ]
      ]
     ]
-    @i+1 -> @i.
    ]
    0 -> @j. :in8[0x379] -> @status.
    ?? (:bitand[@status|0xb8] != 0x98)*(@j < 65536) [
@@ -13763,7 +13791,10 @@
    ] ~ [ 0 -> @ready. ]
   ]
   "LPT1 stopped. Partial page possible.\r\n" -> @message.
-  ? @ready [ "Page sent to LPT1.\r\n" -> @message. ]
+  ? @ready [
+   "Page sent to LPT1.\r\n" -> @message.
+   ? @state==2034 [ "Read output sent to LPT1.\r\n" -> @message. ]
+  ]
  ]
  ? @state==2032 [
   !store64[@c5+1776|@message]. :load64[@console+2112] -> @c0. !store64[@c0+64|:load64[@c0+64]+1].
@@ -13844,7 +13875,7 @@
       ? :load64[@c5+16032]>=8 [
        ? (:load64[@c5+17408]==0x313030545845545a)+(:load64[@c5+17408]==0x323030545845545a) [ 1 -> @valid. !store64[@c5+16120|1]. ]
       ]
-      ? (@valid)+(:load64[@c5+16104]==2058)+((:load64[@c5+16104]>0)*(:load64[@c5+16104]<=2045)) [
+      ? :load64[@console+2968]+(@valid)+(:load64[@c5+16104]==2058)+((:load64[@c5+16104]>0)*(:load64[@c5+16104]<=2045)) [
        ? :load64[@c5+16008]>65536 [ "Checked text and selected views support up to 65536 file bytes.\r\n" -> @message. 793 -> @state. ] ~ [
         @c5+1621760 -> @text. 0 -> @i. ?? @i<:load64[@c5+16032] [ !store8[@text+@i|:load8[@c5+17408+@i]]. @i+1 -> @i. ]
         !store64[@c5+16088|@i]. 795 -> @state.
@@ -13982,6 +14013,7 @@
  :load64[@console+2496] -> @c5. 9 -> @state. !store64[@console+3056|0].
  ? :load64[@c5+16072] [ "\r\n" -> @message. ]
  ? :load64[@c5+16096] [ :load64[@c5+16080] -> @message. 12 -> @state. ]
+ ? :load64[@console+2968]*(:load64[@c5+16096]!=0) [ 0 -> @message. 2034 -> @state. ]
  ? :load64[@c5+64] [ "Pager close failed.\r\n" -> @message. 9 -> @state. ]
 ]
 

@@ -39,12 +39,12 @@
 0 => @cells. 0 => @needed. 0 => @found. 0 => @idx. 0 => @r. 0 => @s.
 0 => @out. 0 => @used. 0 => @rowsOut. 0 => @colsOut.
 0 => @lineStart. 0 => @lineEnd. 0 => @fieldStart. 0 => @fieldEnd. 0 => @anchor. 0 => @pass.
-"Usage: zero-text make INPUT NEW | read FILE | verify FILE | selftest\n       zero-text upgrade INPUT NEW | legacy INPUT NEW | lines FILE | line-endings FILE [PAGE] | sample 1|2 NEW\n       zero-text rotate-cw|rotate-ccw|diagonal INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text thirds INPUT NEW\n       zero-text number-column|align-comma|fill-down INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text trim-after INPUT ROW1 COL ROW2 NEW\n       zero-text compare-return ORIGINAL RETURNED\n" -> @message.
+"Usage: zero-text make INPUT NEW | read FILE | verify FILE | selftest\n       zero-text upgrade INPUT NEW | legacy INPUT NEW | lines FILE | line-endings FILE [PAGE] | sample 1|2 NEW\n       zero-text rotate-cw|rotate-ccw|diagonal INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text thirds INPUT NEW\n       zero-text number-column|align-comma|fill-down INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text trim-after INPUT ROW1 COL ROW2 NEW\n       zero-text compare-return ORIGINAL RETURNED\n       zero-text brackets FILE\n" -> @message.
 ? (:argcount[] < 1)+(:argcount[] > 7) [ 64 -> @error. ]
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @option. 1 -> @phase.
- ?? @phase <= 18 [
+ ?? @phase <= 19 [
   "make" -> @literal. ? @phase == 2 [ "read" -> @literal. ] ? @phase == 3 [ "verify" -> @literal. ] ? @phase == 4 [ "selftest" -> @literal. ]
   ? @phase == 5 [ "rotate-cw" -> @literal. ] ? @phase == 6 [ "rotate-ccw" -> @literal. ]
   ? @phase == 7 [ "diagonal" -> @literal. ] ? @phase == 8 [ "thirds" -> @literal. ]
@@ -54,6 +54,7 @@
   ? @phase == 15 [ "lines" -> @literal. ] ? @phase == 16 [ "sample" -> @literal. ]
   ? @phase == 17 [ "compare-return" -> @literal. ]
   ? @phase == 18 [ "line-endings" -> @literal. ]
+  ? @phase == 19 [ "brackets" -> @literal. ]
   0 -> @i. 1 -> @same.
   ?? :load8[@literal+@i]*@same [
    ? :load8[@option+@i] != :load8[@literal+@i] [ 0 -> @same. ] ~ [ @i+1 -> @i. ]
@@ -65,6 +66,7 @@
  ? ((@mode >= 5)*(@mode <= 7)*(:argcount[] != 7))+((@mode == 8)*(:argcount[] != 3)) [ 64 -> @error. ]
  ? ((@mode >= 9)*(@mode <= 11)*(:argcount[] != 7))+((@mode == 12)*(:argcount[] != 6)) [ 64 -> @error. ]
  ? (((@mode == 13)+(@mode == 14)+(@mode == 16))*(:argcount[] != 3))+((@mode == 15)*(:argcount[] != 2)) [ 64 -> @error. ]
+ ? (@mode == 19)*(:argcount[] != 2) [ 64 -> @error. ]
  ? @mode == 18 [
   1 -> @top.
   ? (:argcount[] < 2)+(:argcount[] > 3) [ 64 -> @error. ]
@@ -688,6 +690,86 @@
 ]
 ? (@error == 0)*(@mode == 2) [
  0 -> @i. ?? @i < @length [ !put[:load8[@payload+@i]]. @i+1 -> @i. ]
+]
+? (@error == 0)*(@mode == 19) [
+ # Store opening byte offsets. A blank line ends a paragraph, and CRLF is one break.
+ # cells is the opening-offset stack; used is its depth. anchor locates the first problem.
+ 0 -> @cells. 0 -> @used. 0 -> @found. 0 -> @marked.
+ ? @length [
+  :hostalloc[@length*4] -> @cells.
+  ? @cells == 0 [ "Cannot allocate bracket positions.\n" -> @message. 70 -> @error. ]
+ ]
+ 0 -> @i.
+ ?? (@i < @length)*(@error == 0)*(@found == 0) [
+  :load8[@payload+@i] -> @c.
+  ? (@c == 13)+(@c == 10) [
+   ? (@marked == 0)*(@used != 0) [ 3 -> @found. ]
+   0 -> @marked.
+   ? (@c == 13)*(@i+1 < @length) [
+    ? :load8[@payload+@i+1] == 10 [ @i+1 -> @i. ]
+   ]
+  ] ~ [
+   ? (@c != 32)*(@c != 9) [ 1 -> @marked. ]
+   ? (@c == 40)+(@c == 91)+(@c == 123) [
+    !store32[@cells+@used*4|@i]. @used+1 -> @used.
+   ]
+   ? (@c == 41)+(@c == 93)+(@c == 125) [
+    @i -> @anchor.
+    ? @used == 0 [ 1 -> @found. ] ~ [
+     :load32[@cells+(@used-1)*4] -> @idx.
+     :load8[@payload+@idx] -> @n. @n+2 -> @wanted.
+     ? @n == 40 [ 41 -> @wanted. ]
+     ? @c == @wanted [ @used-1 -> @used. ] ~ [ 2 -> @found. ]
+    ]
+   ]
+  ]
+  @i+1 -> @i.
+ ]
+ ? (@found == 0)*(@used != 0) [ 3 -> @found. ]
+ ? @found == 3 [ :load32[@cells+(@used-1)*4] -> @anchor. ]
+ ? @cells [ :hostfree[@cells|@length*4] -> @status. ]
+ ? @error == 0 [
+  "Brackets balanced.\n" -> @literal.
+  ? @found == 1 [ "Unexpected closing bracket " -> @literal. ]
+  ? @found == 2 [ "Mismatched closing bracket " -> @literal. ]
+  ? @found == 3 [ "Unclosed bracket " -> @literal. ]
+  0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
+  ? @found [
+   !put[39]. !put[:load8[@payload+@anchor]]. !put[39].
+   ? @found == 2 [
+    ", expected '" -> @literal. 0 -> @i.
+    ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
+    !put[@wanted]. !put[39].
+   ]
+   # The validated UTF-8 input lets us count columns by scalar, including tabs as one.
+   1 -> @row. 1 -> @column. 0 -> @i.
+   ?? @i < @anchor [
+    :load8[@payload+@i] -> @c.
+    ? (@c == 13)+(@c == 10) [
+     @row+1 -> @row. 1 -> @column.
+     ? (@c == 13)*(@i+1 < @anchor) [
+      ? :load8[@payload+@i+1] == 10 [ @i+1 -> @i. ]
+     ]
+    ] ~ [
+     ? (@c < 128)+(@c >= 192) [ @column+1 -> @column. ]
+    ]
+    @i+1 -> @i.
+   ]
+   0 -> @phase. ?? @phase < 2 [
+    " at line " -> @literal. @row -> @value.
+    ? @phase [ ", column " -> @literal. @column -> @value. ]
+    0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
+    0 -> @i. 1 -> @n.
+    ?? @n <= @value [ !store32[@work+@i*4|@n]. @i+1 -> @i. @n*10 -> @n. ]
+    ?? @i [
+     @i-1 -> @i. :load32[@work+@i*4] -> @n. 0 -> @j.
+     ?? @value >= @n [ @value-@n -> @value. @j+1 -> @j. ] !put[48+@j].
+    ]
+    @phase+1 -> @phase.
+   ]
+   ".\n" -> @message. 1 -> @error.
+  ]
+ ]
 ]
 ? (@mode == 17)*(@error == 0) [
  ? @found [

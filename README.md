@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.1
+
+The current ISO boots to **ZERO OS 0.44.1**. Use `read NAME print` to paginate a document on LPT1, or try `ezero 1_250 + 3_750 => show` in the guest. The matching Linux and Windows kits can transpose a Ztable, locate a mismatched bracket in a paragraph and show the stored bytes of a Zpack header field.
+
+The released optical image has SHA-256 `fd39dd79ffc5b83bb4107e6434891030b5b33e43a6e21ac35ce1fcba846fbb1d`. It passed application and boot checks under QEMU with BIOS and UEFI in 32-bit and 64-bit guests.
+
+[Download the image, tools and corresponding source](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.1) · [Verification](verification/zero-0.44.1.ztext) · [Catalogue progress](IDEAS.ztext)
+
 ## Zero Files for iPhone
 
 Zero Files opens original Zero documents from the iOS Files picker. Tap a cell grid, table or picture to view it. Open a Zpack or a ZeroFS disk copy to browse its entries, export a file or extract the directory. Six examples are bundled, including an original landscape in Zpix. The native app, ARM64 compiler and packaging tools are written in Zero.

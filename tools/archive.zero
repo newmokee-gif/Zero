@@ -13,18 +13,20 @@
 0 => @createdfiles. 0 => @nextoffset. 0 => @manifestsize. 0 => @destcheck.
 0 => @selection. 0 => @prefixlen. 0 => @kept. 0 => @record.
 0 => @probe. 0 => @probekind. 0 => @back. 0 => @cut. 0 => @endpath. 0 => @memberstate.
-"Usage: zero-archive make MANIFEST.ztext NEW.zpack | list FILE | verify FILE | read FILE NEW_DIRECTORY [FOLDER] | check-files FILE DIRECTORY [FOLDER]\n" -> @message.
+"Usage: zero-archive make MANIFEST.ztext NEW.zpack | list FILE | verify FILE | header FILE [FIELD] | read FILE NEW_DIRECTORY [FOLDER] | check-files FILE DIRECTORY [FOLDER]\n" -> @message.
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? (:argcount[] < 2)+(:argcount[] > 4) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @option. :argument[2] -> @source. 1 -> @phase.
- ?? @phase <= 5 [
+ ?? @phase <= 6 [
   "make" -> @literal. ? @phase == 2 [ "read" -> @literal. ] ? @phase == 3 [ "list" -> @literal. ] ? @phase == 4 [ "verify" -> @literal. ]
   ? @phase == 5 [ "check-files" -> @literal. ]
+  ? @phase == 6 [ "header" -> @literal. ]
   0 -> @i. 1 -> @same. ?? :load8[@literal+@i]*@same [ ? :load8[@option+@i] != :load8[@literal+@i] [ 0 -> @same. ] ~ [ @i+1 -> @i. ] ]
   ? @same [ ? :load8[@option+@i] == 0 [ @phase -> @mode. ] ] @phase+1 -> @phase.
  ]
  ? (@mode == 0)+((@mode == 1)*(:argcount[] != 3))+(((@mode == 2)+(@mode == 5))*(:argcount[] < 3))+(((@mode == 3)+(@mode == 4))*(:argcount[] != 2)) [ 64 -> @error. ]
+ ? (@mode == 6)*(:argcount[] > 3) [ 64 -> @error. ]
  ? :argcount[] >= 3 [ :argument[3] -> @destination. ]
  ? :argcount[] == 4 [ :argument[4] -> @selection. ]
 ]
@@ -219,6 +221,7 @@
    ] 0 -> @state.
   ]
   ? @mode == 4 [ 0 -> @state. ]
+  ? @mode == 6 [ 14 -> @state. ]
   ? (@mode == 2)+(@mode == 5) [
    12 -> @state.
    ? @selection [
@@ -226,6 +229,54 @@
     @length -> @prefixlen. 2 -> @destcheck. 13 -> @resume. 100 -> @state.
    ]
   ]
+ ]
+ ? @current == 14 [
+  # Each row labels one eight-byte field of the already validated header.
+  !store64[@buffer|"signature"]. !store64[@buffer+8|"version"]. !store64[@buffer+16|"members"].
+  !store64[@buffer+24|"index-bytes"]. !store64[@buffer+32|"total-bytes"]. !store64[@buffer+40|"index-fnv32"].
+  !store64[@buffer+48|"reserved-1"]. !store64[@buffer+56|"reserved-2"].
+  8 -> @selection.
+  ? @destination [
+   0 -> @phase. ?? @phase < 8 [
+    :load64[@buffer+@phase*8] -> @literal. 0 -> @i.
+    ?? :load8[@literal+@i]*(:load8[@literal+@i] == :load8[@destination+@i]) [ @i+1 -> @i. ]
+    ? (:load8[@literal+@i] == 0)*(:load8[@destination+@i] == 0) [ @phase -> @selection. ]
+    @phase+1 -> @phase.
+   ]
+   ? @selection == 8 [
+    64 -> @error. "Choose a header field: signature version members index-bytes total-bytes index-fnv32 reserved-1 reserved-2\n" -> @message.
+   ]
+  ]
+  ? @error == 0 [
+   "Zpack header | byte positions 1-64 | file order\nBytes  Field         Hex bytes                   Value\n" -> @literal.
+   0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
+   0 -> @i. 1 -> @value. ?? @i < 10 [ !store32[@buffer+64+@i*4|@value]. @value*10 -> @value. @i+1 -> @i. ]
+   0 -> @phase. ?? @phase < 8 [
+    "01-08 09-16 17-24 25-32 33-40 41-48 49-56 57-64" -> @literal.
+    0 -> @i. ?? @i < 5 [ !put[:load8[@literal+@phase*6+@i]]. @i+1 -> @i. ] !put[32]. !put[32].
+    :load64[@buffer+@phase*8] -> @literal.
+    0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
+    ?? @i < 14 [ !put[32]. @i+1 -> @i. ]
+    (@selection == 8)+(@phase == @selection) -> @same. ? @same [ !put[91]. ] ~ [ !put[32]. ]
+    "0123456789abcdef" -> @literal. 0 -> @i. ?? @i < 8 [
+     ? @i [ !put[32]. ] :load8[@archive+@phase*8+@i] -> @c.
+     !put[:load8[@literal+:shr[@c|4]]]. !put[:load8[@literal+:bitand[@c|15]]]. @i+1 -> @i.
+    ]
+    ? @same [ !put[93]. ] ~ [ !put[32]. ] !put[32]. !put[32].
+    ? @phase == 0 [
+     0 -> @i. ?? @i < 8 [ !put[:load8[@archive+@i]]. @i+1 -> @i. ]
+    ] ~ [
+     :load64[@archive+@phase*8] -> @value. 10 -> @i. 0 -> @used.
+     ?? @i [
+      @i-1 -> @i. :load32[@buffer+64+@i*4] -> @limit. 0 -> @d.
+      ?? @value >= @limit [ @value-@limit -> @value. @d+1 -> @d. ]
+      ? @used+@d+(@i == 0) [ !put[48+@d]. 1 -> @used. ]
+     ]
+    ]
+    !put[10]. @phase+1 -> @phase.
+   ]
+  ]
+  0 -> @state.
  ]
  ? @current == 13 [
   # The entire original index and payload are already validated. Compact only
@@ -542,7 +593,7 @@
  ]
 ]
 ? @error [ 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] ] ~ [
- ? (@mode != 3)*(@mode != 5) [ "Archive operation complete.\n" -> @message. 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] ]
+ ? (@mode != 3)*(@mode != 5)*(@mode != 6) [ "Archive operation complete.\n" -> @message. 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] ]
 ]
 ? @work [ :hostfree[@work|68313088] -> @status. ]
 !exit[@error].

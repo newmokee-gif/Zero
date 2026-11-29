@@ -7,27 +7,29 @@
 0 => @at. 0 => @end. 0 => @rows. 0 => @columns. 0 => @cells. 0 => @bytes.
 0 => @rowmark. 0 => @fieldmark. 0 => @state. 0 => @char. 0 => @copy.
 0 => @separator. 0 => @checksum. 0 => @encoded. 0 => @row. 0 => @col.
-0 => @length. 0 => @offset. 0 => @needed. 0 => @low. 0 => @high. 0 => @tail.
+0 => @length. 0 => @offset. 0 => @needed. 0 => @low. 0 => @high.
 0 => @wantedrow. 0 => @wantedcol. 0 => @number. 0 => @selected. 0 => @selectedlen.
 0 => @temp. 0 => @pathlen. 0 => @attempt. 0 => @owned.
 0 => @pass. 0 => @passes. 0 => @originalRows. 0 => @emptySuffix. 0 => @suffixRows.
 0 => @firstSize. 0 => @secondSize. 0 => @firstTableSize.
 0 => @rowShape. 0 => @differenceRow. 0 => @place. 0 => @digit. 0 => @shown.
-"Usage: zero-table import INPUT.csv NEW.ztable | export INPUT.ztable NEW.csv\n       zero-table verify INPUT.ztable | cell INPUT.ztable ROW COLUMN\n       zero-table compare-tails ORIGINAL.ztable RETURNED.ztable\n       zero-table witness FIRST.csv SECOND.csv\n" -> @message.
+0 => @rowCursors. 0 => @lastRow. 0 => @widest.
+"Usage: zero-table import INPUT.csv NEW.ztable | export INPUT.ztable NEW.csv\n       zero-table verify INPUT.ztable | cell INPUT.ztable ROW COLUMN\n       zero-table transpose INPUT.ztable NEW.ztable\n       zero-table compare-tails ORIGINAL.ztable RETURNED.ztable\n       zero-table witness FIRST.csv SECOND.csv\n" -> @message.
 ? (:argcount[] < 2)+(:argcount[] > 4) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @option. 1 -> @phase.
- ?? @phase <= 6 [
+ ?? @phase <= 7 [
   "import" -> @word. ? @phase == 2 [ "export" -> @word. ]
   ? @phase == 3 [ "verify" -> @word. ] ? @phase == 4 [ "cell" -> @word. ]
   ? @phase == 5 [ "compare-tails" -> @word. ] ? @phase == 6 [ "witness" -> @word. ]
+  ? @phase == 7 [ "transpose" -> @word. ]
   0 -> @index.
   ?? :load8[@word+@index]*(:load8[@option+@index] == :load8[@word+@index]) [ @index+1 -> @index. ]
   ? (:load8[@option+@index] == 0)*(:load8[@word+@index] == 0) [ @phase -> @mode. ]
   @phase+1 -> @phase.
  ]
  ? (@mode == 0)+((@mode <= 2)*(:argcount[] != 3))+((@mode == 3)*(:argcount[] != 2))+((@mode == 4)*(:argcount[] != 4))+((@mode >= 5)*(:argcount[] != 3)) [ 64 -> @error. ]
- :argument[2] -> @source. ? @mode <= 2 [ :argument[3] -> @destination. ]
+ :argument[2] -> @source. ? (@mode <= 2)+(@mode == 7) [ :argument[3] -> @destination. ]
 ]
 ? (@mode == 4)*(@error == 0) [
  3 -> @phase. ?? (@phase <= 4)*(@error == 0) [
@@ -50,10 +52,13 @@
  ? @memory == 0 [ "Cannot allocate table workspace.\n" -> @message. 71 -> @error. ]
  @memory -> @input. @memory+16777216 -> @output. @memory+33554432 -> @scratch.
  @scratch+8 -> @temp. @input -> @table.
+ # A valid output table occupies less than 6 MiB. Above it keep one cursor
+ # and width per source row, then the last occupied row per source column.
+ ? @mode == 7 [ @output+8388608 -> @rowCursors. @rowCursors+65536*8 -> @lastRow. ]
 ]
 # Compare mode reads two independent validated snapshots. Its first pass uses
 # the output buffer for one width and empty-suffix count per original row.
-1 -> @passes. ? @mode >= 5 [ 2 -> @passes. ]
+1 -> @passes. ? (@mode == 5)+(@mode == 6) [ 2 -> @passes. ]
 0 -> @pass. ?? (@pass < @passes)*(@error == 0) [
  @pass+1 -> @pass. 0 -> @count.
  ? @pass == 2 [
@@ -160,6 +165,10 @@
     :load32[@table+@at] -> @columns. @at+4 -> @at.
     ? (@columns == 0)+(@columns > 4096)+(@count+@columns > @cells) [ 65 -> @error. ]
     @count+@columns -> @count.
+    ? (@mode == 7)*(@error == 0) [
+     !store32[@rowCursors+(@row-1)*8|@at]. !store32[@rowCursors+(@row-1)*8+4|@columns].
+     ? @columns > @widest [ @columns -> @widest. ]
+    ]
    ]
    0 -> @emptySuffix. 1 -> @col.
    ?? (@col <= @columns)*(@error == 0) [
@@ -169,6 +178,7 @@
     ]
     ? @error == 0 [
      ? (@row == @wantedrow)*(@col == @wantedcol) [ @table+@at -> @selected. @length -> @selectedlen. ]
+     ? @mode == 7 [ !store32[@lastRow+(@col-1)*4|@row]. ]
      ? @mode == 5 [ ? @length [ 0 -> @emptySuffix. ] ~ [ @emptySuffix+1 -> @emptySuffix. ] ]
      ? @mode == 2 [
       ? @col != 1 [ !store8[@output+@end|44]. @end+1 -> @end. ]
@@ -286,7 +296,46 @@
  ? @selected == 0 [ "The one-based cell is outside the table.\n" -> @message. 65 -> @error. ]
  ~ [ 0 -> @index. ?? @index < @selectedlen [ !put[:load8[@selected+@index]]. @index+1 -> @index. ] !exit[0]. ]
 ]
-? (@mode <= 2)*(@error == 0) [
+? (@mode == 7)*(@error == 0) [
+ # Interior gaps in ragged rows need explicit empty cells to retain coordinates.
+ # Stop at the last present cell of each source column, including explicit empties.
+ 0 -> @cells. 1 -> @col. ?? @col <= @widest [
+  @cells+:load32[@lastRow+(@col-1)*4] -> @cells. @col+1 -> @col.
+ ]
+ ? (@rows > 4096)+(@cells > 262144) [
+  "Transposed table exceeds the column or cell limit.\n" -> @message. 65 -> @error.
+ ] ~ [
+  32+@widest*4+@cells*4+@bytes -> @size.
+  !store64[@output|:load64["ZTABLE01"]]. !store32[@output+8|@size].
+  !store32[@output+12|@widest]. !store32[@output+16|@cells].
+  !store32[@output+20|@bytes]. !store64[@output+24|0].
+  32 -> @end. 1 -> @col.
+  ?? @col <= @widest [
+   :load32[@lastRow+(@col-1)*4] -> @columns.
+   !store32[@output+@end|@columns]. @end+4 -> @end. 1 -> @row.
+   ?? @row <= @columns [
+    @rowCursors+(@row-1)*8 -> @rowmark.
+    ? @col <= :load32[@rowmark+4] [
+     :load32[@rowmark] -> @at. 4+:load32[@table+@at] -> @length.
+     !store32[@rowmark|@at+@length]. 0 -> @index.
+     ?? @index < @length [
+      !store8[@output+@end+@index|:load8[@table+@at+@index]]. @index+1 -> @index.
+     ]
+     @end+@length -> @end.
+    ] ~ [ !store32[@output+@end|0]. @end+4 -> @end. ]
+    @row+1 -> @row.
+   ]
+   @col+1 -> @col.
+  ]
+  2166136261 -> @checksum. 0 -> @index.
+  ?? @index < @end [
+   :bitand[:bitxor[@checksum|:load8[@output+@index]]*16777619|4294967295] -> @checksum.
+   @index+1 -> @index.
+  ]
+  !store32[@output+24|@checksum].
+ ]
+]
+? ((@mode <= 2)+(@mode == 7))*(@error == 0) [
  ? @mode == 1 [ @size -> @end. ]
  # A sibling staging file is exclusively created and flushed. Publication is
  # atomic and refuses existing files on both hosts. Skip earlier orphan names.
@@ -316,7 +365,7 @@
    ? :filemove[@temp|@destination] != 0 [ 73 -> @error. ] ~ [ 0 -> @owned. ]
   ]
  ]
- ? @owned [ :filedelete[@temp] -> @tail. ]
+ ? @owned [ :filedelete[@temp] -> @owned. ]
  ? @error == 73 [ "Cannot publish to a new destination in this directory.\n" -> @message. ]
  ? @error == 74 [ "Cannot finish writing the staged table.\n" -> @message. ]
 ]
@@ -324,6 +373,7 @@
  "Table verified.\n" -> @message.
  ? @mode == 1 [ "Table imported.\n" -> @message. ]
  ? @mode == 2 [ "Table exported.\n" -> @message. ]
+ ? @mode == 7 [ "Table transposed.\n" -> @message. ]
 ]
 0 -> @index. ?? :load8[@message+@index] [ !put[:load8[@message+@index]]. @index+1 -> @index. ]
 !exit[@error].

@@ -100,7 +100,7 @@
     ? @message==0 [
      !store8[@text+@text_length|0]. !store64[@c5+16080|@text].
      !store64[@c5+16016|0]. !store64[@c5+16024|0]. !store64[@c5+16032|0].
-     ? (:load64[@c5+16104]!=2048)*(@text_length<=368) [ !store64[@c5+16096|1]. ] ~ [ 791 -> @state. ]
+     ? :load64[@console+2968]+((:load64[@c5+16104]!=2048)*(@text_length<=368)) [ !store64[@c5+16096|1]. ] ~ [ 791 -> @state. ]
      !store64[@c5+16008|@text_length].
     ]
    ] ~ [ 793 -> @state. ]
@@ -196,37 +196,53 @@
     @k + 1 -> @k.
    ]
    ? (@k <= @c3) * (@pointer == @listing) [ "Line range exceeds file.\r\n" -> @message. 9 -> @state. ] ~ [
-    !store8[@pointer + @j|0]. @pointer -> @message.
+    !store8[@pointer + @j|0]. @pointer -> @message. @j -> @text_length.
    ]
   ]
+  ? (@state==12)*:load64[@console+2968] [ 2034 -> @state. ]
  ]
 ]
 
+# A pinned and validated read starts printing only after its descriptor closed.
+? @current==2034 [
+ :load64[@console+2496] -> @c5. :load64[@c5+16080] -> @message. :load64[@c5+16008] -> @text_length.
+]
 # Both a completed file read and the live Ezero form reach this single LPT1
 # writer. Only the validated read path uses the filesystem. A modal snapshot
 # remains valid in private scene memory throughout the bounded port handshake.
-? (@state==2031)+(@state==2032)+(@state==2033) [
+? (@state==2031)+(@state==2032)+(@state==2033)+(@state==2034) [
  @message -> @text.
  ? @state==2033 [ :load64[@boot_information+144]+262144 -> @c5. :load64[@c5+64] -> @text. :load64[@c5+72] -> @text_length. ]
  ? @state==2032 [ :load64[@console+2944] -> @c5. @c5+2560 -> @text. :load64[@c5+1784] -> @text_length. ]
- 0 -> @i. 0 -> @k. 0 -> @ready.
+ 0 -> @i. 0 -> @k. 0 -> @ready. 0 -> @c0. 0 -> @c1.
  "LPT1 printer unavailable.\r\n" -> @message.
  :in8[0x379] -> @status.
- ? (@status != 255)*(@status != 0)*((@text_length <= 400)+((@state==2033)*(@text_length<=2048))) [
+ ? (@status != 255)*(@status != 0)*((@text_length <= 400)+((@state==2033)*(@text_length<=2048))+(@state==2034)) [
   # SPP SELECTIN and INIT at idle. Status bits 7/4/3 mean ready,
   # selected and healthy. Bit 5 indicates paper out.
   !out8[0x37a|12]. 1 -> @ready.
   ?? (@i <= @text_length)*@ready [
-   ? @k [ 10 -> @character. 0 -> @k. ] ~ [
-    12 -> @character.
-    ? @i < @text_length [
-     :load8[@text+@i] -> @character.
-     ? (@character == 13)+(@character == 10) [
-      ? (@character == 13)*(@i+1 < @text_length)*(:load8[@text+@i+1] == 10) [ @i+1 -> @i. ]
-      13 -> @character. 1 -> @k.
+   ? @k [
+    10 -> @character. 0 -> @k. @c0+1 -> @c0. 0 -> @c1.
+   ] ~ [
+    ? @i==@text_length [
+     12 -> @character. @i+1 -> @i.
+    ] ~ [
+     ? (@state==2034)*(@c0==60) [
+      # A following byte requires another sheet. EOF gets just the final FF.
+      12 -> @character. 0 -> @c0.
+     ] ~ [
+      :load8[@text+@i] -> @character.
+      ? (@character==13)+(@character==10) [
+       ? (@character==13)*(@i+1<@text_length)*(:load8[@text+@i+1]==10) [ @i+1 -> @i. ]
+       @i+1 -> @i. 13 -> @character. 1 -> @k.
+      ] ~ [
+       ? (@state==2034)*(@c1==80) [ 13 -> @character. 1 -> @k. ] ~ [
+        @i+1 -> @i. @c1+1 -> @c1. ? @character==9 [ @c1+7-:bitand[@c1-1|7] -> @c1. ]
+       ]
+      ]
      ]
     ]
-    @i+1 -> @i.
    ]
    0 -> @j. :in8[0x379] -> @status.
    ?? (:bitand[@status|0xb8] != 0x98)*(@j < 65536) [
@@ -238,7 +254,10 @@
    ] ~ [ 0 -> @ready. ]
   ]
   "LPT1 stopped. Partial page possible.\r\n" -> @message.
-  ? @ready [ "Page sent to LPT1.\r\n" -> @message. ]
+  ? @ready [
+   "Page sent to LPT1.\r\n" -> @message.
+   ? @state==2034 [ "Read output sent to LPT1.\r\n" -> @message. ]
+  ]
  ]
  ? @state==2032 [
   !store64[@c5+1776|@message]. :load64[@console+2112] -> @c0. !store64[@c0+64|:load64[@c0+64]+1].
