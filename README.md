@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero Files for iPhone
+
+Zero Files opens original Zero documents from the iOS Files picker. Tap a cell grid, table or picture to view it. Open a Zpack or a ZeroFS disk copy to browse its entries, export a file or extract the directory. Six examples are bundled, including an original landscape in Zpix. The native app, ARM64 compiler and packaging tools are written in Zero.
+
+The preview targets iPhones running iOS 15 or later. The release includes a ready-made Xcode project for personal signing on a Mac. Both packaged executables were exercised in ARM64 CPU emulation with a model of the Apple frameworks. Installation on an iPhone and execution in Apple's Simulator still need testing.
+
+[Download Zero Files for iPhone](https://github.com/newmokee-gif/Zero/releases/tag/zero-files-ios-0.1-preview.1) · [User guide](mobile/ios/GUIDE.ztext) · [Verification record](verification/zero-files-ios-0.1.ztext)
+
 ## Development snapshot · 29 November 2026
 
 This build adds three editable cursor zones, a Pointer Lab timing ring, typed Windows path conversions in Ezero, checked insertion hints in Zero CLI and Studio, and an outline for missing glyphs in Zero Web. In a graphical guest enter `zones`, or enter `settings pointerlab` and press `6` to try the timing ring. The optical image boots with BIOS or IA32/x64 UEFI. Its startup banner reads 0.44.0.
