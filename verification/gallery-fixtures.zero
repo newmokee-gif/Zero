@@ -1,0 +1,50 @@
+# Build native Zpix examples in an exclusively created directory.
+:reserve[128] => @file. 0 => @item. 0 => @name. 0 => @signature.
+0 => @channels. 0 => @width. 0 => @runCount. 0 => @run.
+0 => @rgba. 0 => @record. 0 => @at. 0 => @hash. 0 => @n.
+0 => @i. 0 => @j. 0 => @channel. 0 => @fd. 0 => @error.
+? :argcount[] != 1 [ !exit[64]. ]
+? :makedir[:argument[1]] != 0 [ !exit[73]. ]
+? :go[:argument[1]] != 0 [ !exit[74]. ]
+?? @item < 6 [
+ "harbor blue.zpix" -> @name. 4 -> @channels. 2 -> @runCount.
+ ? @item == 1 [ "warm.zpix" -> @name. ]
+ ? @item == 2 [ "neutral.zpix" -> @name. ]
+ ? @item == 3 [ "green.ZPIX" -> @name. 3 -> @channels. ]
+ ? @item == 4 [ "invisible.zpix" -> @name. ]
+ ? @item == 5 [ "glass.zpix" -> @name. ]
+ 0 -> @i. ?? @i < 128 [ !store8[@file+@i|0]. @i+1 -> @i. ]
+ "ZPIX0001" -> @signature. ? @channels == 4 [ "ZPIX0002" -> @signature. ]
+ 0 -> @i. ?? @i < 8 [ !store8[@file+@i|:load8[@signature+@i]]. @i+1 -> @i. ]
+ 2166136261 -> @hash. 0 -> @record. 0 -> @width. 64 -> @at.
+ ?? @record < @runCount [
+  # Each sample combines an opaque or translucent primary with a second run.
+  0xffff5010 -> @rgba. 1 -> @run.
+  ? @record == 1 [ 0x000010ff -> @rgba. 24 -> @run. ]
+  ? @item == 1 [ 0xff1020dd -> @rgba. ? @record [ 0xffdd2010 -> @rgba. 1 -> @run. ] ~ [ 2 -> @run. ] ]
+  ? @item == 2 [ ? @record [ 0xff1030ef -> @rgba. 1 -> @run. ] ]
+  ? @item == 3 [ 0xff30a020 -> @rgba. ]
+  ? @item == 4 [ 0x00ff1100 -> @rgba. ]
+  ? @item == 5 [ ? @record [ 0x011010ff -> @rgba. 12 -> @run. ] ]
+  !store8[@file+@at|@run]. !store32[@file+@at+1|@rgba].
+  0 -> @j. ?? @j < @run [
+   0 -> @channel. ?? @channel < @channels [
+    :bitand[:bitxor[@hash|:load8[@file+@at+1+@channel]]*16777619|0xffffffff] -> @hash.
+    @channel+1 -> @channel.
+   ]
+   @j+1 -> @j.
+  ]
+  @width+@run -> @width. @at+1+@channels -> @at. @record+1 -> @record.
+ ]
+ !store32[@file+8|@width]. !store32[@file+12|1]. !store32[@file+16|@channels].
+ !store32[@file+20|@channels-2]. !store64[@file+24|@width]. !store64[@file+32|@at-64].
+ !store32[@file+40|@hash]. !store64[@file+48|@at].
+ :fileopen[@name|1] -> @fd. ? @fd == -1 [ !exit[73]. ]
+ 0 -> @i. ?? (@i < @at)*(@error == 0) [
+  :filewrite[@fd|@file+@i|@at-@i] -> @n.
+  ? (@n == 0)+(@n > @at-@i) [ 74 -> @error. ] ~ [ @i+@n -> @i. ]
+ ]
+ ? (:filesync[@fd] != 0)+(:fileclose[@fd] != 0) [ 74 -> @error. ]
+ ? @error [ !exit[@error]. ] @item+1 -> @item.
+]
+!exit[0].

@@ -8,9 +8,17 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.2
+
+Drag a terminal title to a screen edge to snap it, then drag the divider to resize both windows. In `brush`, press **L** to draw a pattern in Conway's Game of Life, **N** to advance one generation or **R** to run and pause.
+
+The Linux and Windows picture tool offers a keyboard palette with `zero-picture gallery FOLDER`. Pick blue to find pictures with a majority of visible blue pixels. The matching Zero Web builds isolate script storage by the origin that loaded the page. After a crash, the browser offers to reopen ordinary local pages and HTTP paths. The HTTP retry sends a fresh GET and omits form values and query strings.
+
+[Current ISO, tools and corresponding source](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.2) · [Verification](verification/zero-0.44.2.ztext)
+
 ## Zero OS 0.44.1
 
-The current ISO boots to **ZERO OS 0.44.1**. Use `read NAME print` to paginate a document on LPT1, or try `ezero 1_250 + 3_750 => show` in the guest. The matching Linux and Windows kits can transpose a Ztable, locate a mismatched bracket in a paragraph and show the stored bytes of a Zpack header field.
+The 0.44.1 ISO boots to **ZERO OS 0.44.1**. Use `read NAME print` to paginate a document on LPT1, or try `ezero 1_250 + 3_750 => show` in the guest. The matching Linux and Windows kits can transpose a Ztable, locate a mismatched bracket in a paragraph and show the stored bytes of a Zpack header field.
 
 The released optical image has SHA-256 `fd39dd79ffc5b83bb4107e6434891030b5b33e43a6e21ac35ce1fcba846fbb1d`. It passed application and boot checks under QEMU with BIOS and UEFI in 32-bit and 64-bit guests.
 

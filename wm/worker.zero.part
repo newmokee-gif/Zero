@@ -7,6 +7,10 @@
 # the terminal underline are retained independently of the mouse save area.
 :reserve[224] -> @bank_b. !store64[@console+2936|@bank_b]. !store64[@bank_b+24|0].
 !store64[@console+2944|:reserve[4096]].
+# Three visible tile rectangles, their epochs, and a PS/2 gesture capture.
+:reserve[208] -> @c5. 0 -> @i.
+?? @i < 208 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+!store64[@console+2976|@c5].
 # Practice retains four terminal sessions and one shared working score matrix.
 :reserve[22528] -> @c5. !store64[@console+2960|@c5].
 0 -> @i. ?? @i < 12288 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
@@ -129,7 +133,11 @@
      ? (@ready == 3)*(@io_ok == 3) [ "F6 SAVE  F7 OPEN  F8 BUILD/RUN  F9 LANGUAGE  F10 NEW  ESC CLOSE" -> @message. ]
      ? @ready == 4 [
       @wanted - 200 -> @io_lba. 73 -> @io_buffer. ? @name < 600 [ 63 -> @io_buffer. ]
-      1 -> @k. "AUTO TILE" -> @message. ? :load64[@console + 2080] [ "HORIZONTAL STRIP" -> @message. ] ? @io_ok [ "CONNECTION SETUP" -> @message. ? :load64[@console+2472] [ "KEYBOARD APPS" -> @message. ] ] 0x89d8cd -> @checksum.
+      1 -> @k. "AUTO TILE" -> @message. ? :load64[@console + 2080] [ "HORIZONTAL STRIP" -> @message. ]
+      ? (@io_ok==0)*(@listing==0)*(@good_b>=2)*(:load64[@console+2080]==0)*(:load64[@validate_ptr+@disk_select*8192+864]==0) [
+       "DRAG TITLE TO EDGE" -> @message.
+      ]
+      ? @io_ok [ "CONNECTION SETUP" -> @message. ? :load64[@console+2472] [ "KEYBOARD APPS" -> @message. ] ] 0x89d8cd -> @checksum.
      ]
      ? @io_ok == 2 [
       ? @ready == 2 [ "HTTP" -> @message. ] ? @ready == 4 [ "PAGE READER" -> @message. ]
@@ -240,6 +248,12 @@
   ?? (@sector_index < @validate_good) * (@valid == 0) [
    @validate_ptr + @sector_index * 8192 -> @pointer.
    ? :load64[@pointer] [
+    ? @word_index==@good_a [
+     !store64[:load64[@console+2976]|0].
+     ? (@good_b>=2)*(@listing==0)*(@io_ok==0)*(:load64[@console+2080]==0)*(:load64[@pointer+864]==0) [
+      !store64[:load64[@console+2976]|@pointer].
+     ]
+    ]
     0 -> @equal.
     ? :load64[@console] == 1 [ ? @sector_index == @disk_select [ 1 -> @equal. ] ]
     ? :load64[@console] == 2 [
@@ -272,13 +286,29 @@
        ? @io_ok == 0 [
        ? :load64[@console + 2080] == 0 [
         ? @good_b >= 2 [
+         @word_index-@good_a -> @c2.
          :shr[@wanted - 48 | 1] -> @io_count.
          ? @good_b == 3 [ :shr[@wanted | 1] + 40 -> @io_count. ]
-         ? @word_index > @good_a [
-          @io_count + 32 -> @io_lba. @wanted - @io_count - 48 -> @io_count.
+         @io_count+32 -> @c1. @wanted-@io_count-48 -> @c0.
+         ? (@listing==0)*(:load64[@pointer+864]==0)*(@wanted>=384) [
+          :load64[:load64[@console+2976]] -> @c3.
+          ? @c3 [
+           :load64[@c3+872] -> @c4.
+           ? (@c4>0)*(@c4<=@good_b) [
+            # The chosen title takes the left role; displaced panes keep their slots.
+            ? @c2==0 [ @c4-1 -> @c2. ] ~ [ ? @c2==@c4-1 [ 0 -> @c2. ] ]
+            :load64[@c3+880] -> @c4. ? @c4==0 [ :shr[:load64[@console+16]|1] -> @c4. ]
+            ? @wanted!=:load64[@console+16] [ :shr[@c4|1] -> @c4. ]
+            ? @c4<150 [ 150 -> @c4. ] ? @c4>@wanted-150 [ @wanted-150 -> @c4. ]
+            0 -> @io_lba. @c4-6 -> @io_count. @c4+6 -> @c1. @wanted-@c1 -> @c0.
+           ]
+          ]
+         ]
+         ? @c2>0 [
+          @c1 -> @io_lba. @c0 -> @io_count.
           ? @good_b == 3 [
            :shr[@io_write - 16 | 1] -> @io_write.
-           ? @word_index == @good_a + 2 [ @io_buffer + @io_write + 16 -> @io_buffer. ]
+           ? @c2==2 [ @io_buffer + @io_write + 16 -> @io_buffer. ]
           ]
          ]
         ]
@@ -687,7 +717,29 @@
        @j + 1 -> @j.
       ]
      ]
-     ? (@valid == 0) * (:load64[@console + 2088] == @current) [ !store64[@pointer + 72 | @validate_return]. 1 -> @done. ]
+     ? (@valid == 0) * (:load64[@console + 2088] == @current) [
+      !store64[@pointer + 72 | @validate_return]. 1 -> @done.
+      ? (:load64[@console]==2)*(@io_ok==0)*(@listing==0)*(@good_b>=2)*(:load64[@pointer+864]==0)*(:load64[@console+2080]==0)*(@wanted>=384) [
+       # Publish physical hit rectangles only after the associated pane is painted.
+       :load64[@console+2976] -> @c4.
+       @c4+64+(@word_index-@good_a)*48 -> @c5.
+       !store64[@c5+8|@io_lba*@command_status]. !store64[@c5+16|@io_buffer*@command_status].
+       !store64[@c5+24|@io_count*@command_status]. !store64[@c5+32|@io_write*@command_status].
+       !store64[@c5+40|:load64[@c4]]. !store64[@c5|@current].
+       ? @io_lba==0 [
+        !store64[@c4+48|(@io_count+6)*@command_status].
+        # Visible grip marks in the live divider share its actual midpoint.
+        0x89d8cd -> @checksum. ? @free_file==0 [ 0xcdd889 -> @checksum. ]
+        0 -> @j. ?? @j<20*@command_status [
+         ? :bitand[:shr[@j|@command_status==2]|3]<2 [
+          @io_buffer*@command_status+:shr[@io_write*@command_status|1]+@j-10*@command_status -> @k.
+          @file+(@k*@slot+:load64[@c4+48]-2*@command_status)*4 -> @temporary.
+          0 -> @i. ?? @i<4*@command_status [ !store32[@temporary+@i*4|@checksum]. @i+1 -> @i. ]
+         ] @j+1 -> @j.
+        ]
+       ]
+      ]
+     ]
     ]
     @word_index + 1 -> @word_index.
    ]

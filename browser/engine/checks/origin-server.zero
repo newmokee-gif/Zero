@@ -1,0 +1,79 @@
+# Local Linux test fixture. Run one copy with A, another with B.
+# The two loopback ports are separate HTTP origins. No file is ever opened.
+:reserve[8192] => @arena. 0 => @role. 0 => @port. 0 => @arg.
+0 => @listener. 0 => @peer. 0 => @result. 0 => @count. 0 => @complete.
+0 => @i. 0 => @j. 0 => @length. 0 => @body. 0 => @status. 0 => @response.
+0 => @prefix. 0 => @value. 0 => @power. 0 => @digit. 0 => @request.
+0 => @route. 0 => @literal. 0 => @same.
+? (:host[] != 1)+(:argcount[] != 1) [ !exit[64]. ]
+:argument[1] -> @arg. :load8[@arg] -> @role.
+? ((@role != 65)*(@role != 66))+(:load8[@arg+1] != 0) [ !exit[64]. ]
+38107 -> @port. ? @role == 66 [ 38108 -> @port. ]
+!store16[@arena|2]. !store8[@arena+2|:shr[@port|8]]. !store8[@arena+3|@port].
+!store32[@arena+4|0x0100007f]. !store64[@arena+8|0]. !store32[@arena+16|1].
+:hostsyscall[41|2|0x80001|6|0|0|0] -> @listener. ? @listener > 0x7fffffff [ !exit[69]. ]
+:hostsyscall[54|@listener|1|2|@arena+16|4|0] -> @result.
+? @result == 0 [ :hostsyscall[49|@listener|@arena|16|0|0|0] -> @result. ]
+? @result == 0 [ :hostsyscall[50|@listener|4|0|0|0|0] -> @result. ]
+? @result [ !exit[69]. ]
+@arena+256 -> @request. @arena+4352 -> @response.
+"Origin A ready on 127.0.0.1:38107\n" -> @literal.
+? @role == 66 [ "Origin B ready on 127.0.0.1:38108\n" -> @literal. ]
+0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
+?? 1 [
+ :hostsyscall[43|@listener|0|0|0|0|0] -> @peer. ? @peer > 0x7fffffff [ !exit[69]. ]
+ !store64[@arena+32|2]. !store64[@arena+40|0].
+ :hostsyscall[54|@peer|1|20|@arena+32|16|0] -> @result.
+ 0 -> @count. 0 -> @complete. 0 -> @i.
+ ?? (@count < 4096)*(@complete == 0)*(@result == 0) [
+  :hostsyscall[0|@peer|@request+@count|4096-@count|0|0|0] -> @result.
+  ? (@result == 0)+(@result > 4096-@count) [ 1 -> @complete. ] ~ [
+   @count+@result -> @count. 0 -> @result.
+   ?? (@i+4 <= @count)*(@complete == 0) [
+    ? :load32[@request+@i] == 0x0a0d0a0d [ 2 -> @complete. ] @i+1 -> @i.
+   ]
+  ]
+ ]
+ 0 -> @route. 0 -> @i. ?? (@i < 5)*(@complete == 2) [
+  "GET / " -> @literal. ? @i == 1 [ "GET /return " -> @literal. ]
+  ? @i == 2 [ "GET /profile " -> @literal. ] ? @i == 3 [ "GET /ordinary " -> @literal. ]
+  ? @i == 4 [ "GET /private " -> @literal. ]
+  0 -> @j. 1 -> @same. ?? :load8[@literal+@j]*@same [
+   ? (@j >= @count)+(:load8[@request+@j] != :load8[@literal+@j]) [ 0 -> @same. ] @j+1 -> @j.
+  ]
+  ? @same [ @i+1 -> @route. ] @i+1 -> @i.
+ ]
+ "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\nContent-Length: " -> @status.
+ "<h1>Origin A</h1><p>Stored values in the first site.</p><p id=result>Waiting</p><a href='http://127.0.0.1:38108/'>Visit origin B</a><script>localStorage.setItem('shared','Amber');localStorage.setItem('onlyA','A private');document.getElementById('result').textContent='A reads its key: '+localStorage.getItem('shared');</script>" -> @body.
+ ? @role == 66 [
+  "<h1>Origin B</h1><p id=before>Waiting</p><p id=own>Waiting</p><a href='http://127.0.0.1:38107/return'>Return to origin A</a><script>document.getElementById('before').textContent='Key held only by A: '+localStorage.getItem('onlyA');localStorage.setItem('shared','Blue');localStorage.setItem('onlyB','B private');document.getElementById('own').textContent='B reads its key: '+localStorage.getItem('shared');</script>" -> @body.
+ ]
+ ? (@role == 65)*(@route == 2) [
+  "<h1>Origin A / return</h1><p>Both sites used the same key.</p><p id=own>Waiting</p><p id=other>Waiting</p><a href='http://127.0.0.1:38108/'>Visit origin B</a><script>document.getElementById('own').textContent='A still reads: '+localStorage.getItem('shared');document.getElementById('other').textContent='Key held only by B: '+localStorage.getItem('onlyB');</script>" -> @body.
+ ]
+ ? @route == 3 [
+  "<h1>Storage profile</h1><p id=own>Waiting</p><a href='/ordinary'>Set ordinary value</a><br><a href='/private'>Set private value</a><script>document.getElementById('own').textContent='Current value: '+localStorage.getItem('scope');</script>" -> @body.
+ ]
+ ? @route == 4 [
+  "<h1>Saved ordinary value</h1><a href='/profile'>Read profile</a><script>localStorage.setItem('scope','Ordinary');</script>" -> @body.
+ ]
+ ? @route == 5 [
+  "<h1>Saved private value</h1><a href='/profile'>Read profile</a><script>localStorage.setItem('scope','Hidden');</script>" -> @body.
+ ]
+ ? @route == 0 [ "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: " -> @status. "Not found" -> @body. ]
+ 0 -> @length. ?? :load8[@body+@length] [ @length+1 -> @length. ]
+ 0 -> @i. ?? :load8[@status+@i] [ !store8[@response+@i|:load8[@status+@i]]. @i+1 -> @i. ]
+ @length -> @value. 1 -> @power. ?? @power*10 <= @value [ @power*10 -> @power. ]
+ ?? @power [
+  0 -> @digit. ?? @value >= @power [ @value-@power -> @value. @digit+1 -> @digit. ]
+  !store8[@response+@i|48+@digit]. @i+1 -> @i.
+  1 -> @j. ?? @j*10 < @power [ @j*10 -> @j. ] ? @power == 1 [ 0 -> @j. ] @j -> @power.
+ ]
+ !store32[@response+@i|0x0a0d0a0d]. @i+4 -> @i.
+ 0 -> @j. ?? @j < @length [ !store8[@response+@i|:load8[@body+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+ 0 -> @count. ?? @count < @i [
+  :hostsyscall[44|@peer|@response+@count|@i-@count|16384|0|0] -> @result.
+  ? (@result == 0)+(@result > @i-@count) [ @i -> @count. ] ~ [ @count+@result -> @count. ]
+ ]
+ :hostsyscall[3|@peer|0|0|0|0|0] -> @result.
+]

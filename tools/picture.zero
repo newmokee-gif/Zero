@@ -52,14 +52,17 @@
 0 => @error.
 0 => @message.
 -1 => @handle.
-"Usage: zero-picture make INPUT.ppm NEW.zpix | cellmap INPUT NEW.zpix [SCALE_1_TO_8] | verify FILE.zpix | corners FILE.zpix\n       zero-picture point FILE.zpix X Y (coordinates start at 1)\n       zero-picture flatten FILE.zpix NEW.zpix RRGGBB\n       zero-picture read FILE.zpix NEW.ppm | raw FILE.zpix NEW.rgb | rgba FILE.zpix NEW.rgba\nRGB images: width 1..3840, height 1..2160; P6 input must use maxval 255.\n" -> @message.
+0 => @listing. 0 => @listed. 1 => @pictureCount. 0 => @pictureIndex.
+0 => @swatch. 0 => @matches. 0 => @badFiles. 0 => @visibleWeight. 0 => @colorWeight.
+"Usage: zero-picture make INPUT.ppm NEW.zpix | cellmap INPUT NEW.zpix [SCALE_1_TO_8] | verify FILE.zpix | corners FILE.zpix\n       zero-picture point FILE.zpix X Y (coordinates start at 1)\n       zero-picture flatten FILE.zpix NEW.zpix RRGGBB\n       zero-picture read FILE.zpix NEW.ppm | raw FILE.zpix NEW.rgb | rgba FILE.zpix NEW.rgba\n       zero-picture gallery [red|green|blue] FOLDER\nRGB images: width 1..3840, height 1..2160; P6 input must use maxval 255.\n" -> @message.
 ? (:argcount[] < 2)+(:argcount[] > 4) [ 64 -> @error. ]
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @option. 1 -> @phase.
- ?? @phase <= 9 [
+ ?? @phase <= 10 [
   "make" -> @literal. ? @phase == 2 [ "read" -> @literal. ] ? @phase == 3 [ "verify" -> @literal. ] ? @phase == 4 [ "raw" -> @literal. ] ? @phase == 5 [ "corners" -> @literal. ] ? @phase == 6 [ "cellmap" -> @literal. ]
   ? @phase == 7 [ "point" -> @literal. ] ? @phase == 8 [ "rgba" -> @literal. ] ? @phase == 9 [ "flatten" -> @literal. ]
+  ? @phase == 10 [ "gallery" -> @literal. ]
   0 -> @i. 1 -> @same.
   ?? :load8[@literal+@i]*@same [
    ? :load8[@option+@i] != :load8[@literal+@i] [ 0 -> @same. ] ~ [ @i+1 -> @i. ]
@@ -73,6 +76,7 @@
   ? (@c < 49)+(@c > 56)+(:load8[@scratch+1] != 0) [ 64 -> @error. ] ~ [ @c-48 -> @cell_scale. ]
  ]
  ? (@mode == 7)+(@mode == 9) [ 4 -> @n. ]
+ ? (@mode == 10)*(:argcount[] == 2) [ 2 -> @n. ]
  ? (@mode == 0)+(:argcount[] != @n) [ 64 -> @error. ]
  :argument[2] -> @source. ? (@n >= 3)*(@mode != 7) [ :argument[3] -> @destination. ]
 ]
@@ -108,6 +112,98 @@
  ? @work == 0 [ "Cannot allocate picture workspace.\n" -> @message. 71 -> @error. ]
  @work -> @input. @work+41943040 -> @output. @work+75497472 -> @scratch.
 ]
+? (@error == 0)*(@mode == 10) [
+ # The native folder service returns NUL-separated regular basenames.
+ # Keep their offsets after the 64 KiB listing. A match needs at least six bytes.
+ ? :argcount[] == 2 [
+  # Color the three samples on a terminal. Piped output keeps ordinary text.
+  # On Windows preserve the caller's original console mode.
+  0 -> @same. 0 -> @started.
+  ? :host[] == 1 [
+   ? :hostsyscall[16|1|0x5413|@scratch|0|0|0] == 0 [ 1 -> @same. ]
+  ] ~ [
+   :hostlibrary["kernel32.dll"] -> @value.
+   ? @value [
+    :hostsymbol[@value|"GetStdHandle"] -> @k. :hostsymbol[@value|"GetConsoleMode"] -> @j.
+    :hostsymbol[@value|"SetConsoleMode"] -> @separator.
+    ? (@k != 0)*(@j != 0) [
+     :hostcall12[@k|-11|0|0|0|0|0|0|0|0|0|0|0] -> @divisor.
+     ? :hostcall12[@j|@divisor|@scratch|0|0|0|0|0|0|0|0|0|0] [
+      :load32[@scratch] -> @value.
+      ? :bitand[@value|4] [ 1 -> @same. ] ~ [
+       ? @separator [
+        :hostcall12[@separator|@divisor|@value+4|0|0|0|0|0|0|0|0|0|0] -> @started.
+        ? @started [ 1 -> @same. ]
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+  "Choose a picture swatch (1-3)\n" -> @literal. 0 -> @i.
+  ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
+  1 -> @phase. ?? @phase <= 3 [
+   !put[48+@phase]. !put[32].
+   ? @same [
+    !put[27]. !put[91]. !put[52]. 48+@phase -> @c. ? @phase == 3 [ 52 -> @c. ]
+    !put[@c]. !put[109]. !put[32]. !put[32]. !put[32].
+    !put[27]. !put[91]. !put[48]. !put[109]. !put[32].
+   ]
+   "Red" -> @literal. ? @phase == 2 [ "Green" -> @literal. ] ? @phase == 3 [ "Blue" -> @literal. ]
+   0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ] !put[10].
+   @phase+1 -> @phase.
+  ]
+  ? @started [ :hostcall12[@separator|@divisor|@value|0|0|0|0|0|0|0|0|0|0] -> @status. ]
+  !put[62]. !put[32].
+  ? :read[@scratch|1] == 1 [
+   :load8[@scratch] -> @c. ? (@c >= 49)*(@c <= 51) [ @c-48 -> @swatch. ]
+   :read[@scratch|1] -> @n.
+   ? @n == 1 [ ? (:load8[@scratch] != 13)*(:load8[@scratch] != 10) [ 0 -> @swatch. ] ]
+   ? @n > 1 [ 0 -> @swatch. ]
+  ]
+  !put[10].
+ ]
+ :argument[2] -> @option. 1 -> @phase.
+ ?? (:argcount[] == 3)*(@phase <= 3) [
+  "red" -> @literal. ? @phase == 2 [ "green" -> @literal. ] ? @phase == 3 [ "blue" -> @literal. ]
+  0 -> @i. ?? (:load8[@literal+@i] != 0)*(:load8[@literal+@i] == :load8[@option+@i]) [ @i+1 -> @i. ]
+  ? (:load8[@literal+@i] == 0)*(:load8[@option+@i] == 0) [ @phase -> @swatch. ]
+  @phase+1 -> @phase.
+ ]
+ ? @swatch == 0 [ 64 -> @error. "Choose a gallery swatch: red, green or blue.\n" -> @message. ]
+ ? @error == 0 [
+  :hostalloc[131072] -> @listing.
+  ? @listing == 0 [ 71 -> @error. "Cannot allocate the gallery listing.\n" -> @message. ]
+ ]
+ ? @error == 0 [
+  ? :go[:argument[:argcount[]]] != 0 [ 66 -> @error. "Cannot open gallery folder.\n" -> @message. ] ~ [
+   :watch["."|@listing|65536] -> @listed.
+   ? @listed > 65536 [ 66 -> @error. "Cannot list gallery within the 64 KiB names limit.\n" -> @message. ]
+  ]
+ ]
+ 0 -> @pictureCount. 0 -> @position.
+ ?? (@position < @listed)*(@error == 0) [
+  @position -> @k.
+  ?? (@position < @listed)*(:load8[@listing+@position] != 0) [ @position+1 -> @position. ]
+  ? (@position >= @listed)+(@position == @k) [ 74 -> @error. "Invalid gallery directory listing.\n" -> @message. ] ~ [
+   ? @position-@k >= 5 [
+    ".zpix" -> @literal. 0 -> @j. 1 -> @same.
+    ?? @j < 5 [
+     :load8[@listing+@position-5+@j] -> @c. ? (@c >= 65)*(@c <= 90) [ @c+32 -> @c. ]
+     ? @c != :load8[@literal+@j] [ 0 -> @same. ] @j+1 -> @j.
+    ]
+    ? @same [ !store32[@listing+65536+@pictureCount*4|@k]. @pictureCount+1 -> @pictureCount. ]
+   ]
+  ] @position+1 -> @position.
+ ]
+]
+# A normal command processes one supplied source. Gallery feeds the same validated
+# RGB/RGBA decoders one selected file at a time and reuses their pixel workspace.
+?? (@pictureIndex < @pictureCount)*(@error == 0) [
+ ? @mode == 10 [
+  @listing+:load32[@listing+65536+@pictureIndex*4] -> @source.
+  0 -> @count. 0 -> @rgba_mode. 3 -> @channels.
+ ]
 ? @error == 0 [
  :fileopen[@source|0] -> @handle.
  ? @handle == -1 [ "Cannot open picture input.\n" -> @message. 66 -> @error. ]
@@ -317,6 +413,37 @@
  ]
  ? (@error == 0)*((@count != @pixels)+(@hash != :load32[@input+40])) [ 65 -> @error. ]
 ]
+ ? @mode == 10 [
+  # A pixel votes only for its strictly strongest channel. Its alpha weights both
+  # the vote and the total; fully transparent RGB values never affect a match.
+  0 -> @visibleWeight. 0 -> @colorWeight. 0 -> @i.
+  ?? (@error == 0)*(@i < @pixels) [
+   @output+64+@i*@channels -> @raster. 255 -> @alpha.
+   ? @channels == 4 [ :load8[@raster+3] -> @alpha. ]
+   :load8[@raster] -> @red. :load8[@raster+1] -> @green. :load8[@raster+2] -> @blue.
+   @visibleWeight+@alpha -> @visibleWeight.
+   ? ((@swatch == 1)*(@red > @green)*(@red > @blue))+((@swatch == 2)*(@green > @red)*(@green > @blue))+((@swatch == 3)*(@blue > @red)*(@blue > @green)) [
+    @colorWeight+@alpha -> @colorWeight.
+   ]
+   @i+1 -> @i.
+  ]
+  ? (@error != 0)+(@colorWeight*2 > @visibleWeight) [
+   ? @error [ "Unreadable picture: " -> @literal. @badFiles+1 -> @badFiles. ] ~ [
+    "Match: " -> @literal. @matches+1 -> @matches.
+   ]
+   0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
+   0 -> @i. "0123456789abcdef" -> @digits.
+   ?? :load8[@source+@i] [
+    :load8[@source+@i] -> @c.
+    ? (@c < 32)+(@c == 127)+(@c == 92) [
+     !put[92]. !put[120]. !put[:load8[@digits+:shr[@c|4]]]. !put[:load8[@digits+:bitand[@c|15]]].
+    ] ~ [ !put[@c]. ] @i+1 -> @i.
+   ] !put[10].
+  ]
+  0 -> @error.
+ ]
+ @pictureIndex+1 -> @pictureIndex.
+]
 # Flatten the validated raster before the shared RGB encoder. The input buffer
 # is free after validation and holds the new runs, disjoint from source pixels.
 ? (@mode == 9)*(@error == 0) [
@@ -360,7 +487,7 @@
   !store64[@output+48|@bytes]. !store64[@output+56|0].
 ]
 
-? (@mode != 1)*(@error == 0) [
+? (@mode != 1)*(@mode != 10)*(@error == 0) [
  ? @error == 0 [
   @output+64 -> @output. @pixels*3 -> @bytes.
   ? @mode == 8 [
@@ -478,6 +605,11 @@
  ? @status != 0 [ "Partial picture output could not be removed.\n" -> @message. ]
 ]
 ? @error == 0 [ "ZPIX0001 operation completed.\n" -> @message. ? @channels == 4 [ "ZPIX0002 operation completed.\n" -> @message. ] ? (@mode == 5)+(@mode == 7) [ "" -> @message. ] ]
+? (@mode == 10)*(@error == 0) [
+ "" -> @message. ? @matches == 0 [ "No matching pictures.\n" -> @message. ]
+ ? @badFiles [ 65 -> @error. "Gallery scan incomplete.\n" -> @message. ]
+]
+? @listing [ :hostfree[@listing|131072] -> @status. ]
 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
 ? @work [ :hostfree[@work|75501568] -> @status. ]
 !exit[@error].
