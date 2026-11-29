@@ -1,0 +1,280 @@
+# Assemble an Apple signing project around the actual device executable.
+# The second entry point extracts a native bundle for simulator sealing.
+:reserve[32768] => @s. 0 => @raw. 0 => @archive. 0 => @size.
+0 => @mode. 0 => @source. 0 => @dest. 0 => @templates. 0 => @error.
+0 => @text. 0 => @op. 0 => @platform. 0 => @scope. 0 => @limit.
+0 => @entry. 0 => @central. 0 => @record. 0 => @local. 0 => @body.
+0 => @name. 0 => @nlen. 0 => @bytes. 0 => @count. 0 => @index.
+0 => @i. 0 => @j. 0 => @k. 0 => @a. 0 => @b. 0 => @c. 0 => @d.
+0 => @found. 0 => @length. 0 => @table. 0 => @crc. 0 => @file.
+0 => @used. 0 => @got. 0 => @next. 0 => @idx. 0 => @work. 0 => @path.
+0 => @slots. 0 => @prefix. 0 => @cursor. 0 => @owned. 0 => @directory.
+0 => @src. 0 => @end. 0 => @value. 0 => @flag. 0 => @num.
+"Usage: zero-ios-project DEVICE_IPA XCODE_TEMPLATES NEW_PROJECT_ZIP | extract INPUT_IPA NEW_APP_DIRECTORY\n" -> @text.
+? :argcount[] != 3 [ 64 -> @error. ]
+@s+4096 -> @table. @s+8192 -> @slots. @s+12288 -> @work. @s -> @path.
+!store64[@slots+16|"ZeroFiles"].
+!store64[@slots+80|"Info.plist"].
+!store64[@slots+144|"AppIcon60x60@2x.png"].
+!store64[@slots+208|"AppIcon60x60@3x.png"].
+!store64[@slots+272|"Field.ztext"].
+!store64[@slots+336|"Grid.zcells"].
+!store64[@slots+400|"Tide.zpix"].
+!store64[@slots+464|"Kit.zpack"].
+!store64[@slots+528|"Desk.ztable"].
+!store64[@slots+592|"Harbor.zerofs"].
+!store64[@slots+656|"_CodeSignature/CodeResources"].
+!store64[@slots+720|"project.pbxproj"].
+!store64[@slots+784|"ZeroFiles.xcscheme"].
+? @error == 0 [
+ :argument[1] -> @source. :argument[2] -> @templates. :argument[3] -> @dest.
+ "extract" -> @op. 0 -> @i.
+ ?? (:load8[@op+@i] != 0)*(:load8[@op+@i] == :load8[@source+@i]) [ @i+1 -> @i. ]
+ ? (:load8[@op+@i] == 0)*(:load8[@source+@i] == 0) [ 1 -> @mode. :argument[2] -> @source. ]
+ :fileopen[@source|0] -> @file. ? @file == -1 [ 66 -> @error. "Cannot open the IPA.\n" -> @text. ] ~ [
+  :filesize[@file] -> @size.
+  ? (@size < 22)+(@size > 100663296) [ 65 -> @error. ] ~ [
+   :hostalloc[@size] -> @raw. ? @raw == 0 [ 70 -> @error. ]
+  ]
+  0 -> @used. ?? (@used < @size)*(@error == 0) [
+   @size-@used -> @length. ? @length > 65536 [ 65536 -> @length. ]
+   :fileread[@file|@raw+@used|@length] -> @got.
+   ? (@got == 0)+(@got > @length) [ 74 -> @error. ] ~ [ @used+@got -> @used. ]
+  ]
+  ? @error == 0 [ ? (:filesize[@file] != @size)+(:fileread[@file|@s+4080|1] != 0) [ 74 -> @error. ] ]
+  ? :fileclose[@file] != 0 [ 74 -> @error. ]
+ ]
+]
+0 -> @i. ?? @i < 256 [
+ @i -> @crc. 0 -> @j. ?? @j < 8 [
+  :bitand[@crc|1] -> @value. :shr[@crc|1] -> @crc. ? @value [ :bitxor[@crc|3988292384] -> @crc. ] @j+1 -> @j.
+ ] !store32[@table+@i*4|@crc]. @i+1 -> @i.
+]
+? @error == 0 [
+ "Invalid stored Zero application bundle or resource checksum.\n" -> @text.
+ @raw+@size-22 -> @end.
+ ? (:load32[@end] != 0x06054b50)+(:load32[@end+4] != 0)+(:load16[@end+20] != 0) [ 65 -> @error. ]
+ :load16[@end+8] -> @count. :load32[@end+16] -> @central.
+ ? (@count < 8)+(@count > 11)+(:load16[@end+10] != @count)+(@central > @size-22)+(:load32[@end+12] != @size-22-@central) [ 65 -> @error. ]
+ @central -> @cursor. 0 -> @next. 0 -> @index.
+ ?? (@index < @count)*(@error == 0) [
+  ? @size-22-@cursor < 46 [ 65 -> @error. ] ~ [
+   @raw+@cursor -> @entry. :load16[@entry+28] -> @nlen. :load32[@entry+20] -> @bytes.
+   ? (:load32[@entry] != 0x02014b50)+(:load16[@entry+4] != 0x0314)+(:load16[@entry+8] != 2048)+(:load16[@entry+10] != 0) [ 65 -> @error. ]
+   ? (:load32[@entry+24] != @bytes)+(:load32[@entry+30] != 0)+(:load16[@entry+34] != 0)+(:load32[@entry+42] != @next) [ 65 -> @error. ]
+   ? (@nlen <= 22)+(@nlen > 80)+(@nlen > @size-22-@cursor-46)+(@next+30+@nlen+@bytes > @central) [ 65 -> @error. ]
+   ? @error == 0 [
+    @raw+@next -> @local. @local+30+@nlen -> @body. @entry+46 -> @name.
+    ? (:load32[@local] != 0x04034b50)+(:load16[@local+6] != 2048)+(:load16[@local+8] != 0)+(:load16[@local+26] != @nlen)+(:load16[@local+28] != 0) [ 65 -> @error. ]
+    ? (:load32[@local+14] != :load32[@entry+16])+(:load32[@local+18] != @bytes)+(:load32[@local+22] != @bytes) [ 65 -> @error. ]
+    "Payload/ZeroFiles.app/" -> @prefix. 0 -> @i. ?? @i < @nlen [
+     ? :load8[@local+30+@i] != :load8[@name+@i] [ 65 -> @error. ]
+     ? @i < 22 [ ? :load8[@name+@i] != :load8[@prefix+@i] [ 65 -> @error. ] ] @i+1 -> @i.
+    ]
+    0 -> @found. 0 -> @idx. ?? (@idx < 11)*(@found == 0) [
+     :load64[@slots+@idx*64+16] -> @op. 0 -> @i.
+     ?? @i < @nlen-22 [
+      ? (:load8[@op+@i] == 0)+(:load8[@op+@i] != :load8[@name+22+@i]) [ @nlen -> @i. ] ~ [ @i+1 -> @i. ]
+     ]
+     ? @i == @nlen-22 [ ? :load8[@op+@i] == 0 [ @idx+1 -> @found. ] ] @idx+1 -> @idx.
+    ]
+    ? @found == 0 [ 65 -> @error. ] ~ [
+     @slots+(@found-1)*64 -> @record. ? :load64[@record] [ 65 -> @error. ]
+     !store64[@record|@body]. !store64[@record+8|@bytes].
+     0x81a40000 -> @value. ? @found == 1 [ 0x81ed0000 -> @value. ]
+     ? :load32[@entry+38] != @value [ 65 -> @error. ]
+    ]
+    4294967295 -> @crc. 0 -> @i. ?? @i < @bytes [
+     :bitand[:bitxor[@crc|:load8[@body+@i]]|255] -> @value.
+     :bitxor[:shr[@crc|8]|:load32[@table+@value*4]] -> @crc. @i+1 -> @i.
+    ] ? :bitxor[@crc|4294967295] != :load32[@entry+16] [ 65 -> @error. ]
+    @cursor+46+@nlen -> @cursor. @next+30+@nlen+@bytes -> @next.
+   ]
+  ] @index+1 -> @index.
+ ]
+ ? (@next != @central)+(@cursor != @size-22) [ 65 -> @error. ]
+ 0 -> @idx. ?? @idx < 8 [ ? :load64[@slots+@idx*64] == 0 [ 65 -> @error. ] @idx+1 -> @idx. ]
+]
+? (@mode == 1)*(@error == 0) [
+ "Cannot extract to the new application directory.\n" -> @text.
+ ? :makedir[@dest] != 0 [ 73 -> @error. ] ~ [ 1 -> @directory. ]
+ ? (:load64[@slots+640] != 0)*(@error == 0) [
+
+  @dest -> @prefix. "_CodeSignature" -> @name. 0 -> @i.
+  ?? (@i < 3900)*(:load8[@prefix+@i] != 0) [ !store8[@path+@i|:load8[@prefix+@i]]. @i+1 -> @i. ]
+  ? (@i == 0)+(@i == 3900) [ 64 -> @error. ] ~ [
+   ? (:load8[@path+@i-1] != 47)*(:load8[@path+@i-1] != 92) [ !store8[@path+@i|47]. @i+1 -> @i. ]
+   0 -> @j. ?? :load8[@name+@j] [ !store8[@path+@i+@j|:load8[@name+@j]]. @j+1 -> @j. ] !store8[@path+@i+@j|0].
+  ]
+
+  ? @error == 0 [ ? :makedir[@path] != 0 [ 73 -> @error. ] ~ [ 2 -> @directory. ] ]
+ ]
+ 0 -> @idx. ?? (@idx < 11)*(@error == 0) [
+  @slots+@idx*64 -> @record. ? :load64[@record] [
+
+  @dest -> @prefix. :load64[@record+16] -> @name. 0 -> @i.
+  ?? (@i < 3900)*(:load8[@prefix+@i] != 0) [ !store8[@path+@i|:load8[@prefix+@i]]. @i+1 -> @i. ]
+  ? (@i == 0)+(@i == 3900) [ 64 -> @error. ] ~ [
+   ? (:load8[@path+@i-1] != 47)*(:load8[@path+@i-1] != 92) [ !store8[@path+@i|47]. @i+1 -> @i. ]
+   0 -> @j. ?? :load8[@name+@j] [ !store8[@path+@i+@j|:load8[@name+@j]]. @j+1 -> @j. ] !store8[@path+@i+@j|0].
+  ]
+
+   ? @error == 0 [
+    :load64[@record] -> @body. :load64[@record+8] -> @bytes. 0 -> @owned.
+
+  :fileopen[@path|1+3*(@idx == 0)] -> @file. ? @file == -1 [ 73 -> @error. ] ~ [
+   1 -> @owned. 0 -> @used. ?? (@used < @bytes)*(@error == 0) [
+    @bytes-@used -> @length. ? @length > 65536 [ 65536 -> @length. ]
+    :filewrite[@file|@body+@used|@length] -> @got. ? (@got == 0)+(@got > @length) [ 74 -> @error. ] ~ [ @used+@got -> @used. ]
+   ] ? @error == 0 [ ? :filesync[@file] != 0 [ 74 -> @error. ] ]
+   ? :fileclose[@file] != 0 [ 74 -> @error. ]
+  ]
+
+    !store64[@record+56|@owned].
+   ]
+  ] @idx+1 -> @idx.
+ ]
+ ? (@error != 0)*(@directory != 0) [
+  0 -> @idx. ?? @idx < 11 [
+   @slots+@idx*64 -> @record. ? :load64[@record+56] [
+
+  @dest -> @prefix. :load64[@record+16] -> @name. 0 -> @i.
+  ?? (@i < 3900)*(:load8[@prefix+@i] != 0) [ !store8[@path+@i|:load8[@prefix+@i]]. @i+1 -> @i. ]
+  ? (@i == 0)+(@i == 3900) [ 64 -> @error. ] ~ [
+   ? (:load8[@path+@i-1] != 47)*(:load8[@path+@i-1] != 92) [ !store8[@path+@i|47]. @i+1 -> @i. ]
+   0 -> @j. ?? :load8[@name+@j] [ !store8[@path+@i+@j|:load8[@name+@j]]. @j+1 -> @j. ] !store8[@path+@i+@j|0].
+  ]
+
+    :filedelete[@path] -> @value.
+   ] @idx+1 -> @idx.
+  ]
+  ? @directory == 2 [
+
+  @dest -> @prefix. "_CodeSignature" -> @name. 0 -> @i.
+  ?? (@i < 3900)*(:load8[@prefix+@i] != 0) [ !store8[@path+@i|:load8[@prefix+@i]]. @i+1 -> @i. ]
+  ? (@i == 0)+(@i == 3900) [ 64 -> @error. ] ~ [
+   ? (:load8[@path+@i-1] != 47)*(:load8[@path+@i-1] != 92) [ !store8[@path+@i|47]. @i+1 -> @i. ]
+   0 -> @j. ?? :load8[@name+@j] [ !store8[@path+@i+@j|:load8[@name+@j]]. @j+1 -> @j. ] !store8[@path+@i+@j|0].
+  ]
+
+   :dirempty[@path] -> @value.
+  ] :dirempty[@dest] -> @value.
+ ]
+]
+? (@mode == 0)*(@error == 0) [
+ # Refuse a simulator executable or a malformed load-command table.
+ :load64[@slots] -> @body. :load64[@slots+8] -> @bytes. 0 -> @platform.
+ ? @bytes < 32 [ 65 -> @error. ] ~ [
+  ? (:load32[@body] != 0xfeedfacf)+(:load32[@body+4] != 0x0100000c)+(:load32[@body+12] != 2) [ 65 -> @error. ]
+  :load32[@body+20]+32 -> @limit. 32 -> @cursor. 0 -> @j.
+  ? (@limit > @bytes)+(:load32[@body+16] > 4096) [ 65 -> @error. ]
+  ?? (@j < :load32[@body+16])*(@error == 0) [
+   ? @limit-@cursor < 8 [ 65 -> @error. ] ~ [
+    :load32[@body+@cursor+4] -> @length. ? (@length < 8)+(:bitand[@length|7] != 0)+(@length > @limit-@cursor) [ 65 -> @error. ] ~ [
+     ? :load32[@body+@cursor] == 50 [ ? (@length < 24)+(@platform != 0) [ 65 -> @error. ] ~ [ :load32[@body+@cursor+8] -> @platform. ] ]
+     @cursor+@length -> @cursor.
+    ]
+   ] @j+1 -> @j.
+  ]
+  ? (@cursor != @limit)+(@platform != 2)+(:load64[@slots+640] != 0) [ 65 -> @error. "The signing project requires the device IPA.\n" -> @text. ]
+ ]
+]
+? (@mode == 0)*(@error == 0) [
+ :hostalloc[@size+262144] -> @archive. ? @archive == 0 [ 70 -> @error. ]
+ 11 -> @idx. ?? (@idx < 13)*(@error == 0) [
+  @slots+@idx*64 -> @record.
+
+  @templates -> @prefix. :load64[@record+16] -> @name. 0 -> @i.
+  ?? (@i < 3900)*(:load8[@prefix+@i] != 0) [ !store8[@path+@i|:load8[@prefix+@i]]. @i+1 -> @i. ]
+  ? (@i == 0)+(@i == 3900) [ 64 -> @error. ] ~ [
+   ? (:load8[@path+@i-1] != 47)*(:load8[@path+@i-1] != 92) [ !store8[@path+@i|47]. @i+1 -> @i. ]
+   0 -> @j. ?? :load8[@name+@j] [ !store8[@path+@i+@j|:load8[@name+@j]]. @j+1 -> @j. ] !store8[@path+@i+@j|0].
+  ]
+
+  ? @error == 0 [
+   :fileopen[@path|0] -> @file. ? @file == -1 [ 66 -> @error. "Cannot read Xcode project metadata.\n" -> @text. ] ~ [
+    :filesize[@file] -> @bytes. ? (@bytes == 0)+(@bytes > 14000) [ 65 -> @error. ] ~ [
+     @s+16384 -> @src. ? @idx == 12 [ @s+30720 -> @src. ? @bytes > 2048 [ 65 -> @error. ] ]
+     0 -> @used. ?? (@used < @bytes)*(@error == 0) [
+      :fileread[@file|@src+@used|@bytes-@used] -> @got. ? (@got == 0)+(@got > @bytes-@used) [ 74 -> @error. ] ~ [ @used+@got -> @used. ]
+     ] !store64[@record|@src]. !store64[@record+8|@bytes].
+    ] ? :fileclose[@file] != 0 [ 74 -> @error. ]
+   ]
+  ] @idx+1 -> @idx.
+ ]
+]
+? (@mode == 0)*(@error == 0) [
+ 0 -> @cursor. 0 -> @idx. 0 -> @count.
+ ?? (@idx < 13)*(@error == 0) [
+  @slots+@idx*64 -> @record. ? :load64[@record] [
+   @work+@count*32 -> @entry. !store64[@entry|@cursor]. @archive+@cursor -> @local.
+   "ZeroFiles/Bundle/" -> @prefix. :load64[@record+16] -> @name.
+   ? @idx == 11 [ "ZeroFiles/ZeroFiles.xcodeproj/" -> @prefix. ]
+   ? @idx == 12 [ "ZeroFiles/ZeroFiles.xcodeproj/xcshareddata/xcschemes/" -> @prefix. ]
+   0 -> @nlen. ?? :load8[@prefix+@nlen] [ !store8[@local+30+@nlen|:load8[@prefix+@nlen]]. @nlen+1 -> @nlen. ]
+   0 -> @i. ?? :load8[@name+@i] [ !store8[@local+30+@nlen|:load8[@name+@i]]. @i+1 -> @i. @nlen+1 -> @nlen. ]
+   !store64[@entry+8|@nlen]. @local+30+@nlen -> @body.
+   :load64[@record] -> @src. :load64[@record+8] -> @limit. 0 -> @bytes.
+   ? @idx == 1 [
+    # Let Xcode substitute a team-specific bundle identifier during its normal signing step.
+    "<string>org.zeroos.files</string>" -> @a. "<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>" -> @b.
+    0 -> @length. ?? :load8[@a+@length] [ @length+1 -> @length. ] 0 -> @found. 0 -> @i.
+    ?? @i < @limit [
+     0 -> @j. ? @limit-@i >= @length [ ?? (@j < @length)*(:load8[@a+@j] == :load8[@src+@i+@j]) [ @j+1 -> @j. ] ]
+     ? @j == @length [
+      @found+1 -> @found. 0 -> @j. ?? :load8[@b+@j] [ !store8[@body+@bytes|:load8[@b+@j]]. @bytes+1 -> @bytes. @j+1 -> @j. ]
+      @i+@length -> @i.
+     ] ~ [ !store8[@body+@bytes|:load8[@src+@i]]. @i+1 -> @i. @bytes+1 -> @bytes. ]
+    ] ? @found != 1 [ 65 -> @error. ]
+   ] ~ [ ? @idx == 11 [
+    # Optional resources occupy separate marked metadata lines.
+    0 -> @i. ?? @i < @limit [
+     @i -> @j. ?? (@j < @limit)*(:load8[@src+@j] != 10) [ @j+1 -> @j. ] ? @j < @limit [ @j+1 -> @j. ]
+     1 -> @flag. 8 -> @a. ?? @a <= 9 [
+      "/* optionalDesk */" -> @op. ? @a == 9 [ "/* optionalHarbor */" -> @op. ]
+      0 -> @k. ?? (@k < @j-@i)*(:load8[@op+@k] != 0)*(:load8[@op+@k] == :load8[@src+@i+@k]) [ @k+1 -> @k. ]
+      ? (:load8[@op+@k] == 0)*(:load64[@slots+@a*64] == 0) [ 0 -> @flag. ] @a+1 -> @a.
+     ]
+     ? @flag [ ?? @i < @j [ !store8[@body+@bytes|:load8[@src+@i]]. @i+1 -> @i. @bytes+1 -> @bytes. ] ] ~ [ @j -> @i. ]
+    ]
+   ] ~ [
+    ?? @bytes < @limit [ !store8[@body+@bytes|:load8[@src+@bytes]]. @bytes+1 -> @bytes. ]
+   ] ]
+   4294967295 -> @crc. 0 -> @i. ?? @i < @bytes [
+    :bitand[:bitxor[@crc|:load8[@body+@i]]|255] -> @value. :bitxor[:shr[@crc|8]|:load32[@table+@value*4]] -> @crc. @i+1 -> @i.
+   ] :bitxor[@crc|4294967295] -> @crc. !store64[@entry+16|@bytes]. !store64[@entry+24|@crc].
+   !store32[@local|0x04034b50]. !store16[@local+4|20]. !store16[@local+6|2048]. !store16[@local+8|0].
+   !store16[@local+10|0]. !store16[@local+12|33]. !store32[@local+14|@crc]. !store32[@local+18|@bytes].
+   !store32[@local+22|@bytes]. !store16[@local+26|@nlen]. !store16[@local+28|0].
+   @cursor+30+@nlen+@bytes -> @cursor. @count+1 -> @count.
+  ] @idx+1 -> @idx.
+ ]
+ @cursor -> @central. 0 -> @idx. ?? @idx < @count [
+  @work+@idx*32 -> @entry. @archive+:load64[@entry] -> @local. :load64[@entry+8] -> @nlen.
+  @archive+@cursor -> @body. 0 -> @i. ?? @i < 46 [ !store8[@body+@i|0]. @i+1 -> @i. ]
+  !store32[@body|0x02014b50]. !store16[@body+4|0x0314]. !store16[@body+6|20]. !store16[@body+8|2048].
+  !store16[@body+14|33]. !store32[@body+16|:load64[@entry+24]]. !store32[@body+20|:load64[@entry+16]].
+  !store32[@body+24|:load64[@entry+16]]. !store16[@body+28|@nlen]. 0x81a40000 -> @value. ? @idx == 0 [ 0x81ed0000 -> @value. ]
+  !store32[@body+38|@value]. !store32[@body+42|:load64[@entry]]. 0 -> @i.
+  ?? @i < @nlen [ !store8[@body+46+@i|:load8[@local+30+@i]]. @i+1 -> @i. ]
+  @cursor+46+@nlen -> @cursor. @idx+1 -> @idx.
+ ] @archive+@cursor -> @body. !store32[@body|0x06054b50]. !store32[@body+4|0].
+ !store16[@body+8|@count]. !store16[@body+10|@count]. !store32[@body+12|@cursor-@central]. !store32[@body+16|@central]. !store16[@body+20|0].
+ @cursor+22 -> @cursor.
+ ? @error == 0 [
+  @dest -> @path. 0 -> @owned.
+
+  :fileopen[@path|1] -> @file. ? @file == -1 [ 73 -> @error. ] ~ [
+   1 -> @owned. 0 -> @used. ?? (@used < @cursor)*(@error == 0) [
+    @cursor-@used -> @length. ? @length > 65536 [ 65536 -> @length. ]
+    :filewrite[@file|@archive+@used|@length] -> @got. ? (@got == 0)+(@got > @length) [ 74 -> @error. ] ~ [ @used+@got -> @used. ]
+   ] ? @error == 0 [ ? :filesync[@file] != 0 [ 74 -> @error. ] ]
+   ? :fileclose[@file] != 0 [ 74 -> @error. ]
+  ]
+
+  ? @error*@owned [ :filedelete[@dest] -> @value. ]
+ ]
+]
+? @archive [ :hostfree[@archive|@size+262144] -> @value. ] ? @raw [ :hostfree[@raw|@size] -> @value. ]
+? @error == 0 [ "Zero application project operation completed.\n" -> @text. ]
+0 -> @i. ?? :load8[@text+@i] [ !put[:load8[@text+@i]]. @i+1 -> @i. ] !exit[@error].
