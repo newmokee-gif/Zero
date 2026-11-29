@@ -11,21 +11,22 @@
 0 => @wantedrow. 0 => @wantedcol. 0 => @number. 0 => @selected. 0 => @selectedlen.
 0 => @temp. 0 => @pathlen. 0 => @attempt. 0 => @owned.
 0 => @pass. 0 => @passes. 0 => @originalRows. 0 => @emptySuffix. 0 => @suffixRows.
+0 => @firstSize. 0 => @secondSize. 0 => @firstTableSize.
 0 => @rowShape. 0 => @differenceRow. 0 => @place. 0 => @digit. 0 => @shown.
-"Usage: zero-table import INPUT.csv NEW.ztable | export INPUT.ztable NEW.csv\n       zero-table verify INPUT.ztable | cell INPUT.ztable ROW COLUMN\n       zero-table compare-tails ORIGINAL.ztable RETURNED.ztable\n" -> @message.
+"Usage: zero-table import INPUT.csv NEW.ztable | export INPUT.ztable NEW.csv\n       zero-table verify INPUT.ztable | cell INPUT.ztable ROW COLUMN\n       zero-table compare-tails ORIGINAL.ztable RETURNED.ztable\n       zero-table witness FIRST.csv SECOND.csv\n" -> @message.
 ? (:argcount[] < 2)+(:argcount[] > 4) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @option. 1 -> @phase.
- ?? @phase <= 5 [
+ ?? @phase <= 6 [
   "import" -> @word. ? @phase == 2 [ "export" -> @word. ]
   ? @phase == 3 [ "verify" -> @word. ] ? @phase == 4 [ "cell" -> @word. ]
-  ? @phase == 5 [ "compare-tails" -> @word. ]
+  ? @phase == 5 [ "compare-tails" -> @word. ] ? @phase == 6 [ "witness" -> @word. ]
   0 -> @index.
   ?? :load8[@word+@index]*(:load8[@option+@index] == :load8[@word+@index]) [ @index+1 -> @index. ]
   ? (:load8[@option+@index] == 0)*(:load8[@word+@index] == 0) [ @phase -> @mode. ]
   @phase+1 -> @phase.
  ]
- ? (@mode == 0)+((@mode <= 2)*(:argcount[] != 3))+((@mode == 3)*(:argcount[] != 2))+((@mode == 4)*(:argcount[] != 4))+((@mode == 5)*(:argcount[] != 3)) [ 64 -> @error. ]
+ ? (@mode == 0)+((@mode <= 2)*(:argcount[] != 3))+((@mode == 3)*(:argcount[] != 2))+((@mode == 4)*(:argcount[] != 4))+((@mode >= 5)*(:argcount[] != 3)) [ 64 -> @error. ]
  :argument[2] -> @source. ? @mode <= 2 [ :argument[3] -> @destination. ]
 ]
 ? (@mode == 4)*(@error == 0) [
@@ -42,17 +43,23 @@
  ]
 ]
 ? @error == 0 [
- :hostalloc[33562624] -> @memory.
+ 33562624 -> @needed.
+ # Witness keeps both complete source byte streams and both decoded tables.
+ # The second table fits in 6 MiB by the importer's row, cell and text caps.
+ ? @mode == 6 [ 56631296 -> @needed. ] :hostalloc[@needed] -> @memory.
  ? @memory == 0 [ "Cannot allocate table workspace.\n" -> @message. 71 -> @error. ]
  @memory -> @input. @memory+16777216 -> @output. @memory+33554432 -> @scratch.
  @scratch+8 -> @temp. @input -> @table.
 ]
 # Compare mode reads two independent validated snapshots. Its first pass uses
 # the output buffer for one width and empty-suffix count per original row.
-1 -> @passes. ? @mode == 5 [ 2 -> @passes. ]
+1 -> @passes. ? @mode >= 5 [ 2 -> @passes. ]
 0 -> @pass. ?? (@pass < @passes)*(@error == 0) [
  @pass+1 -> @pass. 0 -> @count.
- ? @pass == 2 [ :argument[3] -> @source. ]
+ ? @pass == 2 [
+  :argument[3] -> @source.
+  ? @mode == 6 [ @memory+33562624 -> @input. @input+16777216 -> @output. ]
+ ]
  ? @error == 0 [
   :fileopen[@source|0] -> @handle.
   ? @handle == -1 [ "Cannot open the input file.\n" -> @message. 66 -> @error. ]
@@ -70,7 +77,9 @@
    ? @error == 74 [ "Cannot read complete input.\n" -> @message. ]
   ]
  ]
- ? (@mode == 1)*(@error == 0) [
+ ? ((@mode == 1)+(@mode == 6))*(@error == 0) [
+  ? @mode == 6 [ ? @pass == 1 [ @size -> @firstSize. ] ~ [ @size -> @secondSize. ] ]
+  0 -> @at. 0 -> @rows. 0 -> @cells. 0 -> @bytes.
   @output -> @table. 32 -> @end.
   ? @size >= 3 [
    ? (:load8[@input] == 239)*(:load8[@input+1] == 187)*(:load8[@input+2] == 191) [ 3 -> @at. ]
@@ -141,7 +150,7 @@
    0 -> @char. ? (@index < 24)+(@index >= 28) [ :load8[@table+@index] -> @char. ]
    :bitand[:bitxor[@checksum|@char]*16777619|4294967295] -> @checksum. @index+1 -> @index.
   ]
-  ? @mode == 1 [ !store32[@table+24|@checksum]. ]
+  ? (@mode == 1)+(@mode == 6) [ !store32[@table+24|@checksum]. ]
   ? :load32[@table+24] != @checksum [ 65 -> @error. ]
  ]
  ? @error == 0 [
@@ -215,6 +224,47 @@
   ? (@at != @size)+(@count != @cells)+(@encoded != @bytes) [ 65 -> @error. ]
  ]
  ? (@mode == 5)*(@pass == 1) [ @rows -> @originalRows. ]
+ ? (@mode == 6)*(@pass == 1) [ @size -> @firstTableSize. ]
+]
+? (@mode == 6)*(@error == 0) [
+ # Check every header, shape and UTF-8 field byte, even if checksums agree.
+ 0 -> @index.
+ ? @size == @firstTableSize [
+  ?? @index < @size [
+   ? :load8[@table+@index] != :load8[@memory+16777216+@index] [ @size+1 -> @index. ] ~ [ @index+1 -> @index. ]
+  ]
+ ]
+ ? @index != @size [ "The two CSV inputs import to different tables.\n" -> @message. 1 -> @error. ] ~ [
+  0 -> @index. 0 -> @shown.
+  ?? (@index < @firstSize)*(@index < @secondSize)*(@shown == 0) [
+   ? :load8[@memory+@index] != :load8[@input+@index] [ 1 -> @shown. ] ~ [ @index+1 -> @index. ]
+  ]
+  ? (@index == @firstSize)*(@index == @secondSize) [ "The CSV source bytes are identical.\n" -> @message. 1 -> @error. ] ~ [
+   # A concrete witness: one validated table, two different source spellings.
+   @index -> @offset. "Different CSV spellings import to the same table.\nFirst different CSV byte: " -> @word.
+   0 -> @index. ?? :load8[@word+@index] [ !put[:load8[@word+@index]]. @index+1 -> @index. ]
+   @offset+1 -> @number. 1 -> @place. 0 -> @phase.
+   ?? @place <= @number [ !store32[@scratch+@phase*4|@place]. @phase+1 -> @phase. @place*10 -> @place. ]
+   ?? @phase [
+    @phase-1 -> @phase. :load32[@scratch+@phase*4] -> @place. 0 -> @digit.
+    ?? @number >= @place [ @number-@place -> @number. @digit+1 -> @digit. ] !put[48+@digit].
+   ]
+   !put[10]. 1 -> @phase.
+   ?? @phase <= 2 [
+    "First source (hex):" -> @word. @memory -> @copy. @firstSize -> @length.
+    ? @phase == 2 [ "Second source (hex):" -> @word. @input -> @copy. @secondSize -> @length. ]
+    0 -> @index. ?? :load8[@word+@index] [ !put[:load8[@word+@index]]. @index+1 -> @index. ]
+    "0123456789ABCDEF" -> @word. @offset -> @index.
+    ?? (@index < @length)*(@index-@offset < 16) [
+     :load8[@copy+@index] -> @char. !put[32]. !put[:load8[@word+:shr[@char|4]]]. !put[:load8[@word+:bitand[@char|15]]]. @index+1 -> @index.
+    ]
+    ? @index == @length [ " EOF" -> @word. ] ~ [ " ..." -> @word. ]
+    0 -> @index. ?? :load8[@word+@index] [ !put[:load8[@word+@index]]. @index+1 -> @index. ] !put[10].
+    @phase+1 -> @phase.
+   ]
+   !exit[0].
+  ]
+ ]
 ]
 ? (@mode == 5)*(@error == 0) [
  ? (@differenceRow == 0)*(@rows < @originalRows) [ @rows+1 -> @differenceRow. ]
