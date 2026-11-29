@@ -1,0 +1,62 @@
+0 => @controller. 0 => @folder. 0 => @source. 0 => @index. 0 => @count.
+0 => @kind. 0 => @bytes. 0 => @input. 0 => @rows. 0 => @dirs.
+0 => @row. 0 => @ok. 0 => @pool. 0 => @entry. 0 => @offset.
+0 => @length. 0 => @dir. 0 => @i. 0 => @start. 0 => @finished.
+0 => @c. 0 => @span. 0 => @part. 0 => @child. 0 => @unused.
+0 => @key. 0 => @path. 0 => @member. 0 => @drained.
+:arg0[] -> @controller. :arg1[] -> @folder.
+:invoke["recorded"|@controller|8] -> @source.
+:invoke["recorded"|@controller|16] -> @index.
+:msg[:invoke["recorded"|@controller|24]|"unsignedIntegerValue"] -> @count.
+:msg[:invoke["recorded"|@controller|32]|"unsignedIntegerValue"] -> @kind.
+:msg[@source|"length"] -> @bytes. :msg[@source|"bytes"] -> @input. :msg[@index|"bytes"] -> @rows.
+? (@source==0)+(@index==0)+(@count>16384)+(:msg[@index|"length"]!=@count*288)+((@kind!=1)*(@kind!=2)) [ !exit[0]. ]
+# Exact archive bytes identify an already-created prefix. mkdir refuses a second
+# spelling if the device filesystem considers those distinct names equivalent.
+:msg[:class["NSMutableSet"]|"set"] -> @dirs.
+? @dirs==0 [ !exit[0]. ]
+0 -> @row. 1 -> @ok.
+?? (@row<@count)*@ok [
+ :native["objc_autoreleasePoolPush"] -> @pool.
+ @rows+@row*288 -> @entry. :load64[@entry+256] -> @offset. :load64[@entry+264] -> @length.
+ ? @offset>@bytes [ 0 -> @ok. ] ~ [ ? @length>@bytes-@offset [ 0 -> @ok. ] ]
+ @folder -> @dir. 0 -> @i. 0 -> @start. 0 -> @finished.
+ ?? (@i<256)*@ok*(@finished==0) [
+  :load8[@entry+@i] -> @c.
+  ? (@c==0)+(@c==47) [
+   @i-@start -> @span.
+   ? (@span==0)+(@span>255) [ 0 -> @ok. ]
+   ? @ok [
+    ? (@span==1)*(:load8[@entry+@start]==46) [ 0 -> @ok. ]
+    ? (@span==2)*(:load16[@entry+@start]==0x2e2e) [ 0 -> @ok. ]
+   ]
+   ? @ok [
+    :msg[:msg[:class["NSString"]|"alloc"]|"initWithBytes:length:encoding:"|@entry+@start|@span|4] -> @part.
+    ? @part==0 [ 0 -> @ok. ] ~ [
+     :msg[@dir|"URLByAppendingPathComponent:isDirectory:"|@part|(@c==47)] -> @child.
+     :msg[@part|"release"] -> @unused.
+     ? @child==0 [ 0 -> @ok. ] ~ [
+      ? @c==47 [
+       :msg[:class["NSData"]|"dataWithBytes:length:"|@entry|@i] -> @key.
+       ? @key==0 [ 0 -> @ok. ] ~ [ ? :msg[@dirs|"containsObject:"|@key]==0 [
+        :msg[@child|"fileSystemRepresentation"] -> @path.
+        ? @path==0 [ 0 -> @ok. ] ~ [ ? :native["mkdir"|@path|448]!=0 [ 0 -> @ok. ] ]
+        ? @ok [ :msg[@dirs|"addObject:"|@key] -> @unused. ]
+       ] ]
+       @child -> @dir.
+      ] ~ [
+       :msg[:class["NSData"]|"dataWithBytesNoCopy:length:freeWhenDone:"|@input+@offset|@length|0] -> @member.
+       ? :msg[@member|"writeToURL:options:error:"|@child|2|0]==0 [ 0 -> @ok. ] 1 -> @finished.
+      ]
+     ]
+    ]
+   ]
+   @i+1 -> @start.
+  ] ~ [ ? (@c<32)+(@c==92)+(@c==127) [ 0 -> @ok. ] ]
+  @i+1 -> @i.
+ ]
+ ? @finished==0 [ 0 -> @ok. ]
+ :native["objc_autoreleasePoolPop"|@pool] -> @drained.
+ @row+1 -> @row.
+]
+!exit[@ok].
