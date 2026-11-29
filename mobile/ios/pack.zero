@@ -1,0 +1,245 @@
+# Zero's iOS bundle packer. Stored ZIP records carry Unix platform modes.
+# The device and simulator products each require their own Mach-O platform.
+:reserve[16384] => @scratch. 0 => @archive. 0 => @entry. 0 => @body.
+0 => @count. 0 => @member. 0 => @name. 0 => @namebytes. 0 => @size.
+0 => @position. 0 => @start. 0 => @central. 0 => @file. 0 => @input.
+0 => @dest. 0 => @platform. 0 => @error. 0 => @message. 0 => @retry.
+0 => @i. 0 => @j. 0 => @k. 0 => @limit. 0 => @value. 0 => @length.
+0 => @used. 0 => @got. 0 => @crc. 0 => @byte. 0 => @phase. 0 => @which.
+0 => @text. 0 => @kind. 0 => @width. 0 => @x. 0 => @y. 0 => @scale.
+0 => @sx. 0 => @sy. 0 => @shape. 0 => @dx. 0 => @dy. 0 => @radius.
+0 => @r. 0 => @g. 0 => @b. 0 => @red. 0 => @green. 0 => @blue.
+0 => @a1. 0 => @a2. 0 => @chunk. 0 => @cp. 0 => @num.
+"Usage: zero-ios-pack device|simulator MACH_O NEW_IPA SAMPLES_DIRECTORY\n" -> @message.
+? :argcount[] != 4 [ 64 -> @error. ]
+? @error == 0 [
+ :argument[1] -> @input. "device" -> @text. 0 -> @i.
+ ?? (:load8[@text+@i] != 0)*(:load8[@text+@i] == :load8[@input+@i]) [ @i+1 -> @i. ]
+ ? (:load8[@text+@i] == 0)*(:load8[@input+@i] == 0) [ 2 -> @platform. ]
+ "simulator" -> @text. 0 -> @i.
+ ?? (:load8[@text+@i] != 0)*(:load8[@text+@i] == :load8[@input+@i]) [ @i+1 -> @i. ]
+ ? (:load8[@text+@i] == 0)*(:load8[@input+@i] == 0) [ 7 -> @platform. ]
+ ? @platform == 0 [ 64 -> @error. ]
+]
+? @error == 0 [
+ :argument[3] -> @dest. :hostalloc[100663296] -> @archive.
+ ? @archive == 0 [ 70 -> @error. "Cannot allocate package storage.\n" -> @message. ]
+]
+# Lookup table for IEEE CRC-32, used for both the Apple icon and ZIP checksums.
+0 -> @i. ?? @i < 256 [
+ @i -> @crc. 0 -> @j. ?? @j < 8 [
+  :bitand[@crc|1] -> @byte. :shr[@crc|1] -> @crc. ? @byte [ :bitxor[@crc|3988292384] -> @crc. ]
+  @j+1 -> @j.
+ ] !store32[@scratch+4096+@i*4|@crc]. @i+1 -> @i.
+]
+10 -> @count. 0 -> @member. 0 -> @position. !store64[@scratch+8080|0].
+?? (@member < @count)*(@error == 0) [
+ 0 -> @retry. @scratch+8192+@member*64 -> @entry.
+ "ZeroFiles" -> @name. ? @member == 1 [ "Info.plist" -> @name. ]
+ ? @member == 2 [ "AppIcon60x60@2x.png" -> @name. ] ? @member == 3 [ "AppIcon60x60@3x.png" -> @name. ]
+ ? @member == 4 [ "Field.ztext" -> @name. ] ? @member == 5 [ "Grid.zcells" -> @name. ]
+ ? @member == 6 [ "Tide.zpix" -> @name. ] ? @member == 7 [ "Kit.zpack" -> @name. ]
+ ? @member == 8 [ "Desk.ztable" -> @name. ? :load64[@scratch+8080] [ "Harbor.zerofs" -> @name. ] ]
+ ? @member == 9 [ "Harbor.zerofs" -> @name. ]
+ # All entries are direct children of one application bundle.
+ "Payload/ZeroFiles.app/" -> @text. @archive+@position -> @start.
+ !store64[@entry|@position]. 0 -> @namebytes.
+ ?? :load8[@text+@namebytes] [ !store8[@start+30+@namebytes|:load8[@text+@namebytes]]. @namebytes+1 -> @namebytes. ]
+ 0 -> @i. ?? :load8[@name+@i] [
+  !store8[@start+30+@namebytes|:load8[@name+@i]]. @namebytes+1 -> @namebytes. @i+1 -> @i.
+ ]
+ @start+30+@namebytes -> @body. 0 -> @size.
+ ? (@member == 0)+(@member >= 4) [
+  :argument[2] -> @input.
+  ? @member >= 4 [
+   :argument[4] -> @text. 0 -> @i.
+   ?? (@i < 4000)*(:load8[@text+@i] != 0) [ !store8[@scratch+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+   ? (@i == 0)+(@i == 4000) [ 64 -> @error. ] ~ [
+    ? (:load8[@scratch+@i-1] != 47)*(:load8[@scratch+@i-1] != 92) [ !store8[@scratch+@i|47]. @i+1 -> @i. ]
+    0 -> @j. ?? :load8[@name+@j] [ !store8[@scratch+@i+@j|:load8[@name+@j]]. @j+1 -> @j. ]
+    !store8[@scratch+@i+@j|0]. @scratch -> @input.
+   ]
+  ]
+  ? @error == 0 [
+   :fileopen[@input|0] -> @file. ? @file == -1 [
+    ? @member >= 8 [
+     ? (@member == 8)*(:load64[@scratch+8080] == 0) [ !store64[@scratch+8080|1]. 9 -> @count. 1 -> @retry. ] ~ [ @member -> @count. ]
+    ] ~ [ 66 -> @error. "Cannot read the executable or a required bundle sample.\n" -> @message. ]
+   ] ~ [
+    :filesize[@file] -> @size.
+    ? (@size == 0)+(@size > 67108864)+(@position+30+@namebytes+@size > 100000000) [ 65 -> @error. "Input exceeds the bounded package size.\n" -> @message. ]
+    0 -> @used. ?? (@used < @size)*(@error == 0) [
+     @size-@used -> @length. ? @length > 65536 [ 65536 -> @length. ]
+     :fileread[@file|@body+@used|@length] -> @got.
+     ? (@got == 0)+(@got > @length) [ 74 -> @error. ] ~ [ @used+@got -> @used. ]
+    ]
+    ? @error == 0 [ ? (:filesize[@file] != @size)+(:fileread[@file|@scratch+4080|1] != 0) [ 74 -> @error. ] ]
+    ? :fileclose[@file] != 0 [ 74 -> @error. ]
+   ]
+  ]
+ ]
+ ? (@member == 0)*(@error == 0) [
+  "Invalid executable, load command table or iOS platform.\n" -> @message.
+  ? @size < 32 [ 65 -> @error. ] ~ [
+   ? (:load32[@body] != 0xfeedfacf)+(:load32[@body+12] != 2) [ 65 -> @error. ]
+   :load32[@body+4] -> @value. ? @platform == 2 [ ? @value != 0x0100000c [ 65 -> @error. ] ] ~ [
+    ? (@value != 0x0100000c)*(@value != 0x01000007) [ 65 -> @error. ]
+   ]
+   :load32[@body+20] -> @limit. ? (@limit > @size-32)+(:load32[@body+16] > 4096) [ 65 -> @error. ]
+   @limit+32 -> @limit. 32 -> @cp. 0 -> @i. 0 -> @which.
+   ?? (@i < :load32[@body+16])*(@error == 0) [
+    ? @limit-@cp < 8 [ 65 -> @error. ] ~ [
+     :load32[@body+@cp+4] -> @length. ? (@length < 8)+(:bitand[@length|7] != 0)+(@length > @limit-@cp) [ 65 -> @error. ] ~ [
+      ? :load32[@body+@cp] == 50 [
+       ? @length < 24 [ 65 -> @error. ] ~ [
+        ? (:load32[@body+@cp+8] != @platform)+(:load32[@body+@cp+12] > 0x000f0000)+(@length != 24+8*:load32[@body+@cp+20]) [ 65 -> @error. ]
+        @which+1 -> @which.
+       ]
+      ]
+      @cp+@length -> @cp.
+     ]
+    ] @i+1 -> @i.
+   ]
+   ? (@which != 1)+(@cp != @limit) [ 65 -> @error. ]
+  ]
+ ]
+ ? @member == 1 [
+  0 -> @phase. ?? @phase < 28 [
+   ? @phase == 0 [ "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n" -> @text. ]
+   ? @phase == 1 [ "<key>CFBundleDevelopmentRegion</key><string>en</string>\n" -> @text. ]
+   ? @phase == 2 [ "<key>CFBundleDisplayName</key><string>Zero Files</string>\n" -> @text. ]
+   ? @phase == 3 [ "<key>CFBundleName</key><string>Zero Files</string>\n" -> @text. ]
+   ? @phase == 4 [ "<key>CFBundleExecutable</key><string>ZeroFiles</string>\n" -> @text. ]
+   ? @phase == 5 [ "<key>CFBundleIdentifier</key><string>org.zeroos.files</string>\n" -> @text. ]
+   ? @phase == 6 [ "<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>\n" -> @text. ]
+   ? @phase == 7 [ "<key>CFBundlePackageType</key><string>APPL</string>\n" -> @text. ]
+   ? @phase == 8 [ "<key>CFBundleShortVersionString</key><string>1.0</string>\n" -> @text. ]
+   ? @phase == 9 [ "<key>CFBundleVersion</key><string>1</string>\n" -> @text. ]
+   ? @phase == 10 [ "<key>MinimumOSVersion</key><string>15.0</string>\n" -> @text. ]
+   ? @phase == 11 [ "<key>LSRequiresIPhoneOS</key><true/><key>UIFileSharingEnabled</key><true/><key>LSSupportsOpeningDocumentsInPlace</key><true/>\n" -> @text. ]
+   ? @phase == 12 [ "<key>UILaunchScreen</key><dict/><key>UIDeviceFamily</key><array><integer>1</integer></array>\n" -> @text. ]
+   ? @phase == 13 [ "<key>UISupportedInterfaceOrientations</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>\n" -> @text. ]
+   ? @phase == 14 [ "<key>CFBundleIcons</key><dict><key>CFBundlePrimaryIcon</key><dict><key>CFBundleIconFiles</key><array><string>AppIcon60x60</string></array><key>UIPrerenderedIcon</key><true/></dict></dict>\n" -> @text. ]
+   ? @phase == 15 [ "<key>CFBundleDocumentTypes</key><array><dict><key>CFBundleTypeName</key><string>Zero files</string>\n<key>CFBundleTypeRole</key><string>Viewer</string>\n<key>LSHandlerRank</key><string>Owner</string>\n<key>LSItemContentTypes</key><array><string>org.zeroos.ztext</string><string>org.zeroos.zpix</string><string>org.zeroos.zpack</string><string>org.zeroos.ztable</string><string>org.zeroos.zcells</string><string>org.zeroos.zero</string><string>org.zeroos.ezero</string><string>org.zeroos.zerofs</string></array></dict></array>\n" -> @text. ]
+   ? @phase == 16 [ "<key>UTExportedTypeDeclarations</key><array>\n" -> @text. ]
+   ? @phase == 17 [ "<dict><key>UTTypeIdentifier</key><string>org.zeroos.ztext</string>\n<key>UTTypeDescription</key><string>Zero text document</string>\n<key>UTTypeConformsTo</key><array><string>public.data</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><string>ztext</string>\n</dict></dict>\n" -> @text. ]
+   ? @phase == 18 [ "<dict><key>UTTypeIdentifier</key><string>org.zeroos.zpix</string>\n<key>UTTypeDescription</key><string>Zero picture</string>\n<key>UTTypeConformsTo</key><array><string>public.data</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><string>zpix</string>\n</dict></dict>\n" -> @text. ]
+   ? @phase == 19 [ "<dict><key>UTTypeIdentifier</key><string>org.zeroos.zpack</string>\n<key>UTTypeDescription</key><string>Zero file archive</string>\n<key>UTTypeConformsTo</key><array><string>public.data</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><string>zpack</string>\n</dict></dict>\n" -> @text. ]
+   ? @phase == 20 [ "<dict><key>UTTypeIdentifier</key><string>org.zeroos.ztable</string>\n<key>UTTypeDescription</key><string>Zero table</string>\n<key>UTTypeConformsTo</key><array><string>public.data</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><string>ztable</string>\n</dict></dict>\n" -> @text. ]
+   ? @phase == 21 [ "<dict><key>UTTypeIdentifier</key><string>org.zeroos.zcells</string>\n<key>UTTypeDescription</key><string>Zero cell grid</string>\n<key>UTTypeConformsTo</key><array><string>public.data</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><string>zcells</string>\n</dict></dict>\n" -> @text. ]
+   ? @phase == 22 [ "<dict><key>UTTypeIdentifier</key><string>org.zeroos.zero</string>\n<key>UTTypeDescription</key><string>Zero source</string>\n<key>UTTypeConformsTo</key><array><string>public.source-code</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><string>zero</string>\n</dict></dict>\n" -> @text. ]
+   ? @phase == 23 [ "<dict><key>UTTypeIdentifier</key><string>org.zeroos.ezero</string>\n<key>UTTypeDescription</key><string>Ezero source</string>\n<key>UTTypeConformsTo</key><array><string>public.source-code</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><string>ezero</string>\n</dict></dict>\n" -> @text. ]
+   ? @phase == 24 [ "<dict><key>UTTypeIdentifier</key><string>org.zeroos.zerofs</string>\n<key>UTTypeDescription</key><string>Zero filesystem disk</string>\n<key>UTTypeConformsTo</key><array><string>public.data</string></array><key>UTTypeTagSpecification</key><dict><key>public.filename-extension</key><string>zerofs</string>\n</dict></dict>\n" -> @text. ]
+   ? @phase == 25 [ "</array>\n" -> @text. ]
+   ? @phase == 26 [ "<key>CFBundleSupportedPlatforms</key><array><string>iPhoneOS</string></array><key>DTPlatformName</key><string>iphoneos</string>\n" -> @text. ? @platform == 7 [ "<key>CFBundleSupportedPlatforms</key><array><string>iPhoneSimulator</string></array><key>DTPlatformName</key><string>iphonesimulator</string>\n" -> @text. ] ]
+   ? @phase == 27 [ "</dict></plist>\n" -> @text. ]
+   0 -> @i. ?? :load8[@text+@i] [ !store8[@body+@size|:load8[@text+@i]]. @size+1 -> @size. @i+1 -> @i. ]
+   @phase+1 -> @phase.
+  ]
+ ]
+ ? (@member == 2)+(@member == 3) [
+  # Two sizes of our original folder mark. The design grid is 60 units wide.
+  2 -> @scale. ? @member == 3 [ 3 -> @scale. ] @scale*60 -> @width.
+  !store64[@body|0x0a1a0a0d474e5089]. !store32[@body+8|0x0d000000]. !store32[@body+12|0x52444849].
+  !store32[@body+16|@width*16777216]. !store32[@body+20|@width*16777216].
+  !store32[@body+24|0x00000208]. !store8[@body+28|0]. !store32[@body+37|0x54414449].
+  !store8[@body+41|120]. !store8[@body+42|1]. 43 -> @k. 1 -> @a1. 0 -> @a2.
+  0 -> @y. ?? @y < @width [
+   # Each scanline is a separate stored DEFLATE block in a single zlib stream.
+   @width*3+1 -> @length. !store8[@body+@k|@y+1 == @width].
+   !store16[@body+@k+1|@length]. !store16[@body+@k+3|65535-@length]. @k+5 -> @k.
+   @k -> @cp. !store8[@body+@k|0]. @k+1 -> @k. 0 -> @x.
+   ?? @x < @width [
+    0 -> @red. 0 -> @green. 0 -> @blue. 0 -> @num.
+    ?? @num < 4 [
+     @x*4+1+:bitand[@num|1]*2 -> @sx. @y*4+1+:shr[@num|1]*2 -> @sy.
+     18+:shr[@x|4] -> @r. 29+:shr[@y|4] -> @g. 44+:shr[@x+@y|4] -> @b.
+     0 -> @shape. ?? @shape < 5 [
+      # Rounded rectangles are specified by two opposite inner-corner centers.
+      13 -> @i. 47 -> @j. 27 -> @limit. 44 -> @used. 5 -> @radius.
+      ? @shape == 1 [ 13 -> @i. 27 -> @j. 19 -> @limit. 26 -> @used. 4 -> @radius. ]
+      ? @shape == 2 [ 13 -> @i. 47 -> @j. 24 -> @limit. 39 -> @used. 4 -> @radius. ]
+      ? @shape == 3 [ 15 -> @i. 45 -> @j. 25 -> @limit. 36 -> @used. 3 -> @radius. ]
+      ? @shape == 4 [ 13 -> @i. 47 -> @j. 30 -> @limit. 42 -> @used. 5 -> @radius. ]
+      @i*@scale*4 -> @i. @j*@scale*4 -> @j. @limit*@scale*4 -> @limit. @used*@scale*4 -> @used.
+      0 -> @dx. ? @sx < @i [ @i-@sx -> @dx. ] ? @sx > @j [ @sx-@j -> @dx. ]
+      0 -> @dy. ? @sy < @limit [ @limit-@sy -> @dy. ] ? @sy > @used [ @sy-@used -> @dy. ]
+      @radius*@scale*4 -> @radius. ? @dx*@dx+@dy*@dy <= @radius*@radius [
+       ? @shape == 0 [ 14 -> @r. 24 -> @g. 36 -> @b. ]
+       ? @shape == 1 [ 86 -> @r. 170 -> @g. 166 -> @b. ]
+       ? @shape == 2 [ 82 -> @r. 171 -> @g. 170 -> @b. ]
+       ? @shape == 3 [ 226 -> @r. 241 -> @g. 228 -> @b. ]
+       ? @shape == 4 [ 118+:shr[@x|3] -> @r. 207+:shr[@x|4] -> @g. 189+:shr[@x|4] -> @b. ]
+      ] @shape+1 -> @shape.
+     ]
+     # The ring is an unbroken Zero in dark ink. Sample four subpixels per texel.
+     @sx-@scale*120 -> @dx. @sy-@scale*144 -> @dy.
+     @dx*@dx*4+@dy*@dy*3 -> @value.
+     ? (@value >= @scale*@scale*1152)*(@value <= @scale*@scale*2500) [ 29 -> @r. 79 -> @g. 81 -> @b. ]
+     @red+@r -> @red. @green+@g -> @green. @blue+@b -> @blue. @num+1 -> @num.
+    ]
+    !store8[@body+@k|:shr[@red+2|2]]. !store8[@body+@k+1|:shr[@green+2|2]]. !store8[@body+@k+2|:shr[@blue+2|2]].
+    @k+3 -> @k. @x+1 -> @x.
+   ]
+   ?? @cp < @k [
+    @a1+:load8[@body+@cp] -> @a1. ? @a1 >= 65521 [ @a1-65521 -> @a1. ]
+    @a2+@a1 -> @a2. ? @a2 >= 65521 [ @a2-65521 -> @a2. ] @cp+1 -> @cp.
+   ] @y+1 -> @y.
+  ]
+  !store8[@body+@k|:shr[@a2|8]]. !store8[@body+@k+1|@a2]. !store8[@body+@k+2|:shr[@a1|8]]. !store8[@body+@k+3|@a1].
+  @k+4 -> @k. @k-41 -> @length. !store8[@body+33|:shr[@length|24]]. !store8[@body+34|:shr[@length|16]].
+  !store8[@body+35|:shr[@length|8]]. !store8[@body+36|@length].
+  !store32[@body+@k+4|0]. !store32[@body+@k+8|0x444e4549]. @k+16 -> @size.
+  0 -> @phase. ?? @phase < 3 [
+   @body+12 -> @cp. 17 -> @length.
+   ? @phase == 1 [ @body+37 -> @cp. @k-37 -> @length. ]
+   ? @phase == 2 [ @body+@k+8 -> @cp. 4 -> @length. ]
+   4294967295 -> @crc. 0 -> @j. ?? @j < @length [
+    :bitand[:bitxor[@crc|:load8[@cp+@j]]|255] -> @byte.
+    :bitxor[:shr[@crc|8]|:load32[@scratch+4096+@byte*4]] -> @crc. @j+1 -> @j.
+   ] :bitxor[@crc|4294967295] -> @crc.
+   !store8[@cp+@length|:shr[@crc|24]]. !store8[@cp+@length+1|:shr[@crc|16]].
+   !store8[@cp+@length+2|:shr[@crc|8]]. !store8[@cp+@length+3|@crc]. @phase+1 -> @phase.
+  ]
+ ]
+ ? (@error == 0)*(@member < @count)*(@retry == 0) [
+  4294967295 -> @crc. 0 -> @j. ?? @j < @size [
+   :bitand[:bitxor[@crc|:load8[@body+@j]]|255] -> @byte.
+   :bitxor[:shr[@crc|8]|:load32[@scratch+4096+@byte*4]] -> @crc. @j+1 -> @j.
+  ] :bitxor[@crc|4294967295] -> @crc.
+  !store64[@entry+8|@size]. !store64[@entry+16|@crc]. !store64[@entry+24|@namebytes].
+  !store32[@start|0x04034b50]. !store16[@start+4|20]. !store16[@start+6|2048]. !store16[@start+8|0].
+  !store16[@start+10|0]. !store16[@start+12|33]. !store32[@start+14|@crc].
+  !store32[@start+18|@size]. !store32[@start+22|@size]. !store16[@start+26|@namebytes]. !store16[@start+28|0].
+  @position+30+@namebytes+@size -> @position.
+ ] ? @retry == 0 [ @member+1 -> @member. ]
+]
+? @error == 0 [
+ @position -> @central. 0 -> @member. ?? @member < @count [
+  @scratch+8192+@member*64 -> @entry. @archive+@position -> @start.
+  :load64[@entry+24] -> @namebytes. @archive+:load64[@entry] -> @input.
+  0 -> @i. ?? @i < 46 [ !store8[@start+@i|0]. @i+1 -> @i. ]
+  !store32[@start|0x02014b50]. !store16[@start+4|0x0314]. !store16[@start+6|20]. !store16[@start+8|2048]. !store16[@start+14|33].
+  !store32[@start+16|:load64[@entry+16]]. !store32[@start+20|:load64[@entry+8]]. !store32[@start+24|:load64[@entry+8]].
+  !store16[@start+28|@namebytes]. 0x81a40000 -> @value. ? @member == 0 [ 0x81ed0000 -> @value. ]
+  !store32[@start+38|@value]. !store32[@start+42|:load64[@entry]]. 0 -> @i.
+  ?? @i < @namebytes [ !store8[@start+46+@i|:load8[@input+30+@i]]. @i+1 -> @i. ]
+  @position+46+@namebytes -> @position. @member+1 -> @member.
+ ]
+ @archive+@position -> @start. !store32[@start|0x06054b50]. !store32[@start+4|0].
+ !store16[@start+8|@count]. !store16[@start+10|@count]. !store32[@start+12|@position-@central].
+ !store32[@start+16|@central]. !store16[@start+20|0]. @position+22 -> @position.
+ :fileopen[@dest|1] -> @file. ? @file == -1 [ 73 -> @error. "Cannot create a new package; existing files are preserved.\n" -> @message. ] ~ [
+  0 -> @used. ?? (@used < @position)*(@error == 0) [
+   @position-@used -> @length. ? @length > 65536 [ 65536 -> @length. ]
+   :filewrite[@file|@archive+@used|@length] -> @got.
+   ? (@got == 0)+(@got > @length) [ 74 -> @error. ] ~ [ @used+@got -> @used. ]
+  ]
+  ? @error == 0 [ ? :filesync[@file] != 0 [ 74 -> @error. ] ]
+  ? :fileclose[@file] != 0 [ 74 -> @error. ]
+  ? @error [ :filedelete[@dest] -> @value. "Could not finish writing the package.\n" -> @message. ]
+ ]
+]
+? @archive [ :hostfree[@archive|100663296] -> @value. ]
+? @error == 0 [ "Zero unsigned application bundle packaged.\n" -> @message. ]
+0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[@error].
