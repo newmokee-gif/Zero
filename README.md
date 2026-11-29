@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Development snapshot · 29 November 2026
+
+This build adds three editable cursor zones, a Pointer Lab timing ring, typed Windows path conversions in Ezero, checked insertion hints in Zero CLI and Studio, and an outline for missing glyphs in Zero Web. In a graphical guest enter `zones`, or enter `settings pointerlab` and press `6` to try the timing ring. The optical image boots with BIOS or IA32/x64 UEFI. Its startup banner reads 0.44.0.
+
+[Development downloads](https://github.com/newmokee-gif/Zero/releases/tag/development-2026-11-29.1) · [Verification](verification/development-2026-11-29.ztext) · [Cursor zones](mouse/ZONES.ztext) · [Ezero paths](ezero/PATHS.ztext)
+
 ## Download
 
 The 0.44 preview includes the system image, native Linux and Windows kits,
