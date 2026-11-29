@@ -1,0 +1,742 @@
+# Compile an ordered set of Zero callback functions to AArch64 code for the Apple linker.
+# Expression values use x0. Temporaries are pushed in 16-byte slots so calls always
+# meet the platform stack alignment. The function frame keeps x0..x7 on entry and
+# the declared variables. Child compiler tasks have separate variable frames.
+# ARM encodings are emitted by the original Zero program, with no target assembler.
+# Zero Apple AArch64 compiler. Source files keep ordinary Zero statements and expressions.
+0 => @m. 0 => @src. 0 => @tokens. 0 => @out. 0 => @functions. 0 => @imports.
+0 => @locals. 0 => @ops. 0 => @ctrl. 0 => @refs. 0 => @opmap. 0 => @stringpool.
+0 => @path. 0 => @dir. 0 => @ctx. 0 => @i. 0 => @j. 0 => @k.
+0 => @n. 0 => @p. 0 => @q. 0 => @s. 0 => @a. 0 => @b.
+0 => @c. 0 => @v. 0 => @w. 0 => @x. 0 => @y. 0 => @z.
+0 => @kind. 0 => @val. 0 => @size. 0 => @pos. 0 => @start. 0 => @end.
+0 => @key. 0 => @ptr. 0 => @count. 0 => @result. 0 => @fd. 0 => @mode.
+0 => @id. 0 => @top. 0 => @need. 0 => @argc. 0 => @mark. 0 => @depth.
+0 => @until. 0 => @entry. 0 => @name. 0 => @label. 0 => @code. 0 => @err.
+0 => @len. 0 => @left. 0 => @right. 0 => @h. 0 => @idx. 0 => @op.
+0 => @aux.
+
+? :argcount[] != 3 [ !exit[64]. ]
+:argument[1] -> @dir. :hostalloc[16777216] -> @m. ? @m == 0 [ !exit[71]. ]
+@m+4096 -> @functions. @m+65536 -> @imports. @m+131072 -> @locals.
+@m+163840 -> @ops. @m+196608 -> @ctrl. @m+262144 -> @refs.
+@m+550000 -> @path. @m+600000 -> @opmap. @m+680000 -> @stringpool.
+@m+1048576 -> @src. @m+2097152 -> @tokens. @m+8388608 -> @out. @m+11000000 -> @ctx.
+# Shared fields: +0 output length, +8 error, +16 import count, +24 function count,
+# +32 relocation count, +40 function index, +48 frame bytes, +56 next token,
+# +64 requested machine word, +72 immediate, +80 source size, +88 token count,
+# +96 scope-local count, +104 string location, +112 string length,
+# +120 import identifier pointer, +128 import identifier length, +136 import index.
+
+:fork[@ctx+128|@ctx+4096|81920] -> @result.
+? @result == 1 [
+ !switch[@ctx+128|@ctx].
+ ?? 1 [
+:load64[@m+72] -> @v.
+!store32[@out+:load64[@m]|0xd2800000+:bitand[@v|65535]*32]. !store64[@m|:load64[@m]+4].
+  1 -> @i. ?? @i < 4 [ :bitand[:shr[@v|@i*16]|65535] -> @c.
+   ? @c [ !store32[@out+:load64[@m]|0xf2800000+@i*2097152+@c*32]. !store64[@m|:load64[@m]+4]. ] @i+1 -> @i.
+  ]
+  !switch[@ctx+128|:load64[@m+264]].
+ ]
+]
+!switch[@ctx|@ctx+128].
+
+:fork[@ctx+256|@ctx+104096|81920] -> @result.
+? @result == 1 [
+ !switch[@ctx+256|@ctx].
+ ?? 1 [
+:load64[@m+104] -> @p. :load64[@m+112] -> @n. :bitand[@n+4|0xfffffffffffffffc] -> @size.
+  ? :load64[@m]+@size+8 > 1572840 [ !switch[@ctx+256|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0x10000040]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0x14000001+:shr[@size|2]]. !store64[@m|:load64[@m]+4].
+  0 -> @i. ?? @i < @size [ 0 -> @c. ? @i < @n [ :load8[@p+@i] -> @c. ] !store8[@out+:load64[@m]+@i|@c]. @i+1 -> @i. ]
+  !store64[@m|:load64[@m]+@size].
+  !switch[@ctx+256|:load64[@m+272]].
+ ]
+]
+!switch[@ctx|@ctx+256].
+
+:fork[@ctx+384|@ctx+204096|81920] -> @result.
+? @result == 1 [
+ !switch[@ctx+384|@ctx].
+ ?? 1 [
+:load64[@m+120] -> @s. :load64[@m+128] -> @n. ? (@n == 0)+(@n > 110) [ !switch[@ctx+384|@ctx+1152]. ]
+ 0 -> @i. :load64[@m+16] -> @count. @count -> @id.
+ ?? @i < @count [ @imports+@i*128 -> @p. ? :load64[@p] == @n [
+  0 -> @j. ?? (@j < @n)*(:load8[@p+16+@j] == :load8[@s+@j]) [ @j+1 -> @j. ]
+  ? @j == @n [ @i -> @id. @count -> @i. ]
+ ] @i+1 -> @i. ]
+ ? @id == @count [ ? @count >= 500 [ !switch[@ctx+384|@ctx+1152]. ] @imports+@id*128 -> @p. !store64[@p|@n].
+  0 -> @j. ?? @j < @n [ :load8[@s+@j] -> @c.
+   ? ((@c>=65)*(@c<=90)+(@c>=97)*(@c<=122)+(@c>=48)*(@c<=57)+(@c==95)) == 0 [ !switch[@ctx+384|@ctx+1152]. ]
+   !store8[@p+16+@j|@c]. @j+1 -> @j.
+  ] !store64[@m+16|@count+1].
+ ]
+ 512-:shr[:load64[@m]|12] -> @v.
+!store32[@out+:load64[@m]|0x90000010+:bitand[@v|3]*536870912+:shr[@v|2]*32]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xf9400210+@id*1024]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xd63f0200]. !store64[@m|:load64[@m]+4].
+  !switch[@ctx+384|:load64[@m+280]].
+ ]
+]
+!switch[@ctx|@ctx+384].
+
+:fork[@ctx+512|@ctx+304096|81920] -> @result.
+? @result == 1 [
+ !switch[@ctx+512|@ctx].
+ ?? 1 [
+:load64[@m+144] -> @op. :load64[@m+152] -> @argc.
+ ? @argc > 8 [ !switch[@ctx+512|@ctx+1152]. ]
+ @argc -> @i. ?? @i [ @i-1 -> @i. !store32[@out+:load64[@m]|0xf84107e0+@i]. !store64[@m|:load64[@m]+4]. ]
+ # Add.
+ ? @op == 1 [
+  ? @argc != 2 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0x8b010000]. !store64[@m|:load64[@m]+4].
+ ]
+ # Subtract.
+ ? @op == 2 [
+  ? @argc != 2 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xcb010000]. !store64[@m|:load64[@m]+4].
+ ]
+ # Multiply.
+ ? @op == 3 [
+  ? @argc != 2 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0x9b017c00]. !store64[@m|:load64[@m]+4].
+ ]
+ # Negate.
+ ? @op == 4 [
+  ? @argc != 1 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xcb0003e0]. !store64[@m|:load64[@m]+4].
+ ]
+ # Equal.
+ ? @op == 5 [
+  ? @argc != 2 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xeb01001f]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0x9a9f17e0]. !store64[@m|:load64[@m]+4].
+ ]
+ # Unequal.
+ ? @op == 6 [
+  ? @argc != 2 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xeb01001f]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0x9a9f07e0]. !store64[@m|:load64[@m]+4].
+ ]
+ # Unsigned lower.
+ ? @op == 7 [
+  ? @argc != 2 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xeb01001f]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0x9a9f27e0]. !store64[@m|:load64[@m]+4].
+ ]
+ # Unsigned higher.
+ ? @op == 8 [
+  ? @argc != 2 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xeb01001f]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0x9a9f97e0]. !store64[@m|:load64[@m]+4].
+ ]
+ # Unsigned lower or equal.
+ ? @op == 9 [
+  ? @argc != 2 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xeb01001f]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0x9a9f87e0]. !store64[@m|:load64[@m]+4].
+ ]
+ # Unsigned higher or equal.
+ ? @op == 10 [
+  ? @argc != 2 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xeb01001f]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0x9a9f37e0]. !store64[@m|:load64[@m]+4].
+ ]
+ # Load an unsigned byte.
+ ? @op == 20 [
+  ? @argc != 1 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0x39400000]. !store64[@m|:load64[@m]+4].
+ ]
+ # Load a little-endian 16-bit value.
+ ? @op == 21 [
+  ? @argc != 1 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0x79400000]. !store64[@m|:load64[@m]+4].
+ ]
+ # Load a little-endian 32-bit value.
+ ? @op == 22 [
+  ? @argc != 1 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xb9400000]. !store64[@m|:load64[@m]+4].
+ ]
+ # Load a little-endian 64-bit value.
+ ? @op == 23 [
+  ? @argc != 1 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xf9400000]. !store64[@m|:load64[@m]+4].
+ ]
+ # Store the low byte.
+ ? @op == 24 [
+  ? @argc != 2 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0x39000001]. !store64[@m|:load64[@m]+4].
+ ]
+ # Store 16 bits.
+ ? @op == 25 [
+  ? @argc != 2 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0x79000001]. !store64[@m|:load64[@m]+4].
+ ]
+ # Store 32 bits.
+ ? @op == 26 [
+  ? @argc != 2 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xb9000001]. !store64[@m|:load64[@m]+4].
+ ]
+ # Store 64 bits.
+ ? @op == 27 [
+  ? @argc != 2 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xf9000001]. !store64[@m|:load64[@m]+4].
+ ]
+ ? @op == 28 [
+  ? @argc != 2 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0x8a010000]. !store64[@m|:load64[@m]+4].
+ ]
+ ? @op == 29 [
+  ? @argc != 2 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xca010000]. !store64[@m|:load64[@m]+4].
+ ]
+ # Match Zero semantics for shift counts at least 64.
+ ? @op == 30 [
+  ? @argc != 2 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xf101003f]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0x9ac12400]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0x9a9f3000]. !store64[@m|:load64[@m]+4].
+ ]
+ # ADRP x0 to the fixed relative writable global area.
+ ? @op == 31 [
+  ? @argc != 0 [ !switch[@ctx+512|@ctx+1152]. ]
+516-:shr[:load64[@m]|12] -> @v. !store32[@out+:load64[@m]|0x90000000+:bitand[@v|3]*536870912+:shr[@v|2]*32]. !store64[@m|:load64[@m]+4].
+ ]
+ # Reserve cleared space with system calloc(1, count).
+ ? @op == 32 [
+  ? @argc != 1 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xaa0003e1]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xd2800020]. !store64[@m|:load64[@m]+4].
+!store64[@m+120|"calloc"]. !store64[@m+128|6]. !store64[@m+280|@ctx+512]. !switch[@ctx+512|@ctx+384].
+ ]
+ ? @op == 33 [
+  ? @argc != 0 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xf94003a0]. !store64[@m|:load64[@m]+4].
+ ]
+ ? @op == 34 [
+  ? @argc != 0 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xf94007a0]. !store64[@m|:load64[@m]+4].
+ ]
+ ? @op == 35 [
+  ? @argc != 0 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xf9400ba0]. !store64[@m|:load64[@m]+4].
+ ]
+ ? @op == 36 [
+  ? @argc != 0 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xf9400fa0]. !store64[@m|:load64[@m]+4].
+ ]
+ ? @op == 37 [
+  ? @argc != 0 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xf94013a0]. !store64[@m|:load64[@m]+4].
+ ]
+ ? @op == 38 [
+  ? @argc != 0 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xf94017a0]. !store64[@m|:load64[@m]+4].
+ ]
+ ? @op == 39 [
+  ? @argc != 0 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xf9401ba0]. !store64[@m|:load64[@m]+4].
+ ]
+ ? @op == 40 [
+  ? @argc != 0 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xf9401fa0]. !store64[@m|:load64[@m]+4].
+ ]
+ # Call an explicitly named system ABI symbol.
+ ? @op == 41 [
+!store64[@m+120|:load64[@m+160]]. !store64[@m+128|:load64[@m+168]]. !store64[@m+280|@ctx+512]. !switch[@ctx+512|@ctx+384].
+ ]
+ # Record a BL fixup for another source function.
+ ? @op == 42 [
+
+  :load64[@m+160] -> @s. :load64[@m+168] -> @n. 0 -> @i. -1 -> @id.
+  ?? @i < :load64[@m+24] [ @functions+@i*128 -> @p. ? :load64[@p]==@n [
+   0 -> @j. ?? (@j < @n)*(:load8[@p+16+@j]==:load8[@s+@j]) [ @j+1 -> @j. ]
+   ? @j == @n [ @i -> @id. ]
+  ] @i+1 -> @i. ]
+  ? @id == -1 [ !switch[@ctx+512|@ctx+1152]. ] :load64[@m+32] -> @i. ? @i >= 15000 [ !switch[@ctx+512|@ctx+1152]. ]
+  @refs+@i*16 -> @p. !store32[@p|:load64[@m]]. !store32[@p+4|@id]. !store32[@p+8|@op]. !store64[@m+32|@i+1].
+  !store32[@out+:load64[@m]|0]. !store64[@m|:load64[@m]+4].
+ ]
+ # Record the address of a dynamically registered callback.
+ ? @op == 43 [
+  ? @argc != 0 [ !switch[@ctx+512|@ctx+1152]. ]
+
+  :load64[@m+160] -> @s. :load64[@m+168] -> @n. 0 -> @i. -1 -> @id.
+  ?? @i < :load64[@m+24] [ @functions+@i*128 -> @p. ? :load64[@p]==@n [
+   0 -> @j. ?? (@j < @n)*(:load8[@p+16+@j]==:load8[@s+@j]) [ @j+1 -> @j. ]
+   ? @j == @n [ @i -> @id. ]
+  ] @i+1 -> @i. ]
+  ? @id == -1 [ !switch[@ctx+512|@ctx+1152]. ] :load64[@m+32] -> @i. ? @i >= 15000 [ !switch[@ctx+512|@ctx+1152]. ]
+  @refs+@i*16 -> @p. !store32[@p|:load64[@m]]. !store32[@p+4|@id]. !store32[@p+8|@op]. !store64[@m+32|@i+1].
+  !store32[@out+:load64[@m]|0]. !store64[@m|:load64[@m]+4].
+ ]
+ # Intern the Objective-C selector while keeping the receiver and arguments on the aligned stack.
+ ? @op == 44 [
+? @argc < 2 [ !switch[@ctx+512|@ctx+1152]. ]
+ 0 -> @i. ?? @i < @argc [ !store32[@out+:load64[@m]|0xf81f0fe0+@i]. !store64[@m|:load64[@m]+4]. @i+1 -> @i. ]
+!store32[@out+:load64[@m]|0xaa0103e0]. !store64[@m|:load64[@m]+4].
+!store64[@m+120|"sel_registerName"]. !store64[@m+128|16]. !store64[@m+280|@ctx+512]. !switch[@ctx+512|@ctx+384].
+!store32[@out+:load64[@m]|0xf90003e0+(@argc-2)*2048]. !store64[@m|:load64[@m]+4].
+@argc -> @i. ?? @i [ @i-1 -> @i. !store32[@out+:load64[@m]|0xf84107e0+@i]. !store64[@m|:load64[@m]+4]. ]
+!store64[@m+120|"objc_msgSend"]. !store64[@m+128|12]. !store64[@m+280|@ctx+512]. !switch[@ctx+512|@ctx+384].
+ ]
+ ? @op == 45 [
+  ? @argc != 1 [ !switch[@ctx+512|@ctx+1152]. ]
+!store64[@m+120|"objc_getClass"]. !store64[@m+128|13]. !store64[@m+280|@ctx+512]. !switch[@ctx+512|@ctx+384].
+ ]
+ ? @op == 46 [
+  ? @argc != 1 [ !switch[@ctx+512|@ctx+1152]. ]
+!store64[@m+120|"sel_registerName"]. !store64[@m+128|16]. !store64[@m+280|@ctx+512]. !switch[@ctx+512|@ctx+384].
+ ]
+ # Convert NUL-terminated UTF-8 to an autoreleased NSString.
+ ? @op == 47 [
+  ? @argc != 1 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0xf81f0fe0]. !store64[@m|:load64[@m]+4].
+!store64[@m+104|"NSString"]. !store64[@m+112|8]. !store64[@m+272|@ctx+512]. !switch[@ctx+512|@ctx+256].
+!store64[@m+120|"objc_getClass"]. !store64[@m+128|13]. !store64[@m+280|@ctx+512]. !switch[@ctx+512|@ctx+384].
+!store32[@out+:load64[@m]|0xf81f0fe0]. !store64[@m|:load64[@m]+4].
+!store64[@m+104|"stringWithUTF8String:"]. !store64[@m+112|21]. !store64[@m+272|@ctx+512]. !switch[@ctx+512|@ctx+256].
+!store64[@m+120|"sel_registerName"]. !store64[@m+128|16]. !store64[@m+280|@ctx+512]. !switch[@ctx+512|@ctx+384].
+!store32[@out+:load64[@m]|0xaa0003e1]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xf84107e0]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xf84107e2]. !store64[@m|:load64[@m]+4].
+!store64[@m+120|"objc_msgSend"]. !store64[@m+128|12]. !store64[@m+280|@ctx+512]. !switch[@ctx+512|@ctx+384].
+ ]
+ # Pass CGRect as the four floating-point members of the homogeneous aggregate.
+ ? @op == 48 [
+  ? @argc != 6 [ !switch[@ctx+512|@ctx+1152]. ]
+? @argc < 2 [ !switch[@ctx+512|@ctx+1152]. ]
+ 0 -> @i. ?? @i < @argc [ !store32[@out+:load64[@m]|0xf81f0fe0+@i]. !store64[@m|:load64[@m]+4]. @i+1 -> @i. ]
+!store32[@out+:load64[@m]|0xaa0103e0]. !store64[@m|:load64[@m]+4].
+!store64[@m+120|"sel_registerName"]. !store64[@m+128|16]. !store64[@m+280|@ctx+512]. !switch[@ctx+512|@ctx+384].
+!store32[@out+:load64[@m]|0xf90003e0+(@argc-2)*2048]. !store64[@m|:load64[@m]+4].
+@argc -> @i. ?? @i [ @i-1 -> @i. !store32[@out+:load64[@m]|0xf84107e0+@i]. !store64[@m|:load64[@m]+4]. ]
+!store32[@out+:load64[@m]|0x9e630040]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0x9e630061]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0x9e630082]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0x9e6300a3]. !store64[@m|:load64[@m]+4].
+!store64[@m+120|"objc_msgSend"]. !store64[@m+128|12]. !store64[@m+280|@ctx+512]. !switch[@ctx+512|@ctx+384].
+ ]
+ # Pass one unsigned integer converted to CGFloat in d0.
+ ? @op == 49 [
+  ? @argc != 3 [ !switch[@ctx+512|@ctx+1152]. ]
+? @argc < 2 [ !switch[@ctx+512|@ctx+1152]. ]
+ 0 -> @i. ?? @i < @argc [ !store32[@out+:load64[@m]|0xf81f0fe0+@i]. !store64[@m|:load64[@m]+4]. @i+1 -> @i. ]
+!store32[@out+:load64[@m]|0xaa0103e0]. !store64[@m|:load64[@m]+4].
+!store64[@m+120|"sel_registerName"]. !store64[@m+128|16]. !store64[@m+280|@ctx+512]. !switch[@ctx+512|@ctx+384].
+!store32[@out+:load64[@m]|0xf90003e0+(@argc-2)*2048]. !store64[@m|:load64[@m]+4].
+@argc -> @i. ?? @i [ @i-1 -> @i. !store32[@out+:load64[@m]|0xf84107e0+@i]. !store64[@m|:load64[@m]+4]. ]
+!store32[@out+:load64[@m]|0x9e630040]. !store64[@m|:load64[@m]+4].
+!store64[@m+120|"objc_msgSend"]. !store64[@m+128|12]. !store64[@m+280|@ctx+512]. !switch[@ctx+512|@ctx+384].
+ ]
+ # Obtain bounds in d0..d3 and forward the HFA directly to the receiver.
+ ? @op == 50 [
+  ? @argc != 3 [ !switch[@ctx+512|@ctx+1152]. ]
+? @argc < 2 [ !switch[@ctx+512|@ctx+1152]. ]
+ 0 -> @i. ?? @i < @argc [ !store32[@out+:load64[@m]|0xf81f0fe0+@i]. !store64[@m|:load64[@m]+4]. @i+1 -> @i. ]
+!store32[@out+:load64[@m]|0xaa0103e0]. !store64[@m|:load64[@m]+4].
+!store64[@m+120|"sel_registerName"]. !store64[@m+128|16]. !store64[@m+280|@ctx+512]. !switch[@ctx+512|@ctx+384].
+!store32[@out+:load64[@m]|0xf90003e0+(@argc-2)*2048]. !store64[@m|:load64[@m]+4].
+!store64[@m+104|"bounds"]. !store64[@m+112|6]. !store64[@m+272|@ctx+512]. !switch[@ctx+512|@ctx+256].
+!store64[@m+120|"sel_registerName"]. !store64[@m+128|16]. !store64[@m+280|@ctx+512]. !switch[@ctx+512|@ctx+384].
+!store32[@out+:load64[@m]|0xaa0003e1]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xf94003e0]. !store64[@m|:load64[@m]+4].
+!store64[@m+120|"objc_msgSend"]. !store64[@m+128|12]. !store64[@m+280|@ctx+512]. !switch[@ctx+512|@ctx+384].
+@argc -> @i. ?? @i [ @i-1 -> @i. !store32[@out+:load64[@m]|0xf84107e0+@i]. !store64[@m|:load64[@m]+4]. ]
+!store64[@m+120|"objc_msgSend"]. !store64[@m+128|12]. !store64[@m+280|@ctx+512]. !switch[@ctx+512|@ctx+384].
+ ]
+ # Restore stack pointer, saved frame pointer and link register before RET.
+ ? @op == 51 [
+  ? @argc != 1 [ !switch[@ctx+512|@ctx+1152]. ]
+!store32[@out+:load64[@m]|0x910003bf]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0x910003ff+:load64[@m+48]*1024]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xa8c17bfd]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xd65f03c0]. !store64[@m|:load64[@m]+4].
+ ]
+
+ # CGImageCreate takes eight register arguments and three additional machine words on the stack.
+ ? @op == 52 [
+  ? @argc != 5 [ !switch[@ctx+512|@ctx+1152]. ]
+ !store32[@out+:load64[@m]|0xaa0403e7]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xaa0303e5]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xaa0203e4]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xd2800102]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xd2800403]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xd2880066]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xd10083ff]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xa9007fff]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xf9000bff]. !store64[@m|:load64[@m]+4].
+!store64[@m+120|"CGImageCreate"]. !store64[@m+128|13]. !store64[@m+280|@ctx+512]. !switch[@ctx+512|@ctx+384].
+!store32[@out+:load64[@m]|0x910083ff]. !store64[@m|:load64[@m]+4].
+ ]
+ ? @op != 51 [ !store32[@out+:load64[@m]|0xf81f0fe0]. !store64[@m|:load64[@m]+4]. ]
+  !switch[@ctx+512|:load64[@m+288]].
+ ]
+]
+!switch[@ctx|@ctx+512].
+
+:fork[@ctx+640|@ctx+404096|81920] -> @result.
+? @result == 1 [
+ !switch[@ctx+640|@ctx].
+ ?? 1 [
+0 -> @i. 0 -> @count. :load64[@m+80] -> @size.
+ ?? @i < @size [
+  @i -> @start. :load8[@src+@i] -> @c. 0 -> @kind. 0 -> @v. 0 -> @n.
+  ? (@c==9)+(@c==10)+(@c==13)+(@c==32) [ @i+1 -> @i. ] ~ [
+   ? @c==35 [ ?? (@i<@size)*(:load8[@src+@i]!=10) [ @i+1 -> @i. ] ] ~ [
+    ? (@c==64)+(@c==58)+(@c==33)*(:load8[@src+@i+1]!=61) [
+     302 -> @kind. ? @c==58 [ 303 -> @kind. ] ? @c==33 [ 304 -> @kind. ]
+     @i+1 -> @i. @src+@i -> @v. 1 -> @need.
+     ?? (@i<@size)*@need [ :load8[@src+@i] -> @c.
+      ? (@c==95)+((@c>=65)*(@c<=90))+((@c>=97)*(@c<=122))+((@n>0)*(@c>=48)*(@c<=57)) [
+       @i+1 -> @i. @n+1 -> @n.
+      ] ~ [ 0 -> @need. ]
+     ] ? (@n==0)+(@n>63) [ !switch[@ctx+640|@ctx+1152]. ]
+    ] ~ [
+     ? @c==34 [
+      301 -> @kind. @i+1 -> @i. @src+@i -> @v.
+      ?? (@i<@size)*(:load8[@src+@i]!=34) [ :load8[@src+@i] -> @c. @i+1 -> @i.
+       ? @c==92 [ ? @i>=@size [ !switch[@ctx+640|@ctx+1152]. ] :load8[@src+@i] -> @c. @i+1 -> @i.
+        ? @c==110 [ 10 -> @c. ] ~ [ ? @c==114 [ 13 -> @c. ] ~ [ ? @c==116 [ 9 -> @c. ] ~ [
+         ? @c==48 [ 0 -> @c. ] ~ [ ? (@c!=34)*(@c!=92) [ !switch[@ctx+640|@ctx+1152]. ] ]
+        ] ] ]
+       ] !store8[@v+@n|@c]. @n+1 -> @n.
+      ] ? @i==@size [ !switch[@ctx+640|@ctx+1152]. ] @i+1 -> @i.
+     ] ~ [
+      ? (@c>=48)*(@c<=57) [
+       300 -> @kind. 10 -> @mode. ? (@c==48)*((:load8[@src+@i+1]==120)+(:load8[@src+@i+1]==88)) [ 16 -> @mode. @i+2 -> @i. ]
+       1 -> @need. ?? (@i<@size)*@need [ :load8[@src+@i] -> @c. 99 -> @b.
+        ? (@c>=48)*(@c<=57) [ @c-48 -> @b. ] ? (@c>=97)*(@c<=102) [ @c-87 -> @b. ] ? (@c>=65)*(@c<=70) [ @c-55 -> @b. ]
+        ? @b<@mode [ ? (@mode==16)*(@v>0x0fffffffffffffff) [ !switch[@ctx+640|@ctx+1152]. ]
+         ? (@mode==10)*((@v>1844674407370955161)+((@v==1844674407370955161)*(@b>5))) [ !switch[@ctx+640|@ctx+1152]. ]
+         @v*@mode+@b -> @v. @i+1 -> @i. @n+1 -> @n.
+        ] ~ [ 0 -> @need. ]
+       ] ? @n==0 [ !switch[@ctx+640|@ctx+1152]. ]
+      ] ~ [
+       @c -> @kind. @i+1 -> @i. :load8[@src+@i] -> @b.
+       ? (@c==45)*(@b==62) [ 305 -> @kind. ]
+       ? (@c==61)*(@b==62) [ 306 -> @kind. ]
+       ? (@c==63)*(@b==63) [ 307 -> @kind. ]
+       ? (@c==61)*(@b==61) [ 308 -> @kind. ]
+       ? (@c==33)*(@b==61) [ 309 -> @kind. ]
+       ? (@c==60)*(@b==61) [ 310 -> @kind. ]
+       ? (@c==62)*(@b==61) [ 311 -> @kind. ]
+       ? @kind>=305 [ @i+1 -> @i. ]
+      ]
+     ]
+    ]
+   ]
+  ]
+  ? @kind [ ? @count>=238000 [ !switch[@ctx+640|@ctx+1152]. ] !store32[@m+12500000+@count*4|@start]. @tokens+@count*24 -> @p. !store64[@p|@kind]. !store64[@p+8|@v]. !store64[@p+16|@n]. @count+1 -> @count. ]
+ ]
+ !store64[@tokens+@count*24|0]. !store64[@m+88|@count].
+  !switch[@ctx+640|:load64[@m+296]].
+ ]
+]
+!switch[@ctx|@ctx+640].
+
+:fork[@ctx+768|@ctx+504096|81920] -> @result.
+? @result == 1 [
+ !switch[@ctx+768|@ctx].
+ ?? 1 [
+:load64[@m+160] -> @s. :load64[@m+168] -> @n. 0 -> @i. -1 -> @id.
+ ?? @i < :load64[@m+96] [ @locals+@i*80 -> @p.
+  ? :load64[@p]==@n [ 0 -> @j. ?? (@j<@n)*(:load8[@p+8+@j]==:load8[@s+@j]) [ @j+1 -> @j. ] ? @j==@n [ @i -> @id. ] ]
+  @i+1 -> @i.
+ ] !store64[@m+176|@id].
+  !switch[@ctx+768|:load64[@m+304]].
+ ]
+]
+!switch[@ctx|@ctx+768].
+
+:fork[@ctx+896|@ctx+604096|81920] -> @result.
+? @result == 1 [
+ !switch[@ctx+896|@ctx].
+ ?? 1 [
+:load64[@m+56] -> @i. 0 -> @top. 1 -> @need. 0 -> @end.
+ ?? @end==0 [
+  ? :load64[@m]>1500000 [ !switch[@ctx+896|@ctx+1152]. ] ? @top>=500 [ !switch[@ctx+896|@ctx+1152]. ]
+  !store64[@m+232|@i]. @tokens+@i*24 -> @ptr. :load64[@ptr] -> @kind. :load64[@ptr+8] -> @v. :load64[@ptr+16] -> @n.
+  ? @need [
+   ? @kind==45 [
+    @ops+@top*48 -> @p. !store64[@p|0]. !store64[@p+8|4]. !store64[@p+16|4]. @top+1 -> @top. @i+1 -> @i.
+   ] ~ [ ? @kind==40 [
+    @ops+@top*48 -> @p. !store64[@p|1]. @top+1 -> @top. @i+1 -> @i.
+   ] ~ [ ? (@kind==303)+(@kind==304) [
+    ? :load64[@ptr+24]!=91 [ !switch[@ctx+896|@ctx+1152]. ]
+    0 -> @op. 0 -> @k. ?? @k<33 [
+     @opmap+@k*32 -> @p. ? :load64[@p+8]==@n [ :load64[@p] -> @s. 0 -> @j.
+      ?? (@j<@n)*(:load8[@s+@j]==:load8[@v+@j]) [ @j+1 -> @j. ] ? @j==@n [ :load64[@p+16] -> @op. ]
+     ] @k+1 -> @k.
+    ]
+    ? @op==0 [ !switch[@ctx+896|@ctx+1152]. ] @i+2 -> @i. @ops+@top*48 -> @p.
+    !store64[@p|2]. !store64[@p+8|@op]. !store64[@p+16|0]. !store64[@p+24|0]. !store64[@p+32|0].
+    ? (@op==41)+(@op==42)+(@op==43) [
+     @tokens+@i*24 -> @ptr. ? :load64[@ptr]!=301 [ !switch[@ctx+896|@ctx+1152]. ]
+     !store64[@p+24|:load64[@ptr+8]]. !store64[@p+32|:load64[@ptr+16]]. @i+1 -> @i.
+     ? :load64[@tokens+@i*24]==124 [ @i+1 -> @i. ] ~ [ ? :load64[@tokens+@i*24]!=93 [ !switch[@ctx+896|@ctx+1152]. ] ]
+    ]
+    @top+1 -> @top.
+    ? :load64[@tokens+@i*24]==93 [
+     !store64[@m+144|@op]. !store64[@m+152|0]. !store64[@m+160|:load64[@p+24]]. !store64[@m+168|:load64[@p+32]].
+     !store64[@m+288|@ctx+896]. !switch[@ctx+896|@ctx+512]. @top-1 -> @top. 0 -> @need. @i+1 -> @i.
+    ]
+   ] ~ [
+    ? @kind==300 [ !store64[@m+72|@v]. !store64[@m+264|@ctx+896]. !switch[@ctx+896|@ctx+128]. ] ~ [ ? @kind==301 [
+     !store64[@m+104|@v]. !store64[@m+112|@n]. !store64[@m+272|@ctx+896]. !switch[@ctx+896|@ctx+256].
+    ] ~ [ ? @kind==302 [
+     !store64[@m+160|@v]. !store64[@m+168|@n]. !store64[@m+304|@ctx+896]. !switch[@ctx+896|@ctx+768]. :load64[@m+176] -> @id.
+     ? @id==-1 [ !switch[@ctx+896|@ctx+1152]. ] !store32[@out+:load64[@m]|0xf94003a0+(@id+8)*1024]. !store64[@m|:load64[@m]+4].
+    ] ~ [ !switch[@ctx+896|@ctx+1152]. ] ] ]
+    !store32[@out+:load64[@m]|0xf81f0fe0]. !store64[@m|:load64[@m]+4]. 0 -> @need. @i+1 -> @i.
+   ] ] ]
+  ] ~ [
+   0 -> @op. 0 -> @left.
+   ? @kind==43 [ 1 -> @op. 2 -> @left. ] ? @kind==45 [ 2 -> @op. 2 -> @left. ] ? @kind==42 [ 3 -> @op. 3 -> @left. ]
+   ? @kind==308 [ 5 -> @op. 1 -> @left. ] ? @kind==309 [ 6 -> @op. 1 -> @left. ]
+   ? @kind==60 [ 7 -> @op. 1 -> @left. ] ? @kind==62 [ 8 -> @op. 1 -> @left. ]
+   ? @kind==310 [ 9 -> @op. 1 -> @left. ] ? @kind==311 [ 10 -> @op. 1 -> @left. ]
+   ? @op [
+    ? (@left==1)*@top*(:load64[@ops+(@top-1)*48]==0)*(:load64[@ops+(@top-1)*48+16]==1) [ !switch[@ctx+896|@ctx+1152]. ]
+    ?? @top*(:load64[@ops+(@top-1)*48]==0)*(:load64[@ops+(@top-1)*48+16]>=@left) [
+
+ @ops+(@top-1)*48 -> @p. !store64[@m+144|:load64[@p+8]]. 2 -> @a. ? :load64[@p+8]==4 [ 1 -> @a. ]
+ !store64[@m+152|@a]. !store64[@m+288|@ctx+896]. !switch[@ctx+896|@ctx+512]. @top-1 -> @top.
+
+    ]
+    @ops+@top*48 -> @p. !store64[@p|0]. !store64[@p+8|@op]. !store64[@p+16|@left].
+    @top+1 -> @top. 1 -> @need. @i+1 -> @i.
+   ] ~ [
+    ?? @top*(:load64[@ops+(@top-1)*48]==0) [
+ @ops+(@top-1)*48 -> @p. !store64[@m+144|:load64[@p+8]]. 2 -> @a. ? :load64[@p+8]==4 [ 1 -> @a. ]
+ !store64[@m+152|@a]. !store64[@m+288|@ctx+896]. !switch[@ctx+896|@ctx+512]. @top-1 -> @top.
+ ]
+    ? @top [
+     @ops+(@top-1)*48 -> @p.
+     ? :load64[@p]==1 [ ? @kind!=41 [ !switch[@ctx+896|@ctx+1152]. ] @top-1 -> @top. @i+1 -> @i. ] ~ [
+      ? @kind==124 [ !store64[@p+16|:load64[@p+16]+1]. 1 -> @need. @i+1 -> @i. ] ~ [
+       ? @kind!=93 [ !switch[@ctx+896|@ctx+1152]. ]
+       !store64[@m+144|:load64[@p+8]]. !store64[@m+152|:load64[@p+16]+1].
+       !store64[@m+160|:load64[@p+24]]. !store64[@m+168|:load64[@p+32]]. !store64[@m+288|@ctx+896]. !switch[@ctx+896|@ctx+512]. @top-1 -> @top. @i+1 -> @i.
+      ]
+     ]
+    ] ~ [ 1 -> @end. ]
+   ]
+  ]
+ ] !store64[@m+56|@i].
+  !switch[@ctx+896|:load64[@m+312]].
+ ]
+]
+!switch[@ctx|@ctx+896].
+
+:fork[@ctx+1024|@ctx+704096|81920] -> @result.
+? @result == 1 [
+ !switch[@ctx+1024|@ctx].
+ ?? 1 [
+:fileopen[:load64[@m+192]|0] -> @fd. ? @fd==-1 [ !exit[66]. ]
+ :filesize[@fd] -> @size. ? @size>:load64[@m+208] [ !switch[@ctx+1024|@ctx+1152]. ]
+ 0 -> @n. ?? @n<@size [ :fileread[@fd|:load64[@m+200]+@n|@size-@n] -> @c. ? (@c==0)+(@c>@size-@n) [ !exit[74]. ] @n+@c -> @n. ]
+ ? :fileread[@fd|@m+400|1] [ !exit[74]. ] ? :fileclose[@fd] [ !exit[74]. ]
+ !store64[@m+216|@n]. !store64[:load64[@m+200]+@n|0].
+  !switch[@ctx+1024|:load64[@m+320]].
+ ]
+]
+!switch[@ctx|@ctx+1024].
+
+
+:fork[@ctx+1152|@ctx+904096|81920] -> @result.
+? @result==1 [
+ !switch[@ctx+1152|@ctx].
+ "Invalid Zero native source: " -> @s. 0 -> @i. ?? :load8[@s+@i] [ !put[:load8[@s+@i]]. @i+1 -> @i. ]
+ ? :load64[@m+24] [ @functions+:load64[@m+40]*128+16 -> @s. ] ~ [ "functions.ztext" -> @s. ]
+ 0 -> @i. ?? :load8[@s+@i] [ !put[:load8[@s+@i]]. @i+1 -> @i. ]
+ ? :load64[@m+24] [
+  :load64[@m+232] -> @i. ? @i>:load64[@m+88] [ 0 -> @i. ]
+  :load32[@m+12500000+@i*4] -> @end. ? @end>:load64[@m+80] [ 0 -> @end. ]
+  1 -> @x. 1 -> @y. 0 -> @i. ?? @i<@end [ ? :load8[@m+14000000+@i]==10 [ @x+1 -> @x. 1 -> @y. ] ~ [ @y+1 -> @y. ] @i+1 -> @i. ]
+  0 -> @k. ?? @k<2 [ !put[58]. @x -> @n. ? @k [ @y -> @n. ] 1000000 -> @a. 0 -> @len.
+   ?? @a [ 0 -> @j. ?? @n>=@a [ @n-@a -> @n. @j+1 -> @j. ] ? @j+@len+(@a==1) [ !put[48+@j]. 1 -> @len. ]
+    ? @a==1 [ 0 -> @a. ] ~ [ ? @a==10 [ 1 -> @a. ] ~ [ ? @a==100 [ 10 -> @a. ] ~ [ ? @a==1000 [ 100 -> @a. ] ~ [ ? @a==10000 [ 1000 -> @a. ] ~ [ ? @a==100000 [ 10000 -> @a. ] ~ [ 100000 -> @a. ] ] ] ] ] ]
+   ] @k+1 -> @k.
+  ]
+ ] !put[10]. !exit[65].
+] !switch[@ctx|@ctx+1152].
+!store64[@opmap+0|"load8"]. !store64[@opmap+8|5]. !store64[@opmap+16|20].
+
+!store64[@opmap+32|"load16"]. !store64[@opmap+40|6]. !store64[@opmap+48|21].
+
+!store64[@opmap+64|"load32"]. !store64[@opmap+72|6]. !store64[@opmap+80|22].
+
+!store64[@opmap+96|"load64"]. !store64[@opmap+104|6]. !store64[@opmap+112|23].
+
+!store64[@opmap+128|"store8"]. !store64[@opmap+136|6]. !store64[@opmap+144|24].
+
+!store64[@opmap+160|"store16"]. !store64[@opmap+168|7]. !store64[@opmap+176|25].
+
+!store64[@opmap+192|"store32"]. !store64[@opmap+200|7]. !store64[@opmap+208|26].
+
+!store64[@opmap+224|"store64"]. !store64[@opmap+232|7]. !store64[@opmap+240|27].
+
+!store64[@opmap+256|"bitand"]. !store64[@opmap+264|6]. !store64[@opmap+272|28].
+
+!store64[@opmap+288|"bitxor"]. !store64[@opmap+296|6]. !store64[@opmap+304|29].
+
+!store64[@opmap+320|"shr"]. !store64[@opmap+328|3]. !store64[@opmap+336|30].
+
+!store64[@opmap+352|"global"]. !store64[@opmap+360|6]. !store64[@opmap+368|31].
+
+!store64[@opmap+384|"reserve"]. !store64[@opmap+392|7]. !store64[@opmap+400|32].
+
+!store64[@opmap+416|"arg0"]. !store64[@opmap+424|4]. !store64[@opmap+432|33].
+
+!store64[@opmap+448|"arg1"]. !store64[@opmap+456|4]. !store64[@opmap+464|34].
+
+!store64[@opmap+480|"arg2"]. !store64[@opmap+488|4]. !store64[@opmap+496|35].
+
+!store64[@opmap+512|"arg3"]. !store64[@opmap+520|4]. !store64[@opmap+528|36].
+
+!store64[@opmap+544|"arg4"]. !store64[@opmap+552|4]. !store64[@opmap+560|37].
+
+!store64[@opmap+576|"arg5"]. !store64[@opmap+584|4]. !store64[@opmap+592|38].
+
+!store64[@opmap+608|"arg6"]. !store64[@opmap+616|4]. !store64[@opmap+624|39].
+
+!store64[@opmap+640|"arg7"]. !store64[@opmap+648|4]. !store64[@opmap+656|40].
+
+!store64[@opmap+672|"native"]. !store64[@opmap+680|6]. !store64[@opmap+688|41].
+
+!store64[@opmap+704|"invoke"]. !store64[@opmap+712|6]. !store64[@opmap+720|42].
+
+!store64[@opmap+736|"entry"]. !store64[@opmap+744|5]. !store64[@opmap+752|43].
+
+!store64[@opmap+768|"msg"]. !store64[@opmap+776|3]. !store64[@opmap+784|44].
+
+!store64[@opmap+800|"class"]. !store64[@opmap+808|5]. !store64[@opmap+816|45].
+
+!store64[@opmap+832|"sel"]. !store64[@opmap+840|3]. !store64[@opmap+848|46].
+
+!store64[@opmap+864|"text"]. !store64[@opmap+872|4]. !store64[@opmap+880|47].
+
+!store64[@opmap+896|"rectmsg"]. !store64[@opmap+904|7]. !store64[@opmap+912|48].
+
+!store64[@opmap+928|"floatmsg"]. !store64[@opmap+936|8]. !store64[@opmap+944|49].
+
+!store64[@opmap+960|"boundsmsg"]. !store64[@opmap+968|9]. !store64[@opmap+976|50].
+
+!store64[@opmap+992|"exit"]. !store64[@opmap+1000|4]. !store64[@opmap+1008|51].
+
+!store64[@opmap+1024|"cgimage"]. !store64[@opmap+1032|7]. !store64[@opmap+1040|52].
+
+# Read manifest of native entry points. Its first entry is the LC_MAIN target.
+ 0 -> @left. ?? :load8[@dir+@left] [ ? @left>4000 [ !exit[64]. ] !store8[@path+@left|:load8[@dir+@left]]. @left+1 -> @left. ]
+ ? (@left==0)+(:load8[@path+@left-1]!=47) [ !store8[@path+@left|47]. @left+1 -> @left. ]
+ "functions.ztext" -> @s. 0 -> @j. ?? :load8[@s+@j] [ !store8[@path+@left+@j|:load8[@s+@j]]. @j+1 -> @j. ] !store8[@path+@left+@j|0].
+ !store64[@m+192|@path]. !store64[@m+200|@src]. !store64[@m+208|65536]. !store64[@m+320|@ctx+0]. !switch[@ctx+0|@ctx+1024].
+ :load64[@m+216] -> @size. ? (@size<33)+((:load64[@src]!=0x313030545845545a)*(:load64[@src]!=0x323030545845545a)) [ !switch[@ctx|@ctx+1152]. ]
+ 0 -> @x. 0 -> @y. 0 -> @z. 8 -> @i. ?? @i<31 [ :load8[@src+@i] -> @c.
+  ? (@c>=48)*(@c<=57) [ @c-48 -> @c. ] ~ [ ? (@c>=97)*(@c<=102) [ @c-87 -> @c. ] ~ [ !switch[@ctx|@ctx+1152]. ] ]
+  ? @i<16 [ @x*16+@c -> @x. ] ~ [ ? @i<24 [ @y*16+@c -> @y. ] ~ [ @z*16+@c -> @z. ] ] @i+1 -> @i.
+ ] ? (@x!=@size-32)+(:load8[@src+31]!=10) [ !switch[@ctx|@ctx+1152]. ]
+ 2166136261 -> @h. 32 -> @i. 0 -> @n. ?? @i<@size [ :load8[@src+@i] -> @c. :bitand[:bitxor[@h|@c]*16777619|0xffffffff] -> @h. ? @c==10 [ @n+1 -> @n. ] @i+1 -> @i. ]
+ ? :load8[@src+@size-1]!=10 [ @n+1 -> @n. ] ? (@h!=@y)+((:load8[@src+7]==49)*(@z!=0))+((:load8[@src+7]==50)*(@z!=@n)) [ !switch[@ctx|@ctx+1152]. ]
+ 32 -> @i. 0 -> @count. ?? @i<@size [
+  ? @count>=256 [ !switch[@ctx|@ctx+1152]. ] @functions+@count*128 -> @p. 0 -> @j.
+  ?? (@i<@size)*(:load8[@src+@i]!=10)*(:load8[@src+@i]!=13) [ :load8[@src+@i] -> @c.
+   ? (((@c>=65)*(@c<=90))+((@c>=97)*(@c<=122))+((@j>0)*(@c>=48)*(@c<=57))+(@c==95))==0 [ !switch[@ctx|@ctx+1152]. ]
+   ? @j>=63 [ !switch[@ctx|@ctx+1152]. ] !store8[@p+16+@j|@c]. @j+1 -> @j. @i+1 -> @i.
+  ] ? @j==0 [ !switch[@ctx|@ctx+1152]. ] !store64[@p|@j].
+  0 -> @k. ?? @k<@count [ @functions+@k*128 -> @s. ? :load64[@s]==@j [ 0 -> @n.
+   ?? (@n<@j)*(:load8[@s+16+@n]==:load8[@p+16+@n]) [ @n+1 -> @n. ] ? @n==@j [ !switch[@ctx|@ctx+1152]. ]
+  ] @k+1 -> @k. ]
+  ? @i<@size [ ? :load8[@src+@i]==13 [ @i+1 -> @i. ? :load8[@src+@i]!=10 [ !switch[@ctx|@ctx+1152]. ] ] @i+1 -> @i. ]
+  @count+1 -> @count.
+ ] ? (@count==0)+(:load64[@functions]!=4)+(:load32[@functions+16]!=0x6e69616d) [ !switch[@ctx|@ctx+1152]. ] !store64[@m+24|@count].
+ 0 -> @entry. ?? @entry<:load64[@m+24] [
+  !store64[@m+40|@entry]. @functions+@entry*128 -> @p. !store64[@p+8|:load64[@m]].
+  0 -> @j. ?? @j<:load64[@p] [ !store8[@path+@left+@j|:load8[@p+16+@j]]. @j+1 -> @j. ]
+  ".zero" -> @s. 0 -> @k. ?? @k<6 [ !store8[@path+@left+@j+@k|:load8[@s+@k]]. @k+1 -> @k. ]
+  !store64[@m+192|@path]. !store64[@m+200|@src]. !store64[@m+208|524288]. !store64[@m+320|@ctx+0]. !switch[@ctx+0|@ctx+1024].
+  !store64[@m+80|:load64[@m+216]]. 0 -> @k. ?? @k<:load64[@m+80] [ !store8[@m+14000000+@k|:load8[@src+@k]]. @k+1 -> @k. ] !store64[@m+232|0]. !store64[@m+296|@ctx+0]. !switch[@ctx+0|@ctx+640].
+  # Count locals before emitting the fixed-size callback frame.
+  0 -> @j. 0 -> @n. ?? @j<:load64[@m+88] [ ? :load64[@tokens+@j*24]==306 [ @n+1 -> @n. ] @j+1 -> @j. ]
+  ? @n>240 [ !switch[@ctx|@ctx+1152]. ] :bitand[64+@n*8+15|0xfffffffffffffff0] -> @size. !store64[@m+48|@size].
+  !store32[@out+:load64[@m]|0xa9bf7bfd]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xd10003ff+@size*1024]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0x910003fd]. !store64[@m|:load64[@m]+4].
+  0 -> @j. ?? @j<8 [ !store32[@out+:load64[@m]|0xf90003a0+@j*1024+@j]. !store64[@m|:load64[@m]+4]. @j+1 -> @j. ]
+  !store64[@m+96|0]. !store64[@m+56|0]. 0 -> @depth.
+  ?? :load64[@m+56]<:load64[@m+88] [
+   :load64[@m+56] -> @i. !store64[@m+232|@i]. @tokens+@i*24 -> @p. :load64[@p] -> @kind. ? :load64[@m]>1500000 [ !switch[@ctx|@ctx+1152]. ]
+   ? (@kind==63)+(@kind==307) [
+    ? @depth>=128 [ !switch[@ctx|@ctx+1152]. ] @ctrl+@depth*32 -> @s. !store64[@s|@kind]. !store64[@s+8|:load64[@m]]. @depth+1 -> @depth.
+    !store64[@m+56|@i+1]. !store64[@m+312|@ctx+0]. !switch[@ctx+0|@ctx+896].
+    :load64[@m+56] -> @i. ? :load64[@tokens+@i*24]!=91 [ !switch[@ctx|@ctx+1152]. ] !store64[@m+56|@i+1].
+    !store32[@out+:load64[@m]|0xf84107e0]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xb5000040]. !store64[@m|:load64[@m]+4]. !store64[@s+16|:load64[@m]]. !store32[@out+:load64[@m]|0x14000000]. !store64[@m|:load64[@m]+4].
+   ] ~ [ ? @kind==93 [
+    ? @depth==0 [ !switch[@ctx|@ctx+1152]. ] @ctrl+(@depth-1)*32 -> @s. :load64[@s] -> @kind.
+    ? @kind==307 [ :load64[@s+8]-:load64[@m] -> @v. !store32[@out+:load64[@m]|0x14000000+:bitand[:shr[@v|2]|0x3ffffff]]. !store64[@m|:load64[@m]+4]. ]
+    ? (:load64[@p+24]==126)*(@kind==63) [
+     ? :load64[@p+48]!=91 [ !switch[@ctx|@ctx+1152]. ] :load64[@m] -> @q. !store32[@out+:load64[@m]|0x14000000]. !store64[@m|:load64[@m]+4].
+     :load64[@s+16] -> @j. !store32[@out+@j|0x14000000+:shr[:load64[@m]-@j|2]].
+     !store64[@s|126]. !store64[@s+16|@q]. !store64[@m+56|@i+3].
+    ] ~ [
+     :load64[@s+16] -> @j. !store32[@out+@j|0x14000000+:shr[:load64[@m]-@j|2]].
+     @depth-1 -> @depth. !store64[@m+56|@i+1].
+    ]
+   ] ~ [
+    :load64[@p] -> @aux. !store64[@m+312|@ctx+0]. !switch[@ctx+0|@ctx+896]. :load64[@m+56] -> @i. !store64[@m+232|@i]. @tokens+@i*24 -> @p. :load64[@p] -> @kind.
+    ? (@kind==305)+(@kind==306) [
+     ? (:load64[@p+24]!=302)+(:load64[@p+48]!=46) [ !switch[@ctx|@ctx+1152]. ] :load64[@p+32] -> @s. :load64[@p+40] -> @n.
+     !store64[@m+160|@s]. !store64[@m+168|@n]. !store64[@m+304|@ctx+0]. !switch[@ctx+0|@ctx+768]. :load64[@m+176] -> @id.
+     ? @kind==306 [ ? (@id!=-1)+(@depth!=0) [ !switch[@ctx|@ctx+1152]. ] :load64[@m+96] -> @id. !store64[@m+96|@id+1].
+      @locals+@id*80 -> @q. !store64[@q|@n]. 0 -> @k. ?? @k<@n [ !store8[@q+8+@k|:load8[@s+@k]]. @k+1 -> @k. ]
+     ] ~ [ ? @id==-1 [ !switch[@ctx|@ctx+1152]. ] ]
+     !store32[@out+:load64[@m]|0xf84107e0]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xf90003a0+(@id+8)*1024]. !store64[@m|:load64[@m]+4]. !store64[@m+56|@i+3].
+    ] ~ [
+     ? (@kind!=46)+(@aux!=304) [ !switch[@ctx|@ctx+1152]. ]
+     # exit returns directly, so this discard is unreachable after exit.
+     !store32[@out+:load64[@m]|0xf84107e0]. !store64[@m|:load64[@m]+4]. !store64[@m+56|@i+1].
+    ]
+   ] ]
+  ] ? @depth [ !switch[@ctx|@ctx+1152]. ]
+  !store32[@out+:load64[@m]|0xd2800000]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0x910003bf]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0x910003ff+:load64[@m+48]*1024]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xa8c17bfd]. !store64[@m|:load64[@m]+4].
+!store32[@out+:load64[@m]|0xd65f03c0]. !store64[@m|:load64[@m]+4].
+  @entry+1 -> @entry.
+ ]
+ 0 -> @i. ?? @i<:load64[@m+32] [ @refs+@i*16 -> @p. :load32[@p] -> @j.
+  :load64[@functions+:load32[@p+4]*128+8]-@j -> @v.
+  ? :load32[@p+8]==42 [ !store32[@out+@j|0x94000000+:bitand[:shr[@v|2]|0x3ffffff]]. ] ~ [
+   ? (@v>=1048576)*(@v<0xfffffffffff00000) [ !switch[@ctx|@ctx+1152]. ]
+   !store32[@out+@j|0x10000000+:bitand[@v|3]*536870912+:bitand[:shr[@v|2]|0x7ffff]*32].
+  ] @i+1 -> @i.
+ ]
+ # ZTEXT001 symbol list. Library membership follows the Apple ABI.
+ @src+32 -> @p. 0 -> @n. 0 -> @i. ?? @i<:load64[@m+16] [
+  @imports+@i*128 -> @s. :load64[@s] -> @len. @s+16 -> @s. 49 -> @c.
+  ? (:load32[@s]==0x636a626f)+(:load32[@s]==0x5f6c6573)+(:load32[@s]==0x73616c63)+(:load32[@s]==0x6874656d)+(:load32[@s]==0x636f7270)+(:load32[@s]==0x656a626f)+(:load32[@s]==0x746f7270) [ 50 -> @c. ]
+  ? :load16[@s]==0x534e [ 51 -> @c. ] ? :load16[@s]==0x4955 [ 52 -> @c. ]
+  ? :load16[@s]==0x4743 [ 53 -> @c. ] ? :load16[@s]==0x5455 [ 54 -> @c. ]
+  !store8[@p+@n|@c]. !store8[@p+@n+1|58]. !store8[@p+@n+2|95]. @n+3 -> @n.
+  0 -> @j. ?? @j<@len [ !store8[@p+@n|:load8[@s+@j]]. @n+1 -> @n. @j+1 -> @j. ]
+  !store8[@p+@n|10]. @n+1 -> @n. @i+1 -> @i.
+ ]
+ 2166136261 -> @h. 0 -> @i. ?? @i<@n [ :bitand[:bitxor[@h|:load8[@p+@i]]*16777619|0xffffffff] -> @h. @i+1 -> @i. ]
+ !store64[@src|0x313030545845545a]. "0123456789abcdef" -> @s. 0 -> @i. ?? @i<8 [
+  !store8[@src+8+@i|:load8[@s+:bitand[:shr[@n|28-@i*4]|15]]]. !store8[@src+16+@i|:load8[@s+:bitand[:shr[@h|28-@i*4]|15]]]. !store8[@src+24+@i|48]. @i+1 -> @i.
+ ] !store8[@src+31|10].
+ 0 -> @idx. ?? @idx<2 [ :argument[@idx+2] -> @p. :fileopen[@p|1] -> @fd. ? @fd==-1 [
+  ? @idx [ :filedelete[:argument[2]] -> @result. ] !exit[73].
+ ] @out -> @s. :load64[@m] -> @size. ? @idx [ @src -> @s. @n+32 -> @size. ]
+ 0 -> @i. 0 -> @err. ?? (@i<@size)*(@err==0) [ :filewrite[@fd|@s+@i|@size-@i] -> @c.
+  ? (@c==0)+(@c>@size-@i) [ 74 -> @err. ] ~ [ @i+@c -> @i. ]
+ ] ? :filesync[@fd] [ 74 -> @err. ] ? :fileclose[@fd] [ 74 -> @err. ]
+ ? @err [ :filedelete[@p] -> @result. ? @idx [ :filedelete[:argument[2]] -> @result. ] !exit[@err]. ]
+ @idx+1 -> @idx. ] !exit[0].
