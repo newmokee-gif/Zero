@@ -55,7 +55,7 @@
 0 => @count.
 0 => @len.
 0 => @str.
-0 => @recordBytes.
+0 => @packedEnd.
 0 => @id.
 0 => @idx.
 0 => @comparisonEnd.
@@ -1320,8 +1320,7 @@
 !store8[@source + @n | 0].
 # Longer, less token-dense input can use up to one MiB of this same area.
 # Align the first token beyond the source and its sixteen lookahead bytes.
-@output -> @tokenFence. 0 -> @lexBytes. 12 -> @recordBytes.
-? @kernelProfile [ 10 -> @recordBytes. ]
+@output -> @tokenFence. 0 -> @lexBytes.
 ? (@n > 524288)+@kernelProfile [
  @memory+:shr[@n+31|4]*16 -> @tokens.
  # Before emission the output area is available for temporary tokens.
@@ -1330,7 +1329,9 @@
  # unused. All cache lookups compare length and every identifier byte.
  0 -> @i. ?? @i < 2048 [ !store64[@meta+3072+@i|0]. @i+8 -> @i. ]
 ]
-# Tokens are 12 bytes: kind u32, then value u64 or offset/length u32 pair.
+# In the kernel lexer the kind ends each record. Its high bit marks an
+# eight-byte operand before it. Punctuation and EOF need just two bytes.
+@tokens -> @packedEnd.
 0 -> @p. 0 -> @count.
 ?? @p < @n [
  :load8[@source + @p] -> @c. 0 -> @done.
@@ -1438,7 +1439,12 @@
    ]
   ]
   # Include the following EOF token before using space up to the output buffer.
-  ? ((@kernelProfile==0)*(@count >= 240000)*((@n <= 524288)+((@mode != 2)*(@mode != 4))))+(@tokens+(@count+2)*@recordBytes > @tokenFence) [ !exit[2]. ]
+  ? @kernelProfile [
+   2 -> @x. ? ((@tt>=256)*(@tt<=258))+(@tt>=500) [ 10 -> @x. ]
+   ? @packedEnd+@x+2 > @tokenFence [ !exit[2]. ]
+  ] ~ [
+   ? ((@count>=240000)*((@n<=524288)+((@mode!=2)*(@mode!=4))))+(@tokens+(@count+2)*12>@tokenFence) [ !exit[2]. ]
+  ]
   # After lexing, operands only refer to identifier bytes and the original
   # spelling inside string literals. Keep those spans; comments, whitespace
   # and punctuation have already been consumed and are free to reuse.
@@ -1461,27 +1467,41 @@
     ? @z [ !store32[@z|@tv+1]. !store32[@z+4|@rawSpan]. ]
    ]
   ]
-  # Both layouts use a full 64-bit payload. Names and strings store a
-  # source byte offset and a separately bounded decoded length.
-  @tokens+@count*@recordBytes -> @x. !store16[@x|@tt].
-  @x+@recordBytes-8 -> @x. !store64[@x|@tv].
-  ? (@tt == 256)+(@tt == 258)+(@tt >= 500) [ !store32[@x+4|@nlen]. ]
+  ? @kernelProfile [
+   ? ((@tt>=256)*(@tt<=258))+(@tt>=500) [
+    !store64[@packedEnd|@tv]. ? @tt!=257 [ !store32[@packedEnd+4|@nlen]. ]
+    @packedEnd+8 -> @packedEnd. @tt+32768 -> @tt.
+   ]
+   !store16[@packedEnd|@tt]. @packedEnd+2 -> @packedEnd.
+  ] ~ [
+   @tokens+@count*12 -> @x. !store16[@x|@tt]. !store64[@x+4|@tv].
+   ? (@tt==256)+(@tt==258)+(@tt>=500) [ !store32[@x+8|@nlen]. ]
+  ]
   @count+1 -> @count.
  ]
 ]
-@tokens+@count*@recordBytes -> @x. !store16[@x|0]. !store64[@x+@recordBytes-8|0].
 ? @kernelProfile [
- # Place the packed stream against the top of the shared arena. Both ends
- # are naturally aligned. Move backward to avoid overwriting unread tokens.
+ !store16[@packedEnd|0]. @packedEnd+2 -> @packedEnd.
+ @memory+:shr[@lexBytes+31|4]*16 -> @output.
+ # Retain 64 emission bytes for either target's raw prologue and the
+ # previous-token fence. Check subtraction bounds before placing records.
+ ? (@count+1)*10+80 > @stack-16-@output [ !exit[2]. ]
  :shr[@stack-16-(@count+1)*10|4]*16 -> @tokenBase.
- ? @tokenBase < @tokens [ !exit[2]. ]
+ ? @tokenBase < @tokens [
+  # Lexing is complete. Slide the compact stream forward into released
+  # source space so that backward expansion never overwrites unread input.
+  0 -> @i. @packedEnd-@tokens -> @len.
+  ?? @i < @len [ !store16[@tokenBase+@i|:load16[@tokens+@i]]. @i+2 -> @i. ]
+  @tokenBase+@len -> @packedEnd.
+ ]
  @count+1 -> @i. ?? @i [
-  @i-1 -> @i. :load16[@tokens+@i*10] -> @tt. :load64[@tokens+@i*10+2] -> @tv.
+  @i-1 -> @i. @packedEnd-2 -> @packedEnd. :load16[@packedEnd] -> @tt. 0 -> @tv.
+  ? @tt>=32768 [ @tt-32768 -> @tt. @packedEnd-8 -> @packedEnd. :load64[@packedEnd] -> @tv. ]
   !store16[@tokenBase+@i*10|@tt]. !store64[@tokenBase+@i*10+2|@tv].
  ]
- @tokenBase -> @tokens. @memory+:shr[@lexBytes+31|4]*16 -> @output.
- ? @output+16 > @tokens [ !exit[2]. ]
+ @tokenBase -> @tokens.
 ] ~ [
+ @tokens+@count*12 -> @x. !store16[@x|0]. !store64[@x+4|0].
  # Standard targets preserve their historical capacities. Shrink the
  # twelve-byte lexer records forward into the parser's ten-byte records.
  @tokens -> @tokenBase.

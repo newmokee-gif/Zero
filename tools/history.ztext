@@ -1,0 +1,70 @@
+ZTEXT00100000e741a206dc00000000
+Zero History
+
+Run zero-history (Linux x86-64) or zero-history.exe (Windows x64) in
+the root of the file collection you want to manage.
+Use an existing directory and keep the same working directory across calls.
+rename takes a new basename. move takes the existing destination directory.
+The file keeps its basename during a move. The dot selects the root itself.
+The command acts on a regular file each time. Quote paths containing |
+in a host shell.
+
+Example, with the folders writing and library already present:
+  zero-history rename 'writing|coast.ztext' harbor.ztext
+  zero-history move 'writing|harbor.ztext' library
+  zero-history status
+    1. rename writing|coast.ztext -> writing|harbor.ztext
+    2. move writing|harbor.ztext -> library|harbor.ztext
+  zero-history undo
+  zero-history undo
+  zero-text read 'writing/coast.ztext'
+
+The first undo brings the document back to writing with its new name.
+The second returns its original name. Each call runs independently.
+status lists the active actions from oldest to latest using one-based
+numbers. undo selects the newest one. An occupied name prevents undo.
+Move the current occupant aside and retry. A replacement file with the
+same contents has a different filesystem identity and prevents undo.
+
+Linux x86-64
+
+The native tool also accepts / in input paths and displays |. Names can
+use printable ASCII. The maximum component length is 255 bytes and the
+maximum complete relative path is 1023 bytes. Paths inside the root can
+include existing subdirectories. Dot and dot-dot components, symbolic
+links, directory moves and mount transitions are excluded. The journal
+holds 16 active actions per root. Undo some actions to free more slots.
+
+Keep the private .zero-history directory with the collection. The tool
+records a durable intent, hard-links the source to retain its inode,
+uses renameat2 with no-replace, and syncs both parent directories.
+A pathname operation retains file contents and metadata on that inode.
+This includes subsequent edits to the same inode. The program serializes
+cooperating calls and checks parent identities, the moved object and its
+pin. A conflicting external change during a system call can leave an
+interrupted action; the journal keeps the recorded identity for inspection.
+
+After an interruption, run zero-history recover in the same root. The
+command reconciles a single unambiguous intent. It preserves an incomplete
+temporary record as interrupted-stage. When recovery reports a conflict,
+inspect the visible names and the private journal before moving files.
+Repeated recover calls on a settled journal leave disk contents unchanged.
+The Linux implementation requires openat2 (Linux 5.6+), file and directory
+fsync, directory locks, hard links and no-replace rename on the backing
+filesystem. The included Linux check in verification/history-check.zero
+uses real file operations in a new directory supplied by the caller.
+
+
+Windows x64
+
+Use the same five commands in PowerShell with zero-history.exe. Input
+accepts vertical bars, forward slashes and Windows backslashes. Windows
+looks up names case-insensitively and the recorded spelling is the one
+actually stored on disk. The root and the two parent directories stay
+pinned during a move. A change of file identity, a changed parent or an
+occupied destination prevents replacement. The volume must support hard
+links, stable file identifiers and native no-replace rename.
+Up to 16 actions are retained. A path can contain 1023 UTF-8 bytes, with
+up to 255 bytes per component. When a differently cased spelling has a
+different UTF-8 byte length, enter the stored name. See
+tools/history-windows.ztext for the Windows filename rules and recovery.

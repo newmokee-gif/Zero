@@ -1,0 +1,44 @@
+ZTEXT00100000f4c64deb92f0000000
+File action history on Windows x64
+
+Run zero-history.exe in the folder that contains the directories you want to work with. Each folder chosen as a working root has its own action history. The zero-history.exe program and its Zero source, tools/history-windows.zero, are included in the Windows native kit. Use zero-history.exe --help to print the command list.
+
+Rename and move a file
+
+Suppose the current directory contains writing and archive, and writing contains a regular file named Coast.ztext. Run these commands in that directory. Quote paths containing | in PowerShell or cmd.exe because the Windows shell interprets that character.
+
+  zero-history.exe rename "writing|Coast.ztext" Draft.ztext
+  zero-history.exe move "writing|Draft.ztext" archive
+  zero-history.exe status
+
+The list starts at 1. The second command moves Draft.ztext into the existing archive directory. For a rename, the last argument is a single new name. For a move, it is an existing directory. Use . to choose the working root. The program accepts |, / and the Windows backslash as component separators. Every selected name is relative to this working root. Absolute paths, parent references, reparse points and the root's .zero-history namespace are refused.
+
+  zero-history.exe undo
+  zero-history.exe undo
+  zero-history.exe status
+
+The first undo returns Draft.ztext to writing. The second restores the filename Coast.ztext. Each command can run in a new process. In-place edits to the file stay with that file. If the original destination is occupied, both files are preserved and the latest action stays on the stack. Move the occupant aside independently, then run undo again.
+
+Storage and recovery
+
+The program supports regular files on a writable filesystem that supplies stable file IDs, hard links and directory-relative, no-replacement renames. The source and destination must lie on the same volume. The operation records both parent directory identities and holds an additional hard link to the selected file in .zero-history. A new file with matching bytes has a different identity. A changed parent directory or a replacement file makes undo refuse.
+
+The stack holds 16 actions. Each relative path can use up to 1023 UTF-8 bytes and each component up to 255 UTF-8 bytes. Names are looked up according to Windows case rules. The journal stores the original on-disk spelling. A case equivalent whose normalized on-disk spelling has a different UTF-8 length is refused. An attempted rename to an already occupied name, including the same name with different capitalization, preserves the original. One invocation changes a root's journal at a time. Close other handles that disallow the operation and retry if the program reports that the file or directory is busy.
+
+A checked intent record is flushed before publication. The file's identity and the two parent identities let a new process determine which side of a move exists. After an interrupted action, run zero-history.exe recover from the same working root. The command finishes or discards a transition only when the actual identities and paths support that decision. If both paths exist or the evidence disagrees, recover retains the journal and the file entries for inspection. Resolve the unrelated occupant, then retry recover. A partial unpublished record is preserved as interrupted-stage. Keep the .zero-history directory intact during recovery.
+
+Process exit codes
+
+  0   Completed action, status, ready journal or --help
+  64  Invalid usage
+  65  Invalid relative path
+  66  Nothing to undo
+  67  Source or parent changed
+  69  Stack holds 16 actions
+  73  Destination occupied
+  74  Filesystem operation failed
+  75  Inconsistent journal data
+  76  Interrupted or ambiguous action
+  77  Sharing conflict
+
+Recovery verification covers termination of Windows x64 processes under Wine. Hardware power-loss behavior requires a separate physical-drive test.

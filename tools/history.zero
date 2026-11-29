@@ -1,0 +1,301 @@
+# Native Linux x86-64 file-action journal. All names are relative to the
+# selected working directory, which is pinned for the lifetime of the command.
+:reserve[16384] => @mem.
+@mem => @rec. @mem+2304 => @a. @mem+3328 => @b. @mem+4352 => @ap.
+@mem+5376 => @bp. @mem+6400 => @stat. @mem+6656 => @dirhow.
+@mem+6680 => @filehow. @mem+6704 => @sthow. @mem+6740 => @slotname.
+@mem+6756 => @pinname. @mem+6784 => @verbs.
+0 => @op. 0 => @err. 0 => @root. 0 => @journal. 0 => @count. 0 => @i. 0 => @j.
+0 => @n. 0 => @p. 0 => @q. 0 => @last. 0 => @rc. 0 => @x.
+0 => @af. 0 => @bf. 0 => @an. 0 => @bn. 0 => @path. 0 => @parent.
+0 => @dev. 0 => @ino. 0 => @start. 0 => @l.
+0 => @which. 0 => @pending. 0 => @fd. 0 => @word.
+0 => @src. 0 => @dst. 0 => @sn. 0 => @dn.
+0 => @msg. 0 => @mode. 0 => @pin. 0 => @idx. 0 => @hash. 0 => @recovery.
+0 => @turn. 0 => @limit. 0 => @srcid. 0 => @dstid. 0 => @apdev. 0 => @apino. 0 => @bpdev. 0 => @bpino.
+? :host[] != 1 [ !exit[69]. ]
+? :argcount[]==1 [
+ :argument[1] -> @p. "--help" -> @q. 0 -> @i.
+ ?? :load8[@q+@i]*(:load8[@p+@i]==:load8[@q+@i]) [ @i+1 -> @i. ]
+ ? (@i==6)*(:load8[@p+@i]==0) [
+  "Zero History | Rename, move and undo regular files.\n\nzero-history rename PATH NEWNAME\nzero-history move PATH FOLDER\nzero-history status\nzero-history undo\nzero-history recover\n\nStart in the root of your file collection. Quote paths containing | in the host shell.\n" -> @msg.
+  0 -> @i. ?? :load8[@msg+@i] [ !put[:load8[@msg+@i]]. @i+1 -> @i. ] !exit[0].
+ ]
+]
+!store64[@verbs|"rename"]. !store64[@verbs+8|"move"]. !store64[@verbs+16|"undo"].
+!store64[@verbs+24|"status"]. !store64[@verbs+32|"recover"].
+? :argcount[] >= 1 [
+ :argument[1] -> @q. 0 -> @i. ?? @i<5 [
+  :load64[@verbs+8*@i] -> @p. 0 -> @j.
+  ?? :load8[@p+@j]*(:load8[@p+@j]==:load8[@q+@j]) [ @j+1 -> @j. ]
+  ? (:load8[@p+@j]==0)*(:load8[@q+@j]==0) [ @i+1 -> @op. ] @i+1 -> @i.
+ ]
+]
+? (@op==0)+((@op<=2)*(:argcount[]!=3))+((@op>=3)*(:argcount[]!=1)) [ 64 -> @err. ]
+# Prepare full logical old and new names. Each stored path is at most 1023 bytes.
+? (@err==0)*(@op<=2) [
+ :argument[2] -> @p. :argument[3] -> @q. 0 -> @i. 0 -> @last.
+ ?? (@i<1024)*(:load8[@p+@i]!=0) [
+  :load8[@p+@i] -> @x. ? @x==124 [ 47 -> @x. ] !store8[@a+@i|@x]. ? @x==47 [ @i+1 -> @last. ] @i+1 -> @i.
+ ]
+ ? (@i==0)+(@i>=1024) [ 65 -> @err. ]
+ ? @op==1 [
+  0 -> @i. ?? @i<@last [ !store8[@b+@i|:load8[@a+@i]]. @i+1 -> @i. ]
+  0 -> @j. ?? (@i<1024)*(:load8[@q+@j]!=0) [
+   :load8[@q+@j] -> @x. ? (@x==47)+(@x==124) [ 65 -> @err. ] !store8[@b+@i|@x]. @j+1 -> @j. @i+1 -> @i.
+  ] ? @j==0 [ 65 -> @err. ]
+ ] ~ [
+  0 -> @i. ? (:load8[@q]==46)*(:load8[@q+1]==0) [ ] ~ [
+   ?? (@i<1023)*(:load8[@q+@i]!=0) [ :load8[@q+@i] -> @x. ? @x==124 [ 47 -> @x. ] !store8[@b+@i|@x]. @i+1 -> @i. ]
+   ? (@i==0)+(@i>=1023) [ 65 -> @err. ] !store8[@b+@i|47]. @i+1 -> @i.
+  ]
+  @last -> @j. ?? (@i<1024)*(:load8[@a+@j]!=0) [
+   !store8[@b+@i|:load8[@a+@j]]. @j+1 -> @j. @i+1 -> @i.
+  ]
+ ]
+ ? @i>=1024 [ 65 -> @err. ]
+]
+# A private directory lock serializes every invocation at the selected root.
+!store64[@dirhow|0xb0000]. !store64[@dirhow+16|15].
+!store64[@filehow|0x2a0000]. !store64[@filehow+16|15].
+!store64[@sthow|0xa0800]. !store64[@sthow+16|15].
+? @err==0 [
+ :hostsyscall[437|-100|"."|@dirhow|24|0|0] -> @root. ? @root>0x7fffffff [ 74 -> @err. ]
+]
+? @err==0 [
+ :hostsyscall[437|@root|".zero-history"|@dirhow|24|0|0] -> @journal.
+ ? (@journal==-2)*(@op<=2) [
+  :hostsyscall[258|@root|".zero-history"|448|0|0|0] -> @rc.
+  ? (@rc==0)+(@rc==-17) [
+   :hostsyscall[437|@root|".zero-history"|@dirhow|24|0|0] -> @journal.
+   ? :hostsyscall[74|@root|0|0|0|0|0]!=0 [ 74 -> @err. ]
+  ]
+ ]
+ ? @journal>0x7fffffff [
+  ? @journal==-2 [ ? (@op==4)+(@op==5) [ 100 -> @err. ] ~ [ 66 -> @err. ] ] ~ [ 74 -> @err. ]
+ ] ~ [
+  ? :hostsyscall[5|@journal|@stat|0|0|0|0]!=0 [ 74 -> @err. ] ~ [
+   ? (:load32[@stat+28]!=:hostsyscall[107|0|0|0|0|0|0])+:bitand[:load32[@stat+24]|63] [ 74 -> @err. ]
+  ]
+  -4 -> @rc. ?? @rc==-4 [ :hostsyscall[73|@journal|2|0|0|0|0] -> @rc. ] ? @rc!=0 [ 74 -> @err. ]
+ ]
+]
+# Sixteen consecutive records form a stack. Reject holes and unrelated pin
+# records at the top instead of using uncertain history.
+? @err==0 [
+ 0 -> @idx. ?? @idx<16 [
+  !store8[@slotname|97+@idx]. !store8[@slotname+1|46]. !store8[@slotname+2|114].
+  :hostsyscall[262|@journal|@slotname|@stat|256|0|0] -> @rc.
+  ? @rc==0 [ ? (@idx!=@count)+(:bitand[:load32[@stat+24]|0xf000]!=0x8000) [ 75 -> @err. ] @count+1 -> @count. ] ~ [ ? @rc!=-2 [ 74 -> @err. ] ]
+  @idx+1 -> @idx.
+ ]
+ :hostsyscall[262|@journal|"forward"|@stat|256|0|0] -> @rc. ? @rc==0 [ 1 -> @pending. ] ~ [ ? @rc!=-2 [ 74 -> @err. ] ]
+ :hostsyscall[262|@journal|"reverse"|@stat|256|0|0] -> @rc. ? @rc==0 [ ? @pending [ 75 -> @err. ] 2 -> @pending. ] ~ [ ? @rc!=-2 [ 74 -> @err. ] ]
+ :hostsyscall[262|@journal|"retired"|@stat|256|0|0] -> @rc. ? @rc==0 [ ? @pending [ 75 -> @err. ] 3 -> @pending. ] ~ [ ? @rc!=-2 [ 74 -> @err. ] ]
+ :hostsyscall[262|@journal|"stage"|@stat|256|0|0] -> @rc.
+ ? @rc==0 [
+  ? @pending [ 75 -> @err. ] ~ [
+   ? @op==5 [
+    # A power loss before publication of this temporary file cannot have
+    # moved the user's file. Preserve every stage byte under a recovery name.
+    ? :hostsyscall[316|@journal|"stage"|@journal|"interrupted-stage"|1|0]!=0 [ 75 -> @err. ] ~ [
+     ? :hostsyscall[74|@journal|0|0|0|0|0]!=0 [ 76 -> @err. ] ~ [ 102 -> @err. ]
+    ]
+   ] ~ [ 76 -> @err. ]
+  ]
+ ] ~ [ ? @rc!=-2 [ 74 -> @err. ] ]
+ ? @pending*(@count>=16) [ 75 -> @err. ]
+ ? @pending [ ? @op!=5 [ 76 -> @err. ] ~ [ 1 -> @recovery. ] ]
+ ? (@err==0)*(@op==5)*(@pending==0) [ 101 -> @err. ]
+ ? (@err==0)*(@pending==0)*(@op==4)*(@count==0) [ 100 -> @err. ]
+ ? (@err==0)*(@pending==0)*(@op==3)*(@count==0) [ 66 -> @err. ]
+ ? (@err==0)*(@op<=2)*(@count==16) [ 69 -> @err. ]
+]
+? @err==0 [
+ 0 -> @turn. 1 -> @limit. ? @op==4 [ @count -> @limit. ]
+ ?? (@turn<@limit)*(@err==0) [
+ @count -> @idx. ? @op==3 [ @count-1 -> @idx. ] ? @op==4 [ @turn -> @idx. ]
+ !store8[@slotname|97+@idx]. !store8[@pinname|97+@idx]. !store8[@pinname+1|46]. !store8[@pinname+2|112].
+ ? (@op>=3) [
+  @slotname -> @word. ? @pending==1 [ "forward" -> @word. ] ? @pending==2 [ "reverse" -> @word. ] ? @pending==3 [ "retired" -> @word. ]
+  :hostsyscall[437|@journal|@word|@sthow|24|0|0] -> @fd.
+  ? @fd>0x7fffffff [ 75 -> @err. ] ~ [
+   ? :hostsyscall[5|@fd|@stat|0|0|0|0]!=0 [ 75 -> @err. ] ~ [
+    ? (:bitand[:load32[@stat+24]|0xf000]!=0x8000)+(:load64[@stat+48]!=2120) [ 75 -> @err. ]
+   ]
+   0 -> @i. ?? (@i<2120)*(@err==0) [
+    :hostsyscall[0|@fd|@rec+@i|2120-@i|0|0|0] -> @n.
+    ? @n!=-4 [ ? (@n==0)+(@n>2120-@i) [ 75 -> @err. ] ~ [ @i+@n -> @i. ] ]
+   ]
+   2166136261 -> @hash. 0 -> @i. ?? @i<2112 [
+    :bitand[:bitxor[@hash|:load8[@rec+@i]]*16777619|0xffffffff] -> @hash. @i+1 -> @i.
+   ]
+   ? (:load64[@rec]!=:load64["ZFHST001"])+(:load64[@rec+2112]!=@hash)+(:load8[@rec+1087]!=0)+(:load8[@rec+2111]!=0) [ 75 -> @err. ]
+   0 -> @i. ?? @i<1024 [ !store8[@a+@i|:load8[@rec+64+@i]]. !store8[@b+@i|:load8[@rec+1088+@i]]. @i+1 -> @i. ]
+  ]
+ ]
+  ? (@err==0)*(@op==4) [
+   @turn+1 -> @n. ? @n>=10 [ !put[49]. @n-10 -> @n. ] !put[48+@n]. !put[46]. !put[32].
+   "rename " -> @msg. ? :load64[@rec+8]==2 [ "move " -> @msg. ]
+   0 -> @i. ?? :load8[@msg+@i] [ !put[:load8[@msg+@i]]. @i+1 -> @i. ]
+   0 -> @i. ?? :load8[@a+@i] [ :load8[@a+@i] -> @x. ? @x==47 [ 124 -> @x. ] !put[@x]. @i+1 -> @i. ] !put[32]. !put[45]. !put[62]. !put[32].
+   0 -> @i. ?? :load8[@b+@i] [ :load8[@b+@i] -> @x. ? @x==47 [ 124 -> @x. ] !put[@x]. @i+1 -> @i. ] !put[10].
+   :hostsyscall[3|@fd|0|0|0|0|0] -> @rc.
+  ]
+  @turn+1 -> @turn.
+ ]
+ ? (@op==4)*(@err==0) [ !exit[0]. ]
+]
+# Resolve each complete parent relative to the pinned root. openat2 closes
+# traversal through a symlink, a mount transition or a parent outside root.
+? @err==0 [
+ 0 -> @which. ?? (@which<2)*(@err==0) [
+  @a -> @path. @ap -> @parent. ? @which [ @b -> @path. @bp -> @parent. ]
+  0 -> @i. 0 -> @start. 0 -> @last.
+  ?? (@i<1024)*(@err==0) [
+   :load8[@path+@i] -> @x.
+   ? (@x==0)+(@x==47) [
+    @i-@start -> @l. ? (@l==0)+(@l>255)+((@l==1)*(:load8[@path+@start]==46))+((@l==2)*(:load16[@path+@start]==11822)) [ 65 -> @err. ]
+    ? (@start==0)*(@l==13) [
+     ".zero-history" -> @word. 0 -> @j. ?? (@j<13)*(:load8[@word+@j]==:load8[@path+@j]) [ @j+1 -> @j. ] ? @j==13 [ 65 -> @err. ]
+    ]
+    ? @x==0 [ 1024 -> @i. ] ~ [ @i+1 -> @last. @i+1 -> @start. @i+1 -> @i. ]
+   ] ~ [ ? (@x<32)+(@x>126)+(@x==124) [ 65 -> @err. ] @i+1 -> @i. ]
+  ]
+  ? @err==0 [
+   ? @last [ 0 -> @i. ?? @i<@last-1 [ !store8[@parent+@i|:load8[@path+@i]]. @i+1 -> @i. ] !store8[@parent+@i|0]. ] ~ [ !store8[@parent|46]. !store8[@parent+1|0]. ]
+   :hostsyscall[437|@root|@parent|@dirhow|24|0|0] -> @fd.
+   ? @fd>0x7fffffff [ 67 -> @err. ] ~ [
+    ? :hostsyscall[5|@fd|@stat|0|0|0|0]!=0 [ 74 -> @err. ] ~ [
+     ? @which==0 [ @fd -> @af. @path+@last -> @an. :load64[@stat] -> @apdev. :load64[@stat+8] -> @apino. ] ~ [ @fd -> @bf. @path+@last -> @bn. :load64[@stat] -> @bpdev. :load64[@stat+8] -> @bpino. ]
+    ]
+   ]
+  ] @which+1 -> @which.
+ ]
+]
+? (@err==0)*(@op>=3) [
+ ? (:load64[@rec+16]!=@apdev)+(:load64[@rec+24]!=@apino)+(:load64[@rec+32]!=@bpdev)+(:load64[@rec+40]!=@bpino) [ 67 -> @err. ]
+]
+? @err==0 [
+ @af -> @src. @bf -> @dst. @an -> @sn. @bn -> @dn.
+ ? (@op==3)+(@pending==2) [ @bf -> @src. @af -> @dst. @bn -> @sn. @an -> @dn. ]
+ # 0 absent, 1 recorded regular identity, 2 unrelated. No source is copied.
+ 0 -> @which. ?? (@which<2)*(@err==0) [
+  @src -> @parent. @sn -> @word. ? @which [ @dst -> @parent. @dn -> @word. ]
+  :hostsyscall[262|@parent|@word|@stat|256|0|0] -> @rc. 0 -> @n.
+  ? @rc==0 [
+   2 -> @n. ? :bitand[:load32[@stat+24]|0xf000]==0x8000 [
+    ? (@op<=2)*(@which==0) [ :load64[@stat] -> @dev. :load64[@stat+8] -> @ino. 1 -> @n. ]
+    ? (@op>=3)*(:load64[@rec+48]==:load64[@stat])*(:load64[@rec+56]==:load64[@stat+8]) [ 1 -> @n. ]
+   ]
+  ] ~ [ ? @rc!=-2 [ 74 -> @err. ] ]
+  ? @which==0 [ @n -> @srcid. ] ~ [ @n -> @dstid. ] @which+1 -> @which.
+ ]
+ ? @op>=3 [
+  :load64[@rec+48] -> @dev. :load64[@rec+56] -> @ino.
+  :hostsyscall[262|@journal|@pinname|@stat|256|0|0] -> @rc.
+  ? @rc==0 [
+   ? (:load64[@stat]!=@dev)+(:load64[@stat+8]!=@ino)+(:bitand[:load32[@stat+24]|0xf000]!=0x8000) [ 75 -> @err. ] ~ [ 1 -> @pin. ]
+  ] ~ [ ? (@rc!=-2)+((@pending!=3)*((@pending!=1)+(@srcid!=1))) [ 75 -> @err. ] ]
+ ]
+ ? @recovery==0 [
+  ? @srcid!=1 [ 67 -> @err. ] ~ [ ? @dstid!=0 [ 73 -> @err. ] ]
+ ] ~ [
+  ? @pending==3 [ ? (@srcid==1)+(@dstid==1) [ 3 -> @mode. ] ~ [ 76 -> @err. ] ] ~ [
+  ? (@srcid==1)*(@dstid==0) [ 1 -> @mode. ] ~ [ ? (@srcid==0)*(@dstid==1)*@pin [ 2 -> @mode. ] ~ [ 76 -> @err. ] ]
+  ]
+ ]
+]
+# Write a complete, signed forward intent before moving the first directory
+# entry. A hard link pins its identity across deletion/recreation and cold runs.
+? (@err==0)*(@op<=2) [
+ :hostsyscall[262|@journal|@pinname|@stat|256|0|0] -> @rc. ? @rc!=-2 [ 75 -> @err. ]
+ ? @err==0 [
+  !store64[@rec|:load64["ZFHST001"]]. !store64[@rec+8|@op]. !store64[@rec+16|@apdev]. !store64[@rec+24|@apino].
+  !store64[@rec+32|@bpdev]. !store64[@rec+40|@bpino]. !store64[@rec+48|@dev]. !store64[@rec+56|@ino].
+  0 -> @i. ?? @i<1024 [ !store8[@rec+64+@i|:load8[@a+@i]]. !store8[@rec+1088+@i|:load8[@b+@i]]. @i+1 -> @i. ]
+  2166136261 -> @hash. 0 -> @i. ?? @i<2112 [ :bitand[:bitxor[@hash|:load8[@rec+@i]]*16777619|0xffffffff] -> @hash. @i+1 -> @i. ] !store64[@rec+2112|@hash].
+  :hostsyscall[257|@journal|"stage"|0xa00c1|384|0|0] -> @fd. ? @fd>0x7fffffff [ 75 -> @err. ] ~ [
+   0 -> @i. ?? (@i<2120)*(@err==0) [
+    :hostsyscall[1|@fd|@rec+@i|2120-@i|0|0|0] -> @n.
+    ? @n!=-4 [ ? (@n==0)+(@n>2120-@i) [ 74 -> @err. ] ~ [ @i+@n -> @i. ] ]
+   ]
+   ? :hostsyscall[74|@fd|0|0|0|0|0]!=0 [ 74 -> @err. ]
+   ? :hostsyscall[3|@fd|0|0|0|0|0]!=0 [ 74 -> @err. ]
+   ? @err==0 [ ? :hostsyscall[316|@journal|"stage"|@journal|"forward"|1|0]!=0 [ 75 -> @err. ] ] ~ [ :hostsyscall[263|@journal|"stage"|0|0|0|0] -> @rc. ]
+  ]
+ ]
+ ? @err==0 [
+  ? :hostsyscall[265|@src|@sn|@journal|@pinname|0|0]!=0 [ 76 -> @err. ] ~ [
+   ? :hostsyscall[262|@journal|@pinname|@stat|256|0|0]!=0 [ 76 -> @err. ] ~ [
+    ? (:load64[@stat]!=@dev)+(:load64[@stat+8]!=@ino) [ 76 -> @err. ] ~ [ 1 -> @pin. ]
+   ]
+  ]
+ ]
+]
+? (@err==0)*(@op==3) [ ? :hostsyscall[316|@journal|@slotname|@journal|"reverse"|1|0]!=0 [ 76 -> @err. ] ]
+? (@err==0)*(@recovery==0) [
+ ? :hostsyscall[74|@journal|0|0|0|0|0]!=0 [ 76 -> @err. ]
+ ? @err==0 [
+  # The namespace can change while the intent is being synced.
+  ? :hostsyscall[262|@src|@sn|@stat|256|0|0]!=0 [ 76 -> @err. ] ~ [
+   ? (:load64[@stat]!=@dev)+(:load64[@stat+8]!=@ino) [ 76 -> @err. ]
+  ]
+ ]
+ ? @err==0 [
+  :hostsyscall[316|@src|@sn|@dst|@dn|1|0] -> @rc. ? @rc!=0 [ 76 -> @err. ] ~ [
+   ? :hostsyscall[262|@dst|@dn|@stat|256|0|0]!=0 [ 76 -> @err. ] ~ [
+    # An unrelated writer may now own the destination name. Preserve that
+    # writer's placement; the durable intent and original pin remain available.
+    ? (:load64[@stat]!=@dev)+(:load64[@stat+8]!=@ino) [ 76 -> @err. ]
+   ]
+  ]
+ ]
+ 2 -> @mode.
+]
+? @err==0 [
+ ? (:hostsyscall[74|@src|0|0|0|0|0]!=0)+(:hostsyscall[74|@dst|0|0|0|0|0]!=0) [ 76 -> @err. ]
+]
+? @err==0 [
+ 0 -> @which. ?? (@which<2)*(@err==0) [
+  @ap -> @path. @apdev -> @dev. @apino -> @ino.
+  ? @which [ @bp -> @path. @bpdev -> @dev. @bpino -> @ino. ]
+  :hostsyscall[437|@root|@path|@dirhow|24|0|0] -> @fd.
+  ? @fd>0x7fffffff [ 76 -> @err. ] ~ [
+   ? :hostsyscall[5|@fd|@stat|0|0|0|0]!=0 [ 76 -> @err. ] ~ [
+    ? (:load64[@stat]!=@dev)+(:load64[@stat+8]!=@ino) [ 76 -> @err. ]
+   ]
+  ] @which+1 -> @which.
+ ]
+]
+? @err==0 [
+ "forward" -> @word. ? (@op==3)+(@pending==2) [ "reverse" -> @word. ]
+ ? ((@op<=2)+(@pending==1))*(@mode==2)+((@op==3)+(@pending==2))*(@mode==1) [
+  ? :hostsyscall[316|@journal|@word|@journal|@slotname|1|0]!=0 [ 76 -> @err. ]
+ ] ~ [
+  # Keep an immutable receipt until the removal of the hard link is durable.
+  0 -> @rc. ? @mode!=3 [ :hostsyscall[316|@journal|@word|@journal|"retired"|1|0] -> @rc. ]
+  ? @rc!=0 [ 76 -> @err. ] ~ [
+   ? :hostsyscall[74|@journal|0|0|0|0|0]!=0 [ 76 -> @err. ]
+   ? @err==0 [
+    ? @pin [ ? :hostsyscall[263|@journal|@pinname|0|0|0|0]!=0 [ 76 -> @err. ] ]
+    ? @err==0 [ ? :hostsyscall[74|@journal|0|0|0|0|0]!=0 [ 76 -> @err. ] ]
+    ? @err==0 [ ? :hostsyscall[263|@journal|"retired"|0|0|0|0]!=0 [ 76 -> @err. ] ]
+   ]
+  ]
+ ]
+ ? :hostsyscall[74|@journal|0|0|0|0|0]!=0 [ 76 -> @err. ]
+]
+"Action recorded." -> @msg.
+? @op==3 [ "Original path restored. Latest action undone." -> @msg. ]
+? @op==5 [ "Journal reconciled." -> @msg. ]
+? @err==64 [ "zero-history rename PATH NEWNAME | move PATH FOLDER | undo | status | recover" -> @msg. ]
+? @err==65 [ "Invalid relative path." -> @msg. ] ? @err==66 [ "Nothing to undo." -> @msg. ]
+? @err==67 [ "Source or parent identity changed. No action applied." -> @msg. ]
+? @err==69 [ "History is full (16 actions)." -> @msg. ]
+? @err==73 [ "Destination occupied. Both entries are preserved." -> @msg. ]
+? @err==74 [ "Filesystem operation failed." -> @msg. ]
+? @err==75 [ "Journal data requires inspection." -> @msg. ] ? @err==76 [ "Interrupted action. Run recover and inspect both paths if it refuses." -> @msg. ]
+? @err==100 [ "History is empty." -> @msg. 0 -> @err. ] ? @err==101 [ "Journal is ready." -> @msg. 0 -> @err. ]
+? @err==102 [ "Incomplete intent preserved as interrupted-stage. No file move was requested." -> @msg. 0 -> @err. ]
+0 -> @i. ?? :load8[@msg+@i] [ !put[:load8[@msg+@i]]. @i+1 -> @i. ] !put[10]. !exit[@err].

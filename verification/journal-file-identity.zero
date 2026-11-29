@@ -1,0 +1,122 @@
+# Read-only comparison of one regular file across two detached guest volumes.
+# Geometry checks and classic/extent decoding follow panels-disk-compare.
+0 => @arena. 0 => @seen. 0 => @side. 0 => @fd. 0 => @bytes. 0 => @image.
+0 => @used. 0 => @n. 0 => @got. 0 => @rc. 0 => @err. 0 => @msg.
+0 => @sb. 0 => @gd. 0 => @blocks. 0 => @inodes. 0 => @stride. 0 => @flags.
+0 => @bm. 0 => @im. 0 => @table. 0 => @tablesz. 0 => @path. 0 => @off.
+0 => @depth. 0 => @parent. 0 => @ino. 0 => @kind. 0 => @node. 0 => @size.
+0 => @block. 0 => @data. 0 => @out. 0 => @ext. 0 => @ch. 0 => @i.
+0 => @j. 0 => @len. 0 => @name. 0 => @rec. 0 => @entry. 0 => @next. 0 => @type.
+0 => @dot. 0 => @up. 0 => @pos. 0 => @ref. 0 => @found. 0 => @last. 0 => @right.
+"Usage: journal-file-identity BEFORE_IMAGE V:|old|file AFTER_IMAGE V:|new|file\n" -> @msg.
+? :argcount[]!=4 [ 64 -> @err. ]
+:hostalloc[81920] -> @arena. ? @arena==0 [ !exit[71]. ] @arena+8192+128 -> @seen.
+?? (@side<2)*(@err==0) [
+ @arena+@side*4160 -> @out. 0 -> @i. ?? @i<65536 [ !store64[@seen+@i|0]. @i+8 -> @i. ]
+ :argument[2+@side*2] -> @path. :load8[@path] -> @ch.
+ ? (@ch<65)+(@ch>90) [ 64 -> @err. ] ~ [
+  ? :load8[@path+1]!=58 [ 64 -> @err. ] ~ [ ? :load8[@path+2]!=124 [ 64 -> @err. ] ~ [ ? :load8[@path+3]==0 [ 64 -> @err. ] ] ]
+ ]
+ ? @err==0 [
+  :fileopen[:argument[1+2*@side]|0] -> @fd. ? @fd==-1 [ 66 -> @err. ] ~ [
+   :filesize[@fd] -> @bytes.
+   ? (@bytes<131072)+(@bytes>134217728)+(:bitand[@bytes|4095]!=0) [ 65 -> @err. ] ~ [
+    :hostalloc[@bytes] -> @image. ? @image==0 [ !exit[71]. ]
+    0 -> @used. ?? (@used<@bytes)*(@err==0) [
+     @bytes-@used -> @n. ? @n>65536 [ 65536 -> @n. ]
+     :fileread[@fd|@image+@used|@n] -> @got. ? (@got==0)+(@got>@n) [ 74 -> @err. ] ~ [ @used+@got -> @used. ]
+    ]
+    ? :filesize[@fd]!=@bytes [ 74 -> @err. ]
+   ] ? :fileclose[@fd]!=0 [ 74 -> @err. ]
+  ]
+ ]
+ ? @err==0 [
+  @image+1024 -> @sb. @image+4096 -> @gd. :load32[@sb+4] -> @blocks. :load32[@sb] -> @inodes.
+  :load16[@sb+88] -> @stride. :load32[@sb+96] -> @flags.
+  :load32[@gd] -> @bm. :load32[@gd+4] -> @im. :load32[@gd+8] -> @table. :shr[@inodes*@stride+4095|12] -> @tablesz.
+  ? (:load16[@sb+56]!=0xef53)+(:load16[@sb+58]!=1)+(:load32[@sb+76]!=1)+(:load32[@sb+20]!=0)+(:load64[@sb+24]!=0x200000002) [ 65 -> @err. ]
+  ? (:load32[@sb+92]!=0)+((@flags!=2)*(@flags!=66))+(:load32[@sb+100]>3)+((@stride!=128)*(@stride!=256)) [ 65 -> @err. ]
+  ? (@blocks<32)+(@blocks>32768)+(@blocks*4096>@bytes)+(@inodes<16)+(@inodes>32768)+(:load32[@sb+32]<@blocks)+(:load32[@sb+32]>32768)+(:load32[@sb+40]!=@inodes) [ 65 -> @err. ]
+  ? (@bm<2)+(@im<2)+(@bm>=@blocks)+(@im>=@blocks)+(@bm==@im)+(@table<2)+(@table+@tablesz>@blocks) [ 65 -> @err. ]
+  ? ((@bm>=@table)*(@bm<@table+@tablesz))+((@im>=@table)*(@im<@table+@tablesz)) [ 65 -> @err. ]
+  !store64[@out|:load64[@sb+104]]. !store64[@out+8|:load64[@sb+112]].
+  ? (:load64[@out]==0)*(:load64[@out+8]==0) [ 65 -> @err. ]
+ ]
+ 2 -> @ino. 2 -> @parent. 2 -> @kind. 3 -> @off. 0 -> @depth. 0 -> @last.
+ ?? (@last==0)*(@err==0) [
+  ? (@ino==0)+(@ino>@inodes) [ 65 -> @err. ] ~ [
+   ? :bitand[:shr[:load8[@image+@im*4096+:shr[@ino-1|3]]|:bitand[@ino-1|7]]|1]==0 [ 65 -> @err. ]
+   ? :load8[@seen+32768+@ino-1] [ 65 -> @err. ] !store8[@seen+32768+@ino-1|1].
+  ]
+  ? @err==0 [
+   @image+@table*4096+(@ino-1)*@stride -> @node. :load32[@node+4] -> @size.
+   ? (@size>4096)+(:load32[@node+108]!=0)+(:load32[@node+20]!=0)+((:load32[@node+32]!=0)*(:load32[@node+32]!=0x80000)) [ 65 -> @err. ]
+   ? @kind==1 [
+    ? (:bitand[:load16[@node]|0xf000]!=0x8000)+(:load16[@node+26]!=1) [ 65 -> @err. ]
+   ] ~ [ ? (:bitand[:load16[@node]|0xf000]!=0x4000)+(:load16[@node+26]<2)+(@size!=4096) [ 65 -> @err. ] ]
+   0 -> @data. ? @size==0 [ ? :load32[@node+28]!=0 [ 65 -> @err. ] ] ~ [
+    ? :load32[@node+28]!=8 [ 65 -> @err. ]
+    ? :load32[@node+32]==0x80000 [
+     ? (@flags!=66)+(:load16[@node+40]!=0xf30a)+(:load16[@node+42]!=1)+(:load16[@node+44]<1)+(:load16[@node+44]>4)+(:load16[@node+46]!=0)+(:load32[@node+52]!=0)+(:load16[@node+56]!=1)+(:load16[@node+58]!=0) [ 65 -> @err. ]
+     :load32[@node+60] -> @block.
+    ] ~ [ :load32[@node+40] -> @block. 1 -> @j. ?? @j<15 [ ? :load32[@node+40+@j*4]!=0 [ 65 -> @err. ] @j+1 -> @j. ] ]
+    ? (@block<2)+(@block>=@blocks)+(@block==@bm)+(@block==@im)+((@block>=@table)*(@block<@table+@tablesz)) [ 65 -> @err. ] ~ [
+     ? :bitand[:shr[:load8[@image+@bm*4096+:shr[@block|3]]|:bitand[@block|7]]|1]==0 [ 65 -> @err. ]
+     ? :load8[@seen+@block] [ 65 -> @err. ] !store8[@seen+@block|1]. @image+@block*4096 -> @data.
+    ]
+   ]
+  ]
+  ? @err==0 [
+   ? @kind==1 [
+    !store64[@out+16|@ino]. !store64[@out+24|:load32[@node+100]]. !store64[@out+48|@size].
+    ? @stride>128 [
+     :load16[@node+128] -> @ext. ? (:bitand[@ext|3]!=0)+(@ext>@stride-128) [ 65 -> @err. ]
+     ? @ext>=20 [ !store64[@out+32|1]. !store32[@out+40|:load32[@node+144]]. ]
+     ? @ext>=24 [ !store64[@out+32|2]. !store32[@out+44|:load32[@node+148]]. ]
+    ]
+    0 -> @i. ?? @i<@size [ !store8[@out+64+@i|:load8[@data+@i]]. @i+1 -> @i. ] 1 -> @last.
+   ] ~ [
+    @path+@off -> @name. 0 -> @len. ?? (@len<32)*(:load8[@name+@len]!=0)*(:load8[@name+@len]!=124) [
+     :load8[@name+@len] -> @ch. ? (@ch<33)+(@ch>126)+(@ch==47) [ 64 -> @err. ] @len+1 -> @len.
+    ] @depth+1 -> @depth.
+    ? (@depth>8)+(@len==0)+(@len>31)+((@len==1)*(:load8[@name]==46))+((@len==2)*(:load16[@name]==11822)) [ 64 -> @err. ]
+    1 -> @next. ? :load8[@name+@len]==124 [ 2 -> @next. ? :load8[@name+@len+1]==0 [ 64 -> @err. ] ]
+    0 -> @found. 0 -> @pos. 0 -> @dot. 0 -> @up.
+    ?? (@pos<4096)*(@err==0) [
+     ? @pos+8>4096 [ 65 -> @err. ] ~ [
+      @data+@pos -> @entry. :load16[@entry+4] -> @rec. :load8[@entry+6] -> @n. :load32[@entry] -> @ref. :load8[@entry+7] -> @type.
+      ? (@rec<8)+(:bitand[@rec|3]!=0)+(@pos+@rec>4096)+(@n+8>@rec) [ 65 -> @err. ]
+      ? @ref*(@err==0) [
+       ? (@ref>@inodes)+(@n==0) [ 65 -> @err. ] ~ [
+        ? (@n==1)*(:load8[@entry+8]==46) [ @dot+1 -> @dot. ? (@ref!=@ino)+(@type!=2) [ 65 -> @err. ] ] ~ [
+         ? (@n==2)*(:load16[@entry+8]==11822) [ @up+1 -> @up. ? (@ref!=@parent)+(@type!=2) [ 65 -> @err. ] ] ~ [
+          ? @n==@len [
+           0 -> @j. ?? (@j<@len)*(:load8[@entry+8+@j]==:load8[@name+@j]) [ @j+1 -> @j. ]
+           ? @j==@len [ ? @found+(@type!=@next) [ 65 -> @err. ] @ref -> @found. ]
+          ]
+         ]
+        ]
+       ]
+      ] @pos+@rec -> @pos.
+     ]
+    ]
+    ? (@err==0)*((@dot!=1)+(@up!=1)) [ 65 -> @err. ]
+    ? (@err==0)*(@found==0) [ 66 -> @err. ]
+    @ino -> @parent. @found -> @ino. @next -> @kind. @off+@len+1 -> @off.
+   ]
+  ]
+ ]
+ ? @image [ :hostfree[@image|@bytes] -> @rc. 0 -> @image. ] @side+1 -> @side.
+]
+? @err==0 [
+ @arena+4160 -> @right. 0 -> @i. ?? (@i<64+:load64[@arena+48])*(@err==0) [
+  ? :load8[@arena+@i]!=:load8[@right+@i] [ 1 -> @err. ] @i+1 -> @i.
+ ]
+]
+"Same volume UUID, inode, generation, available creation time, length and every file byte.\n" -> @msg.
+? @err==1 [ "Different identity, creation metadata or file bytes.\n" -> @msg. ]
+? @err==64 [ "Use two disk images and two absolute V:|directory|file paths.\n" -> @msg. ]
+? @err==65 [ "Unsupported or inconsistent ext4 file, directory or geometry.\n" -> @msg. ]
+? @err==66 [ "Input image or selected file was not found.\n" -> @msg. ]
+? @err==74 [ "Incomplete image read.\n" -> @msg. ]
+0 -> @i. ?? :load8[@msg+@i] [ !put[:load8[@msg+@i]]. @i+1 -> @i. ] !exit[@err].

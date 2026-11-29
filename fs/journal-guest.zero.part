@@ -1,0 +1,243 @@
+# Guest file action journal. Rename changes one existing directory entry.
+# Move uses the same two-directory commit as the recycle bin.
+? @boot_information*(@current==20) [
+ 0 -> @k.
+ ? (:load32[@command]==0x706c6568)*(:load8[@command+4]==0) [
+  ? (:load32[@arguments]==0x72756f6a)*(:load16[@arguments+4]==0x616e)*(:load16[@arguments+6]==108) [
+   "rename FILE NEWNAME / move FILE V:|FOLDER / undo\r\nTwo actions in this boot; regular ext4 files through 400 bytes.\r\n" -> @message. 9 -> @state.
+  ]
+ ]
+ ? (:load32[@command]==0x616e6572)*(:load16[@command+4]==0x656d)*(:load8[@command+6]==0) [ 4 -> @k. ]
+ ? (:load32[@command]==0x65766f6d)*(:load8[@command+4]==0) [ 6 -> @k. ]
+ ? (:load32[@command]==0x6f646e75)*(:load8[@command+4]==0) [ 5 -> @k. ]
+ ? @k [
+  9 -> @state. "File journal unavailable.\r\n" -> @message. :load64[@console+3048] -> @c4.
+  ? @c4 [ :load64[@console+3040] -> @c5. !store64[@c5|@k]. !store64[@c5-1024|0]. 0 -> @valid.
+   !store64[@c4+16|0].
+   ? (@k==4)+(@k==6) [
+    "Use rename FILE NEWNAME.\r\n" -> @message. @arguments -> @name. 0 -> @i.
+    ?? (:load8[@name+@i]>32)*(@i<259) [ @i+1 -> @i. ]
+    ? @k==6 [ "Use move FILE V:|FOLDER.\r\n" -> @message. ]
+    ? @i*(:load8[@name+@i]==32) [
+     @name+@i+1 -> @text. ?? :load8[@text]==32 [ @text+1 -> @text. ] 0 -> @j. 1 -> @ready.
+     ? @k==6 [
+      ?? (@j<260)*(:load8[@text+@j]!=0) [ !store8[@c4+64+@j|:load8[@text+@j]]. @j+1 -> @j. ]
+      ? (@j>=3)*(@j<=258)*(:load16[@c4+65]==0x7c3a) [
+       :load8[@c4+64] -> @character. ? (@character>=97)*(@character<=122) [ @character-32 -> @character. ]
+       ? (@character>=65)*(@character<=90) [ !store8[@c4+64|@character]. !store8[@c4+64+@j|0]. !store8[@name+@i|0]. !store64[@c4+16|1]. 1 -> @valid. ]
+      ]
+     ] ~ [
+     ?? (:load8[@text+@j]!=0)*(@j<32) [
+      :load8[@text+@j] -> @character.
+      ? (@character<33)+(@character>126)+(@character==47)+(@character==124) [ 0 -> @ready. ] @j+1 -> @j.
+     ]
+     ? @ready*(@j>0)*(@j<=31)*((@j!=1)+(:load8[@text]!=46))*((@j!=2)+(:load16[@text]!=0x2e2e)) [
+      !store8[@name+@i|0]. 0 -> @i. ?? @i<@j [ !store8[@c4+32+@i|:load8[@text+@i]]. @i+1 -> @i. ] !store8[@c4+32+@j|0]. !store64[@c4+8|@j].
+      1 -> @valid.
+     ]
+     ]
+     ? :load64[@c4]>=2 [ 0 -> @valid. "Two journal entries are pending. Undo the last change first.\r\n" -> @message. ]
+    ]
+   ] ~ [
+    "Nothing to undo.\r\n" -> @message.
+    ? :load8[@arguments] [ "Use undo without arguments.\r\n" -> @message. ] ~ [ ? :load64[@c4] [
+     @c4+1024+(:load64[@c4]-1)*2048 -> @pointer. @pointer+336 -> @arguments.
+     @pointer+64 -> @text. 0 -> @j. 0 -> @k. ?? :load8[@text+@j] [ ? :load8[@text+@j]==124 [ @j+1 -> @k. ] @j+1 -> @j. ]
+     !store64[@c4+16|:load64[@pointer+1304]].
+     ? :load64[@c4+16] [
+      @k -> @i. ? @i>3 [ @i-1 -> @i. ] 0 -> @ready. ?? @ready<@i [ !store8[@c4+64+@ready|:load8[@text+@ready]]. @ready+1 -> @ready. ] !store8[@c4+64+@i|0].
+     ]
+     !store64[@c4+8|@j-@k]. 0 -> @i. ?? @k+@i<@j [ !store8[@c4+32+@i|:load8[@text+@k+@i]]. @i+1 -> @i. ] !store8[@c4+32+@i|0]. 1 -> @valid.
+    ] ]
+   ]
+   ? @valid [ 2760 -> @state. 0 -> @message. ]
+  ]
+ ]
+]
+# Reuse the standard absolute/relative GO resolver. Its path and volume table
+# are authoritative; this private action stays within a single writable ext4.
+? @current==2760 [
+ :load64[@console+3040] -> @c5. ? (:load64[@c5]==4)+(:load64[@c5]==5)+(:load64[@c5]==6) [
+  !store64[@c5+16|2869]. 2869 -> @state.
+  ? :load64[@c5+24]==0 [ ? :load64[@memory+24672]==1 [ 2860 -> @state. ] ~ [ !store64[@c5+24|15]. ] ]
+ ]
+]
+? @current==2860 [
+ :load64[@console+3040] -> @c5. :load64[@console+3048] -> @c4.
+ :load64[@c5+8]+3 -> @name. 0 -> @i. 0 -> @k. 0 -> @status.
+ ?? (:load8[@name]!=0)*(@status==0) [
+  0 -> @i. ?? (:load8[@name+@i]!=0)*(:load8[@name+@i]!=124)*(@i<32) [ @i+1 -> @i. ]
+  ? (@k>=8)+(@i==0)+(@i>31) [ 7 -> @status. ] ~ [
+   ? (@k==0)*(@i==11) [ 0 -> @j. ?? (@j<11)*(:load8[@name+@j]==:load8[".zero-trash"+@j]) [ @j+1 -> @j. ] ? @j==11 [ 7 -> @status. ] ]
+   !store64[@memory+26400+@k*32|@name]. !store64[@memory+26408+@k*32|@i]. @k+1 -> @k. @name+@i -> @name. ? :load8[@name]==124 [ @name+1 -> @name. ]
+  ]
+ ]
+ ? @k==0 [ 7 -> @status. ]
+ ? :load64[@c4+16]*(@status==0) [
+  ? :load8[:load64[@c5+8]]!=:load8[@c4+64] [ 11 -> @status. ]
+  :load64[@memory+26400+(@k-1)*32] -> @text. :load64[@memory+26408+(@k-1)*32] -> @j.
+  0 -> @i. ?? @i<@j [ !store8[@c4+32+@i|:load8[@text+@i]]. @i+1 -> @i. ] !store8[@c4+32+@i|0]. !store64[@c4+8|@j].
+ ]
+ ? (@k==1)*(:load64[@c4+8]==11) [ 0 -> @j. ?? (@j<11)*(:load8[@c4+32+@j]==:load8[".zero-trash"+@j]) [ @j+1 -> @j. ] ? @j==11 [ 7 -> @status. ] ]
+ ? @status [ !store64[@c5+24|@status]. 2869 -> @state. ] ~ [
+  !store64[@memory+26224|@k]. !store64[@memory+24576|2]. !store64[@memory+24584|:load64[@memory+26400]]. !store64[@memory+24592|:load64[@memory+26408]].
+  !store64[@memory+24616|@c5+4096]. !store64[@memory+24624|401]. !store64[@memory+24648|2862]. !store64[@memory+24712|0]. 200 -> @state.
+ ]
+]
+? @current==2862 [
+ :load64[@console+3040] -> @c5. :load64[@console+3048] -> @c4. :load64[@memory+24640] -> @status.
+ ? (@status==0)*((:load64[@memory+32200]!=1)+(:load64[@memory+32128]!=1)) [ 1 -> @status. ]
+ ? @status==0 [
+  :load64[@memory+25680] -> @k. @memory+53248+@k -> @pointer. :load64[@c4+8] -> @c1. :load8[@pointer+6] -> @c2.
+  :load64[@memory+26256] -> @c0. !store64[@c5+8072|@c0]. !store64[@c5+8080|:load64[@memory+26240]].
+  !store64[@c5+8088|:load64[@memory+25656]]. !store64[@c5+8096|:load64[@memory+24632]].
+  (:load64[@c5+8080]-1)*:load64[@memory+25616] -> @j.
+  @memory+49152+:bitand[@j|4095] -> @pointer. 0 -> @i. ?? @i<:load64[@memory+25616] [ !store64[@c5+8192+@i|:load64[@pointer+@i]]. @i+8 -> @i. ]
+  # Timestamps, version and link count change when ordinary siblings arrive.
+  # Compare parent identity, ownership, generation, creation time and block map.
+  !store64[@c5+8200|0]. !store32[@c5+8208|0]. !store16[@c5+8218|0]. !store32[@c5+8228|0].
+  ? :load64[@memory+25616]==256 [ !store64[@c5+8324|0]. !store32[@c5+8332|0]. !store32[@c5+8344|0]. ]
+  @memory+53248+@k -> @pointer. ? :load64[@c4+16]==0 [
+  @c1 -> @j. ? @c2>@j [ @c2 -> @j. ]
+  ? (:load16[@pointer+4]<:bitand[@c1+11|0xfffffffc])+(:shr[@k|9]!=:shr[@k+7+@j|9]) [ 6 -> @status. ]
+  0 -> @i. ?? @i<4096 [
+   @memory+53248+@i -> @pointer.
+   ? (:load32[@pointer]!=0)*(:load8[@pointer+6]==@c1) [
+    0 -> @j. ?? (@j<@c1)*(:load8[@pointer+8+@j]==:load8[@c4+32+@j]) [ @j+1 -> @j. ] ? @j==@c1 [ 5 -> @status. ]
+   ] @i+:load16[@pointer+4] -> @i.
+  ]
+  ]
+  @memory+57344+:load64[@memory+25672] -> @pointer. 0 -> @i. ?? @i<:load64[@memory+25616] [ !store64[@c5+3072+@i|:load64[@pointer+@i]]. @i+8 -> @i. ]
+  ? :load64[@c5]==5 [
+   @c4+1024+(:load64[@c4]-1)*2048 -> @text.
+   @text -> @pointer. @text+1360 -> @name. ? :load64[@c4+16] [ @text+1312 -> @pointer. @text+1616 -> @name. ]
+   ? ((:load64[@pointer]!=:load64[@c5+8080])+(:load64[@pointer+8]!=@c0))*(@status==0) [ 12 -> @status. ]
+   ? (:load64[@text+16]!=:load64[@c5+8088])+(:load64[@text+24]!=:load64[@c5+8096])+(:load64[@text+32]!=:load64[@memory+24656])+(:load64[@text+40]!=@disk_select)+(:load64[@text+48]!=:load64[@memory+33896])+(:load64[@text+56]!=:load64[@memory+33904]) [ ? @status==0 [ 10 -> @status. ] ]
+   0 -> @i. ?? (@i<:load64[@memory+25616])*(@status==0) [ ? :load64[@name+@i]!=:load64[@c5+8192+@i] [ 12 -> @status. ] @i+8 -> @i. ]
+   0 -> @i. ?? (@i<:load64[@memory+25616])*(@status==0) [ ? :load64[@text+608+@i]!=:load64[@c5+3072+@i] [ 10 -> @status. ] @i+8 -> @i. ]
+   0 -> @i. ?? (@i<:load64[@c5+8096])*(@status==0) [ ? :load8[@text+896+@i]!=:load8[@c5+4096+@i] [ 10 -> @status. ] @i+1 -> @i. ]
+  ]
+  ? @status==0 [
+   !store64[@c5+8104|:load64[@memory+24656]+:load64[@c5+8072]*8+:shr[@k|9]].
+   @memory+53248+:bitand[@k|0xfffffe00] -> @pointer. 0 -> @i. ?? @i<512 [
+    :load64[@pointer+@i] -> @c0. !store64[@c5+1024+@i|@c0]. !store64[@c5+1536+@i|@c0]. @i+8 -> @i.
+   ]
+   @c5+1536+:bitand[@k|511] -> @pointer.
+   ? :load64[@c4+16] [
+    !store32[@pointer|0]. !store64[@c5+64|:load64[@memory+24696]]. !store64[@c5+104|:load64[@c5+8072]]. !store64[@c5+112|:load64[@c5+8080]]. !store64[@c5+120|:load64[@c5+8088]]. !store64[@c5+128|@k].
+    !store64[@c5+320|0]. !store64[@c5+328|0]. 2870 -> @state.
+   ] ~ [ !store8[@pointer+6|@c1].
+   0 -> @i. ?? @i<@c2 [ !store8[@pointer+8+@i|0]. @i+1 -> @i. ]
+   0 -> @i. ?? @i<@c1 [ !store8[@pointer+8+@i|:load8[@c4+32+@i]]. @i+1 -> @i. ]
+   !store64[@memory+25656|:load64[@c5+8080]]. !store64[@memory+25704|:load64[@c5+8072]]. !store64[@memory+24648|2863]. 243 -> @state.
+   ]
+  ]
+ ]
+ ? @status [ !store64[@c5+24|@status]. 2869 -> @state. ]
+]
+? @current==2863 [
+ :load64[@console+3040] -> @c5. :load64[@memory+24640] -> @status.
+ ? @status [ !store64[@c5+24|@status]. 2869 -> @state. ] ~ [
+  :load64[@c5+8104] -> @io_lba. @memory+61440 -> @io_buffer. 1 -> @io_count. 0 -> @io_write. 228 -> @io_return. 90 -> @state.
+ ]
+]
+? (@current>=228)*(@current<=230)+(@current==278) [
+ :load64[@console+3040] -> @c5. 0 -> @status. ? @io_ok==0 [ 3 -> @status. ]
+ ? (@current==228)+(@current==278) [
+  @c5+1024 -> @text. ? @current==278 [ @c5+1536 -> @text. ]
+  0 -> @i. ?? (@i<512)*(@status==0) [ ? :load64[@memory+61440+@i]!=:load64[@text+@i] [ 2 -> @status. ] @i+8 -> @i. ]
+ ]
+ ? @status [ !store64[@c5+24|@status]. 2869 -> @state. ] ~ [
+  :load64[@c5+8104] -> @io_lba. @memory+61440 -> @io_buffer. 1 -> @io_count. 0 -> @io_write. 90 -> @state.
+  ? @current==228 [
+   0 -> @i. ?? @i<512 [ !store64[@io_buffer+@i|:load64[@c5+1536+@i]]. @i+8 -> @i. ]
+   !store64[@c5+56|1]. 1 -> @io_write. 229 -> @io_return.
+  ]
+  ? @current==229 [ 2 -> @io_write. 0 -> @io_count. 230 -> @io_return. ]
+  ? @current==230 [ 278 -> @io_return. ]
+  ? @current==278 [ !store64[@c5+56|0]. !store64[@c5+24|0]. 2868 -> @state. ]
+ ]
+]
+? @current==2868 [
+ :load64[@console+3040] -> @c5. :load64[@console+3048] -> @c4.
+ ? :load64[@c5]==5 [ !store64[@c4|:load64[@c4]-1]. ] ~ [
+  @c4+1024+:load64[@c4]*2048 -> @text.
+  !store64[@text|:load64[@c5+8080]]. !store64[@text+8|:load64[@c5+8072]]. !store64[@text+16|:load64[@c5+8088]]. !store64[@text+24|:load64[@c5+8096]].
+  !store64[@text+32|:load64[@memory+24656]]. !store64[@text+40|@disk_select]. !store64[@text+48|:load64[@memory+33896]]. !store64[@text+56|:load64[@memory+33904]].
+  :load64[@c5+8] -> @name. 0 -> @i. 0 -> @j. ?? :load8[@name+@i] [
+   !store8[@text+64+@i|:load8[@name+@i]]. !store8[@text+336+@i|:load8[@name+@i]]. ? :load8[@name+@i]==124 [ @i+1 -> @j. ] @i+1 -> @i.
+  ] !store8[@text+64+@i|0]. 0 -> @i. ?? @i<:load64[@c4+8] [ !store8[@text+336+@j+@i|:load8[@c4+32+@i]]. @i+1 -> @i. ] !store8[@text+336+@j+@i|0].
+  !store64[@text+1304|:load64[@c4+16]]. 0 -> @i. ?? @i<:load64[@memory+25616] [ !store64[@text+1360+@i|:load64[@c5+8192+@i]]. @i+8 -> @i. ]
+  ? :load64[@c4+16] [
+   0 -> @i. ?? :load8[@c4+352+@i] [ !store8[@text+336+@i|:load8[@c4+352+@i]]. @i+1 -> @i. ] !store8[@text+336+@i|0].
+   !store64[@text+1312|:load64[@c5+144]]. !store64[@text+1320|:load64[@c5+136]].
+   0 -> @i. ?? @i<:load64[@memory+25616] [ !store64[@text+1616+@i|:load64[@c5+8448+@i]]. @i+8 -> @i. ]
+  ]
+  0 -> @i. ?? @i<:load64[@memory+25616] [ !store64[@text+608+@i|:load64[@c5+3072+@i]]. @i+8 -> @i. ]
+  0 -> @i. ?? @i<:load64[@c5+8096] [ !store8[@text+896+@i|:load8[@c5+4096+@i]]. @i+1 -> @i. ]
+  !store64[@c4|:load64[@c4]+1].
+ ] 2869 -> @state.
+]
+? @current==2869 [
+ :load64[@console+3040] -> @c5. :load64[@c5+24] -> @status. 9 -> @state.
+ "File action refused.\r\n" -> @message.
+ ? @status==0 [ "Renamed.\r\n" -> @message. ? :load64[@c5]==6 [ "Moved.\r\n" -> @message. ] ? :load64[@c5]==5 [ "Last rename undone.\r\n" -> @message. ? :load64[:load64[@console+3048]+16] [ "Last move undone.\r\n" -> @message. ] ] ]
+ ? @status==4 [ "File not found.\r\n" -> @message. ] ? @status==5 [ "Name occupied. No change.\r\n" -> @message. ]
+ ? @status==6 [ "New name does not fit this directory entry.\r\n" -> @message. ? :load64[:load64[@console+3048]+16] [ "Destination directory has no suitable free entry.\r\n" -> @message. ] ]
+ ? @status==13 [ "File journal requires a regular file.\r\n" -> @message. ]
+ ? @status==14 [ "Move destination must be a directory.\r\n" -> @message. ]
+ ? @status==15 [ "File journal requires a writable ext4 volume.\r\n" -> @message. ]
+ ? @status==12 [ "Parent directory changed. Undo refused.\r\n" -> @message. ]
+ ? @status==11 [ "Move requires two directories on the same volume.\r\n" -> @message. ]
+ ? @status==8 [ "File exceeds this journal profile.\r\n" -> @message. ] ? @status==10 [ "File changed. Undo refused.\r\n" -> @message. ]
+ ? @status*:load64[@c5+56] [ @memory+24832+:load64[@memory+24696]*24 -> @pointer. !store8[@pointer+18|9]. !store8[@pointer+19|1]. "File action write uncertain. Reopen and inspect the volume.\r\n" -> @message. ]
+]
+# Resolve the destination folder without allocating anything. The source
+# sector, payload and captured inode remain staged until both paths are safe.
+? @current==2870 [
+ :load64[@console+3040] -> @c5. :load64[@console+3048] -> @c4. 0 -> @status.
+ @c4+67 -> @name. 0 -> @k. ?? (:load8[@name]!=0)*(@status==0) [
+  0 -> @i. ?? (:load8[@name+@i]!=0)*(:load8[@name+@i]!=124)*(@i<32) [
+   :load8[@name+@i] -> @character. ? (@character<33)+(@character>126)+(@character==47)+(@character==124) [ 7 -> @status. ] @i+1 -> @i.
+  ]
+  ? (@k>=7)+(@i==0)+(@i>31)+((@i==1)*(:load8[@name]==46))+((@i==2)*(:load16[@name]==0x2e2e)) [ 7 -> @status. ] ~ [
+   ? (@k==0)*(@i==11) [ 0 -> @j. ?? (@j<11)*(:load8[@name+@j]==:load8[".zero-trash"+@j]) [ @j+1 -> @j. ] ? @j==11 [ 7 -> @status. ] ]
+   !store64[@memory+26400+32*@k|@name]. !store64[@memory+26408+32*@k|@i]. @k+1 -> @k. @name+@i -> @name.
+   ? :load8[@name]==124 [ @name+1 -> @name. ? :load8[@name]==0 [ 7 -> @status. ] ]
+  ]
+ ]
+ ? (@k==0)*(:load64[@c4+8]==11) [
+  0 -> @j. ?? (@j<11)*(:load8[@c4+32+@j]==:load8[".zero-trash"+@j]) [ @j+1 -> @j. ] ? @j==11 [ 7 -> @status. ]
+ ]
+ ? @status [ !store64[@c5+24|@status]. 2869 -> @state. ] ~ [
+  0 -> @i. ?? :load8[@c4+64+@i] [ !store8[@c4+352+@i|:load8[@c4+64+@i]]. @i+1 -> @i. ]
+  ? @i>3 [ !store8[@c4+352+@i|124]. @i+1 -> @i. ]
+  0 -> @j. ?? @j<:load64[@c4+8] [ !store8[@c4+352+@i+@j|:load8[@c4+32+@j]]. @j+1 -> @j. ] !store8[@c4+352+@i+@j|0].
+  !store64[@memory+26224|@k]. !store64[@memory+24576|0]. !store64[@memory+24648|2872].
+  ? @k [ !store64[@memory+24576|2]. !store64[@memory+24584|:load64[@memory+26400]]. !store64[@memory+24592|:load64[@memory+26408]]. ] 200 -> @state.
+ ]
+]
+? @current==2872 [
+ :load64[@console+3040] -> @c5. :load64[@console+3048] -> @c4. :load64[@memory+24640] -> @status.
+ ? @status==5 [ 14 -> @status. ]
+ ? @status==0 [
+  (:load64[@memory+26240]-1)*:load64[@memory+25616] -> @j. @memory+49152+:bitand[@j|4095] -> @pointer.
+  0 -> @i. ?? @i<:load64[@memory+25616] [ !store64[@c5+8448+@i|:load64[@pointer+@i]]. @i+8 -> @i. ]
+  # Timestamps, version and link count change when ordinary siblings arrive.
+  # Compare parent identity, ownership, generation, creation time and block map.
+  !store64[@c5+8456|0]. !store32[@c5+8464|0]. !store16[@c5+8474|0]. !store32[@c5+8484|0].
+  ? :load64[@memory+25616]==256 [ !store64[@c5+8580|0]. !store32[@c5+8588|0]. !store32[@c5+8600|0]. ]
+  ? :load64[@c5]==5 [
+   @c4+1024+(:load64[@c4]-1)*2048 -> @text.
+   ? (:load64[@text]!=:load64[@memory+26240])+(:load64[@text+8]!=:load64[@memory+26256]) [ 12 -> @status. ]
+   0 -> @i. ?? (@i<:load64[@memory+25616])*(@status==0) [ ? :load64[@text+1360+@i]!=:load64[@c5+8448+@i] [ 12 -> @status. ] @i+8 -> @i. ]
+  ]
+ ]
+ ? @status [ !store64[@c5+24|@status]. 2869 -> @state. ] ~ [
+  !store64[@c5+16|2873]. !store64[@c5+80|@c4+32]. !store64[@c5+88|:load64[@c4+8]]. !store64[@c5+96|2]. 2802 -> @state.
+ ]
+]
+? @current==2873 [
+ :load64[@console+3040] -> @c5. 2869 -> @state.
+ ? :load64[@c5+24]==0 [ !store64[@c5+56|0]. 2868 -> @state. ]
+]

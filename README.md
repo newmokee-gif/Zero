@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.10
+
+**Undo a rename and a move.** In the guest, open a folder on a writable ext4 disk with `GO B:|projects|One`. Type `rename report draft`, then `move draft B:|projects|Two`. The first `undo` returns the document to the first folder. The second restores its original name. You can issue either undo from another terminal. The guest remembers two actions until restart for regular files of up to 400 bytes. [Guest commands](fs/JOURNAL.ztext)
+
+The Linux and Windows kits include `zero-history`. Each command can run in a fresh process. Use `zero-history --help` for the supported commands and paths. [Host guide](tools/history.ztext)
+
+[Download the ISO, native kits and source](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.10) · [Verification](verification/zero-0.44.10.ztext)
+
 ## Zero OS 0.44.9
 
 **Restore a deleted file to its original folder.** In the guest terminal, type `del B:|projects|One|report`. Enter `trash B:|projects|One` to see the saved path, then `restore B:|projects|One|report` to bring it back. If the name is occupied, both files are preserved. Nested folders are supported on the guest ext4 profile. ZeroFS, NTFS and Btrfs accept root-level files within their writable profiles. [Guest commands and limits](fs/TRASH.ztext)

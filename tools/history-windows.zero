@@ -1,0 +1,544 @@
+# Windows relative file service. The caller holds successful open handles until
+# operation 10. The temporary path buffers and the worker stack are private.
+:reserve[163840] => @w. 0 => @wf. 0 => @wi. 0 => @wj. 0 => @wn.
+0 => @wc. 0 => @wh. 0 => @wr. 0 => @ws. 0 => @wa. 0 => @wp. 0 => @wl.
+? :host[] != 2 [ !exit[69]. ]
+!store64[@w+1200|:hostlibrary["kernel32.dll"]]. !store64[@w+1208|:hostlibrary["ntdll.dll"]].
+"MultiByteToWideChar CreateFileW GetFileInformationByHandle GetFinalPathNameByHandleW CompareStringOrdinal CloseHandle FlushFileBuffers NtCreateFile NtSetInformationFile WideCharToMultiByte" -> @wn.
+0 -> @wi. 0 -> @wj. ?? @wj < 10 [
+ 0 -> @wc. ?? :load8[@wn+@wi] > 32 [
+  !store8[@w+1400+@wc|:load8[@wn+@wi]]. @wi+1 -> @wi. @wc+1 -> @wc.
+ ]
+ !store8[@w+1400+@wc|0]. :load64[@w+1200] -> @wa. ? (@wj>=7)*(@wj<=8) [ :load64[@w+1208] -> @wa. ]
+ :hostsymbol[@wa|@w+1400] -> @wr. ? @wr==0 [ !exit[69]. ]
+ !store64[@w+1024+@wj*8|@wr]. @wi+1 -> @wi. @wj+1 -> @wj.
+]
+:fork[@w+128|@w+65536|98304] -> @wf.
+? @wf == 1 [
+ ?? 1 [
+  :load64[@w+400] -> @ws. :load64[@w+408] -> @wp. :load64[@w+424] -> @wh.
+  0 -> @wr. 0 -> @wl. !store64[@w+432|0]. !store64[@w+448|0]. !store64[@w+456|0]. !store64[@w+464|0].
+  # Operation 13 reads and holds an existing action record for its complete
+  # state transition; another writer or deleter cannot replace the record.
+  ? @ws==13 [ 5 -> @ws. ]
+  ? @ws<=6 [ 0 -> @wh. ]
+  ? @ws>12 [ 74 -> @wr. ]
+  ? @ws<=8 [
+   ? @ws==0 [
+    !store32[@w+2048|46].
+    :hostcall12[:load64[@w+1032]|@w+2048|0x1000a1|3|0|3|0x02200000|0|0|0|0|0|0] -> @wh.
+    ? @wh==-1 [ 74 -> @wr. 0 -> @wh. ]
+   ] ~ [
+    :load64[@w+416] -> @wn.
+    ? (@wp==0)+(@wn==0) [ 67 -> @wr. ] ~ [
+     :hostcall12[:load64[@w+1024]|65001|8|@wn|-1|@w+2048|256|0|0|0|0|0|0] -> @wl.
+     ? (@wl<2)+(@wl>256) [ 67 -> @wr. ] ~ [
+      @wl-1 -> @wl. 0 -> @wi. ?? @wi<@wl [
+       :load16[@w+2048+@wi*2] -> @wc.
+       ? (@wc<32)+(@wc==34)+(@wc==42)+(@wc==47)+(@wc==58)+(@wc==60)+(@wc==62)+(@wc==63)+(@wc==92)+(@wc==124) [ 67 -> @wr. ] @wi+1 -> @wi.
+      ]
+      :load16[@w+2048+(@wl-1)*2] -> @wc. ? (@wc==46)+(@wc==32) [ 67 -> @wr. ]
+     ]
+    ]
+    ? (@wr==0)*(@ws<=6) [
+     # Open the reparse point itself. Do not traverse an NT alias on this hop.
+     !store16[@w+3000|@wl*2]. !store16[@w+3002|@wl*2]. !store64[@w+3008|@w+2048].
+     !store64[@w+3024|48]. !store64[@w+3032|@wp]. !store64[@w+3040|@w+3000].
+     !store64[@w+3048|0x1040]. !store64[@w+3056|0]. !store64[@w+3064|0].
+     !store64[@w+480|0x1000a1]. !store64[@w+488|0x200021]. !store64[@w+496|1]. !store64[@w+504|3].
+     ? (@ws==2)+(@ws==3) [ !store64[@w+504|0]. ? @ws==3 [ !store64[@w+496|3]. ] ]
+     ? @ws>=4 [
+      !store64[@w+488|0x200060]. !store64[@w+504|7]. !store64[@w+480|0x100081].
+      ? @ws==5 [ !store64[@w+480|0x110080]. ? :load64[@w+400]==13 [ !store64[@w+480|0x110081]. !store64[@w+504|1]. ] ]
+      ? @ws==6 [ !store64[@w+480|0x110083]. !store64[@w+496|2]. ]
+     ]
+     :hostcall12[:load64[@w+1080]|@w+3088|:load64[@w+480]|@w+3024|@w+3104|0|0|:load64[@w+504]|:load64[@w+496]|:load64[@w+488]|0|0|0] -> @wa.
+     :bitand[@wa|0xffffffff] -> @wa. 0 -> @wh. ? @wa==0 [ :load64[@w+3088] -> @wh. ] ~ [ @wa -> @wr. ]
+    ]
+    ? (@wr==0)*((@ws==7)+(@ws==8)) [
+     # Native class 10 renames and class 11 creates a hard link. Both explicitly
+     # request no replacement, and resolve the target against its held parent.
+     !store64[@w+27000|0]. !store64[@w+27008|@wp]. !store32[@w+27016|2*@wl].
+     0 -> @wi. ?? @wi<@wl [ !store16[@w+27020+@wi*2|:load16[@w+2048+@wi*2]]. @wi+1 -> @wi. ]
+     :hostcall12[:load64[@w+1088]|@wh|@w+3104|@w+27000|20+2*@wl|@ws+3|0|0|0|0|0|0|0] -> @wa.
+     :bitand[@wa|0xffffffff] -> @wr.
+    ]
+   ]
+  ]
+  ? (@wr==0)*((@ws<=6)+(@ws==11)) [
+   :hostcall12[:load64[@w+1040]|@wh|@w+3200|0|0|0|0|0|0|0|0|0|0] -> @wf.
+   ? @wf==0 [ 74 -> @wr. ] ~ [
+    :load32[@w+3200] -> @wc. ? :bitand[@wc|0x440] [ 67 -> @wr. ]
+    ? (@ws<=3)*(:bitand[@wc|16]==0) [ 67 -> @wr. ]
+    ? (@ws>=4)*(@ws<=6)*(:bitand[@wc|16]!=0) [ 67 -> @wr. ]
+    !store64[@w+448|:load32[@w+3228]]. !store64[@w+456|:load32[@w+3244]*4294967296+:load32[@w+3248]].
+    ? :load64[@w+456]==0 [ 67 -> @wr. ]
+   ]
+   ? (@wr==0)*(@ws>=1)*(@ws<=6) [
+    # On Wine an underlying POSIX link may not carry FILE_ATTRIBUTE_REPARSE_POINT.
+    # Compare the canonical parent and the direct child's exact component count.
+    :hostcall12[:load64[@w+1048]|@wp|@w+4096|4096|0|0|0|0|0|0|0|0|0] -> @wi.
+    :hostcall12[:load64[@w+1048]|@wh|@w+16384|4096|0|0|0|0|0|0|0|0|0] -> @wj.
+    ? (@wi==0)+(@wi>=4096)+(@wj==0)+(@wj>=4096) [ 67 -> @wr. ] ~ [
+     ? :load16[@w+4096+(@wi-1)*2]==92 [ @wi-1 -> @wi. ]
+     ? (@wj!=@wi+1+@wl)+(:load16[@w+16384+@wi*2]!=92) [ 67 -> @wr. ] ~ [
+      ? :hostcall12[:load64[@w+1056]|@w+4096|@wi|@w+16384|@wi|1|0|0|0|0|0|0|0]!=2 [ 67 -> @wr. ]
+      ? :hostcall12[:load64[@w+1056]|@w+2048|@wl|@w+16384+(@wi+1)*2|@wl|1|0|0|0|0|0|0|0]!=2 [ 67 -> @wr. ]
+     ]
+    ]
+   ]
+  ]
+  ? (@wr==0)*((@ws==1)+(@ws==4)+(@ws==5)) [
+   # The normalized, already-validated handle name returns the real final
+   # component. A directory enumeration can retain a stale snapshot following
+   # a successful new hard link or rename within this process.
+   :hostcall12[:load64[@w+1096]|65001|128|@w+16384+(@wi+1)*2|@wl|@w+45056|1023|0|0|0|0|0|0] -> @wf.
+   ? (@wf==0)+(@wf>1023) [ 67 -> @wr. ] ~ [ !store8[@w+45056+@wf|0]. !store64[@w+464|@w+45056]. ]
+  ]
+  ? (@wr==0)*(@ws==9) [
+   !store8[@w+27000|1]. :hostcall12[:load64[@w+1088]|@wh|@w+3104|@w+27000|1|13|0|0|0|0|0|0|0] -> @wa. :bitand[@wa|0xffffffff] -> @wr.
+  ]
+  ? @ws==12 [
+   :hostcall12[:load64[@w+1072]|@wh|0|0|0|0|0|0|0|0|0|0|0] -> @wf. ? @wf==0 [ 74 -> @wr. ]
+  ]
+  ? @ws==10 [
+   :hostcall12[:load64[@w+1064]|@wh|0|0|0|0|0|0|0|0|0|0|0] -> @wf.
+   ? @wf==0 [ 74 -> @wr. ]
+  ]
+  ? (@ws<=6)*(@wh!=0) [
+   ? @wr==0 [ !store64[@w+432|@wh]. ] ~ [ :hostcall12[:load64[@w+1064]|@wh|0|0|0|0|0|0|0|0|0|0|0] -> @wf. ]
+  ]
+  ? @wr>255 [
+   @wr -> @wa. 74 -> @wr.
+   ? (@wa==0xc0000034)+(@wa==0xc000003a)+(@wa==0xc000000f) [ 66 -> @wr. ]
+   ? (@wa==0xc0000103)+(@wa==0xc00000ba)+(@wa==0xc0000279)+(@wa==0xc000050b)+(@wa==0xc0000033) [ 67 -> @wr. ]
+   ? @wa==0xc0000035 [ 73 -> @wr. ] ? (@wa==0xc0000043)+(@wa==0xc0000056) [ 77 -> @wr. ]
+  ]
+  !store64[@w+440|@wr]. !switch[@w+128|@w].
+ ]
+]
+
+# Filesystem actions are relative to one pinned working directory. Keep
+# the source, both parents and the journal open until the process exits.
+:reserve[16384] => @hMem.
+0 => @hA. 0 => @hAf. 0 => @hAi. 0 => @hAn.
+0 => @hAv. 0 => @hB. 0 => @hBf. 0 => @hBi.
+0 => @hBn. 0 => @hBv. 0 => @hC. 0 => @hCount.
+0 => @hDestinationHandle. 0 => @hDev. 0 => @hDn. 0 => @hDst.
+0 => @hDstClass. 0 => @hErr. 0 => @hFd. 0 => @hHash.
+0 => @hI. 0 => @hIdx. 0 => @hIno. 0 => @hIntent.
+0 => @hJ. 0 => @hJournal. 0 => @hK. 0 => @hLast.
+0 => @hMode. 0 => @hMsg. 0 => @hN. 0 => @hOp.
+0 => @hP. 0 => @hParent. 0 => @hPath. 0 => @hPending.
+0 => @hPin. 0 => @hQ. 0 => @hRecovery. 0 => @hRoot.
+0 => @hRootVolume. 0 => @hSameRequest. 0 => @hSn. 0 => @hSourceHandle.
+0 => @hSrc. 0 => @hSrcClass. 0 => @hStart. 0 => @hWhich.
+0 => @hWord. 0 => @hX.
+@hMem+2304 -> @hA. @hMem+3328 -> @hB.
+
+
+
+# Resolve each argument to the same relative form used by status and undo.
+!store64[(@hMem+4832)|"rename"]. !store64[(@hMem+4832)+8|"move"]. !store64[(@hMem+4832)+16|"undo"].
+!store64[(@hMem+4832)+24|"status"]. !store64[(@hMem+4832)+32|"recover"].
+? :argcount[]>=1 [
+ :argument[1] -> @hQ. 0 -> @hI. ?? @hI<5 [
+  :load64[(@hMem+4832)+8*@hI] -> @hP. 0 -> @hJ.
+  ?? :load8[@hP+@hJ]*(:load8[@hP+@hJ]==:load8[@hQ+@hJ]) [ @hJ+1 -> @hJ. ]
+  ? (:load8[@hP+@hJ]==0)*(:load8[@hQ+@hJ]==0) [ @hI+1 -> @hOp. ] @hI+1 -> @hI.
+ ]
+]
+? :argcount[]==1 [
+ :argument[1] -> @hP. ? (:load32[@hP]==0x65682d2d)*(:load8[@hP+4]==108)*(:load8[@hP+5]==112)*(:load8[@hP+6]==0) [
+  "zero-history rename PATH NEWNAME | move PATH FOLDER | undo | status | recover" -> @hMsg.
+  0 -> @hI. ?? :load8[@hMsg+@hI] [ !put[:load8[@hMsg+@hI]]. @hI+1 -> @hI. ] !put[10]. !exit[0].
+ ]
+]
+? (@hOp==0)+((@hOp<=2)*(:argcount[]!=3))+((@hOp>=3)*(:argcount[]!=1)) [ 64 -> @hErr. ]
+? (@hErr==0)*(@hOp<=2) [
+ :argument[2] -> @hP. :argument[3] -> @hQ. 0 -> @hI. 0 -> @hLast.
+ ?? (@hI<1024)*(:load8[@hP+@hI]!=0) [
+  :load8[@hP+@hI] -> @hX. ? (@hX==124)+(@hX==92) [ 47 -> @hX. ]
+  !store8[@hA+@hI|@hX]. ? @hX==47 [ @hI+1 -> @hLast. ] @hI+1 -> @hI.
+ ]
+ ? (@hI==0)+(@hI>=1024) [ 65 -> @hErr. ]
+ ? @hOp==1 [
+  0 -> @hI. ?? @hI<@hLast [ !store8[@hB+@hI|:load8[@hA+@hI]]. @hI+1 -> @hI. ]
+  0 -> @hJ. ?? (@hI<1024)*(:load8[@hQ+@hJ]!=0) [
+   :load8[@hQ+@hJ] -> @hX. ? (@hX==47)+(@hX==124)+(@hX==92) [ 65 -> @hErr. ]
+   !store8[@hB+@hI|@hX]. @hJ+1 -> @hJ. @hI+1 -> @hI.
+  ] ? @hJ==0 [ 65 -> @hErr. ]
+ ] ~ [
+  0 -> @hI. ? (:load8[@hQ]==46)*(:load8[@hQ+1]==0) [ ] ~ [
+   ?? (@hI<1023)*(:load8[@hQ+@hI]!=0) [ :load8[@hQ+@hI] -> @hX.
+    ? (@hX==124)+(@hX==92) [ 47 -> @hX. ] !store8[@hB+@hI|@hX]. @hI+1 -> @hI.
+   ]
+   ? (@hI==0)+(@hI>=1023) [ 65 -> @hErr. ] !store8[@hB+@hI|47]. @hI+1 -> @hI.
+  ]
+  @hLast -> @hJ. ?? (@hI<1024)*(:load8[@hA+@hJ]!=0) [ !store8[@hB+@hI|:load8[@hA+@hJ]]. @hJ+1 -> @hJ. @hI+1 -> @hI. ]
+ ] ? @hI>=1024 [ 65 -> @hErr. ]
+]
+
+
+
+
+? (:hostsymbol[:hostlibrary["kernel32.dll"]|"ReadFile"]==0)+(:hostsymbol[:hostlibrary["kernel32.dll"]|"WriteFile"]==0)+(:hostsymbol[:hostlibrary["kernel32.dll"]|"GetFileSizeEx"]==0) [ 74 -> @hErr. ]
+? @hErr==0 [
+ !store64[@w+400|0].
+ !switch[@w|@w+128].
+ ? :load64[@w+440] [ :load64[@w+440] -> @hErr. ] ~ [ :load64[@w+432] -> @hRoot. :load64[@w+448] -> @hRootVolume. ]
+]
+? @hErr==0 [
+ 2 -> @hSameRequest. ? @hOp<=2 [ 3 -> @hSameRequest. ]
+ # An exclusive directory handle serializes changes to this history.
+ 0 -> @hN. 77 -> @hErr.
+ ?? (@hN<200)*(@hErr==77) [
+  !store64[@w+400|@hSameRequest]. !store64[@w+408|@hRoot]. !store64[@w+416|".zero-history"].
+  !switch[@w|@w+128].
+  :load64[@w+440] -> @hErr. ? @hErr==77 [ :hostcall12[:hostsymbol[:hostlibrary["kernel32.dll"]|"Sleep"]|10|0|0|0|0|0|0|0|0|0|0|0] -> @hJ. ]
+  @hN+1 -> @hN.
+ ]
+ 0 -> @hErr.
+ ? :load64[@w+440]==66 [ ? (@hOp==4)+(@hOp==5) [ 100 -> @hErr. ] ~ [ 66 -> @hErr. ] ] ~ [
+  ? :load64[@w+440] [ :load64[@w+440] -> @hErr. ] ~ [ :load64[@w+432] -> @hJournal. ]
+ ]
+]
+? @hErr==0 [
+ # Scan the committed stack and three mutually exclusive intent names. Each
+ # operation after an ambiguous disk error must observe a single transition.
+ 0 -> @hIdx. ?? (@hIdx<16)*(@hErr==0) [
+  !store32[(@hMem+4704)|0x00722e61+@hIdx].
+  !store64[@w+400|4]. !store64[@w+408|@hJournal]. !store64[@w+416|(@hMem+4704)].
+  !switch[@w|@w+128].
+  ? :load64[@w+440]==0 [
+   ? @hCount!=@hIdx [ 75 -> @hErr. ] @hCount+1 -> @hCount.
+   !store64[@w+400|10]. !store64[@w+424|:load64[@w+432]].
+   !switch[@w|@w+128].
+  ] ~ [ ? :load64[@w+440]!=66 [ 75 -> @hErr. ] ] @hIdx+1 -> @hIdx.
+ ]
+ !store64[(@hMem+4752)|"forward"]. !store64[(@hMem+4752)+8|"reverse"]. !store64[(@hMem+4752)+16|"retired"]. !store64[(@hMem+4752)+24|"stage"].
+ 0 -> @hJ. ?? (@hJ<4)*(@hErr==0) [
+  :load64[(@hMem+4752)+8*@hJ] -> @hWord.
+  !store64[@w+400|4]. !store64[@w+408|@hJournal]. !store64[@w+416|@hWord].
+  !switch[@w|@w+128].
+  ? :load64[@w+440]==0 [
+   !store64[@w+400|10]. !store64[@w+424|:load64[@w+432]].
+   !switch[@w|@w+128].
+   ? @hPending [ 75 -> @hErr. ] ~ [ @hJ+1 -> @hPending. ]
+  ] ~ [ ? :load64[@w+440]!=66 [ 75 -> @hErr. ] ] @hJ+1 -> @hJ.
+ ]
+ ? @hPending==4 [
+  ? @hOp!=5 [ 76 -> @hErr. ] ~ [
+   !store64[@w+400|5]. !store64[@w+408|@hJournal]. !store64[@w+416|"stage"].
+   !switch[@w|@w+128].
+   ? :load64[@w+440] [ 76 -> @hErr. ] ~ [ :load64[@w+432] -> @hFd.
+    !store64[@w+400|7]. !store64[@w+408|@hJournal]. !store64[@w+416|"interrupted-stage"]. !store64[@w+424|@hFd].
+    !switch[@w|@w+128].
+    ? :load64[@w+440] [ 75 -> @hErr. ] ~ [ 102 -> @hErr. ]
+   ]
+  ]
+ ]
+ ? (@hErr==0)*@hPending [
+  ? (@hOp!=5)+(@hCount>=16) [ 76 -> @hErr. ] ~ [ 1 -> @hRecovery. ]
+ ]
+ ? (@hErr==0)*(@hPending==0)*(@hOp==5) [ 101 -> @hErr. ]
+ ? (@hErr==0)*(@hPending==0)*(@hOp==4)*(@hCount==0) [ 100 -> @hErr. ]
+ ? (@hErr==0)*(@hPending==0)*(@hOp==3)*(@hCount==0) [ 66 -> @hErr. ]
+ ? (@hErr==0)*(@hOp<=2)*(@hCount==16) [ 69 -> @hErr. ]
+]
+? @hErr==0 [
+ 1 -> @hP. ? @hOp==4 [ @hCount -> @hP. ]
+ 0 -> @hK. ?? (@hK<@hP)*(@hErr==0) [
+  @hCount -> @hIdx. ? @hOp==3 [ @hCount-1 -> @hIdx. ] ? @hOp==4 [ @hK -> @hIdx. ]
+  !store32[(@hMem+4704)|0x00722e61+@hIdx]. !store32[(@hMem+4720)|0x00702e61+@hIdx].
+  ? @hOp>=3 [
+   (@hMem+4704) -> @hWord. ? @hPending [ :load64[(@hMem+4752)+(@hPending-1)*8] -> @hWord. ]
+   4 -> @hSameRequest. ? @hOp!=4 [ 13 -> @hSameRequest. ]
+   !store64[@w+400|@hSameRequest]. !store64[@w+408|@hJournal]. !store64[@w+416|@hWord].
+   !switch[@w|@w+128].
+   ? :load64[@w+440] [ 75 -> @hErr. ] ~ [
+    :load64[@w+432] -> @hFd.
+    ? :hostcall12[:hostsymbol[:hostlibrary["kernel32.dll"]|"GetFileSizeEx"]|@hFd|(@hMem+4816)|0|0|0|0|0|0|0|0|0|0]==0 [ 75 -> @hErr. ]
+    ? :load64[(@hMem+4816)]!=2120 [ 75 -> @hErr. ]
+    ? @hErr==0 [
+     ? :hostcall12[:hostsymbol[:hostlibrary["kernel32.dll"]|"ReadFile"]|@hFd|(@hMem)|2120|(@hMem+4800)|0|0|0|0|0|0|0|0]==0 [ 75 -> @hErr. ]
+     ? :load32[(@hMem+4800)]!=2120 [ 75 -> @hErr. ]
+    ]
+    ? @hOp==4 [
+     !store64[@w+400|10]. !store64[@w+424|@hFd].
+     !switch[@w|@w+128].
+    ] ~ [ @hFd -> @hIntent. ]
+    2166136261 -> @hHash. 0 -> @hI.
+    ?? @hI<2112 [ :bitand[:bitxor[@hHash|:load8[(@hMem)+@hI]]*16777619|0xffffffff] -> @hHash. @hI+1 -> @hI. ]
+    ? (:load64[(@hMem)]!=:load64["ZFHW0001"])+(:load64[(@hMem)+2112]!=@hHash)+(:load8[(@hMem)+1087]!=0)+(:load8[(@hMem)+2111]!=0)+((:load64[(@hMem)+8]!=1)*(:load64[(@hMem)+8]!=2)) [ 75 -> @hErr. ]
+    0 -> @hI. ?? @hI<1024 [ !store8[@hA+@hI|:load8[(@hMem)+64+@hI]]. !store8[@hB+@hI|:load8[(@hMem)+1088+@hI]]. @hI+1 -> @hI. ]
+   ]
+   ? (@hErr==0)*(@hOp==4) [
+    @hK+1 -> @hN. ? @hN>=10 [ !put[49]. @hN-10 -> @hN. ] !put[48+@hN]. !put[46]. !put[32].
+    "rename " -> @hMsg. ? :load64[(@hMem)+8]==2 [ "move " -> @hMsg. ]
+    0 -> @hI. ?? :load8[@hMsg+@hI] [ !put[:load8[@hMsg+@hI]]. @hI+1 -> @hI. ]
+    0 -> @hI. ?? :load8[@hA+@hI] [ :load8[@hA+@hI] -> @hX. ? @hX==47 [ 124 -> @hX. ] !put[@hX]. @hI+1 -> @hI. ]
+    !put[32]. !put[45]. !put[62]. !put[32].
+    0 -> @hI. ?? :load8[@hB+@hI] [ :load8[@hB+@hI] -> @hX. ? @hX==47 [ 124 -> @hX. ] !put[@hX]. @hI+1 -> @hI. ] !put[10].
+   ]
+  ] @hK+1 -> @hK.
+ ]
+ ? (@hOp==4)*(@hErr==0) [ !exit[0]. ]
+]
+# Hold each parent opened relative to its preceding directory, without
+# following a junction, symlink or mount transition. Root-level DOS device
+# names, alternate streams and the journal namespace are excluded.
+? @hErr==0 [
+ 0 -> @hWhich. ?? (@hWhich<2)*(@hErr==0) [
+  @hA -> @hPath. ? @hWhich [ @hB -> @hPath. ] @hRoot -> @hParent. 0 -> @hStart. 0 -> @hI.
+  ?? (@hI<1024)*(@hErr==0) [
+   :load8[@hPath+@hI] -> @hX.
+   ? (@hX==0)+(@hX==47) [
+    @hI-@hStart -> @hLast.
+    ? (@hLast==0)+(@hLast>255) [ 65 -> @hErr. ] ~ [
+     :load8[@hPath+@hI-1] -> @hQ. ? (@hQ==46)+(@hQ==32) [ 65 -> @hErr. ]
+     0 -> @hJ. ?? @hJ<@hLast [ !store8[(@hMem+4352)+@hJ|:load8[@hPath+@hStart+@hJ]]. @hJ+1 -> @hJ. ] !store8[(@hMem+4352)+@hLast|0].
+     !store32[(@hMem+5000)|0]. 0 -> @hJ.
+     ?? (@hJ<4)*(@hJ<@hLast)*(:load8[(@hMem+4352)+@hJ]!=46) [
+      :load8[(@hMem+4352)+@hJ] -> @hC. ? (@hC>=65)*(@hC<=90) [ @hC+32 -> @hC. ]
+      !store8[(@hMem+5000)+@hJ|@hC]. @hJ+1 -> @hJ.
+     ]
+     ? (@hJ==3)*((@hJ==@hLast)+(:load8[(@hMem+4352)+@hJ]==46)) [
+      :load32[(@hMem+5000)] -> @hQ. ? (@hQ==0x6e6f63)+(@hQ==0x787561)+(@hQ==0x6e7270)+(@hQ==0x6c756e) [ 65 -> @hErr. ]
+     ]
+     ? (@hJ==4)*((@hJ==@hLast)+(:load8[(@hMem+4352)+@hJ]==46)) [
+      :bitand[:load32[(@hMem+5000)]|0xffffff] -> @hQ. :load8[(@hMem+5000)+3] -> @hN.
+      ? ((@hQ==0x6d6f63)+(@hQ==0x74706c))*(@hN>=49)*(@hN<=57) [ 65 -> @hErr. ]
+     ]
+     ? (@hStart==0)*(@hLast==13) [
+      0 -> @hJ. 1 -> @hN. ?? @hJ<13 [
+       :load8[(@hMem+4352)+@hJ] -> @hC. ? (@hC>=65)*(@hC<=90) [ @hC+32 -> @hC. ]
+       ? @hC!=:load8[".zero-history"+@hJ] [ 0 -> @hN. ] @hJ+1 -> @hJ.
+      ] ? @hN [ 65 -> @hErr. ]
+     ]
+    ]
+    ? @hErr==0 [
+     ? @hX==0 [
+      ? @hWhich==0 [ @hParent -> @hAf. @hPath+@hStart -> @hAn. ] ~ [ @hParent -> @hBf. @hPath+@hStart -> @hBn. ]
+      1024 -> @hI.
+     ] ~ [
+      !store64[@w+400|1]. !store64[@w+408|@hParent]. !store64[@w+416|(@hMem+4352)].
+      !switch[@w|@w+128].
+      ? :load64[@w+440] [ 67 -> @hErr. ] ~ [ :load64[@w+432] -> @hParent. ? :load64[@w+448]!=@hRootVolume [ 67 -> @hErr. ] ]
+      ? (@hErr==0)*(@hOp<=2) [
+       :load64[@w+464] -> @hQ. ? @hQ [
+        0 -> @hJ. ?? :load8[@hQ+@hJ] [ @hJ+1 -> @hJ. ]
+        ? @hJ!=@hLast [ 65 -> @hErr. ] ~ [ 0 -> @hJ. ?? @hJ<@hLast [ !store8[@hPath+@hStart+@hJ|:load8[@hQ+@hJ]]. @hJ+1 -> @hJ. ] ]
+       ]
+      ]
+      @hI+1 -> @hI. @hI -> @hStart.
+     ]
+    ]
+   ] ~ [
+    ? (@hX<32)+(@hX==34)+(@hX==42)+(@hX==58)+(@hX==60)+(@hX==62)+(@hX==63)+(@hX==92)+(@hX==124)+(@hX==127) [ 65 -> @hErr. ] @hI+1 -> @hI.
+   ]
+  ] @hWhich+1 -> @hWhich.
+ ]
+]
+? @hErr==0 [
+ !store64[@w+400|11]. !store64[@w+424|@hAf].
+ !switch[@w|@w+128].
+ ? :load64[@w+440] [ 67 -> @hErr. ] :load64[@w+448] -> @hAv. :load64[@w+456] -> @hAi.
+ !store64[@w+400|11]. !store64[@w+424|@hBf].
+ !switch[@w|@w+128].
+ ? :load64[@w+440] [ 67 -> @hErr. ] :load64[@w+448] -> @hBv. :load64[@w+456] -> @hBi.
+ ? (@hAv!=@hRootVolume)+(@hBv!=@hRootVolume) [ 67 -> @hErr. ]
+ ? @hOp>=3 [ ? (:load64[(@hMem)+16]!=@hAv)+(:load64[(@hMem)+24]!=@hAi)+(:load64[(@hMem)+32]!=@hBv)+(:load64[(@hMem)+40]!=@hBi) [ 67 -> @hErr. ] ]
+]
+? @hErr==0 [
+ @hAf -> @hSrc. @hAn -> @hSn. @hBf -> @hDst. @hBn -> @hDn.
+ ? (@hOp==3)+(@hPending==2) [ @hBf -> @hSrc. @hBn -> @hSn. @hAf -> @hDst. @hAn -> @hDn. ]
+ # Classify each actual directory entry by its handle. For a normal
+ # move the object selected here is the object later passed to NT rename.
+ 0 -> @hWhich. ?? (@hWhich<2)*(@hErr==0) [
+  @hSrc -> @hParent. @hSn -> @hWord. 5 -> @hSameRequest. ? @hWhich [ @hDst -> @hParent. @hDn -> @hWord. 4 -> @hSameRequest. ]
+  !store64[@w+400|@hSameRequest]. !store64[@w+408|@hParent]. !store64[@w+416|@hWord].
+  !switch[@w|@w+128].
+  0 -> @hN.
+  ? :load64[@w+440]==0 [
+   2 -> @hN.
+   ? @hWhich==0 [ :load64[@w+432] -> @hSourceHandle. ] ~ [ :load64[@w+432] -> @hDestinationHandle. ]
+   ? (@hOp<=2)*(@hWhich==0) [
+    :load64[@w+448] -> @hDev. :load64[@w+456] -> @hIno. 1 -> @hN.
+    # Record the source directory entry exactly as it was spelled on disk.
+    :load64[@w+464] -> @hQ. ? @hQ [
+     0 -> @hJ. ?? :load8[@hQ+@hJ] [ @hJ+1 -> @hJ. ]
+     0 -> @hK. ?? :load8[@hAn+@hK] [ @hK+1 -> @hK. ]
+     ? @hJ!=@hK [ 65 -> @hErr. ] ~ [
+      0 -> @hJ. ?? @hJ<@hK [ :load8[@hQ+@hJ] -> @hC. !store8[@hAn+@hJ|@hC]. ? @hOp==2 [ !store8[@hBn+@hJ|@hC]. ] @hJ+1 -> @hJ. ]
+     ]
+    ]
+   ]
+   ? (@hOp>=3)*(:load64[@w+448]==:load64[(@hMem)+48])*(:load64[@w+456]==:load64[(@hMem)+56]) [ 1 -> @hN. ]
+  ] ~ [ ? :load64[@w+440]!=66 [ 2 -> @hN. ? :load64[@w+440]!=67 [ :load64[@w+440] -> @hErr. ] ] ]
+  ? @hWhich==0 [ @hN -> @hSrcClass. ] ~ [ @hN -> @hDstClass. ]
+  @hWhich+1 -> @hWhich.
+ ]
+ ? @hOp>=3 [
+  :load64[(@hMem)+48] -> @hDev. :load64[(@hMem)+56] -> @hIno.
+  !store64[@w+400|4]. !store64[@w+408|@hJournal]. !store64[@w+416|(@hMem+4720)].
+  !switch[@w|@w+128].
+  ? :load64[@w+440]==0 [
+   ? (:load64[@w+448]!=@hDev)+(:load64[@w+456]!=@hIno) [ 75 -> @hErr. ] ~ [ 1 -> @hPin. ]
+   !store64[@w+400|10]. !store64[@w+424|:load64[@w+432]].
+   !switch[@w|@w+128].
+  ] ~ [ ? (:load64[@w+440]!=66)+((@hPending!=3)*((@hPending!=1)+(@hSrcClass!=1))) [ 75 -> @hErr. ] ]
+ ]
+ ? @hErr==0 [
+  ? @hRecovery==0 [
+   ? @hSrcClass!=1 [ 67 -> @hErr. ] ~ [ ? @hDstClass!=0 [ 73 -> @hErr. ] ]
+  ] ~ [
+   ? @hPending==3 [ ? (@hSrcClass==1)+(@hDstClass==1) [ 3 -> @hMode. ] ~ [ 76 -> @hErr. ] ] ~ [
+    ? (@hSrcClass==1)*(@hDstClass==0) [ 1 -> @hMode. ] ~ [
+     ? (@hSrcClass==0)*(@hDstClass==1)*@hPin [ 2 -> @hMode. ] ~ [ 76 -> @hErr. ]
+    ]
+   ]
+  ]
+ ]
+]
+# A checksummed record is published before touching the user's path.
+# A hard link keeps the file ID live across deletion, replacement and cold
+# processes. The link and the checked parents refer to the selected volume.
+? (@hErr==0)*(@hOp<=2) [
+ !store64[@w+400|4]. !store64[@w+408|@hJournal]. !store64[@w+416|(@hMem+4720)].
+ !switch[@w|@w+128].
+ ? :load64[@w+440]!=66 [ 75 -> @hErr. ]
+ ? @hErr==0 [
+  !store64[(@hMem)|:load64["ZFHW0001"]]. !store64[(@hMem)+8|@hOp].
+  !store64[(@hMem)+16|@hAv]. !store64[(@hMem)+24|@hAi]. !store64[(@hMem)+32|@hBv]. !store64[(@hMem)+40|@hBi].
+  !store64[(@hMem)+48|@hDev]. !store64[(@hMem)+56|@hIno].
+  0 -> @hI. ?? @hI<1024 [ !store8[(@hMem)+64+@hI|:load8[@hA+@hI]]. !store8[(@hMem)+1088+@hI|:load8[@hB+@hI]]. @hI+1 -> @hI. ]
+  2166136261 -> @hHash. 0 -> @hI. ?? @hI<2112 [ :bitand[:bitxor[@hHash|:load8[(@hMem)+@hI]]*16777619|0xffffffff] -> @hHash. @hI+1 -> @hI. ]
+  !store64[(@hMem)+2112|@hHash].
+  !store64[@w+400|6]. !store64[@w+408|@hJournal]. !store64[@w+416|"stage"].
+  !switch[@w|@w+128].
+  ? :load64[@w+440] [ 75 -> @hErr. ] ~ [
+   :load64[@w+432] -> @hIntent.
+   ? :hostcall12[:hostsymbol[:hostlibrary["kernel32.dll"]|"WriteFile"]|@hIntent|(@hMem)|2120|(@hMem+4800)|0|0|0|0|0|0|0|0]==0 [ 76 -> @hErr. ]
+   ? :load32[(@hMem+4800)]!=2120 [ 76 -> @hErr. ]
+   ? @hErr==0 [
+    !store64[@w+400|12]. !store64[@w+424|@hIntent].
+    !switch[@w|@w+128].
+    ? :load64[@w+440] [ 76 -> @hErr. ]
+   ]
+   ? @hErr==0 [
+    !store64[@w+400|7]. !store64[@w+408|@hJournal]. !store64[@w+416|"forward"]. !store64[@w+424|@hIntent].
+    !switch[@w|@w+128].
+    ? :load64[@w+440] [ 76 -> @hErr. ]
+   ]
+  ]
+ ]
+ ? @hErr==0 [
+  !store64[@w+400|8]. !store64[@w+408|@hJournal]. !store64[@w+416|(@hMem+4720)]. !store64[@w+424|@hSourceHandle].
+  !switch[@w|@w+128].
+  ? :load64[@w+440] [ 76 -> @hErr. ] ~ [
+   !store64[@w+400|4]. !store64[@w+408|@hJournal]. !store64[@w+416|(@hMem+4720)].
+   !switch[@w|@w+128].
+   ? :load64[@w+440] [ 76 -> @hErr. ] ~ [ ? (:load64[@w+448]!=@hDev)+(:load64[@w+456]!=@hIno) [ 76 -> @hErr. ] ~ [ 1 -> @hPin. ]
+    !store64[@w+400|10]. !store64[@w+424|:load64[@w+432]].
+    !switch[@w|@w+128].
+   ]
+  ]
+ ]
+]
+? (@hErr==0)*(@hOp==3) [
+ !store64[@w+400|7]. !store64[@w+408|@hJournal]. !store64[@w+416|"reverse"]. !store64[@w+424|@hIntent].
+ !switch[@w|@w+128].
+ ? :load64[@w+440] [ 76 -> @hErr. ]
+]
+? (@hErr==0)*(@hRecovery==0) [
+ !store64[@w+400|7]. !store64[@w+408|@hDst]. !store64[@w+416|@hDn]. !store64[@w+424|@hSourceHandle].
+ !switch[@w|@w+128].
+ ? :load64[@w+440] [ 76 -> @hErr. ] ~ [
+  !store64[@w+400|4]. !store64[@w+408|@hDst]. !store64[@w+416|@hDn].
+  !switch[@w|@w+128].
+  ? :load64[@w+440] [ 76 -> @hErr. ] ~ [
+   ? (:load64[@w+448]!=@hDev)+(:load64[@w+456]!=@hIno) [ 76 -> @hErr. ]
+   !store64[@w+400|10]. !store64[@w+424|:load64[@w+432]].
+   !switch[@w|@w+128].
+  ]
+ ] 2 -> @hMode.
+]
+? @hDestinationHandle [
+ !store64[@w+400|10]. !store64[@w+424|@hDestinationHandle].
+ !switch[@w|@w+128].
+]
+? @hSourceHandle [
+ !store64[@w+400|10]. !store64[@w+424|@hSourceHandle].
+ !switch[@w|@w+128].
+]
+? @hErr==0 [
+ # Verify both logical parent chains once more before committing the record.
+ 0 -> @hWhich. ?? (@hWhich<2)*(@hErr==0) [
+  @hA -> @hPath. ? @hWhich [ @hB -> @hPath. ]
+  @hRoot -> @hParent. 0 -> @hI. 0 -> @hStart.
+  ?? :load8[@hPath+@hI]*(@hErr==0) [
+   ? :load8[@hPath+@hI]==47 [
+    0 -> @hJ. ?? @hJ<@hI-@hStart [ !store8[(@hMem+4352)+@hJ|:load8[@hPath+@hStart+@hJ]]. @hJ+1 -> @hJ. ]
+    !store8[(@hMem+4352)+@hJ|0].
+    !store64[@w+400|1]. !store64[@w+408|@hParent]. !store64[@w+416|(@hMem+4352)].
+    !switch[@w|@w+128].
+    ? :load64[@w+440] [ 76 -> @hErr. ] ~ [ :load64[@w+432] -> @hParent. ]
+    @hI+1 -> @hStart.
+   ] @hI+1 -> @hI.
+  ]
+  ? @hErr==0 [
+   !store64[@w+400|11]. !store64[@w+424|@hParent].
+   !switch[@w|@w+128].
+   ? :load64[@w+440] [ 76 -> @hErr. ] ~ [
+    ? (@hWhich==0)*((:load64[@w+448]!=@hAv)+(:load64[@w+456]!=@hAi))+(@hWhich==1)*((:load64[@w+448]!=@hBv)+(:load64[@w+456]!=@hBi)) [ 76 -> @hErr. ]
+   ]
+  ] @hWhich+1 -> @hWhich.
+ ]
+]
+? @hErr==0 [
+ # Mode 1 is the pre-rename side of an interrupted operation. Mode 2
+ # has reached the other directory. Never guess at an ambiguous pair.
+ ? ((@hOp<=2)+(@hPending==1))*(@hMode==2)+((@hOp==3)+(@hPending==2))*(@hMode==1) [
+  !store64[@w+400|7]. !store64[@w+408|@hJournal]. !store64[@w+416|(@hMem+4704)]. !store64[@w+424|@hIntent].
+  !switch[@w|@w+128].
+  ? :load64[@w+440] [ 76 -> @hErr. ]
+ ] ~ [
+  ? @hMode!=3 [
+   !store64[@w+400|7]. !store64[@w+408|@hJournal]. !store64[@w+416|"retired"]. !store64[@w+424|@hIntent].
+   !switch[@w|@w+128].
+   ? :load64[@w+440] [ 76 -> @hErr. ]
+  ]
+  ? (@hErr==0)*@hPin [
+   !store64[@w+400|5]. !store64[@w+408|@hJournal]. !store64[@w+416|(@hMem+4720)].
+   !switch[@w|@w+128].
+   ? :load64[@w+440] [ 76 -> @hErr. ] ~ [
+    :load64[@w+432] -> @hFd. ? (:load64[@w+448]!=@hDev)+(:load64[@w+456]!=@hIno) [ 76 -> @hErr. ] ~ [
+     !store64[@w+400|9]. !store64[@w+424|@hFd].
+     !switch[@w|@w+128].
+     ? :load64[@w+440] [ 76 -> @hErr. ]
+    ]
+    !store64[@w+400|10]. !store64[@w+424|@hFd].
+    !switch[@w|@w+128].
+   ]
+  ]
+  ? @hErr==0 [
+   !store64[@w+400|9]. !store64[@w+424|@hIntent].
+   !switch[@w|@w+128].
+   ? :load64[@w+440] [ 76 -> @hErr. ]
+  ]
+ ]
+]
+"Action recorded." -> @hMsg. ? @hOp==3 [ "Original path restored. Latest action undone." -> @hMsg. ]
+? @hOp==5 [ "Journal reconciled." -> @hMsg. ]
+? @hErr==64 [ "zero-history rename PATH NEWNAME | move PATH FOLDER | undo | status | recover" -> @hMsg. ]
+? @hErr==65 [ "Invalid relative path." -> @hMsg. ] ? @hErr==66 [ "Nothing to undo." -> @hMsg. ]
+? @hErr==67 [ "Source or parent identity changed. No action applied." -> @hMsg. ]
+? @hErr==69 [ "History is full (16 actions)." -> @hMsg. ]
+? @hErr==73 [ "Destination occupied. Both entries are preserved." -> @hMsg. ]
+? @hErr==74 [ "Filesystem operation failed." -> @hMsg. ] ? @hErr==75 [ "Journal data requires inspection." -> @hMsg. ]
+? @hErr==76 [ "Interrupted action. Run recover and inspect both paths if it refuses." -> @hMsg. ]
+? @hErr==77 [ "Directory or file is busy. Retry after its other handle closes." -> @hMsg. ]
+? @hErr==100 [ "History is empty." -> @hMsg. 0 -> @hErr. ] ? @hErr==101 [ "Journal is ready." -> @hMsg. 0 -> @hErr. ]
+? @hErr==102 [ "Incomplete intent preserved as interrupted-stage. No file move was requested." -> @hMsg. 0 -> @hErr. ]
+0 -> @hI. ?? :load8[@hMsg+@hI] [ !put[:load8[@hMsg+@hI]]. @hI+1 -> @hI. ] !put[10]. !exit[@hErr].

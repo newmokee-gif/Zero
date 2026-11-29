@@ -1,0 +1,50 @@
+# Linux reproduction. Supply an absolute executable and a new directory.
+# The only file this check removes is its own named collision fixture.
+? (:host[]!=1)+(:argcount[]!=2) [ !exit[64]. ]
+:argument[1] => @app. :argument[2] => @area.
+? :load8[@app]!=47 [ !exit[64]. ]
+? :hostsyscall[83|@area|448|0|0|0|0]!=0 [ !exit[73]. ]
+? :hostsyscall[80|@area|0|0|0|0|0]!=0 [ !exit[74]. ]
+? :hostsyscall[83|"writing"|448|0|0|0|0]!=0 [ !exit[74]. ]
+? :hostsyscall[83|"library"|448|0|0|0|0]!=0 [ !exit[74]. ]
+:reserve[4096] => @m. @m+128 => @stat. @m+512 => @bytes. @m+768 => @wait.
+0 => @i. 0 => @fd. 0 => @ino. 0 => @dev. 0 => @pid. 0 => @rcode.
+0 => @want. 0 => @path. 0 => @rc. 0 => @s. 0 => @step. 0 => @letter.
+:hostsyscall[257|-100|"writing/coast"|0xa00c1|384|0|0] -> @fd.
+? @fd>0x7fffffff [ !exit[74]. ]
+!store32[@bytes|0xff410001].
+? :hostsyscall[1|@fd|@bytes|4|0|0|0]!=4 [ !exit[74]. ]
+? :hostsyscall[5|@fd|@stat|0|0|0|0]!=0 [ !exit[74]. ]
+:load64[@stat] -> @dev. :load64[@stat+8] -> @ino.
+:hostsyscall[3|@fd|0|0|0|0|0] -> @rc.
+?? @step<6 [
+ 0 -> @want. !store64[@m|@app]. !store64[@m+8|"undo"]. !store64[@m+16|0]. !store64[@m+24|0].
+ ? @step==0 [ !store64[@m+8|"rename"]. !store64[@m+16|"writing|coast"]. !store64[@m+24|"harbor"]. ]
+ ? @step==1 [ !store64[@m+8|"move"]. !store64[@m+16|"writing|harbor"]. !store64[@m+24|"library"]. ]
+ ? @step==2 [ !store64[@m+8|"status"]. ]
+ ? @step==3 [
+  :hostsyscall[257|-100|"writing/harbor"|0xa00c1|384|0|0] -> @fd. ? @fd>0x7fffffff [ !exit[74]. ]
+  ? :hostsyscall[1|@fd|"owner"|5|0|0|0]!=5 [ !exit[74]. ] :hostsyscall[3|@fd|0|0|0|0|0] -> @rc. 73 -> @want.
+ ]
+ :hostsyscall[57|0|0|0|0|0|0] -> @pid.
+ ? @pid==0 [ :hostsyscall[59|@app|@m|0|0|0|0] -> @rc. !exit[127]. ]
+ ? @pid>0x7fffffff [ !exit[74]. ]
+ -4 -> @rc. ?? @rc==-4 [ :hostsyscall[61|@pid|@wait|0|0|0|0] -> @rc. ]
+ ? (@rc!=@pid)+(:load32[@wait]!=@want*256) [ !exit[2]. ]
+ "library/harbor" -> @path. ? (@step==0)+(@step==4) [ "writing/harbor" -> @path. ] ? @step==5 [ "writing/coast" -> @path. ]
+ :hostsyscall[257|-100|@path|0xa0000|0|0|0] -> @fd. ? @fd>0x7fffffff [ !exit[3]. ]
+ ? :hostsyscall[5|@fd|@stat|0|0|0|0]!=0 [ !exit[4]. ]
+ ? (:load64[@stat]!=@dev)+(:load64[@stat+8]!=@ino)+(:load64[@stat+48]!=4) [ !exit[5]. ]
+ ? :hostsyscall[0|@fd|@bytes|4|0|0|0]!=4 [ !exit[6]. ] ? :load32[@bytes]!=0xff410001 [ !exit[7]. ]
+ :hostsyscall[3|@fd|0|0|0|0|0] -> @rc.
+ ? @step==3 [
+  :hostsyscall[257|-100|"writing/harbor"|0xa0000|0|0|0] -> @fd. ? @fd>0x7fffffff [ !exit[8]. ]
+  ? :hostsyscall[0|@fd|@bytes|6|0|0|0]!=5 [ !exit[9]. ]
+  ? (:load32[@bytes]!=:load32["owner"])+(:load8[@bytes+4]!=114) [ !exit[10]. ]
+  :hostsyscall[3|@fd|0|0|0|0|0] -> @rc. ? :hostsyscall[263|-100|"writing/harbor"|0|0|0|0]!=0 [ !exit[11]. ]
+ ] @step+1 -> @step.
+]
+? :hostsyscall[262|-100|"library/harbor"|@stat|256|0|0]!=-2 [ !exit[12]. ]
+? :hostsyscall[262|-100|"writing/harbor"|@stat|256|0|0]!=-2 [ !exit[13]. ]
+"PASS. Original directory, basename, inode and four binary bytes restored. Collision preserved both files.\n" -> @s.
+0 -> @i. ?? :load8[@s+@i] [ !put[:load8[@s+@i]]. @i+1 -> @i. ] !exit[0].

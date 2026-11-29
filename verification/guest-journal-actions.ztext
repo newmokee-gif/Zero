@@ -1,0 +1,35 @@
+ZTEXT0010000121890ad71110000000
+Guest journal / rename, move and two successive undo actions
+Release ISO SHA-256
+48b52e92bc189b1b09abf9d440f595fd4f604a98395ea1c916593026b1256842
+
+Start Zero OS from the ISO and attach a clean writable ext4 disk B. The test disk has a directory projects/One with a regular file report and a guard. Its sibling projects/Two contains a different file named report. The files have distinct contents. Save a reference copy of the disk while the VM is off. The two terminal windows in the following sequence share one in-memory journal on this boot.
+
+Enter these commands in the first window.
+  GO B:|projects|One
+  rename report draft
+
+Press F4 to switch to the second terminal.
+  GO B:|projects|Two
+  move B:|projects|One|draft B:|projects|Two
+  read draft
+  GO B:|
+  undo
+  read B:|projects|One|draft
+
+Switch back with F3. GO . still shows B:|projects|One.
+  undo
+  read report
+  undo
+
+The first undo returned the file to projects/One/draft. The second returned it to projects/One/report. The third reported Nothing to undo. Reads confirmed that both files named report remained distinct and that neither guard nor file outside the action changed. Before the sequence, trying to move report directly into Two encountered the existing entry and left both the raw disk and its empty history unchanged.
+
+BIOS32, BIOS64, UEFI32 and UEFI64 completed the sequence with real guest terminal input. The x86 profiles disabled long mode and PAE. The test exercised separately formatted images with direct blocks and with extents. After each of the four successful actions the guest CPUs were paused after their acknowledgement, and an independent whole-disk copy was made. The host then checked the detached copy. It compared all reachable names, kinds, lengths and content digests with a separately prepared expected tree. The read-only filesystem check passed. Zero's independent panels-disk-compare program also compared every file byte and directory name in the projects subtree with the corresponding reference image. The independent Zero journal-file-identity tool compared both paths in the starting and checkpoint images, verifying the volume UUID, inode, generation, available creation time and every file byte. The selected file retained inode 21, mode, one link, all 23 bytes and SHA-256 8aab47ee1b974b00980b13eefd3353938f1e30c8c0a4704cb04fe7c026db93be at all four points. A fresh guest reopened the original paths and data.
+
+A separate guest powered down immediately after the move. The file remained in the new directory after a cold restart. An undo request on that new boot reported an empty history. The current journal is shared across guest terminals and lasts for one boot. On an occupied inverse target, undo retained the pending record and preserved both files. Moving the occupant to the trash for the first time created the trash directory. A retry then succeeded. Replacing the subject's contents caused two successive undo requests to refuse the altered file, with identical whole-disk hashes before and after each refusal. Missing destinations, a third journaled action with two records pending and cross-volume moves were also refused without a disk write.
+
+In another single-boot regression run, a document had already been renamed and moved when a neighbouring file was deleted and restored through the trash. The existing two-panel manager then copied a folder into the move destination. That copy contained four directories, six files and 572 file bytes. Both undo actions still succeeded and the unrelated subtree survived a cold boot. The entire panel source disk was byte-identical after shutdown.
+
+Three independent ATA write errors were injected with QEMU using the test disk's actual sector addresses. A failed forward publication into Two (LBA 400) left the original name and bytes. A failure removing the old name in One (LBA 344) left both names linked to the same complete inode 17. A third run confirmed the move, then interrupted undo while it removed the name in Two (LBA 400). Both names again referred to the original inode and data. Each guest refused its retry. Each volume remained dirty and mounted read-only in a fresh guest. Read-only e2fsck returned 0 for the intact single-name tree and 4 when both directory entries referred to the same single-link inode. Check a volume offline before using it after an uncertain write.
+
+guest-journal-moved.zpix and guest-journal-restored.zpix are unaltered 1920 by 1080 framebuffers showing the two terminal windows. Their Zero-picture decodes matched every captured pixel. For syntax, supported storage and program limits, see the guest journal manual.
