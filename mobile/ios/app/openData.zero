@@ -24,6 +24,7 @@
 0 => @message.
 0 => @shown.
 0 => @ok.
+0 => @ext. 0 => @reserved. 0 => @plain. 0 => @position.
 # A controller owns its data, including when opening members of a nested archive.
 :arg0[] -> @data. :arg1[] -> @name.
 :msg[@data|"length"] -> @size. :msg[@data|"bytes"] -> @bytes.
@@ -37,7 +38,6 @@
 ]
 ? (@size >= 4616)*(@kind == 0) [ ? :load64[@bytes+4608] == 0x31303053464f525a [ 2 -> @kind. ] ]
 ? :msg[:msg[:msg[@name|"pathExtension"]|"lowercaseString"]|"isEqualToString:"|:text["zerofs"]] [ 2 -> @kind. ]
-? @kind == 0 [ ? :arg2[] [ 4 -> @kind. ] ]
 :native["calloc"|1|256] -> @m.
 ? @m == 0 [ !exit[0]. ]
 !store64[@m|@bytes]. !store64[@m+8|@size]. !store64[@m+72|:msg[@name|"UTF8String"]].
@@ -50,7 +50,6 @@
   ? (@width > 0)*(@width <= 3840)*(@height > 0)*(@height <= 2160) [ @width*@height*4 -> @capacity. ]
  ]
 ]
-? @kind == 4 [ 1 -> @capacity. ]
 :msg[:class["NSMutableData"]|"dataWithLength:"|@capacity] -> @workspace.
 ? @workspace == 0 [ :native["free"|@m] -> @nothing. !exit[0]. ]
 !store64[@m+16|:msg[@workspace|"mutableBytes"]]. !store64[@m+24|@capacity].
@@ -83,10 +82,6 @@
   ]
  ] ~ [
   0 -> @string.
-  ? @kind == 4 [
-   :msg[:msg[:class["NSString"]|"alloc"]|"initWithData:encoding:"|@data|4] -> @string.
-   :text["ZeroFS · UTF-8"] -> @prompt.
-  ] ~ [
    :invoke["coreText"|@m] -> @status.
    ? @status == 200 [
     :msg[:msg[:class["NSString"]|"alloc"]|"initWithBytes:length:encoding:"|:load64[@m+16]|:load64[@m+32]|4] -> @string.
@@ -96,6 +91,30 @@
     ? (@format == 1)+(@format == 2) [ :msg[:text["Ztext · UTF-8 · lines: "]|"stringByAppendingString:"|:invoke["quantity"|:load64[@m+104]]] -> @prompt. ]
     ? @format == 6 [ :text["Zero source · UTF-8"] -> @prompt. ]
     ? @format == 7 [ :text["Ezero source · UTF-8"] -> @prompt. ]
+   ]
+  # ZeroFS shell text has no container. Known file types must pass their own codec,
+  # including when opened inside a disk. Try plain text only for unknown members.
+  ? (@status == 415)*:arg2[] [
+   :msg[:msg[@name|"pathExtension"]|"lowercaseString"] -> @ext.
+   0 -> @reserved.
+   ? :msg[@ext|"isEqualToString:"|:text["ztext"]] [ 1 -> @reserved. ]
+   ? :msg[@ext|"isEqualToString:"|:text["ztable"]] [ 1 -> @reserved. ]
+   ? :msg[@ext|"isEqualToString:"|:text["zpack"]] [ 1 -> @reserved. ]
+   ? :msg[@ext|"isEqualToString:"|:text["zpix"]] [ 1 -> @reserved. ]
+   ? :msg[@ext|"isEqualToString:"|:text["zcells"]] [ 1 -> @reserved. ]
+   ? :msg[@ext|"isEqualToString:"|:text["zcellmap"]] [ 1 -> @reserved. ]
+   ? :msg[@ext|"isEqualToString:"|:text["zerofs"]] [ 1 -> @reserved. ]
+   ? :msg[@ext|"isEqualToString:"|:text["zero"]] [ 1 -> @reserved. ]
+   ? :msg[@ext|"isEqualToString:"|:text["ezero"]] [ 1 -> @reserved. ]
+   ? @reserved == 0 [
+    1 -> @plain. 0 -> @position.
+    ?? (@position < @size)*@plain [
+     ? :load8[@bytes+@position] == 0 [ 0 -> @plain. ] @position+1 -> @position.
+    ]
+    ? @plain [
+     :msg[:msg[:class["NSString"]|"alloc"]|"initWithData:encoding:"|@data|4] -> @string.
+     ? @string [ 200 -> @status. :text["ZeroFS · UTF-8"] -> @prompt. ]
+    ]
    ]
   ]
   ? @status == 200 [
@@ -116,6 +135,7 @@
 :msg[@vc|"setTitle:"|@name] -> @ok.
 :msg[:msg[@vc|"navigationItem"]|"setPrompt:"|@prompt] -> @ok.
 :invoke["record"|@vc|8|@data] -> @ok.
+:invoke["record"|@vc|40|:invoke["fileSummary"|@m|@name|@prompt|@kind]] -> @ok.
 :invoke["actions"|@vc|(@kind == 1)*(@status == 200)] -> @ok.
 :msg[:load64[:global[]+8]|"pushViewController:animated:"|@vc|1] -> @ok.
 :msg[@vc|"release"] -> @ok. :native["free"|@m] -> @ok. !exit[1].
