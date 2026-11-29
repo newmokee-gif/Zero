@@ -10,28 +10,26 @@ The official license text is also available in our own [LICENSE.ztext](LICENSE.z
 
 ## Download
 
-The 0.40 preview includes the system image, native Linux and Windows kits,
-guest programs and their corresponding source. [What changed in 0.40](#version-040) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.40.0-preview.1)
+The 0.41 preview includes the system image, native Linux and Windows kits,
+guest programs and their corresponding source. [What changed in 0.41](#version-041) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.41.0-preview.1)
 
 | Download | Purpose |
 | --- | --- |
-| `zero-os-0.40.zmedia` | Own system-media container, written with Zero Flash |
-| `zero-os-0.40.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
-| `zero-native-linux-x64-0.40.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
-| `zero-native-windows-x64-0.40.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
-| `zero-programs-0.40.zpack` | 165 entries including guest programs, sources, sample data and utilities |
-| `zero-source-0.40-preview.zpack` | Complete corresponding source, seed and own tests |
-| `cursor-action-add.zpix` | The editable cursor with the mint add badge on the Pointer Lab canvas |
-| `cursor-action-remove.zpix` | The same cursor with the violet remove badge |
-| `cursor-actions-detail.zpix` | Two live cursor crops enlarged tenfold with their original pixel colors |
-| `fractal-workshop.zpix` | The initial Mandelbrot view before magnification |
-| `fractal-coast.zpix` | The saved fourfold view reopened after a cold boot |
-| `adder-carry.zpix` | The full adder's illuminated carry output |
-| `logic-synthesis.zpix` | Two outputs from a synthesized circuit after reopening its disk file |
-| `installation-resume.zpix` | The selected installer checkpoint followed by the running application |
-| `large-directory.zpix` | The terminal listing and searching the complete 165-file program volume |
-| `ext4-source.zpix` | Ezero running directly from a fragmented ext4 source file |
-| `archive-capacity.zpix` | A native terminal extracting and auditing an archive with 4097 files |
+| `zero-os-0.41.zmedia` | Own system-media container, written with Zero Flash |
+| `zero-os-0.41.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
+| `zero-native-linux-x64-0.41.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
+| `zero-native-windows-x64-0.41.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
+| `zero-programs-0.41.zpack` | 189 entries including guest programs, sources, sample data and utilities |
+| `zero-source-0.41-preview.zpack` | Complete corresponding source, seed and own tests |
+| `desktop-cursor-detail.zpix` | A close look at the live desktop arrow inside the active terminal |
+| `desktop-cursor.zpix` | The full 1920 by 1080 desktop with two working terminals and the Frost cursor |
+| `outline-auto.zpix` | The desktop pointer and its outline settings |
+| `outline-comparison.zpix` | Three desktop backgrounds with the Auto, Ink and Frost outlines |
+| `sprite-palette-input.zpix` | Pointer Lab accepting a six-digit RGB value |
+| `sprite-palette-rose.zpix` | The same drawing and action badge after editing a shared palette color |
+| `cursor-badge-clear.zpix` | An action badge with a transparent pixel over the hotspot |
+| `cursor-badge-covered.zpix` | An opaque badge pixel at the selected hotspot |
+| `ripple-full.zpix` | Two-bit and eight-bit ripple-carry timing in the running guest |
 | `native-kits.zpix` | Programs running from the extracted native development kits |
 | `zero-archive` / `zero-archive.exe` | Standalone original unpacker for the `.zpack` downloads |
 | `zero-text` / `zero-text.exe` | Standalone original reader for `.ztext` documentation |
@@ -41,7 +39,7 @@ directory name in the current directory**, preserving its `lib` subdirectory:
 
 ```console
 chmod +x zero-archive
-./zero-archive read zero-native-linux-x64-0.40.zpack zero-tools
+./zero-archive read zero-native-linux-x64-0.41.zpack zero-tools
 cd zero-tools
 ./zero-text read README.ztext
 ./zero examples/hello.zero hello
@@ -53,7 +51,7 @@ cd zero-tools
 On Windows, use the corresponding `.exe` programs and Windows kit:
 
 ```console
-zero-archive.exe read zero-native-windows-x64-0.40.zpack zero-tools
+zero-archive.exe read zero-native-windows-x64-0.41.zpack zero-tools
 cd zero-tools
 zero-text.exe read README.ztext
 zero.exe examples/hello.zero hello.exe
@@ -648,6 +646,20 @@ The fixed Drive catalogue contains 85,148 proposals in 86 documents. 283 have ve
 
 The fixed Drive catalogue contains 85,148 proposals in 86 documents. 288 have verified implementations, including 5 added in 0.40. 84,860 await full confirmation. Each native x64 kit has 429 files and 104 commands, including 48 compiled Ezero applications. The guest archive has 165 entries. [Catalogue](IDEAS.ztext) · [Evidence](verification/catalogue-0.40.ztext) · [Release passport](verification/release-passport-0.40.ztext)
 
+### Version 0.41
+
+**Desktop cursor.** Open `settings pointer`, move the mouse over the sample, and press `O` to compare Auto, Ink and Frost. Press Enter to keep your choice for this session or Esc to cancel. The outline works on the running desktop at both 100% and 200% scale. [Desktop at 1080p](distributions/desktop-cursor.zpix) · [Pointer close-up](distributions/desktop-cursor-detail.zpix) · [Three backgrounds and outlines](distributions/outline-comparison.zpix)
+
+**A shared color for the whole sprite.** In `settings pointerlab`, press `7` to edit the cursor. Select a swatch, press `P`, enter six hex digits such as `FF2086` and press Enter. The new color appears in every drawing or badge pixel that uses that swatch. Transparent pixels keep their alpha. For the complete guest instructions, enter `read B:|palette.ztext` and open the pages it lists. [Entering a color](distributions/sprite-palette-input.zpix) · [The recolored cursor](distributions/sprite-palette-rose.zpix)
+
+**Hotspot and badge.** In the same editor, `A` adds a plus badge and `D` selects a minus. Press `T` to move the badge over the arrow or back beside it. Use `H` and click the grid to choose the pixel that registers a click. The editor reports whether an opaque badge pixel covers it. [Transparent at the hotspot](distributions/cursor-badge-clear.zpix) · [Opaque at the hotspot](distributions/cursor-badge-covered.zpix)
+
+**Ripple-carry timing.** Run `run B:|ripple.ezero` with the guest program disk attached. The default input sends a carry through every stage. Watch the two-bit adder settle in four gate ticks and the eight-bit adder in sixteen. Put widths and operands on separate lines in `ripple.in` to try a different carry path. The native kits include the same Ezero program. [The running lesson](distributions/ripple-full.zpix) · [Input and timing guide](learn/adder/RIPPLE.ztext)
+
+**Guest program disk.** The archive contains 189 files. The tested ext4 disk places the 170 programs and resources at the root and 19 host and support files in `tools`. From the guest, `space B:|tools`, `space #2 B:|tools` and `space #3 B:|tools` list those files. On Linux or Windows after extraction, open the complete kit guide with `zero-text read tools/README.ztext` once the files have been placed in this layout. The supported ext4 profile has room for one 4096-byte directory block. A flat directory containing all 189 names exceeds that limit.
+
+The fixed Drive catalogue contains 85,148 proposals in 86 documents. 292 have verified implementations, including 4 added in 0.41. 84,856 await full confirmation. Each native x64 kit has 439 files and 105 commands, including 49 compiled Ezero applications. The guest archive has 189 entries. [Catalogue](IDEAS.ztext) · [Evidence](verification/catalogue-0.41.ztext) · [Release passport](verification/release-passport-0.41.ztext)
+
 The local browser covers a subset of HTML, CSS and JavaScript. Its original
 font draws ASCII, Russian Cyrillic and selected combining marks. Other base
 characters use a fallback glyph while retaining their UTF-8 when selected.
@@ -679,13 +691,13 @@ checks exercise Linux x86-64 and Windows x64 through Wine. The compiler
 fixed point and full output set can be checked from the source package by
 rebuilding into another empty directory and comparing the files.
 
-The 0.40 ISO and the disk extracted from Zmedia each passed three cold boots
+The 0.41 ISO and the disk extracted from Zmedia each passed three cold boots
 per guest mode in QEMU, covering x86 BIOS, x86-64 BIOS, UEFI IA32 and UEFI
 X64. The suite checked the shell, compilers and files across restarts. Four
 additional QEMU boots used genuine VirtualBox BIOS firmware. This host lacks
 the kernel device and hardened launcher required to run VirtualBox itself.
-Physical hardware remains unverified. [Media tests](verification/media-0.40.ztext)
-· [VirtualBox firmware test](verification/virtualbox-0.40.ztext) · [0.39 firmware test](verification/virtualbox-0.39.ztext) · [0.38 firmware test](verification/virtualbox-0.38.ztext) · [0.37 firmware test](verification/virtualbox-0.37.ztext) · [0.36 firmware test](verification/virtualbox-0.36.ztext) · [0.35 firmware test](verification/virtualbox-0.35.ztext) · [0.34 firmware test](verification/virtualbox-0.34.ztext) · [0.33 firmware test](verification/virtualbox-0.33.ztext) · [0.32 firmware test](verification/virtualbox-0.32.ztext) · [0.31 firmware test](verification/virtualbox-0.31.ztext) · [0.30 firmware test](verification/virtualbox-0.30.ztext) · [0.29 firmware test](verification/virtualbox-0.29.ztext) · [0.28 firmware test](verification/virtualbox-0.28.ztext) · [0.27 firmware test](verification/virtualbox-0.27.ztext) · [0.26 firmware test](verification/virtualbox-0.26.ztext)
+Physical hardware remains unverified. [Media tests](verification/media-0.41.ztext)
+· [VirtualBox firmware test](verification/virtualbox-0.41.ztext) · [0.40 firmware test](verification/virtualbox-0.40.ztext) · [0.39 firmware test](verification/virtualbox-0.39.ztext) · [0.38 firmware test](verification/virtualbox-0.38.ztext) · [0.37 firmware test](verification/virtualbox-0.37.ztext) · [0.36 firmware test](verification/virtualbox-0.36.ztext) · [0.35 firmware test](verification/virtualbox-0.35.ztext) · [0.34 firmware test](verification/virtualbox-0.34.ztext) · [0.33 firmware test](verification/virtualbox-0.33.ztext) · [0.32 firmware test](verification/virtualbox-0.32.ztext) · [0.31 firmware test](verification/virtualbox-0.31.ztext) · [0.30 firmware test](verification/virtualbox-0.30.ztext) · [0.29 firmware test](verification/virtualbox-0.29.ztext) · [0.28 firmware test](verification/virtualbox-0.28.ztext) · [0.27 firmware test](verification/virtualbox-0.27.ztext) · [0.26 firmware test](verification/virtualbox-0.26.ztext)
 · [0.25 firmware test](verification/virtualbox-0.25.ztext) · [0.24 firmware test](verification/virtualbox-0.24.ztext) · [Previous 0.23 firmware test](verification/virtualbox-0.23.ztext)
 
 Development rules: [AGENTS.md](AGENTS.md). Detailed documentation uses the own

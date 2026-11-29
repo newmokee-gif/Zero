@@ -1,0 +1,142 @@
+# Five gates per bit. Record order is propagate, generate, sum, transmit, carry.
+# Gate inputs use the preceding tick, including the previous cell's carry.
+bits :: value [
+    [] => result
+    [128 | 64 | 32 | 16 | 8 | 4 | 2 | 1] => each weight [
+        value >= weight => bit
+        value - bit * weight => value
+        [bit] + result => result
+    ]
+    result => return
+]
+
+settled :: width | a | b [
+    [] => stages
+    0 => carry
+    1 => pos
+    width => repeat [
+        a[pos] != b[pos] => prop
+        a[pos] * b[pos] => gen
+        prop != carry => sum
+        prop * carry => transmit
+        gen + transmit > 0 => carry
+        stages + [[prop | gen | sum | transmit | carry]] => stages
+        pos + 1 => pos
+    ]
+    stages => return
+]
+
+tick :: stages | a | b [
+    [] => next
+    1 => cin
+    0 => changes
+    1 => pos
+    stages => each old [
+        a[pos] != b[pos] => prop
+        a[pos] * b[pos] => gen
+        old[1] != cin => sum
+        old[1] * cin => transmit
+        old[2] + old[4] > 0 => carry
+        changes + (sum != old[3]) + (transmit != old[4]) + (carry != old[5]) => changes
+        next + [[prop | gen | sum | transmit | carry]] => next
+        old[5] => cin
+        pos + 1 => pos
+    ]
+    [next | changes] => return
+]
+
+word :: stages | field [
+    empty => text
+    stages => each cell [ empty + cell[field] + text => text ]
+    text => return
+]
+
+sample :: whenTick | sumBits | carry | trace [
+    (empty + whenTick + " | " + sumBits + " | " + carry + " | " + trace) => show
+]
+
+lane :: title | width | a | b [
+    (title + " " + width + " bits") => show
+    "tick | sum | cout | stage carry" => show
+    settled(width | a | b) => stages
+    word(stages | 3) => previousSum
+    stages[width][5] => previousCarry
+    sample(0 | previousSum | previousCarry | word(stages | 5)) => printed
+    0 => sumTick
+    0 => carryTick
+    1 => now
+    (2 * width + 2) => repeat [
+        tick(stages | a | b) => step
+        step[2] == 0 => when [
+            sumTick => delay
+            carryTick > delay => when [ carryTick => delay ]
+            ("SUM changed " + sumTick + " | COUT changed " + carryTick + " | output delay " + delay) => show
+            delay => return
+        ]
+        step[1] => stages
+        word(stages | 3) => sumBits
+        stages[width][5] => carry
+        sumBits != previousSum => when [ now => sumTick ]
+        carry != previousCarry => when [ now => carryTick ]
+        sample(now | sumBits | carry | word(stages | 5)) => printed
+        sumBits => previousSum
+        carry => previousCarry
+        now + 1 => now
+    ]
+    "The gate network did not settle." => show
+    99 => return
+]
+
+work :: args [
+    size(args) => count
+    (count != 0) * (count != 2) * (count != 4) => when [
+        "Use ripple SHORT LONG or ripple SHORT LONG A B." => show
+        0 => return
+    ]
+    2 => shortWidth
+    8 => longWidth
+    count => when [
+        decimal32(args[1] | 0) => shortWidth
+        decimal32(args[2] | 0) => longWidth
+    ]
+    (shortWidth < 1) + (shortWidth >= longWidth) + (longWidth > 8) => when [
+        "Choose 1 to 8 bits with the short word smaller." => show
+        0 => return
+    ]
+    1 => limit
+    longWidth => repeat [ limit * 2 => limit ]
+    limit - 1 => first
+    0 => second
+    count == 4 => when [
+        decimal32(args[3] | 999) => first
+        decimal32(args[4] | 999) => second
+    ]
+    (first >= limit) + (second >= limit) => when [
+        ("Both operands must be decimal integers below " + limit + ".") => show
+        0 => return
+    ]
+    bits(first) => a
+    bits(second) => b
+    "Ripple-carry workshop" => show
+    ("A " + first + "  B " + second + "  |  Cin rises from 0 to 1 after tick 0.") => show
+    "The short word uses the low bits. Each gate takes one simulated tick." => show
+    lane(Short | shortWidth | a | b) => shortDelay
+    lane(Long | longWidth | a | b) => longDelay
+    (shortDelay == 99) + (longDelay == 99) => when [ 0 => return ]
+    ("Output delay " + shortDelay + " / " + longDelay + " gate ticks (short / long)") => show
+    1 => return
+]
+
+inputs :: name [
+    fileexists(name) == 0 => when [ [] => return ]
+    lines(read(name)) => rows
+    [] => args
+    1 => at
+    rows => each row [
+        (at != size(rows)) + (row != empty) => when [ args + [row] => args ]
+        at + 1 => at
+    ]
+    args => return
+]
+
+host() => when [ work(arguments()) => result ] ~ [ work(inputs(ripple.in)) => result ]
