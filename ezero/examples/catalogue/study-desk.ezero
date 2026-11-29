@@ -1,0 +1,112 @@
+# A project member is a normal editable Ezero source plus a per-example
+# receipt. Separate receipt files let different examples join concurrently.
+prefix :: project | sample [
+    "study" + project + "e" + sample => return
+]
+
+names :: [ [values.ezero | lists.ezero | measure.ezero] => return ]
+
+drive :: [
+    host() => when [ empty => return ]
+    "B:|" => return
+]
+
+member :: project | sample [
+    drive() + prefix(project | sample) => base
+    base + ".ezero" => code
+    base + ".zstudy" => entry
+    join([ZSTUDY1 | project | "" + sample | names()[sample] | prefix(project | sample) + ".ezero"] | "\n") => expected
+    [code | entry | expected] => return
+]
+
+showCopy :: project | sample | file [
+    "Study project " + project + " / example " + sample => show
+    "Editable copy: " + file => show
+    read(file) => show
+]
+
+openCopy :: project | sample | sourceRoot [
+    member(project | sample) => paths
+    paths[1] => code
+    paths[2] => entry
+    paths[3] => expected
+    fileexists(entry) => when [
+        read(entry) != expected => when [ "Damaged study entry." => show
+            0 => return ]
+        fileexists(code) == 0 => when [ "The registered working copy is missing." => show
+            0 => return ]
+        showCopy(project | sample | code) => done
+        1 => return
+    ]
+    names()[sample] => filename
+    host() => when [
+        sourceRoot + "/" + filename => original
+    ] ~ [
+        path(sourceRoot | filename) => original
+    ]
+    fileexists(original) == 0 => when [ "The kit example is missing." => show
+        0 => return ]
+    read(original) => initial
+    fileexists(code) == 0 => when [ writefile(code | initial) => staged ]
+    fileexists(code) == 0 => when [ "Could not create the working copy." => show
+        0 => return ]
+    read(code) != initial => when [ "The working name contains different data." => show
+        0 => return ]
+    fileexists(entry) == 0 => when [ writefile(entry | expected) => registered ]
+    fileexists(entry) == 0 => when [ "Could not register this example." => show
+        0 => return ]
+    read(entry) != expected => when [ "Could not register this example." => show
+        0 => return ]
+    showCopy(project | sample | code) => done
+    1 => return
+]
+
+listProject :: project [
+    "Study project " + project => show
+    1 => sample
+    0 => count
+    names() => each filename [
+        member(project | sample) => paths
+        fileexists(paths[2]) => when [
+            (read(paths[2]) != paths[3]) + (fileexists(paths[1]) == 0) => when [
+                "Damaged study entry " + sample + "." => show
+                0 => return
+            ]
+            "" + sample + " / " + filename + " / " + paths[1] => show
+            count + 1 => count
+        ]
+        sample + 1 => sample
+    ]
+    "Examples: " + count => show
+    1 => return
+]
+
+runDesk :: args [
+    size(args) < 2 => when [ "Use open PROJECT EXAMPLE SOURCE or list PROJECT." => show
+        0 => return ]
+    decimal32(args[2] | 0) => project
+    (project < 1) + (project > 8) + (args[2] != "" + project) => when [ "Use a project from 1 to 8." => show
+        0 => return ]
+    (size(args) == 2) * (args[1] == list) => when [ listProject(args[2]) => return ]
+    (size(args) != 4) + (args[1] != open) => when [ "Use open PROJECT EXAMPLE SOURCE or list PROJECT." => show
+        0 => return ]
+    decimal32(args[3] | 0) => sample
+    (sample < 1) + (sample > size(names())) + (args[3] != "" + sample) => when [ "Use example 1, 2 or 3." => show
+        0 => return ]
+    args[4] == empty => when [ "Give the kit directory or drive." => show
+        0 => return ]
+    openCopy(args[2] | sample | args[4]) => return
+]
+
+host() => when [ runDesk(arguments()) => done ] ~ [
+    fileexists(A:|study.in) => when [
+        lines(read(A:|study.in)) => raw
+        size(raw) => n
+        n => when [ raw[n] == empty => when [ n - 1 => n ] ]
+        [] => args
+        1 => i
+        n => repeat [ args + [raw[i]] => args
+            i + 1 => i ]
+        runDesk(args) => done
+    ] ~ [ "Put one argument per line in A:|study.in." => show ]
+]

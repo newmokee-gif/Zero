@@ -1,0 +1,128 @@
+# Draw one ZBEAT1 measurement as a native, guest-sized Zpix oscilloscope.
+:reserve[1024] => @input. :reserve[512] => @numbers. :reserve[17600] => @raster.
+0 => @handle. 0 => @rc. 0 => @message. 0 => @length. 0 => @pos. 0 => @readn.
+0 => @i. 0 => @n. 0 => @value. 0 => @digits. 0 => @row. 0 => @byte.
+:reserve[16] => @label. 0 => @glyphs. 0 => @letters. 0 => @offset. 0 => @bits. 0 => @power.
+0 => @quantum. 0 => @flat. 0 => @first. 0 => @second. 0 => @left. 0 => @right. 0 => @x. 0 => @y.
+0 => @col. 0 => @level. 0 => @color. 0 => @last. 0 => @run. 0 => @bytes.
+0 => @red. 0 => @green. 0 => @blue. 0 => @hash. 0 => @ignored.
+? :argcount[] != 2 [ 64 -> @rc. "Usage: zero-beat-chart MEASUREMENT.zbeat NEW.zpix\n" -> @message. ]
+? @rc == 0 [
+ :fileopen[:argument[1]|0] -> @handle.
+ ? @handle == -1 [ 66 -> @rc. "Cannot open the measurement.\n" -> @message. ] ~ [
+  :filesize[@handle] -> @length. ? (@length < 107)+(@length > 1023) [ 65 -> @rc. ]
+  0 -> @pos. ?? (@pos < @length)*(@rc == 0) [
+   :fileread[@handle|@input+@pos|@length-@pos] -> @readn.
+   ? (@readn == 0)+(@readn > @length-@pos) [ 74 -> @rc. ] ~ [ @pos+@readn -> @pos. ]
+  ]
+  ? :filesize[@handle] != @length [ 74 -> @rc. ] ? :fileclose[@handle] != 0 [ 74 -> @rc. ]
+  "Incomplete or invalid measurement.\n" -> @message.
+ ]
+]
+? @rc == 0 [
+ "ZBEAT1\n" -> @message. 0 -> @pos. ?? @pos < 7 [
+  ? :load8[@input+@pos] != :load8[@message+@pos] [ 65 -> @rc. ] @pos+1 -> @pos.
+ ]
+ 0 -> @row. ?? (@pos < @length)*(@rc == 0) [
+  0 -> @digits. 0 -> @value.
+  ?? (@pos < @length)*(:load8[@input+@pos] >= 48)*(:load8[@input+@pos] <= 57)*(@rc == 0) [
+   :load8[@input+@pos] -> @byte. @value*10+@byte-48 -> @value. @digits+1 -> @digits. @pos+1 -> @pos.
+   ? (@digits > 4)+(@value > 2000) [ 65 -> @rc. ]
+  ]
+  ? (@digits == 0)+(@pos >= @length)+(:load8[@input+@pos] != 10)+(@row == 50) [ 65 -> @rc. ] ~ [
+   ? (@row < 2)*((@value == 0)+(@value >= 512)) [ 65 -> @rc. ]
+   !store32[@numbers+@row*4|@value]. @row+1 -> @row. @pos+1 -> @pos.
+  ]
+ ]
+ ? @row != 50 [ 65 -> @rc. ] "Expected two tones and 48 peak samples in ZBEAT1.\n" -> @message.
+]
+? @rc == 0 [
+ # A flat-topped peak needs a lower sample on each side of its entire plateau.
+ 1 -> @flat. 1 -> @col. ?? @col < 48 [
+  :load32[@numbers+8+@col*4] -> @value.
+  ? @value != :load32[@numbers+8] [ 0 -> @flat. ]
+  ? @value > :load32[@numbers+4+@col*4] [
+   @col+1 -> @n. ?? (@n < 48)*(:load32[@numbers+8+@n*4] == @value) [ @n+1 -> @n. ]
+   ? (@n < 48)*(:load32[@numbers+8+@n*4] < @value) [
+    ? @first == 0 [ @col+1 -> @first. ] ~ [ ? @second == 0 [ @col+1 -> @second. ] ]
+   ]
+  ] @col+1 -> @col.
+ ]
+ @first*2-1 -> @left. @second*2-1 -> @right.
+ # Format a millisecond label from the measured sample spacing.
+ "7555726227717477171755711747177475771111757577571700002577557431774644444472575572222000005755511244" -> @glyphs. 0 -> @letters.
+ ? @second [
+  (@second-@first)*15625 -> @n. 0 -> @value.
+  ?? @n >= 1000 [ @n-1000 -> @n. @value+1 -> @value. ]
+  100 -> @power. ?? @power [
+   0 -> @digits. ?? @value >= @power [ @value-@power -> @value. @digits+1 -> @digits. ]
+   ? @digits+@letters+(@power == 1) [ !store8[@label+@letters|@digits]. @letters+1 -> @letters. ]
+   ? @power == 100 [ 10 -> @power. ] ~ [ ? @power == 10 [ 1 -> @power. ] ~ [ 0 -> @power. ] ]
+  ]
+  ? @n [
+   !store8[@label+@letters|10]. @letters+1 -> @letters. 100 -> @power.
+   ?? @n [
+    0 -> @digits. ?? @n >= @power [ @n-@power -> @n. @digits+1 -> @digits. ]
+    !store8[@label+@letters|@digits]. @letters+1 -> @letters.
+    ? @power == 100 [ 10 -> @power. ] ~ [ 1 -> @power. ]
+   ]
+  ]
+  !store8[@label+@letters|17]. !store8[@label+@letters+1|11]. !store8[@label+@letters+2|12]. @letters+3 -> @letters.
+ ] ~ [
+  ? @flat [
+   !store8[@label|13]. !store8[@label+1|14]. !store8[@label+2|15]. !store8[@label+3|16]. 4 -> @letters.
+  ] ~ [ !store8[@label|18]. !store8[@label+1|19]. !store8[@label+2|15]. 3 -> @letters. ]
+ ]
+ :shr[97-@letters*4|1] -> @offset.
+ # At 96 by 44, each two-pixel-wide column is one observed sixteen-sample window.
+ # The gold bracket spans the first two interior maxima. A flat envelope has none.
+ # Bound the encoded chart for the 4096-byte guest viewer, including unusual imported traces.
+ 125 -> @quantum. 0 -> @bytes.
+ ?? (@bytes == 0)+(@bytes > 4096) [
+  64 -> @bytes. 0 -> @run. 2166136261 -> @hash. 0 -> @y.
+  ?? @y < 44 [
+  0 -> @x. ?? @x < 96 [
+   0x152338 -> @color. :shr[@x|1] -> @col. :load32[@numbers+8+@col*4] -> @value.
+   0 -> @level. ?? @value >= @quantum [ @value-@quantum -> @value. @level+1 -> @level. ]
+   ? (@y >= 7)*(@y <= 27) [
+    ? (@y == 7)+(@y == 12)+(@y == 17)+(@y == 22)+(@y == 27) [ 0x304563 -> @color. ]
+    ? @y >= 27-@level [ 0x265f69 -> @color. ? @y == 27-@level [ 0x76e4c4 -> @color. ] ]
+    ? @second*((@x == @left)+(@x == @right))*(:bitand[@y|1] == 0) [ 0xf7c26b -> @color. ]
+   ]
+   ? @second*(@x >= @left)*(@x <= @right)*(@y == 3) [ 0xf7c26b -> @color. ]
+   ? @second*((@x == @left)+(@x == @right))*(@y >= 1)*(@y <= 5) [ 0xf7c26b -> @color. ]
+   ? (@y == 29)+((@y >= 30)*(@y <= 32)*(:bitand[@x|15] == 1)) [ 0x8b9caf -> @color. ]
+   ? (@y >= 36)*(@y <= 40)*(@x >= @offset)*(@x < @offset+@letters*4) [
+    @x-@offset -> @i. :load8[@label+:shr[@i|2]] -> @digits.
+    :load8[@glyphs+@digits*5+@y-36]-48 -> @bits.
+    ? :bitand[@bits|:shr[4|:bitand[@i|3]]] [ 0xf7c26b -> @color. ]
+   ]
+   :shr[@color|16] -> @red. :bitand[:shr[@color|8]|255] -> @green. :bitand[@color|255] -> @blue.
+   :bitand[:bitxor[@hash|@red]*16777619|4294967295] -> @hash.
+   :bitand[:bitxor[@hash|@green]*16777619|4294967295] -> @hash.
+   :bitand[:bitxor[@hash|@blue]*16777619|4294967295] -> @hash.
+   ? (@run == 0)+(@color != @last)+(@run == 255) [
+    !store8[@raster+@bytes|1]. !store8[@raster+@bytes+1|@red]. !store8[@raster+@bytes+2|@green]. !store8[@raster+@bytes+3|@blue].
+    @bytes+4 -> @bytes. 1 -> @run. @color -> @last.
+   ] ~ [ @run+1 -> @run. !store8[@raster+@bytes-4|@run]. ]
+   @x+1 -> @x.
+  ] @y+1 -> @y.
+  ] @quantum*2 -> @quantum.
+ ]
+ "ZPIX0001" -> @message. 0 -> @i. ?? @i < 8 [ !store8[@raster+@i|:load8[@message+@i]]. @i+1 -> @i. ]
+ !store32[@raster+8|96]. !store32[@raster+12|44]. !store32[@raster+16|3]. !store32[@raster+20|1].
+ !store64[@raster+24|4224]. !store64[@raster+32|@bytes-64]. !store32[@raster+40|@hash]. !store64[@raster+48|@bytes].
+ :fileopen[:argument[2]|1] -> @handle.
+ ? @handle == -1 [ 73 -> @rc. "Choose a fresh writable chart filename.\n" -> @message. ] ~ [
+  0 -> @pos. ?? (@pos < @bytes)*(@rc == 0) [
+   :filewrite[@handle|@raster+@pos|@bytes-@pos] -> @n.
+   ? (@n == 0)+(@n > @bytes-@pos) [ 74 -> @rc. ] ~ [ @pos+@n -> @pos. ]
+  ]
+  ? :filesync[@handle] != 0 [ 74 -> @rc. ] ? :fileclose[@handle] != 0 [ 74 -> @rc. ]
+  "Saved the envelope without two confirmed peaks.\n" -> @message.
+  ? @second [ "Saved the measured envelope and peak bracket.\n" -> @message. ]
+  ? @flat [ "Saved a flat envelope.\n" -> @message. ]
+  ? @rc [ :filedelete[:argument[2]] -> @ignored. "Cannot write the complete chart.\n" -> @message. ]
+ ]
+]
+0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[@rc].

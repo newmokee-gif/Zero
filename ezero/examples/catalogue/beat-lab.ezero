@@ -1,0 +1,121 @@
+# A 256-step sine cycle. Quarter-wave values are nearest integers to
+# 1000 sin(2 pi k / 256). The signal uses 1000 as its unsigned midpoint.
+sample :: q | phase [
+    phase < 65 => when [1000 + q[phase + 1] => return]
+    phase < 129 => when [1000 + q[129 - phase] => return]
+    phase < 193 => when [1000 - q[phase - 127] => return]
+    1000 - q[257 - phase] => return
+]
+
+desk :: args [
+    slow => choice
+    empty => dest
+    size(args) > 1 => when [
+        size(args) != 3 => when ["Use beat-lab save PRESET NEW-FILE." => show
+            0 => return]
+        args[1] != "save" => when ["Use beat-lab save PRESET NEW-FILE." => show
+            0 => return]
+        args[2] => choice
+        args[3] => dest
+        dest == empty => when ["Choose a fresh measurement filename." => show
+            0 => return]
+        fileexists(dest) => when ["Choose a fresh writable measurement filename." => show
+            empty => dest]
+    ]
+    size(args) == 1 => when [args[1] => choice]
+    32 => stepA
+    33 => stepB
+    choice == medium => when [34 => stepB]
+    choice == fast => when [36 => stepB]
+    choice == unison => when [32 => stepB]
+    choice == reverse => when [33 => stepA
+        32 => stepB]
+    (choice != slow) * (choice != medium) * (choice != fast) * (choice != unison) * (choice != reverse) => when [
+        "beat-lab slow | medium | fast | unison | reverse" => show
+        0 => return
+    ]
+    [0 | 25 | 49 | 74 | 98 | 122 | 147 | 171 | 195 | 219 | 243 | 267 | 290 | 314 | 337 | 360 | 383 | 405 | 428 | 450 | 471 | 493 | 514 | 535 | 556 | 576 | 596 | 615 | 634 | 653 | 672 | 690 | 707 | 724 | 741 | 757 | 773 | 788 | 803 | 818 | 831 | 845 | 858 | 870 | 882 | 893 | 904 | 914 | 924 | 933 | 942 | 950 | 957 | 964 | 970 | 976 | 981 | 985 | 989 | 992 | 995 | 997 | 999 | 1000 | 1000] => q
+    0 => phaseA
+    0 => phaseB
+    [] => envelope
+    48 => repeat [
+        0 => top
+        16 => repeat [
+            sample(q | phaseA) + sample(q | phaseB) => value
+            value < 2000 => when [2000 - value => magnitude] ~ [value - 2000 => magnitude]
+            magnitude > top => when [magnitude => top]
+            phaseA + stepA => phaseA
+            phaseB + stepB => phaseB
+            phaseA >= 256 => when [phaseA - 256 => phaseA]
+            phaseB >= 256 => when [phaseB - 256 => phaseB]
+        ]
+        envelope + [top] => envelope
+    ]
+    0 => first
+    0 => second
+    2 => index
+    46 => repeat [
+        envelope[index] > envelope[index - 1] => when [
+            index + 1 => after
+            (48 - index) => repeat [after <= 48 => when [
+                envelope[after] == envelope[index] => when [after + 1 => after]
+            ]]
+            after <= 48 => when [envelope[after] < envelope[index] => when [
+                first == 0 => when [index => first] ~ [second == 0 => when [index => second]]
+            ]]
+        ]
+        index + 1 => index
+    ]
+    ("Beat lab | " + (stepA * 4) + " Hz + " + (stepB * 4) + " Hz") => show
+    "Peak envelope | 16 samples per column | 1024 Hz" => show
+    1750 => level
+    7 => repeat [
+        empty => line
+        1 => pos
+        48 => repeat [
+            envelope[pos] >= level => when [line + "#" => line] ~ [line + " " => line]
+            pos + 1 => pos
+        ]
+        line => show
+        level - 250 => level
+    ]
+    empty => marks
+    1 => pos
+    48 => repeat [
+        (pos == first) + (pos == second) => when [marks + "^" => marks] ~ [marks + " " => marks]
+        pos + 1 => pos
+    ]
+    marks => show
+    dest != empty => when [
+        "ZBEAT1\n" + (stepA * 4) + "\n" + (stepB * 4) + "\n" => page
+        1 => pos
+        48 => repeat [page + envelope[pos] + "\n" => page
+            pos + 1 => pos]
+        writefile(dest | page) => bytes
+        bytes == size(page) => when ["Measurement saved." => show] ~ ["Choose a fresh writable measurement filename." => show]
+    ]
+    second == 0 => when ["No alternating envelope peaks." => show
+        0 => return]
+    second - first => span
+    ("Peak bins " + first + " and " + second + " | " + span + " columns") => show
+    span * 125 => eighths
+    0 => whole
+    (span * 16) => repeat [eighths >= 8 => when [eighths - 8 => eighths
+        whole + 1 => whole]]
+    [empty | ".125" | ".25" | ".375" | ".5" | ".625" | ".75" | ".875"] => fractions
+    ("Measured period: " + whole + fractions[eighths + 1] + " ms (" + (span * 15625) + " us)") => show
+]
+
+diskChoice :: name [
+    fileexists(name) == 0 => when [ [] => return ]
+    lines(read(name)) => rows
+    [] => args
+    1 => i
+    size(rows) => repeat [
+        rows[i] != empty => when [args + [rows[i]] => args]
+        i + 1 => i
+    ]
+    args => return
+]
+
+host() => when [desk(arguments()) => done] ~ [desk(diskChoice(beat.in)) => done]

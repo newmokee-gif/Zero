@@ -6,6 +6,7 @@
 # bank_b is private to the window worker. Up to 10x4 physical pixels of
 # the terminal underline are retained independently of the mouse save area.
 :reserve[224] -> @bank_b. !store64[@console+2936|@bank_b]. !store64[@bank_b+24|0].
+!store64[@console+2944|:reserve[4096]].
 -1 -> @status. -1 -> @timeout. -1 -> @line. !store64[@console + 2384 | 2].
 ?? 1 [
  # INCLUDE MOUSE restore.zero.part
@@ -139,6 +140,11 @@
       ? @ready == 3 [ "ESC CLOSE" -> @message. ]
       ? @ready == 4 [ "PICTURE VIEWER" -> @message. ]
      ]
+     ? @io_ok == 5 [
+      ? @ready == 0 [ "ZERO / FORMS" -> @message. ]
+      ? @ready == 2 [ "EZERO" -> @message. ] ? @ready == 4 [ "FORM WORKSPACE" -> @message. ]
+      ? @ready == 3 [ "TAB FOCUS   ARROWS ADJUST   ENTER APPLY   DRAG RIGHT EDGE   ESC CLOSE" -> @message. ]
+     ]
      ? (@ready==3)*(@disk_ready!=0) [ "F6 SAVE   F8 BUILD/RUN   ESC BACK TO WORKSPACE" -> @message. ]
      ? (@io_ok == 1)*(:load64[@console+2472] == 7) [
       ? @ready == 0 [ "ZERO / POINTER" -> @message. ]
@@ -256,6 +262,11 @@
         ? @io_count > 404 [ @io_lba+:shr[@io_count-404|1] -> @io_lba. 404 -> @io_count. ]
         ? @io_write > 302 [ @io_buffer+:shr[@io_write-302|1] -> @io_buffer. 302 -> @io_write. ]
        ]
+       ? @io_ok == 5 [
+        :shr[@wanted|3] -> @io_lba. :load64[:load64[@console+2944]+1032] -> @io_count.
+        ? @io_count>@wanted-@io_lba-24 [ @wanted-@io_lba-24 -> @io_count. ] :shr[@io_count|3]*8 -> @io_count.
+        264 -> @io_write. ? :load8[:load64[@console+2944]+256]==0 [ 216 -> @io_write. ]
+       ]
        :shr[@io_count - 32 | 3] -> @line_length. ? @line_length > 96 [ 96 -> @line_length. ]
        :shr[@io_write - 76 | 4] -> @text_length. ? @text_length > 48 [ 48 -> @text_length. ]
       ] ~ [ 80 -> @line_length. 24 -> @text_length. ]
@@ -276,7 +287,7 @@
      ? @command >= @operation [ @command - @operation -> @command. ]
      ~ [ @command + 7168 - @operation -> @command. ]
      ? @io_ok [ 0 -> @command. 552 -> @operation. ? @io_ok >= 2 [ 1295 -> @operation. ]
-      ? @io_ok == 4 [ 0 -> @operation. ]
+      ? @io_ok >= 4 [ 0 -> @operation. ]
       ? @io_ok == 3 [
        ? :load64[:load64[@console+2400]+163848] == 2 [ 552 -> @operation. ]
       ]
@@ -309,6 +320,10 @@
       ]
       @command + 1 -> @command. ? @command >= 7168 [ 0 -> @command. ]
       @operation - 1 -> @operation.
+     ]
+     ? @io_ok == 5 [
+      # INCLUDE FORM measure.zero.part
+      # INCLUDE FORM grid.zero.part
      ]
      ? (@pointer==@disk_ready)*(@text_length>1)*(@line_length>0) [
       :load64[@work+16] -> @c1. ? @c1>400 [ 400 -> @c1. ]
@@ -488,6 +503,9 @@
         @j+1 -> @j.
        ]
       ]
+      ? (@io_ok == 5)*(@valid == 0) [
+       # INCLUDE FORM paint.zero.part
+      ]
       # Header, body rows and footer share the same clipped glyph path.
       0 -> @ready.
       ?? (@ready < @text_length + 2) * (@valid == 0) [
@@ -498,12 +516,17 @@
        ? @io_ok == 2 [ "ZERO BROWSER" -> @message. 12 -> @name_length. ]
        ? @io_ok == 3 [ "ZERO STUDIO" -> @message. 11 -> @name_length. ]
        ? @io_ok == 4 [ "ZERO PICTURE" -> @message. 12 -> @name_length. ]
+       ? @io_ok == 5 [
+        :load64[@console+2944]+64 -> @message. 0 -> @name_length.
+        ?? :load8[@message+@name_length] [ @name_length+1 -> @name_length. ]
+       ]
        @io_buffer + 10 -> @j. 0x8596af -> @checksum.
        ? @sector_index == @disk_select [ 0xdce3ef -> @checksum. ]
        ? (@ready > 0) * (@ready <= @text_length) [
         @overflow + @ready - 1 -> @i. ? @i >= @text_length [ @i - @text_length -> @i. ]
         @console + 3072 + @i * @line_length -> @message. @line_length -> @name_length.
         @io_buffer + 50 + (@ready - 1) * 16 -> @j. 0xdce3ef -> @checksum.
+        ? (@io_ok==5)*((@ready==3)+((@ready==6)*(:load8[:load64[@console+2944]+256]!=0))) [ @j-4 -> @j. ]
        ]
        ? @ready == @text_length + 1 [
         "READY" -> @message. 5 -> @name_length.
@@ -524,6 +547,10 @@
            ]
           ]
          ]
+        ]
+        ? @io_ok == 5 [
+         "TAB FOCUS    [ ] WIDTH    ESC CLOSE" -> @message. 35 -> @name_length.
+         ? :load64[:load64[@console+2944]+1120]==2 [ "VALUE OUTSIDE RANGE" -> @message. 19 -> @name_length. ]
         ]
         @io_buffer + @io_write - 19 -> @j. 0x89d8cd -> @checksum.
        ]

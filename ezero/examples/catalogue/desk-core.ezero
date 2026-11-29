@@ -1,0 +1,112 @@
+# Four byte-wide memory cells and two registers in an inspectable machine.
+byteValue :: token [
+    decimal32(token | 256) => value
+    value > 255 => when [ 256 => return ]
+    value => return
+]
+
+decode :: source [
+    lines(source) => rows
+    size(rows) < 2 => when [ [] => return ]
+    rows[1] != ZCORE1 => when [ [] => return ]
+    [] => code
+    0 => halted
+    1 => line
+    rows => each row [
+        line > 1 => when [
+            row != empty => when [
+                halted => when [ [] => return ]
+                row == halt => when [ code + [[halt | 1 | 1 | row]] => code
+                    1 => halted ] ~ [
+                    0 => matched
+                    [A | B] => each label [
+                        1 => dest
+                        label == B => when [ 2 => dest ]
+                        1 => cell
+                        4 => repeat [
+                            [readmem | store] => each op [
+                                op => verb
+                                op == readmem => when [ "read" => verb ]
+                                row == (verb + " " + label + " " + cell) => when [
+                                    code + [[op | dest | cell | row]] => code
+                                    1 => matched ]
+                            ]
+                            cell + 1 => cell
+                        ]
+                        [A | B] => each right [
+                            row == ("add " + label + " " + right) => when [
+                                1 => operand
+                                right == B => when [ 2 => operand ]
+                                code + [[sum | dest | operand | row]] => code
+                                1 => matched ]
+                        ]
+                    ]
+                    matched == 0 => when [ [] => return ]
+                ]
+                size(code) > 32 => when [ [] => return ]
+            ]
+        ]
+        line + 1 => line
+    ]
+    halted == 0 => when [ [] => return ]
+    code => return
+]
+
+put :: prior | index | value [
+    [] => next
+    1 => at
+    prior => each old [
+        at == index => when [ next + [value] => next ] ~ [ next + [old] => next ]
+        at + 1 => at
+    ]
+    next => return
+]
+
+runDesk :: args [
+    size(args) < 4 => when [ "desk-core trace PROGRAM LEFT RIGHT | step PROGRAM LEFT RIGHT NUMBER" => show
+        0 => return ]
+    args[1] => mode
+    ((mode == trace) * (size(args) == 4) + (mode == step) * (size(args) == 5)) == 0 => when [
+        "Use trace or one-based step." => show
+        0 => return ]
+    byteValue(args[3]) => left
+    byteValue(args[4]) => right
+    (left > 255) + (right > 255) => when [ "Inputs must be decimal bytes from 0 to 255." => show
+        0 => return ]
+    fileexists(args[2]) == 0 => when [ "Program not found." => show
+        0 => return ]
+    decode(read(args[2])) => code
+    size(code) == 0 => when [ "Invalid ZCORE1 program." => show
+        0 => return ]
+    size(code) => stop
+    mode == step => when [ byteValue(args[5]) => stop
+        (stop == 0) + (stop > size(code)) => when [ "Step is outside this program." => show
+            0 => return ] ]
+    [0 | 0] => registers
+    [left | right | 0 | 0] => memory
+    1 => pc
+    stop => repeat [
+        code[pc] => instruction
+        instruction[1] => op
+        instruction[2] => r
+        instruction[3] => operand
+        op == readmem => when [ put(registers | r | memory[operand]) => registers ]
+        op == store => when [ put(memory | operand | registers[r]) => memory ]
+        op == sum => when [ registers[r] + registers[operand] => total
+            total >= 256 => when [ total - 256 => total ]
+            put(registers | r | total) => registers ]
+        (mode == trace) + (pc == stop) => when [
+            ("Step " + pc + " | " + instruction[4] + " | A=" + registers[1] + " B=" + registers[2]
+                + " | memory: " + memory[1] + " " + memory[2] + " " + memory[3] + " " + memory[4]) => show
+        ]
+        pc + 1 => pc
+    ]
+]
+
+diskArgs :: name [
+    fileexists(name) == 0 => when [ [] => return ]
+    [] => entries
+    lines(read(name)) => each row [ row != empty => when [ entries + [row] => entries ] ]
+    entries => return
+]
+host() => when [ runDesk(arguments()) => done ] ~ [ runDesk(diskArgs(core.in)) => done ]

@@ -10,28 +10,27 @@ The official license text is also available in our own [LICENSE.ztext](LICENSE.z
 
 ## Download
 
-The 0.37 preview includes the system image, native Linux and Windows kits,
-guest programs and their corresponding source. [What changed in 0.37](#version-037) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.37.0-preview.1)
+The 0.38 preview includes the system image, native Linux and Windows kits,
+guest programs and their corresponding source. [What changed in 0.38](#version-038) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.38.0-preview.1)
 
 | Download | Purpose |
 | --- | --- |
-| `zero-os-0.37.zmedia` | Own system-media container, written with Zero Flash |
-| `zero-os-0.37.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
-| `zero-native-linux-x64-0.37.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
-| `zero-native-windows-x64-0.37.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
-| `zero-programs-0.37.zpack` | 121 entries including guest programs, sources, sample data and utilities |
-| `zero-source-0.37-preview.zpack` | Complete corresponding source, seed and own tests |
-| `lantern-room.zpix` | A saved Ezero adventure, reopened from disk |
-| `ezero-lesson-guest.zpix` | An editable help example and its result inside Zero OS |
-| `ezero-lesson-native.zpix` | The same Ezero lesson in native Zero Studio |
-| `app-compare.zpix` | Current and prepared Ezero applications open the same document |
-| `audio-banks.zpix` | Two aligned audio recordings in a teaching disk image |
-| `zpix-rounding.zpix` | Rounded alpha-composited colours in the guest |
-| `pointer-profile-target.zpix` | An actual pointer hit on the target |
-| `pointer-profile-file.zpix` | The measured profile reopened from disk |
-| `kernel-boundary-896.zpix` | Both kernel architectures tested at the raw compiler limit |
-| `native-kits.zpix` | The native Zero tools running from the extracted kit |
-| `desktop-cursor.zpix` | The system pointer on the two-terminal desktop at 1920 by 1080 |
+| `zero-os-0.38.zmedia` | Own system-media container, written with Zero Flash |
+| `zero-os-0.38.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
+| `zero-native-linux-x64-0.38.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
+| `zero-native-windows-x64-0.38.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
+| `zero-programs-0.38.zpack` | 142 entries including guest programs, sources, sample data and utilities |
+| `zero-source-0.38-preview.zpack` | Complete corresponding source, seed and own tests |
+| `beacon-walk.zpix` | The original game and a fresh replay of its input |
+| `desk-core.zpix` | A step in the teaching machine with its two registers and four memory cells |
+| `ezero-forms-initial.zpix` | A form opened from Ezero code in the guest |
+| `ezero-forms-applied.zpix` | The same running form after resizing and input |
+| `application-origin.zpix` | The installed source card reopened with the source disk detached |
+| `native-kits.zpix` | The native tools running from an extracted kit |
+| `beat-scope.zpix` | The beat period measured from the sampled signal |
+| `beat-terminal.zpix` | The numbers behind the beat chart |
+| `study-project.zpix` | An editable bundled example enrolled in a study project |
+| `ezero-forms-native.zpix` | The same live form at two native window sizes |
 | `zero-archive` / `zero-archive.exe` | Standalone original unpacker for the `.zpack` downloads |
 | `zero-text` / `zero-text.exe` | Standalone original reader for `.ztext` documentation |
 
@@ -40,7 +39,7 @@ directory name in the current directory**, preserving its `lib` subdirectory:
 
 ```console
 chmod +x zero-archive
-./zero-archive read zero-native-linux-x64-0.37.zpack zero-tools
+./zero-archive read zero-native-linux-x64-0.38.zpack zero-tools
 cd zero-tools
 ./zero-text read README.ztext
 ./zero examples/hello.zero hello
@@ -52,7 +51,7 @@ cd zero-tools
 On Windows, use the corresponding `.exe` programs and Windows kit:
 
 ```console
-zero-archive.exe read zero-native-windows-x64-0.37.zpack zero-tools
+zero-archive.exe read zero-native-windows-x64-0.38.zpack zero-tools
 cd zero-tools
 zero-text.exe read README.ztext
 zero.exe examples/hello.zero hello.exe
@@ -598,6 +597,23 @@ The original compiler can emit raw kernels up to 896 KiB, using space left after
 
 The fixed Drive catalogue contains 85,148 proposals in 86 documents. 270 have verified implementations, including 6 added in 0.37. 84,878 await full confirmation. Each native x64 kit has 368 files and 94 commands, including 41 compiled Ezero applications. The guest archive has 121 entries. [Catalogue](IDEAS.ztext) · [Evidence](verification/catalogue-0.37.ztext) · [Release passport](verification/release-passport-0.37.ztext)
 
+### Version 0.38
+
+**Build a window from Ezero.** Start an Ezero source with `use forms`. Describe a label, a text field and a button. The field grows with the window and the button keeps its size. Add a slider and number field bound to the same quantity. Either control updates the other, and entering the current value again leaves the change count unchanged. Compile `examples/lantern.ezero` with `ezero` in a Linux or Windows kit. In Zero OS run `run B:|lantern.ezero` from the example volume, or open it in the editor and press F8. This version accepts one text field and one optional integer range per form. [Ezero source](ezero/examples/lantern.ezero) · [Syntax and current limits](ezero/forms/GUIDE.ztext) · [Resized guest window](distributions/ezero-forms-applied.zpix) · [Native window at two sizes](distributions/ezero-forms-native.zpix)
+
+**Replay a game or step through a program.** Beacon Walk stores the initial position and each move. Replaying recomputes the score on each turn. Desk Core shows two registers and four memory cells after a chosen instruction. In the supplied program, the third step adds 7 and 9, and the fourth stores 16 in memory. [Beacon Walk](ezero/examples/catalogue/beacon-walk.ztext) · [Desk Core](ezero/examples/catalogue/desk-core.ztext) · [Step-by-step trace](distributions/desk-core.zpix)
+
+**Measure the beat between two tones.** Beat Lab adds sampled sine waves. At 128 and 132 Hz its envelope peaks are 250 milliseconds apart. A saved trace can be reopened and drawn. The chart distinguishes constant amplitude from a varying curve with too few peaks for a period measurement. [Experiment](ezero/examples/catalogue/beat-lab.ztext) · [Measured envelope](distributions/beat-scope.zpix)
+
+**Keep an editable copy of a bundled example.** Opening an example in Study Desk registers a copy in the selected project. Returning to it retains the student's changes. The bundled source and copies in other projects remain intact. [Study Desk](ezero/examples/catalogue/study-desk.ztext) · [Study project](distributions/study-project.zpix)
+
+**Read where an installed application came from.** The Ezero installer can record the package, supplying medium's declared identity and original volume letter. Reopening the card works after the source disk is disconnected or moved. [Origin cards](ezero/examples/catalogue/app-origin.ztext) · [Source card on disk](distributions/application-origin.zpix)
+
+
+The Linux kit was exercised on Debian 13 and an isolated Arch Linux rolling x86-64 environment. The Windows PE compiler and programs were exercised under Wine.
+
+The fixed Drive catalogue contains 85,148 proposals in 86 documents. 277 have verified implementations, including 7 added in 0.38. 84,871 await full confirmation. Each native x64 kit has 399 files and 100 commands, including 45 compiled Ezero applications. The guest archive has 142 entries. [Catalogue](IDEAS.ztext) · [Evidence](verification/catalogue-0.38.ztext) · [Release passport](verification/release-passport-0.38.ztext)
+
 The local browser covers a subset of HTML, CSS and JavaScript. Its original
 font draws ASCII, Russian Cyrillic and selected combining marks. Other base
 characters use a fallback glyph while retaining their UTF-8 when selected.
@@ -629,13 +645,13 @@ checks exercise Linux x86-64 and Windows x64 through Wine. The compiler
 fixed point and full output set can be checked from the source package by
 rebuilding into another empty directory and comparing the files.
 
-The 0.37 ISO and the disk extracted from Zmedia each passed three cold boots
+The 0.38 ISO and the disk extracted from Zmedia each passed three cold boots
 per guest mode in QEMU, covering x86 BIOS, x86-64 BIOS, UEFI IA32 and UEFI
 X64. The suite checked the shell, compilers and files across restarts. Four
 additional QEMU boots used genuine VirtualBox BIOS firmware. This host lacks
 the kernel device and hardened launcher required to run VirtualBox itself.
-Physical hardware remains unverified. [Media tests](verification/media-0.37.ztext)
-· [VirtualBox firmware test](verification/virtualbox-0.37.ztext) · [0.36 firmware test](verification/virtualbox-0.36.ztext) · [0.35 firmware test](verification/virtualbox-0.35.ztext) · [0.34 firmware test](verification/virtualbox-0.34.ztext) · [0.33 firmware test](verification/virtualbox-0.33.ztext) · [0.32 firmware test](verification/virtualbox-0.32.ztext) · [0.31 firmware test](verification/virtualbox-0.31.ztext) · [0.30 firmware test](verification/virtualbox-0.30.ztext) · [0.29 firmware test](verification/virtualbox-0.29.ztext) · [0.28 firmware test](verification/virtualbox-0.28.ztext) · [0.27 firmware test](verification/virtualbox-0.27.ztext) · [0.26 firmware test](verification/virtualbox-0.26.ztext)
+Physical hardware remains unverified. [Media tests](verification/media-0.38.ztext)
+· [VirtualBox firmware test](verification/virtualbox-0.38.ztext) · [0.37 firmware test](verification/virtualbox-0.37.ztext) · [0.36 firmware test](verification/virtualbox-0.36.ztext) · [0.35 firmware test](verification/virtualbox-0.35.ztext) · [0.34 firmware test](verification/virtualbox-0.34.ztext) · [0.33 firmware test](verification/virtualbox-0.33.ztext) · [0.32 firmware test](verification/virtualbox-0.32.ztext) · [0.31 firmware test](verification/virtualbox-0.31.ztext) · [0.30 firmware test](verification/virtualbox-0.30.ztext) · [0.29 firmware test](verification/virtualbox-0.29.ztext) · [0.28 firmware test](verification/virtualbox-0.28.ztext) · [0.27 firmware test](verification/virtualbox-0.27.ztext) · [0.26 firmware test](verification/virtualbox-0.26.ztext)
 · [0.25 firmware test](verification/virtualbox-0.25.ztext) · [0.24 firmware test](verification/virtualbox-0.24.ztext) · [Previous 0.23 firmware test](verification/virtualbox-0.23.ztext)
 
 Development rules: [AGENTS.md](AGENTS.md). Detailed documentation uses the own

@@ -1,0 +1,91 @@
+# Five stepping stones, two beacons. A visited beacon lights only once.
+walk :: start | moves | visible [
+    start => position
+    0 => first
+    0 => last
+    0 => score
+    0 => turn
+    visible => when [ ("Start on stone " + start + ". Beacons wait at 2 and 5.") => show ]
+    moves => each move [
+        turn + 1 => turn
+        ((move != left) * (move != right) * (move != stay)) => when [ 11 => return ]
+        (move == left) * (position > 1) => when [ position - 1 => position ]
+        (move == right) * (position < 5) => when [ position + 1 => position ]
+        (position == 2) * (first == 0) => when [ 1 => first
+            score + 3 => score ]
+        (position == 5) * (last == 0) => when [ 1 => last
+            score + 7 => score ]
+        visible => when [ ("Turn " + turn + " | " + move + " | stone " + position + " | score " + score) => show ]
+    ]
+    score => return
+]
+
+collect :: entries | begin | count [
+    [] => values
+    begin => n
+    count => repeat [ values + [entries[n]] => values
+        n + 1 => n ]
+    values => return
+]
+
+act :: args [
+    size(args) < 2 => when [ "beacon-walk play NEWFILE START MOVE... | replay FILE" => show
+        0 => return ]
+    args[1] => verb
+    args[2] => name
+    verb == play => when [
+        (size(args) < 4) + (size(args) > 35) => when [ "Play needs 1 to 32 moves." => show
+            0 => return ]
+        decimal32(args[3] | 0) => start
+        (start < 1) + (start > 5) => when [ "Choose starting stone 1 through 5." => show
+            0 => return ]
+        collect(args | 4 | size(args) - 3) => moves
+        walk(start | moves | 0) => score
+        score == 11 => when [ "Unknown move. Choose left, right or stay." => show
+            0 => return ]
+        fileexists(name) => when [ "That replay name is occupied." => show
+            0 => return ]
+        ("ZBEACON1\n" + start + "\n" + size(moves) + "\n" + join(moves | "\n") + "\n" + score + "\n") => record
+        writefile(name | record) => bytes
+        walk(start | moves | 1) => played
+        ("Final score " + played + ". Replay saved.") => show
+        1 => return
+    ]
+    (verb == replay) * (size(args) == 2) => when [
+        fileexists(name) == 0 => when [ "Replay not found." => show
+            0 => return ]
+        read(name) => source
+        lines(source) => rows
+        size(rows) < 5 => when [ "Invalid replay." => show
+            0 => return ]
+        rows[1] != ZBEACON1 => when [ "Invalid replay." => show
+            0 => return ]
+        decimal32(rows[2] | 0) => start
+        decimal32(rows[3] | 0) => n
+        (n < 1) + (n > 32) + (start < 1) + (start > 5) => when [ "Invalid replay." => show
+            0 => return ]
+        size(rows) < (n + 4) => when [ "Invalid replay." => show
+            0 => return ]
+        collect(rows | 4 | n) => moves
+        decimal32(rows[n + 4] | 11) => stored
+        walk(start | moves | 0) => computed
+        ("ZBEACON1\n" + start + "\n" + n + "\n" + join(moves | "\n") + "\n" + stored + "\n") => original
+        (computed == 11) + (source != original) + (stored > 10) => when [ "Invalid replay." => show
+            0 => return ]
+        computed != stored => when [ "Replay score mismatch." => show
+            0 => return ]
+        walk(start | moves | 1) => replayed
+        ("Final score " + replayed + ". Replay matched.") => show
+        1 => return
+    ]
+    "beacon-walk play NEWFILE START MOVE... | replay FILE" => show
+]
+
+guestArgs :: path [
+    fileexists(path) == 0 => when [ [] => return ]
+    [] => values
+    lines(read(path)) => each row [ row != empty => when [ values + [row] => values ] ]
+    values => return
+]
+
+host() => when [ act(arguments()) => done ] ~ [ act(guestArgs(beacon.in)) => done ]
