@@ -1,6 +1,6 @@
 # Two switches feed gates in construction order. Each wire points backwards.
 connectable :: kind [
-    ((kind == xor) + (kind == and) + (kind == or)) => return
+    ((kind == xor) + (kind == and) + (kind == or) + (kind == nand)) => return
 ]
 
 evaluate :: gates | a | b [
@@ -10,6 +10,7 @@ evaluate :: gates | a | b [
         states[gate[3]] => right
         left * right => value
         gate[1] == xor => when [ (left != right) => value ]
+        gate[1] == nand => when [ 1 - value => value ]
         gate[1] == or => when [ (left + right > 0) => value ]
         states + [value] => states
     ]
@@ -28,7 +29,9 @@ diagram :: gates | first | second [
 ]
 
 encode :: gates | first | second [
-    [ZLOGIC1 | empty + first | empty + second] => rows
+    ZLOGIC1 => version
+    gates => each gate [ gate[1] == nand => when [ ZLOGIC2 => version ] ]
+    [version | empty + first | empty + second] => rows
     gates => each gate [ rows + [gate[1] | empty + gate[2] | empty + gate[3]] => rows ]
     join(rows | "\n") + "\n" => return
 ]
@@ -36,7 +39,7 @@ encode :: gates | first | second [
 decode :: text [
     lines(text) => linesIn
     size(linesIn) < 3 => when [ [] => return ]
-    linesIn[1] != ZLOGIC1 => when [ [] => return ]
+    (linesIn[1] != ZLOGIC1) * (linesIn[1] != ZLOGIC2) => when [ [] => return ]
     decimal32(linesIn[2] | 99) => outA
     decimal32(linesIn[3] | 99) => outB
     [] => gates
@@ -76,21 +79,98 @@ row :: gates | first | second | a | b [
     (empty + a + " " + b + " | " + states[first] + " " + states[second]) => show
 ]
 
+# The four input rows are 00, 01, 10 and 11. Use A, B and A AND B
+# as Boolean-polynomial terms. XOR joins terms whose coefficients are 1.
+column :: digits [
+    size(digits) != 4 => when [ [] => return ]
+    decimal32(digits | 9999) => remaining
+    [] => bits
+    [1000 | 100 | 10 | 1] => each place [
+        remaining >= place => digit
+        remaining - digit * place => remaining
+        remaining >= place => when [ [] => return ]
+        bits + [digit] => bits
+    ]
+    bits => return
+]
+
+coefficients :: bits [
+    bits[1] => bias
+    bits[2] != bias => b
+    [bias | bits[3] != bias | b | (bits[3] != bits[4]) != b] => return
+]
+
+assembleColumn :: gates | weights | one | product [
+    [] => terms
+    weights[1] => when [ terms + [one] => terms ]
+    weights[2] => when [ terms + [1] => terms ]
+    weights[3] => when [ terms + [2] => terms ]
+    weights[4] => when [ terms + [product] => terms ]
+    size(terms) == 0 => when [ [gates | 3] => return ]
+    terms[1] => output
+    2 => pos
+    size(terms) - 1 => repeat [
+        gates + [[xor | output | terms[pos]]] => gates
+        size(gates) + 2 => output
+        pos + 1 => pos
+    ]
+    [gates | output] => return
+]
+
+synth :: args [
+    size(args) != 4 => when [
+        "Use synth OUT1 OUT2 NEW with four bits per output." => show
+        0 => return
+    ]
+    column(args[2]) => first
+    column(args[3]) => second
+    (size(first) != 4) + (size(second) != 4) => when [
+        "Enter four binary digits for each output in input order 00 01 10 11." => show
+        0 => return
+    ]
+    coefficients(first) => p
+    coefficients(second) => q
+    [] => gates
+    0 => one
+    0 => product
+    # Allocate the constant and product nodes only if an output uses them.
+    (args[2] == "0000") + (args[3] == "0000") + p[1] + q[1] => when [
+        [[xor | 1 | 1]] => gates
+    ]
+    p[1] + q[1] => when [
+        gates + [[nand | 3 | 3]] => gates
+        size(gates) + 2 => one
+    ]
+    p[4] + q[4] => when [
+        gates + [[and | 1 | 2]] => gates
+        size(gates) + 2 => product
+    ]
+    assembleColumn(gates | p | one | product) => result1
+    assembleColumn(result1[1] | q | one | product) => result2
+    store(args[4] | result2[1] | result1[2] | result2[2]) => return
+]
+
 work :: args [
-    size(args) < 2 => when [ "logic-desk new F | gate F OP X Y NEW | edit F NODE OP X Y NEW | wire F OUT1 OUT2 NEW | show F | table F | test F A B" => show
+    size(args) < 2 => when [ "logic-desk new F | gate F OP X Y NEW | edit F NODE OP X Y NEW | wire F OUT1 OUT2 NEW | show F | table F | test F A B | synth OUT1 OUT2 NEW" => show
         0 => return ]
     args[1] => op
+    op == synth => when [ synth(args) => return ]
     args[2] => name
     (op == new) * (size(args) == 2) => when [ store(name | [] | 0 | 0) => return ]
     fileexists(name) == 0 => when [ "Circuit not found." => show
         0 => return ]
-    decode(read(name)) => design
-    size(design) == 0 => when [ "Invalid ZLOGIC1 circuit." => show
+    read(name) => original
+    decode(original) => design
+    size(design) == 0 => when [
+        lines(original) => inputLines
+        size(inputLines) => when [ inputLines[1] == ZLOGIC2 => when [ "Invalid ZLOGIC2 circuit." => show
+            0 => return ] ]
+        "Invalid ZLOGIC1 circuit." => show
         0 => return ]
     design[1] => gates
     size(gates) + 2 => last
     (op == gate) * (size(args) == 6) => when [
-        (size(gates) >= 15) + (connectable(args[3]) == 0) => when [ "Choose a gate (xor, and, or) within the 15-gate limit." => show
+        (size(gates) >= 15) + (connectable(args[3]) == 0) => when [ "Choose a gate (xor, and, or, nand) within the 15-gate limit." => show
             0 => return ]
         decimal32(args[4] | 0) => x
         decimal32(args[5] | 0) => y

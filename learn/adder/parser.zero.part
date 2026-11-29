@@ -1,0 +1,68 @@
+# Parse the entire circuit before the caller publishes the scratch state.
+# Each line has a final LF. Two output lines precede complete gate triples.
+0 -> @valid.
+? (@text_length >= 12) * (@text_length <= 179) [
+ ? (:load32[@text] == 0x474f4c5a) * (:load16[@text + 4] == 0x4349) * (:load8[@text + 7] == 10) [
+  :load8[@text + 6] -> @c4.
+  ? (@c4 == 49) + (@c4 == 50) [ 1 -> @valid. ]
+ ]
+]
+8 -> @i. 0 -> @j. 2 -> @c2. 0 -> @c3.
+?? @valid * (@i < @text_length) [
+ @i -> @k. 1 -> @done.
+ ?? @done * (@k < @text_length) [
+  ? :load8[@text + @k] == 10 [ 0 -> @done. ] ~ [
+   @k + 1 -> @k.
+   ? @k - @i > 4 [ 0 -> @valid. 0 -> @done. ]
+  ]
+ ]
+ ? (@k == @text_length) + (@k == @i) [ 0 -> @valid. ]
+ ? @valid [
+  @k - @i -> @c1. 0 -> @c0.
+  ? @j == 2 [
+   ? @c1 == 2 [ ? :load16[@text + @i] == 0x726f [ 3 -> @c0. ] ]
+   ? @c1 == 3 [
+    ? (:load16[@text + @i] == 0x6f78) * (:load8[@text + @i + 2] == 114) [ 1 -> @c0. ]
+    ? (:load16[@text + @i] == 0x6e61) * (:load8[@text + @i + 2] == 100) [ 2 -> @c0. ]
+   ]
+   ? @c1 == 4 [
+    ? (:load32[@text + @i] == 0x646e616e) * (@c4 == 50) [ 4 -> @c0. 1 -> @c3. ]
+   ]
+   ? (@c0 == 0) + (@c2 == 17) [ 0 -> @valid. ] ~ [
+    @c2 + 1 -> @c2.
+    !store8[@c5 + 128 + @c2 * 4 | @c0].
+    !store8[@c5 + 131 + @c2 * 4 | 0].
+    3 -> @j.
+   ]
+  ] ~ [
+   :load8[@text + @i] -> @character.
+   ? (@c1 > 2) + (@character < 49) + (@character > 57) [ 0 -> @valid. ] ~ [
+    @character - 48 -> @c0.
+    ? @c1 == 2 [
+     :load8[@text + @i + 1] -> @character.
+     ? (@character < 48) + (@character > 57) [ 0 -> @valid. ] ~ [
+      @c0 * 10 + @character - 48 -> @c0.
+     ]
+    ]
+    ? @valid [
+     ? @j < 2 [
+      !store64[@c5 + 16 + @j * 8 | @c0]. @j + 1 -> @j.
+     ] ~ [
+      ? @c0 >= @c2 [ 0 -> @valid. ] ~ [
+       !store8[@c5 + 128 + @c2 * 4 + @j - 2 | @c0].
+       @j + 1 -> @j. ? @j == 5 [ 2 -> @j. ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ ]
+ @k + 1 -> @i.
+]
+? @valid [
+ ? (@j != 2) + ((@c4 == 50) != @c3) + (:load64[@c5 + 16] > @c2) + (:load64[@c5 + 24] > @c2) [
+  0 -> @valid.
+ ] ~ [
+  !store64[@c5 | 2]. !store64[@c5 + 8 | @c2].
+ ]
+]

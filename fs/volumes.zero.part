@@ -151,7 +151,7 @@
      ? :load8[@pointer+17] != 1 [ 0 -> @valid. ]
     ]
     ? (@operation >= 50)*(@operation <= 53) [
-     ? (:load8[@pointer+17] != 1)+(:load64[@console+2400] == 0)+(:load64[@console+2048] == 0) [ 0 -> @valid. ]
+     ? ((:load8[@pointer+17]!=1)*((:load8[@pointer+17]!=4)+(@operation!=53)+(:load64[@console+3064]!=2054)))+(:load64[@console+2400]==0)+(:load64[@console+2048]==0) [ 0 -> @valid. ]
     ]
     ? @operation == 46 [
      # Only the dedicated ZeroFS disk implements the two-bank commit below.
@@ -169,6 +169,7 @@
      ? @c5 == 255 [ "Search size supports ZeroFS and ext4; modified dates require ext4. Recursive directories require ext4.\r\n" -> @message. ]
      ? @operation == 38 [ "Use create dir [B:|]NAME[|NAME...] on ext4, 1..8 components.\r\n" -> @message. ]
      ? (@operation >= 50)*(@operation <= 53) [ "Template and picture operations require a supported ext4 volume and session workspace.\r\n" -> @message. ]
+     ? (@operation==53)*(:load64[@console+3064]==2054) [ "Opening a circuit requires a ready ZeroFS or ext4 volume and a graphical workspace.\r\n" -> @message. ]
      ? @operation == 46 [ "write replace requires a writable ZeroFS volume. No file changed.\r\n" -> @message. ]
      ? @operation == 48 [ "Use space [#PAGE] [B:|FOLDER] on a supported ext4 volume.\r\n" -> @message. ]
      ? @operation == 35 [ "Run requires an ext4 volume.\r\n" -> @message. ]
@@ -210,6 +211,14 @@
      ]
      ? @operation == 35 [
       !store64[@memory+24616|@memory+32768]. !store64[@memory+24624|16385]. !store64[@memory+24648|762].
+     ]
+     # Standard directory listings use private scratch above the stream caches.
+     # Metadata-indexed recursive operations retain their smaller paired buffers.
+     ? (@temporary==1)*(:load64[@memory+24648]==140)*(@boot_information!=0) [
+      :load64[@boot_information+144] -> @c0.
+      ? (@c0!=0)*(:load64[@boot_information+152]==8388608) [
+       !store64[@memory+24616|@c0+1622016]. !store64[@memory+24624|65537].
+      ]
      ]
      !store64[@memory + 24656| :load64[@pointer]].
      !store64[@memory + 24664| :load64[@pointer + 8]].
@@ -294,16 +303,25 @@
    ? @current == 762 [ 0 -> @message. 763 -> @state. ] ~ [
     ? :load64[@memory + 24576] <= 2 [
      :load64[@memory + 24632] -> @j. 1 -> @valid.
-     ? @j >= 2044 [ 0 -> @valid. ]
+     @listing -> @c2. 2044 -> @c1.
+     ? (@current==140)*(:load64[@memory+24576]==1) [
+      :load64[@memory+24616] -> @c2. :load64[@memory+24624] -> @c1.
+     ]
+     ? @j>=@c1 [ 0 -> @valid. ]
      0 -> @i.
      ?? (@i < @j) * @valid [
-      :load8[@listing + @i] -> @character.
+      :load8[@c2+@i] -> @character.
       ? (@character < 32) + (@character > 126) [
        ? (@character != 9) * (@character != 10) * (@character != 13) [ 0 -> @valid. ]
       ]
       @i + 1 -> @i.
      ]
-     ? @valid [ !store8[@listing + @j| 0]. @listing -> @message. 12 -> @state. ]
+     ? @valid [
+      !store8[@c2+@j|0]. @c2 -> @message. 12 -> @state.
+      ? (@c2!=@listing)*(:load64[@console+2504]!=0) [
+       !store64[@console+2512|3]. 730 -> @state. 0 -> @message.
+      ]
+     ]
      ~ [ "File contains non-text bytes; terminal display unavailable.\r\n" -> @message. ]
     ]
    ]
@@ -341,6 +359,7 @@
   ? @status == 10 [ "Filesystem signature no longer matches.\r\n" -> @message. ]
   ? (@status == 0)*(@current == 768)*(:load64[@console+3056] == 2053) [
    :load64[@console+2400]+163840 -> @c5. !store64[@c5+32|:load64[@memory+24632]]. 0 -> @message. 810 -> @state.
+   ? :load64[@console+3064]==2054 [ 811 -> @state. ]
   ]
   ? (@current == 768)*(@status != 0)*(:load64[@console+3056] != 2053) [ "Copy was published; destination read-back failed. Check the disk.\r\n" -> @message. ]
  ]

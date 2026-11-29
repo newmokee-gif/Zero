@@ -1,0 +1,190 @@
+# Keep an immutable copy of the selected package. Each numbered checkpoint
+# is the actual installation component, checked against that copy.
+recordLength :: rows [
+    size(rows) => n
+    n => when [ rows[n] == empty => when [ n - 1 => return ] ]
+    n => return
+]
+
+components :: package [
+    (size(package) < 1) + (size(package) > 8192) => when [ [] => return ]
+    lines(package) => rows
+    recordLength(rows) => end
+    end < 5 => when [ [] => return ]
+    (rows[1] != ZAPPCODE1) + (rows[end] != "END-ZAPPCODE1") => when [ [] => return ]
+    decimal32(rows[2] | 0) => count
+    (count < 1) + (count > 8) => when [ [] => return ]
+    3 => at
+    0 => total
+    [] => result
+    count => repeat [
+        at >= end => when [ [] => return ]
+        decimal32(rows[at] | 0) => length
+        (length < 1) + (length > 96) + (length >= end - at) => when [ [] => return ]
+        at + 1 => at
+        [] => source
+        length => repeat [
+            source + [rows[at]] => source
+            at + 1 => at
+        ]
+        join(source | "\n") + "\n" => part
+        total + size(part) => total
+        total > 2000 => when [ [] => return ]
+        result + [part] => result
+    ]
+    at != end => when [ [] => return ]
+    result => return
+]
+
+componentFile :: base | number [ base + "-m" + number + ".zmod" => return ]
+
+retain :: name | text [
+    fileexists(name) == 0 => when [ writefile(name | text) => written ]
+    fileexists(name) == 0 => when [ 0 => return ]
+    read(name) == text => return
+]
+
+lastVerified :: base | parts [
+    1 => index
+    parts => each part [
+        componentFile(base | index) => file
+        fileexists(file) == 0 => when [ index - 1 => return ]
+        read(file) != part => when [ index - 1 => return ]
+        index + 1 => index
+    ]
+    size(parts) => return
+]
+
+verifiedSource :: base | parts [
+    [] => saved
+    1 => at
+    parts => each expected [
+        componentFile(base | at) => file
+        fileexists(file) == 0 => when [ empty => return ]
+        read(file) => data
+        data != expected => when [ empty => return ]
+        saved + [data] => saved
+        at + 1 => at
+    ]
+    join(saved | empty) => return
+]
+
+progress :: last | count [
+    last => when [ "Last verified component: " + last + " of " + count => show ] ~ [
+        "Waiting for the first component." => show
+    ]
+    last < count => when [ "Next component: " + (last + 1) => show ]
+]
+
+run :: args [
+    size(args) < 3 => when [ "Use start SLOT RELEASE PACKAGE, status SLOT RELEASE, or resume SLOT RELEASE last." => show
+        0 => return ]
+    args[1] => op
+    (op != start) * (op != status) * (op != resume) => when [ "Unknown installation operation." => show
+        0 => return ]
+    (op == status) * (size(args) != 3) + (op != status) * (size(args) != 4) => when [ "Invalid number of installation arguments." => show
+        0 => return ]
+    decimal32(args[2] | 0) => slot
+    decimal32(args[3] | 0) => revision
+    (slot < 1) + (slot > 8) + (revision < 1) + (revision > 999999) + (args[2] != "" + slot) + (args[3] != "" + revision) => when [
+        "Invalid application slot or release." => show
+        0 => return
+    ]
+    "app" + slot + "v" + revision => id
+    host() => when [ id => base ] ~ [ "B:|" + id => base ]
+    base + ".zpkg" => snapshot
+    base + ".zbind" => binding
+    op == start => when [
+        fileexists(args[4]) == 0 => when [ "The selected package is missing." => show
+            0 => return ]
+        read(args[4]) => package
+        components(package) => parts
+        size(parts) == 0 => when [ "Invalid or oversized source package." => show
+            0 => return ]
+        fileexists(snapshot) => when [
+            read(snapshot) != package => when [ "A different package occupies this slot and release." => show
+                0 => return ]
+            fileexists(binding) => when [
+                read(binding) != package => when [
+                    "The saved installation record differs. Existing files were kept." => show
+                    0 => return
+                ]
+                "An installation already exists. Inspect its status and select resume." => show
+                progress(lastVerified(base | parts) | size(parts)) => shown
+                0 => return
+            ]
+        ]
+        retain(binding | package) == 0 => when [ "The installation record could not be verified." => show
+            0 => return ]
+        retain(snapshot | package) == 0 => when [ "The installation package could not be retained." => show
+            0 => return ]
+    ] ~ [
+        fileexists(snapshot) == 0 => when [ "No saved installation in this slot and release." => show
+            0 => return ]
+        read(snapshot) => package
+        fileexists(binding) == 0 => when [ "Incomplete installation setup. Start again using the original package." => show
+            0 => return ]
+        read(binding) != package => when [ "Saved package disagrees with its installation record." => show
+            0 => return ]
+        components(package) => parts
+        size(parts) == 0 => when [ "Saved package is invalid. Existing files were kept." => show
+            0 => return ]
+    ]
+    size(parts) => count
+    lastVerified(base | parts) => last
+    progress(last | count) => shown
+    op == status => when [
+        last < count => when [
+            fileexists(componentFile(base | last + 1)) => when [
+                "Different data occupies component " + (last + 1) + ". Its file was kept." => show
+            ]
+        ]
+        last == count => when [
+            fileexists(base + ".ezero") => when [
+                read(base + ".ezero") == join(parts | empty) => when [ "The complete release is prepared." => show ]
+            ]
+        ]
+        1 => return
+    ]
+    op == resume => when [
+        args[4] != "last" => when [
+            (last == 0) + (args[4] != "" + last) => when [
+                "Choose last or the displayed last verified component." => show
+                0 => return
+            ]
+        ]
+        last => when [ "Continuing after component " + last + "." => show ] ~ [
+            "Continuing at the first component." => show
+        ]
+    ]
+    last + 1 => at
+    count - last => repeat [
+        retain(componentFile(base | at) | parts[at]) == 0 => when [
+            "Component " + at + " could not be verified. Existing files were kept." => show
+            0 => return
+        ]
+        "Verified component " + at + " of " + count + "." => show
+        at + 1 => at
+    ]
+    verifiedSource(base | parts) => installedSource
+    installedSource == empty => when [ "A checked component changed. Inspect the installation again." => show
+        0 => return ]
+    (read(snapshot) != package) + (read(binding) != package) => when [ "The saved package changed. The release was kept." => show
+        0 => return ]
+    retain(base + ".ezero" | installedSource) == 0 => when [ "Different data occupies the complete release." => show
+        0 => return ]
+    "Prepared complete release: " + id + ".ezero" => show
+    "Installation checkpoint: " + id + ".zpkg" => show
+    1 => return
+]
+
+host() => when [ run(arguments()) => result ] ~ [
+    fileexists(A:|resume.in) => when [
+        lines(read(A:|resume.in)) => raw
+        [] => args
+        1 => at
+        recordLength(raw) => repeat [ args + [raw[at]] => args
+            at + 1 => at ]
+        run(args) => result
+    ] ~ [ "Put one argument per line in A:|resume.in." => show ]
+]

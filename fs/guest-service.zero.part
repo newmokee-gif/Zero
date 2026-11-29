@@ -176,6 +176,11 @@
       !store64[@memory+24576|@i]. !store64[@memory+24584|@name]. !store64[@memory+24592|@name_length].
       !store64[@memory+24600|@text]. !store64[@memory+24608|@text_length].
       !store64[@memory+24616|@listing]. !store64[@memory+24624|2044].
+      ? (@operation==6)+(@operation==7) [
+       # Descriptor is workspace+256. The dedicated 65537-byte workspace starts
+       # at 1622016, above the eight stream caches and below the service stack.
+       !store64[@c5+168|@c5+1621760]. !store64[@memory+24616|@c5+1621760]. !store64[@memory+24624|65537].
+      ]
       !store64[@memory+24632|0]. !store64[@memory+24640|255]. !store64[@memory+24648|720].
       ? :load64[@c5+32] == 10 [ !store64[@memory+24648|724]. ]
       :load64[@c5+96] -> @pointer.
@@ -214,7 +219,7 @@
  ? :load64[@c5+72] == 0 [
   :load64[@c5+144] -> @j.
   ? (@operation == 1)+(@operation == 6)+(@operation == 7)+(@operation == 9) [
-   ? (@j > 2043)+((@operation == 1)*(@j > 400)) [ !store64[@c5+72|2]. ]
+   ? (((@operation!=6)*(@operation!=7))*(@j>2043))+(@j>65536)+((@operation==1)*(@j>400)) [ !store64[@c5+72|2]. ]
    ? @j > :load64[@c5+56] [ !store64[@c5+72|8]. ]
    ? :load64[@c5+72] == 0 [
     0 -> @i. ?? @i < @j [ !store8[:load64[@c5+48]+@i|:load8[:load64[@c5+168]+@i]]. @i+1 -> @i. ]
@@ -276,43 +281,65 @@
 
 # Shared filename-glob filtering: terminal output stays LF, app output is NUL.
 ? @current == 730 [
- :load64[@console+2504] -> @wanted. 0 -> @i. 0 -> @j. 1 -> @valid.
- ?? (:load8[@listing+@i] != 0)*(@i < 2044)*@valid [
-  @listing+@i -> @file. 0 -> @name_length. 0 -> @c0.
-  31 -> @c1. ? @boot_information * (:load64[@memory+24752] > 1) [ 255 -> @c1. ]
-  ?? (:load8[@listing+@i] != 0)*(:load8[@listing+@i] != 10)*(@i < 2044) [
-   ? (@c1 == 255) * (:load8[@listing+@i] == 124) [ @name_length+1 -> @c0. ]
-   @i+1 -> @i. @name_length+1 -> @name_length.
+ :load64[@console+2504] -> @wanted. @listing -> @text. 2044 -> @slot. 31 -> @c1. 0 -> @status.
+ ? :load64[@console+2512]==2 [
+  :load64[@console+2496] -> @c5. :load64[@c5+168] -> @text. :load64[@c5+144] -> @text_length.
+  ? @text!=@listing [ 65537 -> @slot. ] 1 -> @status.
+ ] ~ [ ? :load64[@console+2512]==3 [
+  :load64[@memory+24616] -> @text. :load64[@memory+24624] -> @slot. :load64[@memory+24632] -> @text_length.
+ ] ~ [
+  # Legacy bounded terminal sources are NUL-terminated. A malformed buffer
+  # still stops strictly at its end before the filter reads any payload.
+  0 -> @text_length. 0 -> @done. ?? (@text_length<@slot)*(@done==0) [
+   ? :load8[@text+@text_length]==0 [ 1 -> @done. ] ~ [ @text_length+1 -> @text_length. ]
   ]
-  ? (@name_length == 0)+(@name_length > @c1)+(@i >= 2044) [ 0 -> @valid. ]
-  ? :load8[@listing+@i] == 10 [ @i+1 -> @i. ]
-  1 -> @equal. @c0 -> @k. 0 -> @temporary. -1 -> @ready. 0 -> @done.
-  ? :load8[@wanted] [
-   ?? (@k < @name_length)*@equal [
-    :load8[@wanted+@temporary] -> @character.
-    ? @character == 42 [ @temporary -> @ready. @temporary+1 -> @temporary. @k -> @done. ] ~ [
-     ? (@character == 63)+(@character == :load8[@file+@k]) [ @k+1 -> @k. @temporary+1 -> @temporary. ] ~ [
-      ? @ready != -1 [ @done+1 -> @done. @done -> @k. @ready+1 -> @temporary. ] ~ [ 0 -> @equal. ]
-     ]
-    ]
+ ] ]
+ ? @boot_information*(:load64[@memory+24752]>1) [ 255 -> @c1. ]
+ # BEGIN BOUNDED FILENAME FILTER
+# The driver supplies a payload byte count; the extra NUL stays private.
+# In-place filtering moves bytes only towards the start of the buffer.
+0 -> @i. 0 -> @j. 0 -> @valid.
+? (@slot>0)*(@slot<=65537)*(@text_length<@slot)*(@text_length<=65536) [
+ ? :load8[@text+@text_length]==0 [ 1 -> @valid. ]
+]
+?? (@i<@text_length)*@valid [
+ @text+@i -> @file. 0 -> @name_length. 0 -> @c0. 0 -> @done.
+ ?? (@i<@text_length)*(@done==0)*@valid [
+  :load8[@text+@i] -> @character. @i+1 -> @i.
+  ? @character==10 [ 1 -> @done. ] ~ [
+   ? (@character==0)+(@name_length>=@c1) [ 0 -> @valid. ] ~ [
+    ? (@c1==255)*(@character==124) [ @name_length+1 -> @c0. ] @name_length+1 -> @name_length.
    ]
-   ?? :load8[@wanted+@temporary] == 42 [ @temporary+1 -> @temporary. ]
-   ? :load8[@wanted+@temporary] [ 0 -> @equal. ]
-  ]
-  ? @equal*@valid [
-   0 -> @k. ?? @k < @name_length [ !store8[@listing+@j|:load8[@file+@k]]. @k+1 -> @k. @j+1 -> @j. ]
-   10 -> @character. ? :load64[@console+2512] == 2 [ 0 -> @character. ]
-   !store8[@listing+@j|@character]. @j+1 -> @j.
   ]
  ]
- !store8[@listing+@j|0].
- ? :load64[@console+2512] == 2 [
+ ? (@done==0)+(@name_length==0) [ 0 -> @valid. ]
+ 1 -> @equal. @c0 -> @k. 0 -> @temporary. -1 -> @ready. 0 -> @done.
+ ? :load8[@wanted] [
+  ?? (@k<@name_length)*@equal*@valid [
+   :load8[@wanted+@temporary] -> @character.
+   ? @character==42 [ @temporary -> @ready. @temporary+1 -> @temporary. @k -> @done. ] ~ [
+    ? (@character==63)+(@character==:load8[@file+@k]) [ @k+1 -> @k. @temporary+1 -> @temporary. ] ~ [
+     ? @ready!=-1 [ @done+1 -> @done. @done -> @k. @ready+1 -> @temporary. ] ~ [ 0 -> @equal. ]
+    ]
+   ]
+  ]
+  ?? :load8[@wanted+@temporary]==42 [ @temporary+1 -> @temporary. ]
+  ? :load8[@wanted+@temporary] [ 0 -> @equal. ]
+ ]
+ ? @equal*@valid [
+  0 -> @k. ?? @k<@name_length [ !store8[@text+@j|:load8[@file+@k]]. @k+1 -> @k. @j+1 -> @j. ]
+  10 -> @character. ? @status==1 [ 0 -> @character. ] !store8[@text+@j|@character]. @j+1 -> @j.
+ ]
+]
+? @valid [ !store8[@text+@j|0]. ] ~ [ 0 -> @j. ]
+ # END BOUNDED FILENAME FILTER
+ ? @status==1 [
   :load64[@console+2496] -> @c5. !store64[@c5+144|@j].
-  ? @valid == 0 [ !store64[@c5+72|2]. ] 721 -> @state.
+  ? @valid==0 [ !store64[@c5+72|2]. ] 721 -> @state.
  ] ~ [
-  @listing -> @message. 9 -> @state.
-  ? @j == 0 [ "No matching files.\r\n" -> @message. ]
-  ? @valid == 0 [ "Invalid filesystem listing.\r\n" -> @message. ]
+  @text -> @message. 9 -> @state.
+  ? @j==0 [ "No matching files.\r\n" -> @message. ]
+  ? @valid==0 [ "Invalid filesystem listing.\r\n" -> @message. ]
  ]
  !store64[@console+2504|0]. !store64[@console+2512|0].
 ]

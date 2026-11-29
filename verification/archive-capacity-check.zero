@@ -1,0 +1,39 @@
+# Generate a complete indexed archive of named empty files for boundary checks.
+# Compile with zero --host or --windows, then run archive-capacity-check COUNT.
+0 => @count. 0 => @text. 0 => @length. 0 => @digit. 0 => @members. 0 => @indexBytes. 0 => @total.
+0 => @number. 0 => @entry. 0 => @i. 0 => @written. 0 => @chunks. 0 => @hash. 0 => @position.
+"0123456789abcdef" => @hex.
+? :argcount[] != 1 [ !exit[64]. ]
+:argument[1] -> @text.
+?? :load8[@text+@length] [
+ :load8[@text+@length] -> @digit.
+ ? (@digit < 48)+(@digit > 57)+(@length >= 5) [ !exit[64]. ]
+ @count*10+@digit-48 -> @count. @length+1 -> @length.
+]
+? (@length == 0)+((@length > 1)*(:load8[@text] == 48))+(@count > 16384) [ !exit[64]. ]
+@count*288 -> @indexBytes. @indexBytes+64 -> @total.
+:hostalloc[@total] -> @members. ? @members == 0 [ !exit[70]. ]
+# Initialize all padding and reserved header words, independently of host allocator behavior.
+0 -> @i. ?? @i < @total [ !store64[@members+@i|0]. @i+8 -> @i. ]
+!store64[@members|0x3130304b4341505a]. !store64[@members+8|1].
+? @count > 4096 [ !store64[@members|0x3230304b4341505a]. !store64[@members+8|2]. ]
+!store64[@members+16|@count]. !store64[@members+24|@indexBytes]. !store64[@members+32|@total].
+0 -> @number. ?? @number < @count [
+ @members+64+@number*288 -> @entry. !store8[@entry|109].
+ 0 -> @i. ?? @i < 4 [
+  :bitand[:shr[@number|12-@i*4]|15] -> @digit.
+  !store8[@entry+1+@i|:load8[@hex+@digit]]. @i+1 -> @i.
+ ]
+ !store64[@entry+256|@total]. !store64[@entry+272|2166136261].
+ @number+1 -> @number.
+]
+2166136261 -> @hash. 64 -> @i. ?? @i < @total [
+ :bitand[:bitxor[@hash|:load8[@members+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i.
+]
+!store64[@members+40|@hash].
+0 -> @position. ?? @position < @total [
+ @total-@position -> @chunks. ? @chunks > 65536 [ 65536 -> @chunks. ]
+ :write[@members+@position|@chunks] -> @written. ? (@written == 0)+(@written > @chunks) [ !exit[74]. ]
+ @position+@written -> @position.
+]
+:hostfree[@members|@total] -> @i. !exit[0].

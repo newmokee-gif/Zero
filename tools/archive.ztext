@@ -1,5 +1,5 @@
-ZTEXT00100001d961bb474990000000
-Zero archive: original ZPACK001 indexed container
+ZTEXT00100002284a573acf50000000
+Zero archive | ZPACK001 and ZPACK002
 
 Implementation: tools/archive.zero. Built from Zero by the original Zero compiler.
 No ZIP/TAR library, external archive program, compression codec or subprocess is
@@ -66,15 +66,28 @@ symlinks follow native host path resolution; final source symlinks are refused.
 
 Bounds:
   64MiB maximum complete archive, including header and index.
-  4096 files; 255 UTF-8 bytes per stored path; 32 path components.
+  Zero through 4096 files use ZPACK001. 4097 through 16384 use ZPACK002.
+  Each stored path accepts up to 255 UTF-8 bytes and 32 components.
   ZTEXT001 manifest payload at most1MiB; header adds32 bytes.
-  Bounded native workspace68165632 bytes. All file I/O uses <=65536-byte chunks.
+  Bounded native workspace 68313088 bytes. All file I/O uses <=65536-byte chunks.
 The in-memory design makes pre-extraction validation complete within these bounds.
 
-Binary format, version1; all integers unsigned little-endian64-bit:
+The original writer automatically selects the version from the final member count.
+A legacy reader accepts the version 1 output. It rejects the eight-byte version
+2 signature before making an extraction directory. Older archives keep their
+original manifest order and are reproducible byte for byte.
+
+At 16384 members the 64-byte header and 288-byte index records occupy 4718656
+bytes, leaving 62390208 payload bytes under the 64 MiB limit. The 1 MiB Ztext
+manifest also applies independently; lists of particularly long names may
+reach that limit first. Two 65536-byte arrays order member indices in memory.
+Component ordering checks adjacent spellings for duplicates and a consistent
+directory case, with at most fourteen merge passes at the full limit.
+
+Binary format, versions 1 and 2. All header words are unsigned little-endian 64-bit.
 Header64 bytes:
-  offset0: ASCII ZPACK001
-  offset8: version1
+  offset0: ASCII ZPACK001 or ZPACK002
+  offset8: 1 with ZPACK001; 2 with ZPACK002
   offset16: file count
   offset24: index byte count, exactly file count*288
   offset32: complete archive byte count
@@ -128,3 +141,11 @@ list, read and check-files, including a request for just one folder. For an
 invalid archive header or index, a file name cannot reliably identify the
 corruption. The archive verifier then reports the structural error. All
 checks finish before a new restoration directory can be created.
+
+To generate a complete independently encoded boundary fixture, compile
+verification/archive-capacity-check.zero and redirect its output to a new file.
+  archive-capacity-check 4097 > shelves.zpack
+  zero-inspect shelves.zpack
+  zero-archive read shelves.zpack recovered
+  zero-archive check-files shelves.zpack recovered
+The fixture contains 4097 empty members, named m0000 through m1000.
