@@ -1,0 +1,24 @@
+ZTEXT00100000b4e0281c8030000000
+Zpack in the mobile reader
+
+The reader validates ZPACK001 (up to 4096 members) and ZPACK002 (4097 through 16384) using the same canonical bounds as zero-archive. It checks the entire index, each extent, the content checksum of every member, portable UTF-8 names, case-folded collisions and directory conflicts before returning any file. Empty archives and files are valid. The maximum input size is 64 MiB.
+
+The caller supplies a 128-byte descriptor and disjoint input and scratch pointers. Eight scratch bytes per member suffice for native index and member operations. All results outside caller scratch refer to the unchanged input. Keep that input alive while reading the index, using a returned name or exporting a member.
+
+Descriptor fields are unsigned 64-bit values at the listed byte offsets.
+0 input address; 8 exact input length; 16 work/output address; 24 capacity;
+32 output length; 40 status; 48 operation; 56 one-based selection.
+88 export hint; 96 NUL-terminated export basename; 104 row count;
+112 record stride; 120 reserved for the native index and set to zero.
+
+Operation 3 returns the checked index at offset 16, its byte length at 32, the row count at 104 and the stride of 288 at 112. Each row starts with a NUL-terminated UTF-8 path. The file payload offset, size, FNV-1a value and flags start at bytes 256, 264, 272 and 280. The count can be zero. Present row numbers starting at one.
+
+Operation 1 returns the selected original bytes at 16 and their exact length at 32. The basename starts after the final slash. The phone's document exporter chooses the actual destination; the archived path is display data. No filesystem, process or network primitive occurs in the worker.
+
+Status 200 confirms success. Invalid data returns 422 with zero result length. An unknown file returns 404, an unsupported operation returns 400 and insufficient scratch returns 413.
+
+Validation record
+
+A Zero-compiled Linux x86-64 harness exercised the same memory worker 402 times. Sixty-three distinct malformed archives failed both native operations and the official zero-archive verifier. Checks included truncated files, bad paths and padding, invalid UTF-8, file/directory and case collisions, invalid index/payload checksums, integer limits, noncontiguous or overlapping extents and corruption in a different member from the one requested. Short buffers left surrounding canaries intact.
+
+Four released packs (16, 217, 575 and 4245 members) returned every original index byte and the exact first, middle and last members. All 217 files of the guest-program kit were also extracted individually and compared byte for byte. Generated packs at the 4096/4097 edition boundary and the 16384-member limit passed. Empty archives and files, Unicode paths, ampersands and invalid selections were exercised. The native entry point receives the descriptor in argument one and returns its status.

@@ -1,0 +1,211 @@
+:arg0[] => @mobile.
+0 => @arcArchive.
+0 => @arcC.
+0 => @arcCapacity.
+0 => @arcComponent.
+0 => @arcCount.
+0 => @arcCut.
+0 => @arcD.
+0 => @arcEndpath.
+0 => @arcEntry.
+0 => @arcError.
+0 => @arcExtra.
+0 => @arcFileindex.
+0 => @arcHash.
+0 => @arcI.
+0 => @arcIndexbytes.
+0 => @arcInput.
+0 => @arcJ.
+0 => @arcK.
+0 => @arcLength.
+0 => @arcLiteral.
+0 => @arcN.
+0 => @arcNext.
+0 => @arcNextoffset.
+0 => @arcOffset.
+0 => @arcOrder.
+0 => @arcOutput.
+0 => @arcOwner.
+0 => @arcPath.
+0 => @arcPhase.
+0 => @arcPosition.
+0 => @arcSame.
+0 => @arcSelection.
+0 => @arcSize.
+0 => @arcStart.
+0 => @arcTotal.
+0 => @arcUsed.
+0 => @arcValue.
+0 => @arcWanted.
+# Validate the complete Zpack before publishing an index or a byte of a member.
+# The bounded name and merge checks follow the original zero-archive reader.
+:load64[@mobile] -> @arcArchive. :load64[@mobile+8] -> @arcTotal.
+:load64[@mobile+16] -> @arcOutput. :load64[@mobile+24] -> @arcCapacity.
+!store64[@mobile+32|0]. !store64[@mobile+40|200]. !store64[@mobile+88|0]. !store64[@mobile+96|0].
+!store64[@mobile+104|0]. !store64[@mobile+112|0]. !store64[@mobile+120|0].
+0 -> @arcError. 0 -> @arcOrder. 0 -> @arcCount. 0 -> @arcNextoffset.
+? (@arcTotal < 64)+(@arcTotal > 67108864) [ 422 -> @arcError. ]
+? @arcError == 0 [
+ :load64[@arcArchive+16] -> @arcCount. :load64[@arcArchive+24] -> @arcIndexbytes.
+ 0x3130304b4341505a -> @arcWanted. 1 -> @arcValue.
+ ? @arcCount > 4096 [ 0x3230304b4341505a -> @arcWanted. 2 -> @arcValue. ]
+ ? (:load64[@arcArchive] != @arcWanted)+(:load64[@arcArchive+8] != @arcValue)+(:load64[@arcArchive+48] != 0)+(:load64[@arcArchive+56] != 0) [ 422 -> @arcError. ]
+ ? (@arcCount > 16384)+(@arcIndexbytes != @arcCount*288)+(:load64[@arcArchive+32] != @arcTotal)+(@arcIndexbytes > @arcTotal-64) [ 422 -> @arcError. ]
+]
+? @arcError == 0 [
+ 2166136261 -> @arcHash. 0 -> @arcI.
+ ?? @arcI < @arcIndexbytes [
+  :bitand[:bitxor[@arcHash|:load8[@arcArchive+64+@arcI]]*16777619|4294967295] -> @arcHash. @arcI+1 -> @arcI.
+ ]
+ ? @arcHash != :load64[@arcArchive+40] [ 422 -> @arcError. ]
+ @arcIndexbytes+64 -> @arcNextoffset.
+]
+0 -> @arcFileindex. ?? (@arcFileindex < @arcCount)*(@arcError == 0) [
+ @arcArchive+64+@arcFileindex*288 -> @arcEntry. @arcEntry -> @arcPath.
+ 0 -> @arcLength. ?? (@arcLength < 256)*(:load8[@arcEntry+@arcLength] != 0) [ @arcLength+1 -> @arcLength. ]
+ @arcLength -> @arcI. ?? @arcI < 256 [ ? :load8[@arcEntry+@arcI] != 0 [ 422 -> @arcError. ] @arcI+1 -> @arcI. ]
+ :load64[@arcEntry+256] -> @arcOffset. :load64[@arcEntry+264] -> @arcSize.
+ ? (@arcOffset != @arcNextoffset)+(@arcOffset > @arcTotal)+(:load64[@arcEntry+272] > 4294967295)+(:load64[@arcEntry+280] > 1) [ 422 -> @arcError. ]
+ ? @arcError == 0 [ ? @arcSize > @arcTotal-@arcOffset [ 422 -> @arcError. ] ]
+ ? @arcError == 0 [
+  2166136261 -> @arcHash. 0 -> @arcI.
+  ?? @arcI < @arcSize [ :bitand[:bitxor[@arcHash|:load8[@arcArchive+@arcOffset+@arcI]]*16777619|4294967295] -> @arcHash. @arcI+1 -> @arcI. ]
+  ? @arcHash != :load64[@arcEntry+272] [ 422 -> @arcError. ]
+  @arcOffset+@arcSize -> @arcNextoffset.
+ ]
+  ? (@arcLength == 0)+(@arcLength > 255) [ 422 -> @arcError. ]
+  0 -> @arcI. 0 -> @arcStart. 0 -> @arcComponent.
+  ?? (@arcI <= @arcLength)*(@arcError == 0) [
+   0 -> @arcC. ? @arcI < @arcLength [ :load8[@arcPath+@arcI] -> @arcC. ]
+   ? (@arcC == 47)+(@arcI == @arcLength) [
+    @arcI-@arcStart -> @arcSize. @arcComponent+1 -> @arcComponent.
+    ? (@arcSize == 0)+(@arcComponent > 32) [ 422 -> @arcError. ]
+    ? @arcSize [
+     ? (:load8[@arcPath+@arcI-1] == 46)+(:load8[@arcPath+@arcI-1] == 32)+(:load8[@arcPath+@arcStart] == 32) [ 422 -> @arcError. ]
+     0 -> @arcValue. 0 -> @arcJ.
+     ?? (@arcJ < 3)*(@arcJ < @arcSize) [
+      :load8[@arcPath+@arcStart+@arcJ] -> @arcD. ? (@arcD >= 65)*(@arcD <= 90) [ @arcD+32 -> @arcD. ]
+      ? @arcJ == 0 [ @arcD -> @arcValue. ] ? @arcJ == 1 [ @arcValue+@arcD*256 -> @arcValue. ] ? @arcJ == 2 [ @arcValue+@arcD*65536 -> @arcValue. ] @arcJ+1 -> @arcJ.
+     ]
+     0 -> @arcSame. ? @arcSize == 3 [ 1 -> @arcSame. ] ? @arcSize > 3 [ ? :load8[@arcPath+@arcStart+3] == 46 [ 1 -> @arcSame. ] ]
+     ? @arcSame [
+      ? (@arcValue == 7237475)+(@arcValue == 7238256)+(@arcValue == 7894369)+(@arcValue == 7107950) [ 422 -> @arcError. ]
+     ]
+     0 -> @arcSame. ? @arcSize == 4 [ 1 -> @arcSame. ] ? @arcSize > 4 [ ? :load8[@arcPath+@arcStart+4] == 46 [ 1 -> @arcSame. ] ]
+     ? @arcSame [
+      :load8[@arcPath+@arcStart+3] -> @arcD.
+      ? ((@arcValue == 7171939)+(@arcValue == 7630956))*(@arcD >= 49)*(@arcD <= 57) [ 422 -> @arcError. ]
+     ]
+     ? ((@arcValue == 7171939)+(@arcValue == 7630956))*(@arcSize >= 5) [
+      ? (:load8[@arcPath+@arcStart+3] == 194)*((@arcSize == 5)+(:load8[@arcPath+@arcStart+5] == 46)) [
+       :load8[@arcPath+@arcStart+4] -> @arcD. ? (@arcD == 178)+(@arcD == 179)+(@arcD == 185) [ 422 -> @arcError. ]
+      ]
+     ]
+     ? @arcValue == 7237475 [
+      0 -> @arcPhase. ?? @arcPhase < 2 [
+       "conin$" -> @arcLiteral. 6 -> @arcN. ? @arcPhase [ "conout$" -> @arcLiteral. 7 -> @arcN. ]
+       0 -> @arcSame. ? @arcSize == @arcN [ 1 -> @arcSame. ] ? @arcSize > @arcN [ ? :load8[@arcPath+@arcStart+@arcN] == 46 [ 1 -> @arcSame. ] ]
+       ? @arcSame [
+        1 -> @arcSame. 0 -> @arcJ. ?? (@arcJ < @arcN)*@arcSame [
+         :load8[@arcPath+@arcStart+@arcJ] -> @arcD. ? (@arcD >= 65)*(@arcD <= 90) [ @arcD+32 -> @arcD. ]
+         ? @arcD != :load8[@arcLiteral+@arcJ] [ 0 -> @arcSame. ] @arcJ+1 -> @arcJ.
+        ] ? @arcSame [ 422 -> @arcError. ]
+       ] @arcPhase+1 -> @arcPhase.
+      ]
+     ]
+    ]
+    @arcI+1 -> @arcStart. @arcI+1 -> @arcI.
+   ] ~ [
+    ? (@arcC <= 31)+(@arcC == 34)+(@arcC == 42)+(@arcC == 58)+(@arcC == 60)+(@arcC == 62)+(@arcC == 63)+(@arcC == 92)+(@arcC == 124)+(@arcC == 127) [ 422 -> @arcError. ]
+    0 -> @arcExtra.
+    ? @arcC >= 128 [
+     ? (@arcC >= 194)*(@arcC <= 223) [ 1 -> @arcExtra. ] ~ [ ? (@arcC >= 224)*(@arcC <= 239) [ 2 -> @arcExtra. ] ~ [ ? (@arcC >= 240)*(@arcC <= 244) [ 3 -> @arcExtra. ] ~ [ 422 -> @arcError. ] ] ]
+    ]
+    ? @arcExtra >= @arcLength-@arcI [ 422 -> @arcError. ]
+    ? (@arcError == 0)*@arcExtra [
+     :load8[@arcPath+@arcI+1] -> @arcNext.
+     ? ((@arcC == 224)*(@arcNext < 160))+((@arcC == 237)*(@arcNext > 159))+((@arcC == 240)*(@arcNext < 144))+((@arcC == 244)*(@arcNext > 143)) [ 422 -> @arcError. ]
+    ]
+    1 -> @arcJ. ?? (@arcJ <= @arcExtra)*(@arcError == 0) [ :load8[@arcPath+@arcI+@arcJ] -> @arcD. ? (@arcD < 128)+(@arcD > 191) [ 422 -> @arcError. ] @arcJ+1 -> @arcJ. ]
+    @arcI+@arcExtra+1 -> @arcI.
+   ]
+  ]
+
+ @arcFileindex+1 -> @arcFileindex.
+]
+? (@arcError == 0)*(@arcNextoffset != @arcTotal) [ 422 -> @arcError. ]
+? (@arcError == 0)*(@arcCount > 1) [
+ ? @arcCapacity < @arcCount*8 [ 413 -> @arcError. ]
+ @arcOutput -> @arcOrder.
+ ? @arcError == 0 [
+  @arcOrder -> @arcNext. @arcOrder+@arcCount*4 -> @arcValue. 0 -> @arcI.
+  ?? @arcI < @arcCount [ !store32[@arcNext+@arcI*4|@arcI]. @arcI+1 -> @arcI. ]
+  1 -> @arcStart.
+  ?? @arcStart < @arcCount [
+   0 -> @arcPosition.
+   ?? @arcPosition < @arcCount [
+    @arcPosition+@arcStart -> @arcCut. ? @arcCut > @arcCount [ @arcCount -> @arcCut. ]
+    @arcCut+@arcStart -> @arcEndpath. ? @arcEndpath > @arcCount [ @arcCount -> @arcEndpath. ]
+    @arcPosition -> @arcI. @arcCut -> @arcJ. @arcPosition -> @arcUsed.
+    ?? @arcUsed < @arcEndpath [
+     # Select the next member from the two already ordered runs.
+     1 -> @arcSame.
+     ? @arcI == @arcCut [ 0 -> @arcSame. ] ~ [ ? @arcJ < @arcEndpath [
+      @arcArchive+64+:load32[@arcNext+@arcI*4]*288 -> @arcEntry.
+      @arcArchive+64+:load32[@arcNext+@arcJ*4]*288 -> @arcPath.
+      0 -> @arcK. 1 -> @arcPhase.
+      ?? @arcPhase [
+       :load8[@arcEntry+@arcK] -> @arcC. :load8[@arcPath+@arcK] -> @arcD.
+       ? (@arcC >= 65)*(@arcC <= 90) [ @arcC+32 -> @arcC. ] ? (@arcD >= 65)*(@arcD <= 90) [ @arcD+32 -> @arcD. ]
+       ? @arcC == 47 [ 1 -> @arcC. ] ? @arcD == 47 [ 1 -> @arcD. ]
+       ? @arcC > @arcD [ 0 -> @arcSame. ] ? (@arcC != @arcD)+(@arcC == 0) [ 0 -> @arcPhase. ]
+       @arcK+1 -> @arcK.
+      ]
+     ] ]
+     ? @arcSame [ !store32[@arcValue+@arcUsed*4|:load32[@arcNext+@arcI*4]]. @arcI+1 -> @arcI. ] ~ [
+      !store32[@arcValue+@arcUsed*4|:load32[@arcNext+@arcJ*4]]. @arcJ+1 -> @arcJ.
+     ] @arcUsed+1 -> @arcUsed.
+    ] @arcEndpath -> @arcPosition.
+   ] @arcNext -> @arcInput. @arcValue -> @arcNext. @arcInput -> @arcValue. @arcStart*2 -> @arcStart.
+  ]
+  ? @arcNext != @arcOrder [
+   0 -> @arcI. ?? @arcI < @arcCount [ !store32[@arcOrder+@arcI*4|:load32[@arcNext+@arcI*4]]. @arcI+1 -> @arcI. ]
+  ]
+  # A file is unique, is never a directory, and every occurrence of a shared
+  # directory has exactly the same spelling. Each conflict is visible between
+  # adjacent names in component order. Read also verifies all path padding.
+  1 -> @arcI.
+  ?? (@arcI < @arcCount)*(@arcError == 0) [
+   @arcArchive+64+:load32[@arcOrder+(@arcI-1)*4]*288 -> @arcEntry.
+   @arcArchive+64+:load32[@arcOrder+@arcI*4]*288 -> @arcPath.
+   0 -> @arcK. 0 -> @arcOwner. 1 -> @arcSame.
+   ?? @arcSame [
+    :load8[@arcEntry+@arcK] -> @arcC. :load8[@arcPath+@arcK] -> @arcD.
+    ? @arcC != @arcD [ 1 -> @arcOwner. ]
+    ? (@arcC == 47)*(@arcD == 47)*@arcOwner [ 422 -> @arcError. ]
+    ? (@arcC >= 65)*(@arcC <= 90) [ @arcC+32 -> @arcC. ] ? (@arcD >= 65)*(@arcD <= 90) [ @arcD+32 -> @arcD. ]
+    ? (@arcC == 0)+(@arcD == 0) [
+     ? (@arcC == @arcD)+((@arcC == 0)*(@arcD == 47))+((@arcD == 0)*(@arcC == 47)) [ 422 -> @arcError. ] 0 -> @arcSame.
+    ] ~ [ ? @arcC != @arcD [ 0 -> @arcSame. ] ] @arcK+1 -> @arcK.
+   ] @arcI+1 -> @arcI.
+  ]
+
+ ]
+]
+? @arcError == 0 [
+ :load64[@mobile+48] -> @arcPhase. :load64[@mobile+56] -> @arcSelection.
+ ? @arcPhase == 3 [
+  # A native caller can traverse the fully validated canonical records directly.
+  !store64[@mobile+16|@arcArchive+64]. !store64[@mobile+32|@arcIndexbytes].
+  !store64[@mobile+104|@arcCount]. !store64[@mobile+112|288]. !store64[@mobile+120|0].
+ ] ~ [ ? @arcPhase == 1 [
+  ? (@arcSelection == 0)+(@arcSelection > @arcCount) [ 404 -> @arcError. ] ~ [
+   @arcArchive+64+(@arcSelection-1)*288 -> @arcEntry. @arcEntry -> @arcPath.
+   0 -> @arcI. ?? :load8[@arcEntry+@arcI] [ ? :load8[@arcEntry+@arcI] == 47 [ @arcEntry+@arcI+1 -> @arcPath. ] @arcI+1 -> @arcI. ]
+   !store64[@mobile+16|@arcArchive+:load64[@arcEntry+256]]. !store64[@mobile+32|:load64[@arcEntry+264]].
+   !store64[@mobile+88|1]. !store64[@mobile+96|@arcPath].
+  ]
+ ] ~ [ 400 -> @arcError. ] ]
+]
+? @arcError [ !store64[@mobile+32|0]. !store64[@mobile+40|@arcError]. ]
+!exit[:load64[@mobile+40]].
