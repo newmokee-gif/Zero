@@ -1,6 +1,7 @@
 0 => @memory.
 0 => @source.
 0 => @tokens.
+0 => @lexBytes. 0 => @rawSpan. 0 => @tokenBase. 0 => @tokenFence.
 0 => @output.
 0 => @stack.
 0 => @symbols.
@@ -60,7 +61,7 @@
 0 => @comparisonEnd.
 :reserve[0] -> @memory.
 :load64[@memory + 4194816] -> @n.
-? @n > 2 [ !exit[1]. ]
+? @n > 2 [ !exit[64]. ]
 ? @n == 2 [
  :load64[@memory + 4194832] -> @str.
  "--host|--raw|--efi|--raw32|--efi32|--real|--windows|--app64|--app32|" -> @flags.
@@ -75,10 +76,10 @@
   ? @x == 1 [ @k -> @mode. ]
   @p + @j + 1 -> @p. @k + 1 -> @k.
  ]
- ? @mode == 0 [ !exit[1]. ]
+ ? @mode == 0 [ !exit[64]. ]
 ]
-# A512KiB source window and240000 bounded tokens fit the existing4MiB arena.
-# Keep sixteen spare source bytes and one full token for the terminating marker.
+# The source and tokens share the original four-MiB compiler arena.
+# The existing 512-KiB source and 240000-token combination keeps its original layout.
 :reserve[4183136] -> @memory.
 @memory -> @source.
 @memory + 524304 -> @tokens.
@@ -1305,15 +1306,23 @@
 # Read until EOF, retrying interrupted reads. One extra byte detects overflow.
 0 -> @n. 0 -> @done.
 ?? @done == 0 [
- :read[@source + @n | 524289 - @n] -> @v.
+ :read[@source + @n | 1048577 - @n] -> @v.
  ? @v == 18446744073709551612 [ ] ~ [
-  ? @v > 524289 [ !exit[1]. ]
+  ? @v > 1048577 [ !exit[1]. ]
   ? @v == 0 [ 1 -> @done. ] ~ [
-   @n + @v -> @n. ? @n > 524288 [ !exit[1]. ]
+   @n + @v -> @n. ? @n > 1048576 [ !exit[2]. ]
   ]
  ]
 ]
 !store8[@source + @n | 0].
+# Longer, less token-dense input can use up to one MiB of this same area.
+# Align the first token beyond the source and its sixteen lookahead bytes.
+@output -> @tokenFence. 0 -> @lexBytes.
+? @n > 524288 [
+ @memory+:shr[@n+31|4]*16 -> @tokens.
+ # Before emission the output area is available for temporary tokens.
+ @stack-16 -> @tokenFence.
+]
 # Tokens are 12 bytes: kind u32, then value u64 or offset/length u32 pair.
 0 -> @p. 0 -> @count.
 ?? @p < @n [
@@ -1421,7 +1430,18 @@
     ]
    ]
   ]
-  ? @count >= 240000 [ !exit[1]. ]
+  # Include the following EOF token before using space up to the output buffer.
+  ? (@count >= 240000)+(@tokens+(@count+2)*12 > @tokenFence) [ !exit[2]. ]
+  # After lexing, operands only refer to identifier bytes and the original
+  # spelling inside string literals. Keep those spans; comments, whitespace
+  # and punctuation have already been consumed and are free to reuse.
+  ? (@n > 524288)*((@tt==256)+(@tt==258)+(@tt>=500)) [
+   @nlen -> @rawSpan. ? @tt==258 [ @p-1-@tv -> @rawSpan. ]
+   0 -> @j. ?? @j<@rawSpan [
+    !store8[@source+@lexBytes+@j|:load8[@source+@tv+@j]]. @j+1 -> @j.
+   ]
+   @lexBytes -> @tv. @lexBytes+@rawSpan -> @lexBytes.
+  ]
   !store32[@tokens + @count * 12 | @tt].
   !store64[@tokens + @count * 12 + 4 | @tv].
   ? @tt == 256 [ !store32[@tokens + @count * 12 + 8 | @nlen]. ]
@@ -1431,6 +1451,16 @@
  ]
 ]
 !store32[@tokens + @count * 12 | 0]. !store64[@tokens + @count * 12 + 4 | 0].
+# Slide tokens down after the retained spans. Copy forward because the
+# destination starts before the temporary token area and may overlap it.
+? @n>524288 [
+ @memory+:shr[@lexBytes+31|4]*16 -> @tokenBase. (@count+1)*12 -> @rawSpan.
+ ? @tokenBase+@rawSpan>@output [ !exit[2]. ]
+ 0 -> @j. ?? @j<@rawSpan [
+  !store32[@tokenBase+@j|:load32[@tokens+@j]]. @j+4 -> @j.
+ ]
+ @tokenBase -> @tokens.
+]
 # Kernel outputs end sixteen bytes before the parser stack. Reserve every
 # live 12-byte token, including EOF, before using the unused token capacity.
 # Dense input retains the full original 640 KiB window; sparse input can
@@ -1474,7 +1504,7 @@
 ]
 ]
 ?? @sp > 0 [
- ? @sp > 32640 [ !exit[1]. ]
+ ? @sp > 32640 [ !exit[4]. ]
  @sp - 24 -> @sp.
  :load64[@stack + @sp] -> @op.
  :load64[@stack + @sp + 8] -> @a.
@@ -1530,7 +1560,7 @@
    @i + 1 -> @i.
   ]
   ? @b == 404 [
-   ? @bd != 0 [ !exit[1]. ] ? @x != 64 [ !exit[1]. ] ? @vars >= 64 [ !exit[1]. ]
+   ? @bd != 0 [ !exit[1]. ] ? @x != 64 [ !exit[1]. ] ? @vars >= 64 [ !exit[3]. ]
    @vars -> @x.
    !store64[@symbols + @vars * 16 | @name]. !store64[@symbols + @vars * 16 + 8 | @nlen].
    @vars + 1 -> @vars.
@@ -1597,7 +1627,7 @@
   ]
  ]
  ? @op == 20 [
-  @ed + 1 -> @ed. ? @ed > 64 [ !exit[1]. ]
+  @ed + 1 -> @ed. ? @ed > 64 [ !exit[4]. ]
   !store64[@stack + @sp | 25]. @sp + 24 -> @sp.
   ? @tt == 45 [
    @ti + 12 -> @ti.
@@ -1659,7 +1689,7 @@
  ]
  ? @op == 21 [ 10 -> @e0. ]
  ? @op == 23 [
-  ? @out + @b + 1 > @limit [ !exit[1]. ]
+  ? @out + @b + 1 > @limit [ !exit[5]. ]
   @a -> @p. 0 -> @j.
   ?? @j < @b [
    :load8[@source + @p] -> @c. @p + 1 -> @p.
@@ -1796,7 +1826,7 @@
  # Conditional and loop frames remember displacement locations, not pointers.
  ? @op == 40 [
   ? @tt != 91 [ !exit[1]. ] @ti + 12 -> @ti.
-  @bd + 1 -> @bd. ? @bd > 64 [ !exit[1]. ]
+  @bd + 1 -> @bd. ? @bd > 64 [ !exit[4]. ]
   19 -> @e0. 4 -> @width.
   # Only the actual last emitted comparison can satisfy this equality.
   # Its normalize suffix has no consumer before this statement boundary.
@@ -1815,7 +1845,7 @@
   ] ~ [
    ? @tt == 126 [
     @ti + 12 -> @ti. ? :load32[@ti] != 91 [ !exit[1]. ] @ti + 12 -> @ti.
-    @bd + 1 -> @bd. ? @bd > 64 [ !exit[1]. ]
+    @bd + 1 -> @bd. ? @bd > 64 [ !exit[4]. ]
     20 -> @e0. 4 -> @width.
     @out + :load64[@templates + 20 * 16 + 8] -> @x.
     !store32[@output + @a | @x - @a].
@@ -1861,7 +1891,7 @@
    ? @id >= 128 [ !exit[1]. ]
    :load64[@templates + @id * 16] -> @str.
    :load64[@templates + @id * 16 + 8] -> @len.
-   ? @out + @len > @limit [ !exit[1]. ]
+   ? @out + @len > @limit [ !exit[5]. ]
    0 -> @j.
    ?? @j < @len [
     !store8[@output + @out + @j | :load8[@str + @j]]. @j + 1 -> @j.
@@ -1869,7 +1899,7 @@
    @out + @len -> @out.
   ]
   ? @idx == 4 [
-   ? @out + @width > @limit [ !exit[1]. ]
+   ? @out + @width > @limit [ !exit[5]. ]
    ? @width == 1 [ !store8[@output + @out | @imm]. ]
    ? @width == 4 [ !store32[@output + @out | @imm]. ]
    ? @width == 8 [ !store64[@output + @out | @imm]. ]
@@ -1877,14 +1907,14 @@
   ]
   ? @idx == 6 [
    ? @tail != -1 [
-    ? @out + 4 > @limit [ !exit[1]. ]
+    ? @out + 4 > @limit [ !exit[5]. ]
     !store32[@output + @out | @tail]. @out + 4 -> @out.
    ]
   ]
   @idx + 1 -> @idx.
  ]
  ? (@mode == 4) * (@op == 12) [ @out -> @comparisonEnd. ]
- ? @sp > 32640 [ !exit[1]. ]
+ ? @sp > 32640 [ !exit[4]. ]
  ? @next != 0 [
   !store64[@stack + @sp | @next]. !store64[@stack + @sp + 8 | @na]. !store64[@stack + @sp + 16 | @nb]. @sp + 24 -> @sp.
  ]
@@ -1894,13 +1924,13 @@
 # Scratch: @i, @j, @k, @x, @y, @z, @c, @d. PE changes @out.
 ? @mode < 2 [
  ? @out < 120 [ !exit[1]. ]
- ? @out > @limit [ !exit[1]. ]
+ ? @out > @limit [ !exit[5]. ]
  !store64[@output + 96 | @out].
  !store64[@output + 104 | @out].
 ]
 ? (@mode == 8) + (@mode == 9) [
  ? @out < 64 [ !exit[1]. ]
- ? @out > @limit [ !exit[1]. ]
+ ? @out > @limit [ !exit[5]. ]
  !store64[@output + 16 | @out].
 ]
 0 -> @c.
@@ -1908,16 +1938,16 @@
 ? @mode == 5 [ 1 -> @c. ]
 ? @c == 1 [
  ? @out < 512 [ !exit[1]. ]
- ? @out > @limit [ !exit[1]. ]
+ ? @out > @limit [ !exit[5]. ]
  # Leave room for both alignment increments and the image-size field.
- ? @out > 0xffff0000 [ !exit[1]. ]
+ ? @out > 0xffff0000 [ !exit[5]. ]
  ? @arch > 1 [ !exit[1]. ]
  @out - 512 -> @x.
  0 -> @y.
  ?? @y < @x [ @y + 512 -> @y. ]
  @y + 512 -> @k.
  @k + 512 -> @d.
- ? @d > @limit [ !exit[1]. ]
+ ? @d > @limit [ !exit[5]. ]
  0 -> @z.
  ?? @z < @x [ @z + 4096 -> @z. ]
  @z + 4096 -> @z.
@@ -1947,7 +1977,7 @@
  @out - 4096 -> @x.
  0 -> @y. ?? @y < @x [ @y + 512 -> @y. ]
  @y + 4096 -> @k. @k + 512 -> @d.
- ? @d > @limit [ !exit[1]. ]
+ ? @d > @limit [ !exit[5]. ]
  0 -> @z. ?? @z < @x [ @z + 4096 -> @z. ]
  @z + 8192 -> @z.
  @out -> @i. ?? @i < @d [ !store8[@output + @i | 0]. @i + 1 -> @i. ]

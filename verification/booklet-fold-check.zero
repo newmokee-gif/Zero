@@ -1,0 +1,62 @@
+# Independent checker for the bundled eight-page fold.zpages lesson. The four
+# rows of leaf pairs are marked on a physical nested two-sheet booklet.
+0 => @work. 0 => @p. 0 => @n. 0 => @h. 0 => @j. 0 => @k. 0 => @pos.
+0 => @start. 0 => @len. 0 => @line. 0 => @leaf. 0 => @row. 0 => @side.
+0 => @col. 0 => @cell. 0 => @orig. 0 => @digit. 0 => @file.
+? :argcount[]!=2 [ !exit[64]. ]
+:hostalloc[196608] -> @work. ? @work==0 [ !exit[71]. ]
+1 -> @file.
+?? @file<=2 [
+ :fileopen[:argument[@file]|0] -> @h. ? @h==-1 [ !exit[66]. ]
+ :filesize[@h] -> @n. ? (@n==0)+(@n>=65536) [ :fileclose[@h] -> @j. !exit[65]. ]
+ @work+32768+(@file-1)*65536 -> @p. 0 -> @k.
+ ?? @k<@n [ :fileread[@h|@p+@k|@n-@k] -> @j. ? (@j==0)+(@j>@n-@k) [ :fileclose[@h] -> @j. !exit[74]. ] @k+@j -> @k. ]
+ :fileclose[@h] -> @j. ? @j [ !exit[74]. ] !store64[@work+@file*8|@n]. @file+1 -> @file.
+]
+@work+32768 -> @p. :load64[@work+8] -> @n. 1 -> @leaf. 0 -> @row. 0 -> @line. 0 -> @pos.
+?? @pos<@n [
+ @pos -> @start. ?? (@pos<@n)*(:load8[@p+@pos]!=10) [ @pos+1 -> @pos. ]
+ @pos-@start -> @len. ? @pos<@n [ @pos+1 -> @pos. ]
+ ? @len [ ? :load8[@p+@start+@len-1]==13 [ @len-1 -> @len. ] ]
+ @line+1 -> @line.
+ ? @line==1 [ ? (@len!=7)+(:load32[@p+@start]!=0x4741505a)+(:load16[@p+@start+4]!=0x5345)+(:load8[@p+@start+6]!=49) [ !exit[65]. ] ]
+ ? @line==4 [ ? (@len!=1)+(:load8[@p+@start]!=49) [ !exit[65]. ] ]
+ ? @line>4 [
+  0 -> @j. ? @len==10 [ ? (:load32[@p+@start]==0x503d3d3d)*(:load32[@p+@start+4]==0x3d454741)*(:load16[@p+@start+8]==0x3d3d) [ 1 -> @j. ] ]
+  ? @j [
+   ? (@leaf>=8)+(@row==0) [ !exit[65]. ] @leaf+1 -> @leaf. 0 -> @row.
+  ] ~ [
+   ? (@row>=24)+(@len>36) [ !exit[65]. ] @row+1 -> @row.
+   @work+256+((@leaf-1)*24+@row-1)*16 -> @orig. !store64[@orig|@p+@start]. !store64[@orig+8|@len].
+  ]
+ ]
+]
+? (@leaf!=8)+(@row==0) [ !exit[65]. ]
+@work+98304 -> @p. :load64[@work+16] -> @n. 0 -> @pos. 0 -> @side.
+?? @side<4 [
+ 0 -> @row.
+ ?? @row<=24 [
+  @pos -> @start. ?? (@pos<@n)*(:load8[@p+@pos]!=13) [ @pos+1 -> @pos. ]
+  @pos-@start -> @len. ? (@len>76)+(@pos+2>@n)+(:load8[@p+@pos+1]!=10) [ !exit[65]. ]
+  @pos+2 -> @pos. 0 -> @col.
+  ?? @col<76 [
+   ? @col<36 [ 0 -> @k. @col -> @j. ] ~ [ 1 -> @k. @col-40 -> @j. ]
+   "81276345" -> @orig. :load8[@orig+@side*2+@k]-48 -> @leaf. 32 -> @digit.
+   ? (@col<36)+(@col>=40) [
+    ? @row==0 [ "Page " -> @orig. ? @j<5 [ :load8[@orig+@j] -> @digit. ]
+     ? @j==5 [ 48+@leaf -> @digit. ]
+    ] ~ [
+     @work+256+((@leaf-1)*24+@row-1)*16 -> @orig.
+     ? @j<:load64[@orig+8] [ :load8[:load64[@orig]+@j] -> @digit. ]
+    ]
+   ]
+   32 -> @cell. ? @col<@len [ :load8[@p+@start+@col] -> @cell. ] ? @cell!=@digit [ !exit[65]. ]
+   @col+1 -> @col.
+  ]
+  @row+1 -> @row.
+ ]
+ ? (@pos>=@n)+(:load8[@p+@pos]!=12) [ !exit[65]. ] @pos+1 -> @pos. @side+1 -> @side.
+]
+? @pos!=@n [ !exit[65]. ]
+"All eight source folios matched folded sheet positions, 100 rows and four form feeds.\n" -> @p.
+0 -> @n. ?? :load8[@p+@n] [ @n+1 -> @n. ] :write[@p|@n] -> @j. ? @j!=@n [ !exit[74]. ] !exit[0].

@@ -1,0 +1,52 @@
+# Emit a valid Zero source containing 239999, 240000, or 240001 tokens.
+# Arguments: lower|exact|over, optionally full for exactly 1048576 source bytes.
+0 => @choice. 0 => @word. 0 => @wanted. 0 => @name. 0 => @i.
+0 => @rows. 0 => @extra. 0 => @max. 0 => @source. 0 => @used.
+0 => @group. 0 => @repeat. 0 => @text. 0 => @sent. 0 => @n.
+? (:argcount[] < 1) + (:argcount[] > 2) [ !exit[64]. ]
+:argument[1] -> @word.
+1 -> @wanted.
+?? @wanted <= 3 [
+ "lower" -> @name. ? @wanted == 2 [ "exact" -> @name. ] ? @wanted == 3 [ "over" -> @name. ]
+ 0 -> @i.
+ ?? :load8[@name+@i]*(:load8[@word+@i] == :load8[@name+@i]) [ @i+1 -> @i. ]
+ ? :load8[@word+@i] == :load8[@name+@i] [ @wanted -> @choice. ]
+ @wanted+1 -> @wanted.
+]
+? @choice == 0 [ !exit[64]. ]
+? :argcount[] == 2 [
+ :argument[2] -> @word. "full" -> @name. 0 -> @i.
+ ?? :load8[@name+@i]*(:load8[@word+@i] == :load8[@name+@i]) [ @i+1 -> @i. ]
+ ? :load8[@word+@i] != :load8[@name+@i] [ !exit[64]. ]
+ 1048576 -> @max.
+]
+:reserve[1048576] -> @source.
+18457+@choice -> @rows. 13-3*@choice -> @extra.
+# One declaration (5 tokens), each grouped assignment (13), each empty conditional (4).
+? @max [
+ 6+14*@rows+4*@extra -> @n.
+ !store8[@source|35]. 1 -> @used.
+ ?? @used < @max-@n-1 [ !store8[@source+@used|32]. @used+1 -> @used. ]
+ !store8[@source+@used|10]. @used+1 -> @used.
+]
+1 -> @group.
+?? @group <= 3 [
+ "0=>@v." -> @text. 1 -> @repeat.
+ ? @group == 2 [ "((((0))))->@v." -> @text. @rows -> @repeat. ]
+ ? @group == 3 [ "?1[]" -> @text. @extra -> @repeat. ]
+ ?? @repeat [
+  0 -> @i.
+  ?? :load8[@text+@i] [
+   !store8[@source+@used|:load8[@text+@i]]. @used+1 -> @used. @i+1 -> @i.
+  ]
+  @repeat-1 -> @repeat.
+ ]
+ @group+1 -> @group.
+]
+?? @sent < @used [
+ :write[@source+@sent|@used-@sent] -> @n.
+ ? @n != -4 [
+  ? (@n == 0) + (@n > @used-@sent) [ !exit[74]. ]
+  @sent+@n -> @sent.
+ ]
+]

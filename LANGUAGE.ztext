@@ -1,4 +1,4 @@
-ZTEXT00100004e339671966f0000000
+ZTEXT00100005006ab552fd20000000
 Zero - shared language and target contract
 
 SYNTAX.ztext defines the data-first source grammar used by all current runtime
@@ -283,21 +283,30 @@ the selected addresses and boot-image slots are loader policy in BIOS.ztext.
 Raw/firmware top-level programs never return. Hosted exit and ZEROAPP1
 return behavior follow their separate target contracts.
 
-The compiler accepts 524288 source bytes and at most 240000 tokens.
+The compiler reads up to 1,048,576 source bytes and 240,000 tokens.
+Above 524,288 bytes the lexer retains names and literal spellings, then
+moves the token records into the consumed part of the source buffer. The
+retained text, token records and output must fit the 4 MiB guest arena.
+Dense input can therefore reach a workspace limit below the byte limit.
+The short-source path keeps its original memory layout.
+
 All targets support 64 variables and 64 nested blocks. The expression limit
-is 64 levels including its leaf. EFI metadata counts toward output size.
-Real mode has a 16 KiB limit. Hosted, EFI and ZEROAPP1 outputs allow
-655360 bytes. Raw x86 and x86-64 kernels allow up to 917504 output bytes.
-These raw targets use the unused end of the lexer token arena after the EOF
-record. The record count determines the available space. At the full
-240000 tokens the guaranteed capacity remains 655360 bytes. Source, tokens,
-compiler stack and metadata keep their original addresses in the 4 MiB
-guest arena. See verification/compiler-capacity-0.37.ztext for the memory
-map and measurements at both output limits.
+is 64 levels including its leaf. Real mode allows 16 KiB of output.
+Hosted, EFI and ZEROAPP1 outputs allow 655,360 bytes including headers.
+Raw x86 and x86-64 kernels can use up to 917,504 bytes when the remaining
+token workspace permits it.
 
 Errors and implementation boundary
-Compile errors return 1 and emit no stdout. This compiler version does not
-yet print a source diagnostic; callers must check its exit status.
+The native file command (zero INPUT OUTPUT [TARGET]) reports a language
+error with status 1. Capacity diagnostics return 2 and name the source
+limit, token workspace, 64-variable limit, parser depth or target output
+limit. An unknown target returns 64 and lists the accepted spellings.
+A compilation error is reported before the output file is created.
+
+When called directly with source on standard input, the bootstrap compiler
+uses 1 for a rejected program, 2 for input or token capacity, 3 for the
+variable table, 4 for parser depth or stack, 5 for target output capacity
+and 64 for an invalid command line. These checks emit no program bytes.
 All source validation finishes before output writing begins. An I/O failure
 can leave partial output.
 Native compiler launchers are themselves Zero and load the original Zero/Ezero

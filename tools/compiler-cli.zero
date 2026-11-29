@@ -32,6 +32,7 @@
 0 => @detailbytes.
 0 => @created.
 0 => @sourcebytes.
+0 => @zeroSource.
 0 => @packagebytes.
 0 => @initbytes.
 0 => @combinedbytes.
@@ -104,7 +105,7 @@
  ? @flag == 1 [ ? :load8[@first + 6] != 0 [ 0 -> @flag. ] ]
  ? @flag == 1 [
   "Usage: zero INPUT OUTPUT [TARGET]\n       ezero INPUT OUTPUT [TARGET]\n       ezero --console\nTargets: --host --windows --raw --raw32 --efi --efi32 --real --app64 --app32\nDefault target matches the host. Existing output files are never replaced.\n" -> @message.
-  2 -> @error.
+  100 -> @error.
  ]
  # Explicit language selection permits renamed copies of this same executable.
  ? (@error == 0) * (@namedlanguage == 0) [
@@ -144,6 +145,10 @@
 ? @error == 0 [
  :hostalloc[8388608] -> @work. :hostalloc[1048576] -> @code.
  ? (@work == 0) + (@code == 0) [ "Cannot allocate compiler workspace.\n" -> @message. 1 -> @error. ]
+ ? (@error == 0)*(@language == 0) [
+  :hostalloc[1048576] -> @zeroSource.
+  ? @zeroSource == 0 [ "Cannot allocate Zero source buffer.\n" -> @message. 1 -> @error. ]
+ ]
  @work -> @context. @work + 2097152 -> @stackbase.
 ]
 
@@ -269,8 +274,8 @@
 ?? (@step < 6) * (@error == 0) [
  0 -> @flag. 0 -> @filename. 0 -> @count.
  ? @step == 0 [
-  @sourcepath -> @filename. @work + 4096 -> @buffer. 262144 -> @capacity.
-  ? @language == 1 [ 65536 -> @capacity. ]
+  @sourcepath -> @filename. @zeroSource -> @buffer. 1048576 -> @capacity.
+  ? @language == 1 [ @work + 4096 -> @buffer. 65536 -> @capacity. ]
  ]
  ? @step == 1 [ "lib/frontend64.app" -> @filename. 1 -> @flag. ]
  ? @step == 2 [ "lib/pack64.app" -> @filename. 1 -> @flag. ]
@@ -299,7 +304,10 @@
  ]
  ? @error == 0 [
   :filesize[@handle] -> @size.
-  ? @size > @capacity [ "Source or compiler companion file exceeds its limit.\n" -> @message. 1 -> @error. ]
+  ? @size > @capacity [
+   "Source or compiler companion file exceeds its limit.\n" -> @message. 1 -> @error.
+   ? (@step == 0)*(@language == 0) [ "Zero compiler limit: source exceeds 1048576 bytes.\n" -> @message. 2 -> @error. ]
+  ]
  ]
  ? @error == 0 [
   1 -> @n.
@@ -309,7 +317,10 @@
   ]
   ? (@count == @capacity) * (@error == 0) [
    :fileread[@handle | @work + 256 | 1] -> @n.
-   ? @n != 0 [ "Source or compiler companion file exceeds its limit or changed while reading.\n" -> @message. 1 -> @error. ]
+   ? @n != 0 [
+    "Source or compiler companion file exceeds its limit or changed while reading.\n" -> @message. 1 -> @error.
+    ? (@n == 1)*(@step == 0)*(@language == 0) [ "Zero compiler limit: source exceeds 1048576 bytes.\n" -> @message. 2 -> @error. ]
+   ]
   ]
  ]
  ? @handle != -1 [
@@ -360,7 +371,7 @@
       # The raw compiler can return 896 KiB. Other modes enforce their own lower limit.
       # The shared output window ends 128 KiB below the stack workspace.
       @work + 1048576 -> @outputptr. 917504 -> @outputcapacity.
-      ? @language == 1 [ @work + 589824 -> @inputptr. @combinedbytes -> @inputbytes. ]
+      ? @language == 1 [ @work + 589824 -> @inputptr. @combinedbytes -> @inputbytes. ] ~ [ @zeroSource -> @inputptr. ]
      ]
      0 -> @i. ?? @i < 192 [ !store64[@context + @i | 0]. @i + 8 -> @i. ]
      !store64[@context | 1]. !store64[@context + 8 | @work + 8388608].
@@ -375,6 +386,19 @@
      ? :load64[@context + 32] > @inputbytes [ "Compiler application exceeded its input boundary.\n" -> @message. 1 -> @error. ]
      ? (@status != 0) + (:load64[@context + 88] != 0) [
       "Zero compilation failed; no output file was created.\n" -> @message. 1 -> @error.
+      ? (@step == 5)*(:load64[@context + 88] == 64) [
+       "Unknown target. Use --host, --windows, --raw, --raw32, --efi, --efi32, --real, --app64 or --app32.\n" -> @message. 64 -> @error.
+      ]
+      ? (@step == 5)*(@language == 0) [
+       :load64[@context + 88] -> @status.
+       ? (@status >= 2)*(@status <= 5) [
+        2 -> @error.
+        ? @status == 2 [ "Zero compiler limit: token workspace exhausted.\n" -> @message. ]
+        ? @status == 3 [ "Zero compiler limit: this profile supports 64 variables.\n" -> @message. ]
+        ? @status == 4 [ "Zero compiler limit: parser nesting or workspace exhausted.\n" -> @message. ]
+        ? @status == 5 [ "Zero compiler limit: output exceeds the selected target capacity.\n" -> @message. ]
+       ]
+      ]
       ? @step == 1 [
        "Ezero compilation failed:\n" -> @message.
        ? @n <= @outputcapacity [ @outputptr -> @detail. @n -> @detailbytes. ]
@@ -470,6 +494,7 @@
  !put[10].
 ]
 ? @code != 0 [ :hostfree[@code | 1048576] -> @status. ]
+? @zeroSource != 0 [ :hostfree[@zeroSource | 1048576] -> @status. ]
 ? @work != 0 [ :hostfree[@work | 8388608] -> @status. ]
-? @error == 2 [ !exit[0]. ]
+? @error == 100 [ !exit[0]. ]
 !exit[@error].

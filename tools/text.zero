@@ -39,12 +39,12 @@
 0 => @cells. 0 => @needed. 0 => @found. 0 => @idx. 0 => @r. 0 => @s.
 0 => @out. 0 => @used. 0 => @rowsOut. 0 => @colsOut.
 0 => @lineStart. 0 => @lineEnd. 0 => @fieldStart. 0 => @fieldEnd. 0 => @anchor. 0 => @pass.
-"Usage: zero-text make INPUT NEW | read FILE | verify FILE | selftest\n       zero-text upgrade INPUT NEW | legacy INPUT NEW | lines FILE | sample 1|2 NEW\n       zero-text rotate-cw|rotate-ccw|diagonal INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text thirds INPUT NEW\n       zero-text number-column|align-comma|fill-down INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text trim-after INPUT ROW1 COL ROW2 NEW\n" -> @message.
+"Usage: zero-text make INPUT NEW | read FILE | verify FILE | selftest\n       zero-text upgrade INPUT NEW | legacy INPUT NEW | lines FILE | sample 1|2 NEW\n       zero-text rotate-cw|rotate-ccw|diagonal INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text thirds INPUT NEW\n       zero-text number-column|align-comma|fill-down INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text trim-after INPUT ROW1 COL ROW2 NEW\n       zero-text compare-return ORIGINAL RETURNED\n" -> @message.
 ? (:argcount[] < 1)+(:argcount[] > 7) [ 64 -> @error. ]
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @option. 1 -> @phase.
- ?? @phase <= 16 [
+ ?? @phase <= 17 [
   "make" -> @literal. ? @phase == 2 [ "read" -> @literal. ] ? @phase == 3 [ "verify" -> @literal. ] ? @phase == 4 [ "selftest" -> @literal. ]
   ? @phase == 5 [ "rotate-cw" -> @literal. ] ? @phase == 6 [ "rotate-ccw" -> @literal. ]
   ? @phase == 7 [ "diagonal" -> @literal. ] ? @phase == 8 [ "thirds" -> @literal. ]
@@ -52,6 +52,7 @@
   ? @phase == 11 [ "fill-down" -> @literal. ] ? @phase == 12 [ "trim-after" -> @literal. ]
   ? @phase == 13 [ "upgrade" -> @literal. ] ? @phase == 14 [ "legacy" -> @literal. ]
   ? @phase == 15 [ "lines" -> @literal. ] ? @phase == 16 [ "sample" -> @literal. ]
+  ? @phase == 17 [ "compare-return" -> @literal. ]
   0 -> @i. 1 -> @same.
   ?? :load8[@literal+@i]*@same [
    ? :load8[@option+@i] != :load8[@literal+@i] [ 0 -> @same. ] ~ [ @i+1 -> @i. ]
@@ -85,11 +86,24 @@
    !store32[@coordinates+@phase*4|@value]. @phase+1 -> @phase.
   ]
  ]
+ ? @mode == 17 [ ? :argcount[] != 3 [ 64 -> @error. ] ~ [ 2 -> @testlimit. ] ]
  ? @mode == 4 [ 1 -> @testing. 63 -> @testlimit. ]
 ]
 ? @error == 0 [
  :hostalloc[2101320] -> @work. @work -> @buffer.
  ? @work == 0 [ "Cannot allocate text memory.\n" -> @message. 70 -> @error. ]
+]
+? (@mode == 17)*(@error == 0) [
+ # Four bytes per Unicode scalar value. A document contains at most 1 MiB.
+ :hostalloc[4456448] -> @cells.
+ ? @cells == 0 [ "Cannot allocate character counts.\n" -> @message. 70 -> @error. ] ~ [
+  0 -> @i. ?? @i < 4456448 [ !store32[@cells+@i|0]. @i+4 -> @i. ]
+ ]
+]
+# Selftest cases, returned text and original text use this same complete decoder.
+?? (@testcase < @testlimit)*(@error == 0) [
+? @mode == 17 [
+ 0 -> @count. :argument[3-@testcase] -> @source.
 ]
 ? (@error == 0)*(@testing == 0)*(@mode != 16) [
  :fileopen[@source|0] -> @handle.
@@ -111,8 +125,6 @@
  :fileclose[@handle] -> @status. -1 -> @handle.
  ? (@status != 0)*(@error == 0) [ "Cannot close text input.\n" -> @message. 74 -> @error. ]
 ]
-# The native selftest feeds valid and malformed envelopes into this exact decoder.
-?? (@testcase < @testlimit)*(@error == 0) [
 ? @testing [
  @work -> @buffer. @work+32 -> @payload. 6 -> @length. 0 -> @expectederror.
  "Hello\n" -> @literal. 0 -> @i.
@@ -286,6 +298,31 @@
   ? @j [ !put[48+@j]. ] !put[48+@n]. !put[10].
  ]
  0 -> @error.
+]
+# Count occurrences in the returned document. Then consume them in the order
+# in which the original characters appear. Both envelopes have the same
+# decoder, including the edition-specific line count and the checksum.
+? (@mode == 17)*(@error == 0) [
+ 0 -> @i. 0 -> @idx.
+ ?? @i < @length [
+  :load8[@payload+@i] -> @value. @i+1 -> @i. 0 -> @extra.
+  ? @value >= 240 [ :bitand[@value|7] -> @value. 3 -> @extra. ] ~ [
+   ? @value >= 224 [ :bitand[@value|15] -> @value. 2 -> @extra. ] ~ [
+    ? @value >= 192 [ :bitand[@value|31] -> @value. 1 -> @extra. ]
+   ]
+  ]
+  ?? @extra [
+   @value*64+:bitand[:load8[@payload+@i]|63] -> @value.
+   @i+1 -> @i. @extra-1 -> @extra.
+  ]
+  @idx+1 -> @idx.
+  @cells+@value*4 -> @literal. :load32[@literal] -> @n.
+  ? @testcase == 0 [ !store32[@literal|@n+1]. ] ~ [
+   ? @n [ !store32[@literal|@n-1]. ] ~ [
+    ? @found == 0 [ @idx -> @found. @value -> @marked. ]
+   ]
+  ]
+ ]
 ]
 @testcase+1 -> @testcase.
 ]
@@ -575,6 +612,30 @@
 ? (@error == 0)*(@mode == 2) [
  0 -> @i. ?? @i < @length [ !put[:load8[@payload+@i]]. @i+1 -> @i. ]
 ]
+? (@mode == 17)*(@error == 0) [
+ ? @found [
+  "First lost character: U+" -> @message. 0 -> @i.
+  ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+  "0123456789ABCDEF" -> @literal.
+  4 -> @i. ? @marked > 65535 [ 5 -> @i. ] ? @marked > 1048575 [ 6 -> @i. ]
+  ?? @i [ @i-1 -> @i. !put[:load8[@literal+:bitand[:shr[@marked|@i*4]|15]]]. ]
+  " at original character " -> @message. 0 -> @i.
+  ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+  1 -> @n. 0 -> @i.
+  ?? @i < 7 [ !store32[@work+@i*4|@n]. @n*10 -> @n. @i+1 -> @i. ]
+  0 -> @same. @found -> @value.
+  ?? @i [
+   @i-1 -> @i. :load32[@work+@i*4] -> @n.
+   0 -> @j. ?? @value >= @n [ @value-@n -> @value. @j+1 -> @j. ]
+   ? @same+@j+(@n == 1) [ !put[48+@j]. 1 -> @same. ]
+  ]
+  1 -> @error. ".\n" -> @message.
+ ] ~ [
+  "All original character occurrences survived.\n" -> @message. 0 -> @i.
+  ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+ ]
+]
+? (@mode == 17)*(@cells != 0) [ :hostfree[@cells|4456448] -> @status. ]
 ? @created*@error [
  ? :filedelete[@out] != 0 [ "Incomplete text output could not be removed.\n" -> @message. ]
 ]

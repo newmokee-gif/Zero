@@ -205,13 +205,14 @@
 # Both a completed file read and the live Ezero form reach this single LPT1
 # writer. Only the validated read path uses the filesystem. A modal snapshot
 # remains valid in private scene memory throughout the bounded port handshake.
-? (@state==2031)+(@state==2032) [
+? (@state==2031)+(@state==2032)+(@state==2033) [
  @message -> @text.
+ ? @state==2033 [ :load64[@boot_information+144]+262144 -> @c5. :load64[@c5+64] -> @text. :load64[@c5+72] -> @text_length. ]
  ? @state==2032 [ :load64[@console+2944] -> @c5. @c5+2560 -> @text. :load64[@c5+1784] -> @text_length. ]
- 0 -> @i. 0 -> @k.
+ 0 -> @i. 0 -> @k. 0 -> @ready.
  "LPT1 printer unavailable.\r\n" -> @message.
  :in8[0x379] -> @status.
- ? (@status != 255)*(@status != 0)*(@text_length <= 400) [
+ ? (@status != 255)*(@status != 0)*((@text_length <= 400)+((@state==2033)*(@text_length<=2048))) [
   # SPP SELECTIN and INIT at idle. Status bits 7/4/3 mean ready,
   # selected and healthy. Bit 5 indicates paper out.
   !out8[0x37a|12]. 1 -> @ready.
@@ -242,5 +243,17 @@
  ? @state==2032 [
   !store64[@c5+1776|@message]. :load64[@console+2112] -> @c0. !store64[@c0+64|:load64[@c0+64]+1].
   10 -> @state.
- ] ~ [ 9 -> @state. ]
+ ] ~ [
+  ? @state==2033 [
+   9 -> @state.
+   ? @ready [
+    :load64[@boot_information+144]+262144 -> @c5. "Booklet side sent to LPT1.\r\n" -> @message.
+    ? :load64[@c5+96]==0 [
+     ? :load64[@c5+56]==0 [ !store64[@c5+56|1]. ] ~ [ !store64[@c5+56|0]. !store64[@c5+48|:load64[@c5+48]+1]. ]
+     "Booklet sent to LPT1.\r\n" -> @message.
+     ? :load64[@c5+48]<=:load64[@c5+40] [ 0 -> @message. 2061 -> @state. ]
+    ]
+   ]
+  ] ~ [ 9 -> @state. ]
+ ]
 ]

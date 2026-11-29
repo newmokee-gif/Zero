@@ -1,0 +1,80 @@
+# Validated ZPAGES1 -> two 36-column panels, separated by four blank columns.
+# c5 points to the request, +0 input, +8 bytes, +16 error, +24 first folio,
+# +32 page count, +40 sheet count, +48 requested sheet, +56 face (0 front),
+# +64 destination, +72 produced bytes, +80 physical left, +88 physical right.
+# +256 holds 64 row counts, +768 holds 64 panels of 24 rows of 36 bytes.
+# The input snapshot must not overlap the workspace or the side destination.
+!store64[@c5+16|0]. !store64[@c5+24|0]. !store64[@c5+32|0]. !store64[@c5+40|0].
+:load64[@c5] -> @name. :load64[@c5+8] -> @text_length.
+? (@text_length==0)+(@text_length>65536) [ !store64[@c5+16|1]. ]
+0 -> @i. ?? @i<55808 [ !store64[@c5+256+@i|0]. @i+8 -> @i. ]
+0 -> @i. 0 -> @k. 0 -> @done.
+?? (@i<@text_length)*(:load64[@c5+16]==0) [
+ @i -> @c0. ?? (@i<@text_length)*(:load8[@name+@i]!=10)*(:load8[@name+@i]!=13) [
+  :load8[@name+@i] -> @character.
+  ? (@character<32)+(@character>126) [ !store64[@c5+16|2]. ]
+  @i+1 -> @i.
+ ]
+ @i-@c0 -> @c1. ? @i<@text_length [
+  ? :load8[@name+@i]==13 [
+   @i+1 -> @i. ? (@i==@text_length)+(:load8[@name+@i]!=10) [ !store64[@c5+16|2]. ]
+  ]
+  ? @i<@text_length [ @i+1 -> @i. ]
+ ]
+ @k+1 -> @k.
+ ? @k==1 [
+  ? (@c1!=7)+(:load32[@name+@c0]!=0x4741505a)+(:load16[@name+@c0+4]!=0x5345)+(:load8[@name+@c0+6]!=49) [ !store64[@c5+16|1]. ]
+ ]
+ ? (@k==2)+(@k==3) [ ? (@c1==0)+(@c1>120) [ !store64[@c5+16|1]. ] ]
+ ? @k==4 [
+  0 -> @c2. 0 -> @j.
+  ? (@c1==0)+(@c1>5) [ !store64[@c5+16|1]. ] ~ [
+   ?? @j<@c1 [ :load8[@name+@c0+@j] -> @character.
+    ? (@character<48)+(@character>57) [ !store64[@c5+16|1]. ] ~ [ @c2*10+@character-48 -> @c2. ]
+    @j+1 -> @j. ]
+   ? (@c2==0)+(@c2>65535) [ !store64[@c5+16|1]. ]
+   !store64[@c5+24|@c2]. !store64[@c5+32|1].
+  ]
+ ]
+ ? (@k>4)*(:load64[@c5+16]==0) [
+  0 -> @ready.
+  ? @c1==10 [
+   ? (:load32[@name+@c0]==0x503d3d3d)*(:load32[@name+@c0+4]==0x3d454741)*(:load16[@name+@c0+8]==0x3d3d) [ 1 -> @ready. ]
+  ]
+  ? @ready [
+   ? @done==0 [ !store64[@c5+16|3]. ] ~ [
+    :load64[@c5+32] -> @temporary.
+    ? (@temporary==64)+(:load64[@c5+24]+@temporary>65535) [ !store64[@c5+16|4]. ]
+    ~ [ !store64[@c5+32|@temporary+1]. 0 -> @done. ]
+   ]
+  ] ~ [
+   ? @c1>500 [ !store64[@c5+16|4]. ]
+   ? @c1 [ 1 -> @done. ]
+   1 -> @ready.
+   ?? @ready*(:load64[@c5+16]==0) [
+    @c1 -> @c2.
+    ? @c1>36 [
+     36 -> @c2.
+     ? :load8[@name+@c0+36]!=32 [
+      ?? (@c2>0)*(:load8[@name+@c0+@c2]!=32) [ @c2-1 -> @c2. ]
+      ? @c2==0 [ 36 -> @c2. ]
+     ]
+    ]
+    :load64[@c5+32]-1 -> @temporary. :load64[@c5+256+@temporary*8] -> @c3.
+    ? @c3>=24 [ !store64[@c5+16|5]. ] ~ [
+     @c5+768+@temporary*864+@c3*36 -> @pointer. 0 -> @j.
+     ?? @j<@c2 [ !store8[@pointer+@j|:load8[@name+@c0+@j]]. @j+1 -> @j. ]
+     !store64[@c5+256+@temporary*8|@c3+1].
+     @c0+@c2 -> @c0. @c1-@c2 -> @c1.
+     ?? (@c1>0)*(:load8[@name+@c0]==32) [ @c0+1 -> @c0. @c1-1 -> @c1. ]
+     ? @c1==0 [ 0 -> @ready. ]
+    ]
+   ]
+  ]
+ ]
+]
+? :load64[@c5+16]==0 [
+ ? (@k<5)+(@done==0) [ !store64[@c5+16|3]. ] ~ [
+  !store64[@c5+40|:shr[:load64[@c5+32]+3|2]].
+ ]
+]

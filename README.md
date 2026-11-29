@@ -10,25 +10,24 @@ The official license text is also available in our own [LICENSE.ztext](LICENSE.z
 
 ## Download
 
-The 0.43 preview includes the system image, native Linux and Windows kits,
-guest programs and their corresponding source. [What changed in 0.43](#version-043) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.43.0-preview.1)
+The 0.44 preview includes the system image, native Linux and Windows kits,
+guest programs and their corresponding source. [What changed in 0.44](#version-044) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.0-preview.1)
 
 | Download | Purpose |
 | --- | --- |
-| `zero-os-0.43.zmedia` | Own system-media container, written with Zero Flash |
-| `zero-os-0.43.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
-| `zero-native-linux-x64-0.43.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
-| `zero-native-windows-x64-0.43.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
-| `zero-programs-0.43.zpack` | 207 entries including guest programs, sources, sample data and utilities |
-| `zero-source-0.43-preview.zpack` | Complete corresponding source, seed and own tests |
-| `cove-comparison.zpix` | The desktop pointer over three independently movable regions of Cove |
-| `cove-frost.zpix` | The Fine pointer with a fixed Frost outline over the same drawing |
-| `brush-studio.zpix` | Wide brush strokes painted on the live drawing surface |
-| `brush-contact.zpix` | The brush and eraser contact marks beside their actual stamp |
-| `table-tails.zpix` | The table tool finding an empty final field lost in a CSV round trip |
-| `ext4-directory.zpix` | A writable nested layout and a two-block read-only root in the guest |
-| `media-cove.zpix` | The picture viewer opening Cove from the restored 207-file guest kit |
-| `native-kits.zpix` | The native table and drawing tools running from Linux and Windows kits |
+| `zero-os-0.44.zmedia` | Own system-media container, written with Zero Flash |
+| `zero-os-0.44.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
+| `zero-native-linux-x64-0.44.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
+| `zero-native-windows-x64-0.44.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
+| `zero-programs-0.44.zpack` | 211 entries including guest programs, sources, sample data and utilities |
+| `zero-source-0.44-preview.zpack` | Complete corresponding source, seed and own tests |
+| `window-edge.zpix` | The offset cursor at the edge of a window |
+| `window-corner.zpix` | The offset arrow touching the upper-left corner of a window |
+| `compiler-limits.zpix` | The native compiler distinguishing program, capacity and target errors |
+| `text-return.zpix` | The first lost Unicode character after a real text conversion |
+| `booklet-outer-sheet.zpix` | The outer sheet of an eight-page booklet reconstructed from a running guest printer stream |
+| `build-profiles.zpix` | The native builder compiling current and earlier source profiles |
+| `native-kits.zpix` | The compiler and booklet programs running from the extracted native kits |
 | `zero-archive` / `zero-archive.exe` | Standalone original unpacker for the `.zpack` downloads |
 | `zero-text` / `zero-text.exe` | Standalone original reader for `.ztext` documentation |
 
@@ -37,7 +36,7 @@ directory name in the current directory**, preserving its `lib` subdirectory:
 
 ```console
 chmod +x zero-archive
-./zero-archive read zero-native-linux-x64-0.43.zpack zero-tools
+./zero-archive read zero-native-linux-x64-0.44.zpack zero-tools
 cd zero-tools
 ./zero-text read README.ztext
 ./zero examples/hello.zero hello
@@ -49,7 +48,7 @@ cd zero-tools
 On Windows, use the corresponding `.exe` programs and Windows kit:
 
 ```console
-zero-archive.exe read zero-native-windows-x64-0.43.zpack zero-tools
+zero-archive.exe read zero-native-windows-x64-0.44.zpack zero-tools
 cd zero-tools
 zero-text.exe read README.ztext
 zero.exe examples/hello.zero hello.exe
@@ -688,6 +687,18 @@ The fixed Drive catalogue contains 85,148 proposals in 86 documents. 296 have ve
 
 The fixed Drive catalogue contains 85,148 proposals in 86 documents. 300 have verified implementations, including 4 added in 0.43. 84,848 await full confirmation. Each native x64 kit has 462 files and 107 commands, including 51 compiled Ezero applications. The guest archive has 207 entries. [Catalogue](IDEAS.ztext) · [Evidence](verification/catalogue-0.43.ztext) · [Release passport](verification/release-passport-0.43.ztext)
 
+### Version 0.44
+
+**Find the first character that disappeared.** Run `zero-text compare-return original.ztext returned.ztext` after a text conversion. It identifies the first original occurrence missing from the returned document and prints its Unicode code point and one-based position. An inserted word or a reordered passage alone does not count as a lost occurrence. Both files are checked completely, including UTF-8, checksums and the line count in edition two. [Text comparison](distributions/text-return.zpix)
+
+**See what stopped a compilation.** Compile a Zero file with the native Linux or Windows command. A rejected program returns 1. A source, token, variable, parser or target-output limit returns 2 and the message identifies the limit. A misspelled target returns 64 and lists its accepted names. A source file may now be up to 1,048,576 bytes. The native builder can also rebuild older source trees. [Build profiles](distributions/build-profiles.zpix) The self-hosted compiler fits its text, tokens and output in its existing workspace. Very dense input can reach its token limit before its byte limit. [Compiler in use](distributions/compiler-limits.zpix)
+
+**Try the visible edge of a window.** Press 8 in Pointer Lab to test the white and turquoise arrow against each side and corner of a window. The image may extend beyond the window before its contact point reaches the border. The capture shows the contact, pointer outline and edge at the same time. [Window edge](distributions/window-edge.zpix) · [Window corner](distributions/window-corner.zpix)
+
+**Print a booklet ready to fold.** In Zero OS enter `print booklet B:|fold.zpages`. For a manually fed printer, request the front and back of one numbered sheet separately. On Linux or Windows, `zero-booklet save fold.zpages shadow.zprint` creates a print stream at a new path. An eight-page booklet places pages 8 and 1 on its outer front and pages 2 and 7 on the back. Short books receive blank panels as needed. [Outer sheet](distributions/booklet-outer-sheet.zpix)
+
+The fixed Drive catalogue contains 85,148 proposals in 86 documents. 304 have verified implementations, including 4 added in 0.44. 84,844 await full confirmation. Each native x64 kit has 472 files and 108 commands, including 51 compiled Ezero applications. The guest archive has 211 entries. [Catalogue](IDEAS.ztext) · [Evidence](verification/catalogue-0.44.ztext) · [Release passport](verification/release-passport-0.44.ztext)
+
 The local browser covers a subset of HTML, CSS and JavaScript. Its original
 font draws ASCII, Russian Cyrillic and selected combining marks. Other base
 characters use a fallback glyph while retaining their UTF-8 when selected.
@@ -719,13 +730,13 @@ checks exercise Linux x86-64 and Windows x64 through Wine. The compiler
 fixed point and full output set can be checked from the source package by
 rebuilding into another empty directory and comparing the files.
 
-The 0.43 ISO and the disk extracted from Zmedia each passed three cold boots
+The 0.44 ISO and the disk extracted from Zmedia each passed three cold boots
 per guest mode in QEMU, covering x86 BIOS, x86-64 BIOS, UEFI IA32 and UEFI
 X64. The suite checked the shell, compilers and files across restarts. Four
 additional QEMU boots used genuine VirtualBox BIOS firmware. This host lacks
 the kernel device and hardened launcher required to run VirtualBox itself.
-Physical hardware remains unverified. [Media tests](verification/media-0.43.ztext)
-· [VirtualBox firmware test](verification/virtualbox-0.43.ztext) · [0.42 firmware test](verification/virtualbox-0.42.ztext) · [0.41 firmware test](verification/virtualbox-0.41.ztext) · [0.40 firmware test](verification/virtualbox-0.40.ztext) · [0.39 firmware test](verification/virtualbox-0.39.ztext) · [0.38 firmware test](verification/virtualbox-0.38.ztext) · [0.37 firmware test](verification/virtualbox-0.37.ztext) · [0.36 firmware test](verification/virtualbox-0.36.ztext) · [0.35 firmware test](verification/virtualbox-0.35.ztext) · [0.34 firmware test](verification/virtualbox-0.34.ztext) · [0.33 firmware test](verification/virtualbox-0.33.ztext) · [0.32 firmware test](verification/virtualbox-0.32.ztext) · [0.31 firmware test](verification/virtualbox-0.31.ztext) · [0.30 firmware test](verification/virtualbox-0.30.ztext) · [0.29 firmware test](verification/virtualbox-0.29.ztext) · [0.28 firmware test](verification/virtualbox-0.28.ztext) · [0.27 firmware test](verification/virtualbox-0.27.ztext) · [0.26 firmware test](verification/virtualbox-0.26.ztext)
+Physical hardware remains unverified. [Media tests](verification/media-0.44.ztext)
+· [VirtualBox firmware test](verification/virtualbox-0.44.ztext) · [0.43 firmware test](verification/virtualbox-0.43.ztext) · [0.42 firmware test](verification/virtualbox-0.42.ztext) · [0.41 firmware test](verification/virtualbox-0.41.ztext) · [0.40 firmware test](verification/virtualbox-0.40.ztext) · [0.39 firmware test](verification/virtualbox-0.39.ztext) · [0.38 firmware test](verification/virtualbox-0.38.ztext) · [0.37 firmware test](verification/virtualbox-0.37.ztext) · [0.36 firmware test](verification/virtualbox-0.36.ztext) · [0.35 firmware test](verification/virtualbox-0.35.ztext) · [0.34 firmware test](verification/virtualbox-0.34.ztext) · [0.33 firmware test](verification/virtualbox-0.33.ztext) · [0.32 firmware test](verification/virtualbox-0.32.ztext) · [0.31 firmware test](verification/virtualbox-0.31.ztext) · [0.30 firmware test](verification/virtualbox-0.30.ztext) · [0.29 firmware test](verification/virtualbox-0.29.ztext) · [0.28 firmware test](verification/virtualbox-0.28.ztext) · [0.27 firmware test](verification/virtualbox-0.27.ztext) · [0.26 firmware test](verification/virtualbox-0.26.ztext)
 · [0.25 firmware test](verification/virtualbox-0.25.ztext) · [0.24 firmware test](verification/virtualbox-0.24.ztext) · [Previous 0.23 firmware test](verification/virtualbox-0.23.ztext)
 
 Development rules: [AGENTS.md](AGENTS.md). Detailed documentation uses the own

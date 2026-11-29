@@ -1,0 +1,95 @@
+# Create a booklet printer stream on stdout. Diagnostics use the exit status.
+0 => @c5. 0 => @c4. 0 => @c3. 0 => @c2. 0 => @c1. 0 => @c0.
+0 => @name. 0 => @text. 0 => @pointer. 0 => @text_length.
+0 => @i. 0 => @j. 0 => @k. 0 => @character. 0 => @temporary.
+0 => @ready. 0 => @done. 0 => @valid.
+0 => @source. 0 => @file. 0 => @side. 0 => @sheet. 0 => @face.
+0 => @length. 0 => @used. 0 => @n. 0 => @current. 0 => @state.
+0 => @args. 0 => @first. 0 => @dest. 0 => @staged. 0 => @total. 0 => @error.
+:argcount[] -> @args. 1 -> @first.
+? @args>=3 [
+ :argument[1] -> @pointer.
+ ? (:load32[@pointer]==0x65766173)*(:load8[@pointer+4]==0) [
+  :argument[@args] -> @dest. 2 -> @first. @args-2 -> @args.
+ ]
+]
+? (@args != 1)*(@args != 3) [ !exit[64]. ]
+:hostalloc[262144] -> @c5. ? @c5==0 [ !exit[71]. ]
+? @args==3 [
+ :argument[@first] -> @pointer.
+ ? (:load32[@pointer]==0x6e6f7266)*(:load16[@pointer+4]==116) [ 1 -> @side. ]
+ ? (:load32[@pointer]==0x6b636162)*(:load8[@pointer+4]==0) [ 2 -> @side. ]
+ ? @side==0 [ !exit[64]. ]
+ :argument[@first+1] -> @pointer. 0 -> @i.
+ ?? :load8[@pointer+@i] [
+  :load8[@pointer+@i] -> @character. ? (@character<48)+(@character>57)+(@i>=2) [ !exit[64]. ]
+  @sheet*10+@character-48 -> @sheet. @i+1 -> @i.
+ ]
+ ? (@sheet<1)+(@sheet>16) [ !exit[64]. ]
+]
+:argument[@first+@args-1] -> @source. :fileopen[@source|0] -> @file. ? @file==-1 [ !exit[66]. ]
+:filesize[@file] -> @length.
+? (@length==0)+(@length>65536) [ :fileclose[@file] -> @n. !exit[65]. ]
+!store64[@c5|@c5+65536]. !store64[@c5+8|@length]. !store64[@c5+64|@c5+135168].
+0 -> @used. ?? @used<@length [
+ :fileread[@file|@c5+65536+@used|@length-@used] -> @n.
+ ? (@n==0)+(@n>@length-@used) [ :fileclose[@file] -> @n. !exit[74]. ]
+ @used+@n -> @used.
+]
+:fileread[@file|@c5+65536+@length|1] -> @n. :fileclose[@file] -> @i. ? @n+@i [ !exit[74]. ]
+1 -> @state.
+?? @state [
+ @state -> @current.
+ ? @current==1 [
+  # INCLUDE BOOKLET layout.zero.part
+  ? :load64[@c5+16] [ !exit[65]. ]
+  ? @sheet>:load64[@c5+40] [ !exit[64]. ]
+  ? @side [ @side-1 -> @face. ] ~ [ 1 -> @sheet. 0 -> @face. ]
+  2 -> @state.
+ ]
+ ? @current==2 [
+  !store64[@c5+48|@sheet]. !store64[@c5+56|@face].
+  # INCLUDE BOOKLET side.zero.part
+  ? :load64[@c5+16] [ !exit[65]. ]
+  :load64[@c5+64] -> @text. :load64[@c5+72] -> @length.
+  0 -> @i. 0 -> @used. @c5+139264 -> @pointer.
+  ?? @i<@length [ :load8[@text+@i] -> @character.
+   ? @character==10 [ !store8[@pointer+@used|13]. @used+1 -> @used. ]
+   !store8[@pointer+@used|@character]. @used+1 -> @used. @i+1 -> @i.
+  ]
+  !store8[@pointer+@used|12]. @used+1 -> @used. 0 -> @i.
+  ? @dest [
+   # At most 32 faces, each with twenty-five 76-column rows, CRLF and FF.
+   ? @total+@used>62432 [ !exit[65]. ]
+   ?? @i<@used [ !store8[@c5+147456+@total+@i|:load8[@pointer+@i]]. @i+1 -> @i. ] @total+@used -> @total.
+  ] ~ [
+   ?? @i<@used [ :write[@pointer+@i|@used-@i] -> @n.
+    ? (@n==0)+(@n>@used-@i) [ !exit[74]. ] @i+@n -> @i. ]
+  ]
+  ? @side [ 0 -> @state. ] ~ [
+   ? @face==0 [ 1 -> @face. ] ~ [ 0 -> @face. @sheet+1 -> @sheet. ? @sheet>:load64[@c5+40] [ 0 -> @state. ] ]
+  ]
+ ]
+]
+? @dest [
+ # Stage next to the final path. filemove publishes exclusively on either host.
+ 0 -> @k. ?? (@k<4085)*(:load8[@dest+@k]!=0) [ @k+1 -> @k. ]
+ ? (@k==0)+(@k>4084) [ !exit[73]. ]
+ @c5+221184 -> @staged. 0 -> @i. ?? @i<@k [ !store8[@staged+@i|:load8[@dest+@i]]. @i+1 -> @i. ]
+ ".zb-part-" -> @pointer. 0 -> @i. ?? @i<9 [ !store8[@staged+@k+@i|:load8[@pointer+@i]]. @i+1 -> @i. ]
+ !store8[@staged+@k+11|0]. -1 -> @file. 0 -> @i. "0123456789abcdef" -> @pointer.
+ ?? (@i<256)*(@file==-1) [
+  !store8[@staged+@k+9|:load8[@pointer+:shr[@i|4]]]. !store8[@staged+@k+10|:load8[@pointer+:bitand[@i|15]]].
+  :fileopen[@staged|1] -> @file. @i+1 -> @i.
+ ]
+ ? @file==-1 [ !exit[73]. ]
+ 0 -> @i. ?? (@i<@total)*(@error==0) [
+  :filewrite[@file|@c5+147456+@i|@total-@i] -> @n.
+  ? (@n==0)+(@n>@total-@i) [ 74 -> @error. ] ~ [ @i+@n -> @i. ]
+ ]
+ ? :filesync[@file]!=0 [ 74 -> @error. ]
+ ? :fileclose[@file]!=0 [ 74 -> @error. ]
+ ? @error==0 [ ? :filemove[@staged|@dest]!=0 [ 73 -> @error. ] ]
+ ? @error [ :filedelete[@staged] -> @n. !exit[@error]. ]
+]
+!exit[0].

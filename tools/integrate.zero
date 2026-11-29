@@ -48,16 +48,16 @@
 0 => @action.
 0 => @raw.
 0 => @mode.
-"Usage: zero-integrate PROJECT_DIRECTORY NEW_SOURCE.zero [--ezero|--picture|--picture-check|--browser|--browser-check|--typing]\nDefault: kernel. Source inputs are preserved; an existing output is refused.\n" -> @message.
+"Usage: zero-integrate PROJECT_DIRECTORY NEW_SOURCE.zero [--ezero|--picture|--picture-check|--browser|--browser-check|--typing|--booklet]\nDefault: kernel. Source inputs are preserved; an existing output is refused.\n" -> @message.
 ? (:argcount[] != 2)*(:argcount[] != 3) [ 64 -> @error. ]
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @project. :argument[2] -> @destination.
  ? :argcount[] == 3 [
   :argument[3] -> @pointer. 1 -> @key.
-  ?? @key <= 6 [
+  ?? @key <= 7 [
    "--ezero" -> @needle. ? @key == 2 [ "--picture" -> @needle. ] ? @key == 3 [ "--picture-check" -> @needle. ]
-   ? @key == 4 [ "--browser" -> @needle. ] ? @key == 5 [ "--browser-check" -> @needle. ] ? @key == 6 [ "--typing" -> @needle. ] 0 -> @i. 1 -> @match.
+   ? @key == 4 [ "--browser" -> @needle. ] ? @key == 5 [ "--browser-check" -> @needle. ] ? @key == 6 [ "--typing" -> @needle. ] ? @key == 7 [ "--booklet" -> @needle. ] 0 -> @i. 1 -> @match.
    ?? :load8[@needle+@i]*@match [ ? :load8[@pointer+@i] != :load8[@needle+@i] [ 0 -> @match. ] ~ [ @i+1 -> @i. ] ]
    ? @match [ ? :load8[@pointer+@i] == 0 [ @key -> @mode. ] ] @key+1 -> @key.
   ]
@@ -67,10 +67,11 @@
  ? (@projectlen == 0)+(@projectlen >= 3800) [ 64 -> @error. ]
 ]
 ? @error == 0 [
- :hostalloc[16777216] -> @work.
+ :hostalloc[18874368] -> @work.
  ? @work == 0 [ "Cannot allocate source composition workspace.\n" -> @message. 71 -> @error. ]
  @work+4096 -> @path. @work+8192 -> @part. @work+16384 -> @frames.
- @work+32768 -> @table. @work+40960 -> @seen. @work+11534336 -> @output.
+ # 16 independent one-MiB input frames followed by a one-MiB output slot.
+ @work+32768 -> @table. @work+40960 -> @seen. @work+17825792 -> @output.
 ]
 ? @error == 0 [
  # Each record has opening marker, closing marker, source list, keep markers.
@@ -191,6 +192,10 @@
  !store64[@table+3648|"# INCLUDE BRUSH command.zero.part"]. !store64[@table+3664|"learn/brush/command.zero.part|"].
  !store64[@table+3680|"# INCLUDE BRUSH paint.zero.part"]. !store64[@table+3696|"learn/brush/paint.zero.part|"].
  !store64[@table+3712|"# INCLUDE BRUSH packet.zero.part"]. !store64[@table+3728|"learn/brush/packet.zero.part|"].
+ !store64[@table+3744|"# BEGIN BOOKLET COMMAND"]. !store64[@table+3752|"# END BOOKLET COMMAND"]. !store64[@table+3760|"learn/booklet/command.zero.part|"]. !store64[@table+3768|1].
+ !store64[@table+3776|"# INCLUDE BOOKLET layout.zero.part"]. !store64[@table+3792|"learn/booklet/layout.zero.part|"].
+ !store64[@table+3808|"# INCLUDE BOOKLET side.zero.part"]. !store64[@table+3824|"learn/booklet/side.zero.part|"].
+ !store64[@table+3840|"# INCLUDE BOOKLET guest.zero.part"]. !store64[@table+3856|"learn/booklet/guest.zero.part|"].
  "kernel.zero" -> @name. 0 -> @action.
  ? @mode == 2 [ "tools/picture.zero" -> @name. ]
  ? @mode == 3 [ "media/picture-check.zero" -> @name. ]
@@ -198,6 +203,7 @@
   !store64[@frames+32|"ezero/frontend/head.zero.part|ezero/frontend/lexer.zero.part|ezero/frontend/parser.zero.part|ezero/frontend/expression.zero.part|ezero/frontend/finish.zero.part|"].
   1 -> @action.
  ]
+ ? @mode == 7 [ !store64[@frames+32|"learn/booklet/native.zero.part|"]. 1 -> @action. ]
  ? @mode == 6 [ !store64[@frames+32|"learn/typing/host-head.zero.part|learn/typing/model.zero.part|learn/typing/report.zero.part|learn/typing/host-foot.zero.part|"]. 1 -> @action. ]
  ? @mode == 4 [
   !store64[@frames+32|"browser/reader-head.zero.part|browser/html-declarations.zero.part|browser/reader-input.zero.part|browser/html.zero.part|browser/reader-output.zero.part|"]. 1 -> @action.
@@ -209,7 +215,7 @@
 
 ?? (@done == 0)*(@error == 0) [
  @frames+@depth*64 -> @frame.
- @work+1048576+@depth*655360 -> @buffer.
+ @work+1048576+@depth*1048576 -> @buffer.
  ? @action == 0 [
   0 -> @i. ?? @i < @projectlen [ !store8[@path+@i|:load8[@project+@i]]. @i+1 -> @i. ]
   !store8[@path+@i|47]. @i+1 -> @i. 0 -> @j.
@@ -219,7 +225,7 @@
   ? @handle == -1 [ "Cannot open source fragment.\n" -> @message. 66 -> @error. ]
   ? @error == 0 [
    :filesize[@handle] -> @size.
-   ? (@size == 0)+(@size > 655360) [ "Source fragment is empty or too large.\n" -> @message. 65 -> @error. ]
+   ? (@size == 0)+(@size > 1048576) [ "Source fragment is empty or too large.\n" -> @message. 65 -> @error. ]
   ]
   0 -> @count.
   ?? (@count < @size)*(@error == 0) [
@@ -278,7 +284,7 @@
      ? @match [ :load64[@frame+24] -> @keep. !store64[@frame+16|0]. ]
     ] ~ [
      0 -> @key.
-     ?? @key < 117 [
+     ?? @key < 121 [
       @table+@key*32 -> @record. :load64[@record] -> @needle.
       0 -> @i. 1 -> @match.
       ?? :load8[@needle+@i] [
@@ -289,7 +295,7 @@
       ? ((@key == 13)+(@key == 21))*(:load64[@frame+48] != 0) [ 0 -> @match. ]
       ? @match [
        1 -> @found. :load64[@record+24] -> @keep.
-       ? (@key < 14)+((@key >= 21)*(@key <= 25))+((@key >= 29)*(@key <= 31))+((@key >= 34)*(@key <= 37))+(@key == 71) [
+       ? (@key < 14)+((@key >= 21)*(@key <= 25))+((@key >= 29)*(@key <= 31))+((@key >= 34)*(@key <= 37))+(@key == 71)+(@key == 117) [
         ? :load64[@seen+@key*8] != 0 [ "Duplicate source marker.\n" -> @message. 65 -> @error. ]
         !store64[@seen+@key*8|1].
         !store64[@frame+16|:load64[@record+8]]. !store64[@frame+24|@keep].
@@ -310,7 +316,7 @@
     ]
     ? @keep*(@error == 0) [
      @end-@start -> @length.
-     ? @outbytes+@length+(:load8[@buffer+@end-1] != 10) > 655360 [ "Composed kernel exceeds 655360 source bytes.\n" -> @message. 65 -> @error. ] ~ [
+     ? @outbytes+@length+(:load8[@buffer+@end-1] != 10) > 1048576 [ "Composed kernel exceeds 1048576 source bytes.\n" -> @message. 65 -> @error. ] ~ [
       0 -> @i. ?? @i < @length [ !store8[@output+@outbytes|:load8[@buffer+@start+@i]]. @outbytes+1 -> @outbytes. @i+1 -> @i. ]
       ? :load8[@output+@outbytes-1] != 10 [ !store8[@output+@outbytes|10]. @outbytes+1 -> @outbytes. ]
      ]
@@ -347,5 +353,5 @@
 ]
 ? @error == 0 [ "Composed original Zero source fragments. Inputs preserved.\n" -> @message. ]
 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
-? @work [ :hostfree[@work|16777216] -> @status. ]
+? @work [ :hostfree[@work|18874368] -> @status. ]
 !exit[@error].

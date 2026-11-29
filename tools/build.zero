@@ -1,3 +1,4 @@
+# ZBUILD target map 1
 # Native original Zero project builder. No shell, process launcher or foreign tool.
 # Arguments: PROJECT_DIRECTORY NEW_OUTPUT_DIRECTORY [KERNEL_SOURCE] [--abi-baseline FILE] [--state NEW_STATE_DIRECTORY] [--reuse PREVIOUS.zstate].
 0 => @work.
@@ -48,7 +49,7 @@
 0 => @copybytes.
 0 => @kind.
 0 => @seedbytes.
-0 => @compact.
+0 => @compact. 0 => @kernelReader.
 0 => @checksum. 0 => @oldState. 0 => @newState.
 0 => @record. 0 => @cursor. 0 => @hit. :reserve[83008] => @cache.
 0 => @detail.
@@ -90,7 +91,54 @@
 ? @error == 0 [
  :hostalloc[134217728] -> @work.
  ? @work == 0 [ "Cannot allocate the native build workspace.\n" -> @message. 71 -> @error. ]
- @work -> @context. @work+4096 -> @path. @work+65536 -> @source.
+ @work -> @context. @work+4096 -> @path. @work+125829120 -> @source.
+]
+# The complete project declares its target list in an original, versioned Ztext.
+# A marked driver requires the file. A project from before target maps can use
+# the previous base list. Text elsewhere in a source never enables a target.
+? @error==0 [
+ !store64[@cache+480|140]. !store8[@cache+488|0]. 0 -> @kind.
+ ?? (@kind<2)*(@error==0) [
+  "tools/build.zero" -> @file. ? @kind [ "tools/targets.ztext" -> @file. ]
+  0 -> @i. ?? @i<@rootlen [ !store8[@path+@i|:load8[@root+@i]]. @i+1 -> @i. ]
+  !store8[@path+@i|47]. @i+1 -> @i. 0 -> @j.
+  ?? :load8[@file+@j] [ !store8[@path+@i|:load8[@file+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+  !store8[@path+@i|0]. :fileopen[@path|0] -> @handle.
+  ? @handle==-1 [
+   ? (@kind==0)+:load8[@cache+488] [ 66 -> @error. "Cannot open required build input: " -> @message. @path -> @detail. ]
+  ] ~ [
+   :filesize[@handle] -> @size. @size -> @capacity.
+   ? @kind==0 [ ? @capacity>22 [ 22 -> @capacity. ] ]
+   ? @kind*((@size==0)+(@size>96)) [ 65 -> @error. "Invalid Zero target map: " -> @message. @path -> @detail. ]
+   @work+512 -> @buffer. 0 -> @count.
+   ?? (@count<@capacity)*(@error==0) [
+    :fileread[@handle|@buffer+@count|@capacity-@count] -> @n.
+    ? (@n==0)+(@n>@capacity-@count) [ 74 -> @error. "Cannot read build metadata: " -> @message. @path -> @detail. ] ~ [ @count+@n -> @count. ]
+   ]
+   ? @kind*(@error==0) [
+    ? (:fileread[@handle|@buffer+96|1]!=0)+(:filesize[@handle]!=@size) [ 74 -> @error. "Build metadata changed during reading: " -> @message. @path -> @detail. ]
+   ]
+   :fileclose[@handle] -> @status. -1 -> @handle.
+   ? (@status!=0)*(@error==0) [ 74 -> @error. "Cannot close build metadata: " -> @message. @path -> @detail. ]
+   ? @error==0 [
+    ? @kind==0 [
+     "# ZBUILD target map 1\n" -> @flag. 0 -> @i.
+     ?? (@i<@count)*(:load8[@flag+@i]==:load8[@buffer+@i]) [ @i+1 -> @i. ]
+     !store8[@cache+488|@i==22].
+    ] ~ [
+     0 -> @i. 0 -> @hit. 0 -> @j.
+     ?? @j<2 [
+      "ZTEXT0010000001ae26ed9e10000000\nZero build targets 1\nbase\n" -> @flag. ? @j [ "ZTEXT001000000221275bd490000000\nZero build targets 1\nbase\nbooklet\n" -> @flag. ]
+      0 -> @i. ?? (@i<@count)*(:load8[@flag+@i]!=0)*(:load8[@flag+@i]==:load8[@buffer+@i]) [ @i+1 -> @i. ]
+      ? (@i==@count)*(:load8[@flag+@i]==0) [ 1 -> @hit. !store64[@cache+480|140+@j*2]. ]
+      @j+1 -> @j.
+     ]
+     ? @hit==0 [ 65 -> @error. "Invalid Zero target map: " -> @message. @path -> @detail. ]
+    ]
+   ]
+  ]
+  @kind+1 -> @kind.
+ ]
 ]
 ? @error == 0 [
  :makedir[@directory] -> @status.
@@ -222,7 +270,7 @@
 
 # Stage0 reads the owned compiler seed. Stages1/2 establish its app fixed point.
 # Each subsequent compile runs that own compiler inside this native process.
-?? (@stage < 140)*(@error == 0) [
+?? (@stage < :load64[@cache+480])*(@error == 0) [
  0 -> @hit. @stage -> @step.
  ? @stage >= 24 [ @stage-2 -> @step. ]
  ? @stage == 22 [ 47 -> @step. ]
@@ -382,6 +430,8 @@
  ? @step == 137 [ "tools/beat-chart.zero" -> @file. "--windows" -> @target. "zero-beat-chart.exe" -> @name. ]
  ? @step == 138 [ "learn/typing/typing.zero" -> @file. "zero-typing" -> @name. 1 -> @executable. ]
  ? @step == 139 [ "learn/typing/typing.zero" -> @file. "--windows" -> @target. "zero-typing.exe" -> @name. ]
+ ? @step == 140 [ "learn/booklet/booklet.zero" -> @file. "zero-booklet" -> @name. 1 -> @executable. ]
+ ? @step == 141 [ "learn/booklet/booklet.zero" -> @file. "--windows" -> @target. "zero-booklet.exe" -> @name. ]
  ? ((@step == 9)+(@step == 10))*(@kernelpath != 0) [ @kernelpath -> @file. ]
 
  # The checker is a portable ZEROAPP1 program, compiled from this source at
@@ -400,8 +450,8 @@
   "tools/build-digest.zero" -> @file. "--app64" -> @target. @work+7340032 -> @code.
   @work+63963136 -> @output. 262144 -> @limit. 65 -> @minimum. 0 -> @publish.
  ]
- # Only kernel source is compacted before the compiler consumes its 512 KiB input.
- ? @compact [ 655360 -> @capacity. ]
+ # The raw source occupies one MiB at offset 120 MiB above the final optical image.
+ ? @compact [ 1048576 -> @capacity. ]
  # Bounded exact file read. A source must not grow or shrink during the read.
  ? @file [
   0 -> @i.
@@ -440,9 +490,45 @@
   ]
  ]
 
+ # Check the selected project's actual stage2 before its first kernel. Compare the same small program with and without 512 KiB
+ # of harmless padding. A real source error never selects another reader.
+ ? @compact*(@error==0)*(@kernelReader==0) [
+  @work+126877696 -> @temporary. "0 => @x.\n" -> @copyfrom.
+  0 -> @i. ?? @i<9 [ !store8[@temporary+@i|:load8[@copyfrom+@i]]. @i+1 -> @i. ]
+  ?? @i<524289 [ !store64[@temporary+@i|0x2020202020202020]. @i+8 -> @i. ]
+  0 -> @kind. ?? (@kind<2)*(@error==0) [
+   0 -> @i. ?? @i<192 [ !store64[@context+@i|0]. @i+8 -> @i. ]
+   !store64[@context|1]. !store64[@context+8|@work+7340032].
+   !store64[@context+168|@work+1048576]. !store64[@context+176|6291456].
+   !store64[@context+16|@temporary]. 9 -> @n. ? @kind [ 524289 -> @n. ]
+   !store64[@context+24|@n]. !store64[@context+40|@work+127926272+@kind*4096].
+   !store64[@context+48|4096]. !store64[@context+64|2].
+   !store64[@context+72|"zero-build"]. !store64[@context+80|@target].
+   :call[@code+64|@context|0|0|0|0] -> @status.
+   ? (@status==0)*(:load64[@context+88]==0)*(:load64[@context+32]==@n) [
+    ? @kind==0 [ :load64[@context+56] -> @copybytes.
+     ? (@copybytes==0)+(@copybytes>4096) [ 65 -> @error. ]
+    ] ~ [
+     ? :load64[@context+56]!=@copybytes [ 65 -> @error. ]
+     0 -> @i. ?? (@i<@copybytes)*(@error==0) [
+      ? :load8[@work+127926272+@i]!=:load8[@work+127930368+@i] [ 65 -> @error. ]
+      @i+1 -> @i.
+     ]
+     ? @error==0 [ 1 -> @kernelReader. ]
+    ]
+   ] ~ [
+    ? @kind*((@status==1)+(:load64[@context+88]==1))*(:load64[@context+56]==0) [
+     2 -> @kernelReader.
+    ] ~ [ 65 -> @error. ]
+   ]
+   @kind+1 -> @kind.
+  ]
+  ? @error [ "The project compiler failed its kernel input-size probe.\n" -> @message. 0 -> @detail. ]
+  ? @kernelReader==2 [ :write["Using the project compiler's 512 KiB kernel reader.\n"|52] -> @n. ]
+ ]
  # Only source whitespace and comments are compacted; quoted bytes are exact.
  # This leaves token separators intact and does not translate program logic.
- ? @compact*(@error == 0) [
+ ? @compact*(@kernelReader==2)*(@error == 0) [
   0 -> @i. 0 -> @j. 0 -> @quoted. 0 -> @escaped. 0 -> @comment. 0 -> @pending.
   ?? @i < @sourcebytes [
    :load8[@source+@i] -> @c.
@@ -473,7 +559,7 @@
   @j -> @sourcebytes.
  ]
  ? (((@step > 0)*(@step < 20))+((@step >= 25)*(@step < 10002)))*(@error == 0) [
-  ? @sourcebytes > 524288 [ "Compacted source still exceeds the compiler source capacity: " -> @message. 65 -> @error. ]
+  ? (@sourcebytes>524288)*((@compact==0)+(@kernelReader==2)) [ "Source exceeds the selected compiler input capacity: " -> @message. 65 -> @error. ]
  ]
 
  # Validate seed and generated app headers before any execution is allowed.
