@@ -1,0 +1,217 @@
+# Link an original ARM64 image with position-independent code and a fixed GOT.
+# zero-apple-link device|simulator CODE.bin IMPORTS.ztext NEW_EXECUTABLE
+0 => @arena. 0 => @image. 0 => @manifest. 0 => @entries. 0 => @libs.
+0 => @scratch. 0 => @dest. 0 => @platform. 0 => @codeSize. 0 => @textSize.
+0 => @step. 0 => @fd. 0 => @size. 0 => @buf. 0 => @transferred. 0 => @n.
+0 => @i. 0 => @j.  0 => @idx. 0 => @byte.
+0 => @value. 0 => @hash. 0 => @fnv. 0 => @fields. 0 => @pos. 0 => @start.
+0 => @name. 0 => @prefix. 0 => @width. 0 => @ordinal. 0 => @count.
+0 => @row. 0 => @prior. 0 => @item. 0 => @fileSize. 0 => @cmd. 0 => @cmdCount.
+ 0 => @section. 0 => @title. 0 => @header.
+ 0 => @symoff. 0 => @stroff. 0 => @indirect. 0 => @bindSize.
+0 => @status. 0 => @label.
+? :argcount[] != 4 [ "Usage: zero-apple-link device|simulator CODE.bin IMPORTS.ztext NEW-EXECUTABLE\n" -> @label.
+ 0 -> @i. ?? :load8[@label+@i] [ !put[:load8[@label+@i]]. @i+1 -> @i. ] !exit[64]. ]
+# The 16 KiB loader page, two MiB code budget, GOT page, and a bounded linkedit.
+:hostalloc[2883584] -> @arena. ? @arena == 0 [ !exit[71]. ]
+@arena -> @image. @arena+0x260000 -> @manifest.
+@arena+0x282000 -> @entries. @arena+0x287000 -> @libs.
+@arena+0x289000 -> @scratch. :argument[4] -> @dest.
+:argument[1] -> @prefix. 0 -> @step.
+?? @step < 2 [
+ "device" -> @label. ? @step [ "simulator" -> @label. ]
+ 0 -> @i. ?? :load8[@label+@i]*(:load8[@label+@i] == :load8[@prefix+@i]) [ @i+1 -> @i. ]
+ ? :load8[@label+@i] == :load8[@prefix+@i] [ 2 -> @platform. ? @step [ 7 -> @platform. ] ]
+ @step+1 -> @step.
+] ? @platform == 0 [ !exit[64]. ]
+# Each library has its short import-file key and its Apple install name.
+!store64[@libs|"System"]. !store64[@libs+8|"/usr/lib/libSystem.B.dylib"].
+!store64[@libs+16|"objc"]. !store64[@libs+24|"/usr/lib/libobjc.A.dylib"].
+!store64[@libs+32|"Foundation"]. !store64[@libs+40|"/System/Library/Frameworks/Foundation.framework/Foundation"].
+!store64[@libs+48|"UIKit"]. !store64[@libs+56|"/System/Library/Frameworks/UIKit.framework/UIKit"].
+!store64[@libs+64|"CoreGraphics"]. !store64[@libs+72|"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics"].
+!store64[@libs+80|"UniformTypeIdentifiers"]. !store64[@libs+88|"/System/Library/Frameworks/UniformTypeIdentifiers.framework/UniformTypeIdentifiers"].
+2 -> @step.
+?? @step <= 3 [
+ :fileopen[:argument[@step]|0] -> @fd. ? @fd == -1 [ !exit[66]. ]
+ :filesize[@fd] -> @size.
+ ? @step == 2 [
+  ? (@size < 4)+(@size > 2097152) [ !exit[65]. ]
+  @size -> @codeSize. @image+0x4000 -> @buf.
+ ] ~ [
+  ? (@size < 32)+(@size > 131104) [ !exit[65]. ] @size-32 -> @textSize. @manifest -> @buf.
+ ]
+ 0 -> @transferred. ?? @transferred < @size [
+  :fileread[@fd|@buf+@transferred|@size-@transferred] -> @n.
+  ? (@n == 0)+(@n > @size-@transferred) [ !exit[74]. ] @transferred+@n -> @transferred.
+ ]
+ ? (:fileread[@fd|@scratch|1] != 0)+(:filesize[@fd] != @size) [ !exit[74]. ]
+ ? :fileclose[@fd] != 0 [ !exit[74]. ] @step+1 -> @step.
+]
+# ZTEXT001 has two hex fields and a reserved trailer. Check all bytes before
+# considering the restricted ASCII grammar of the import list.
+? :load64[@manifest] != 0x313030545845545a [ !exit[65]. ]
+? (:load64[@manifest+24] != 0x0a30303030303030) [ !exit[65]. ]
+0 -> @fields. ?? @fields < 2 [
+ 0 -> @i. 0 -> @value. ?? @i < 8 [
+  :load8[@manifest+8+@fields*8+@i] -> @byte.
+  ? (@byte >= 48)*(@byte <= 57) [ @byte-48 -> @byte. ] ~ [
+   ? (@byte >= 97)*(@byte <= 102) [ @byte-87 -> @byte. ] ~ [
+    ? (@byte >= 65)*(@byte <= 70) [ @byte-55 -> @byte. ] ~ [ !exit[65]. ]
+   ]
+  ] @value*16+@byte -> @value. @i+1 -> @i.
+ ]
+ ? @fields == 0 [ ? @value != @textSize [ !exit[65]. ] ] ~ [ @value -> @hash. ]
+ @fields+1 -> @fields.
+]
+2166136261 -> @fnv. 0 -> @i.
+?? @i < @textSize [ :bitand[:bitxor[@fnv|:load8[@manifest+32+@i]]*16777619|0xffffffff] -> @fnv. @i+1 -> @i. ]
+? @fnv != @hash [ !exit[65]. ]
+@manifest+32 -> @buf. 0 -> @pos.
+?? @pos < @textSize [
+ ? @count >= 512 [ !exit[65]. ] @pos -> @start.
+ ?? (@pos < @textSize)*(:load8[@buf+@pos] != 58) [
+  ? @pos-@start >= 22 [ !exit[65]. ] @pos+1 -> @pos.
+ ]
+ ? (@pos == @textSize)+(@pos == @start) [ !exit[65]. ] @pos-@start -> @width.
+ 0 -> @ordinal. 1 -> @i.
+ ?? @i <= 6 [
+  :load64[@libs+(@i-1)*16] -> @label. 0 -> @j.
+  ?? (@j < @width)*(:load8[@label+@j] != 0)*(:load8[@label+@j] == :load8[@buf+@start+@j]) [ @j+1 -> @j. ]
+  ? (@j == @width)*(:load8[@label+@j] == 0) [ @i -> @ordinal. ]
+  ? (@width == 1)*(:load8[@buf+@start] == 48+@i) [ @i -> @ordinal. ] @i+1 -> @i.
+ ] ? @ordinal == 0 [ !exit[65]. ] @pos+1 -> @pos.
+ @buf+@pos -> @name. @pos -> @start.
+ ?? (@pos < @textSize)*(:load8[@buf+@pos] != 10)*(:load8[@buf+@pos] != 13) [
+  :load8[@buf+@pos] -> @byte.
+  ? ((@byte == 95)+(@byte == 36)+((@byte >= 48)*(@byte <= 57))+((@byte >= 65)*(@byte <= 90))+((@byte >= 97)*(@byte <= 122))) == 0 [ !exit[65]. ]
+  @pos+1 -> @pos.
+ ] @pos-@start -> @width.
+ ? (@width < 2)+(@width > 255)+(:load8[@name] != 95) [ !exit[65]. ]
+ 0 -> @i. ?? @i < @count [
+  @entries+@i*32 -> @prior. ? :load64[@prior+8] == @width [
+   :load64[@prior] -> @prefix. 0 -> @j.
+   ?? (@j < @width)*(:load8[@prefix+@j] == :load8[@name+@j]) [ @j+1 -> @j. ]
+   ? @j == @width [ !exit[65]. ]
+  ] @i+1 -> @i.
+ ]
+ @entries+@count*32 -> @row. !store64[@row|@name]. !store64[@row+8|@width].
+ !store64[@row+16|@ordinal]. @count+1 -> @count.
+ ? @pos < @textSize [
+  ? :load8[@buf+@pos] == 13 [ @pos+1 -> @pos. ? (@pos == @textSize)+(:load8[@buf+@pos] != 10) [ !exit[65]. ] ]
+  @pos+1 -> @pos.
+ ]
+]
+# The bind bytecode populates the initially zero GOT. DO_BIND increments the
+# target by one native pointer. Both symbol order and slot order are retained.
+0x208000 -> @pos. ? @count [
+ !store8[@image+@pos|0x51]. !store8[@image+@pos+1|0x72]. !store8[@image+@pos+2|0]. @pos+3 -> @pos.
+ 0 -> @idx. ?? @idx < @count [
+  @entries+@idx*32 -> @row. :load64[@row] -> @name. :load64[@row+8] -> @width.
+  !store8[@image+@pos|0x10+:load64[@row+16]]. !store8[@image+@pos+1|0x40]. @pos+2 -> @pos.
+  0 -> @i. ?? @i < @width [ !store8[@image+@pos|:load8[@name+@i]]. @pos+1 -> @pos. @i+1 -> @i. ]
+  !store8[@image+@pos|0]. !store8[@image+@pos+1|0x90]. @pos+2 -> @pos. @idx+1 -> @idx.
+ ] !store8[@image+@pos|0]. @pos+1 -> @pos.
+] @pos-0x208000 -> @bindSize.
+:bitand[@pos+7|0xfffffffffffffff8] -> @symoff.
+@symoff+@count*16 -> @indirect. @indirect+@count*4 -> @stroff.
+@stroff+1 -> @pos. 0 -> @idx.
+?? @idx < @count [
+ @entries+@idx*32 -> @row. :load64[@row] -> @name. :load64[@row+8] -> @width.
+ @image+@symoff+@idx*16 -> @item.
+ !store32[@item|@pos-@stroff]. !store8[@item+4|1]. !store16[@item+6|:load64[@row+16]*256].
+ !store32[@image+@indirect+@idx*4|@idx].
+ 0 -> @i. ?? @i < @width [ !store8[@image+@pos|:load8[@name+@i]]. @pos+1 -> @pos. @i+1 -> @i. ]
+ @pos+1 -> @pos. @idx+1 -> @idx.
+] :bitand[@pos+7|0xfffffffffffffff8] -> @fileSize.
+# All commands and section descriptions fit in the first loader page.
+!store32[@image|0xfeedfacf]. !store32[@image+4|0x0100000c]. !store32[@image+8|0].
+!store32[@image+12|2]. !store32[@image+24|0x200085]. @image+32 -> @cmd.
+0 -> @step. ?? @step < 4 [
+ 72 -> @value. ? @step == 1 [ 152 -> @value. ] ? @step == 2 [ 232 -> @value. ]
+ !store32[@cmd|0x19]. !store32[@cmd+4|@value]. 0 -> @width.
+ ? @step == 0 [ "__PAGEZERO" -> @title. !store64[@cmd+32|0x100000000]. ]
+ ? @step == 1 [
+  "__TEXT" -> @title. !store64[@cmd+24|0x100000000]. !store64[@cmd+32|0x204000].
+  !store64[@cmd+48|0x204000]. !store32[@cmd+56|5]. !store32[@cmd+60|5]. 1 -> @width.
+ ]
+ ? @step == 2 [
+  "__DATA" -> @title. !store64[@cmd+24|0x100204000]. !store64[@cmd+32|0x14000].
+  !store64[@cmd+40|0x204000]. !store64[@cmd+48|0x4000]. !store32[@cmd+56|3]. !store32[@cmd+60|3]. 2 -> @width.
+ ]
+ ? @step == 3 [
+  "__LINKEDIT" -> @title. !store64[@cmd+24|0x100218000].
+  !store64[@cmd+32|:bitand[@fileSize-0x208000+0x3fff|0xffffffffffffc000]].
+  !store64[@cmd+40|0x208000]. !store64[@cmd+48|@fileSize-0x208000]. !store32[@cmd+56|1]. !store32[@cmd+60|1].
+ ]
+ 0 -> @i. ?? :load8[@title+@i] [ !store8[@cmd+8+@i|:load8[@title+@i]]. @i+1 -> @i. ]
+ !store32[@cmd+64|@width]. 0 -> @idx. ?? @idx < @width [
+  @cmd+72+@idx*80 -> @section.
+  ? @step == 1 [
+   "__text" -> @name. !store64[@section+32|0x100004000]. !store64[@section+40|@codeSize].
+   !store32[@section+48|0x4000]. !store32[@section+52|2]. !store32[@section+64|0x80000400].
+  ] ~ [ ? @idx == 0 [
+   "__got" -> @name. !store64[@section+32|0x100204000]. !store64[@section+40|@count*8].
+   !store32[@section+48|0x204000]. !store32[@section+52|3]. !store32[@section+64|6].
+  ] ~ [
+   "__bss" -> @name. !store64[@section+32|0x100208000]. !store64[@section+40|0x10000].
+   !store32[@section+52|14]. !store32[@section+64|1].
+  ] ]
+  0 -> @i. ?? :load8[@name+@i] [ !store8[@section+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+  0 -> @i. ?? :load8[@title+@i] [ !store8[@section+16+@i|:load8[@title+@i]]. @i+1 -> @i. ]
+  @idx+1 -> @idx.
+ ] @cmd+@value -> @cmd. @cmdCount+1 -> @cmdCount. @step+1 -> @step.
+]
+!store32[@cmd|0x80000022]. !store32[@cmd+4|48].
+? @bindSize [ !store32[@cmd+16|0x208000]. !store32[@cmd+20|@bindSize]. ] @cmd+48 -> @cmd.
+!store32[@cmd|2]. !store32[@cmd+4|24]. !store32[@cmd+8|@symoff]. !store32[@cmd+12|@count].
+!store32[@cmd+16|@stroff]. !store32[@cmd+20|@fileSize-@stroff]. @cmd+24 -> @cmd.
+!store32[@cmd|11]. !store32[@cmd+4|80]. !store32[@cmd+24|0]. !store32[@cmd+28|@count].
+? @count [ !store32[@cmd+56|@indirect]. !store32[@cmd+60|@count]. ] @cmd+80 -> @cmd.
+"/usr/lib/dyld" -> @name. !store32[@cmd|14]. !store32[@cmd+4|32]. !store32[@cmd+8|12].
+0 -> @i. ?? :load8[@name+@i] [ !store8[@cmd+12+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+@cmd+32 -> @cmd.
+!store32[@cmd|0x32]. !store32[@cmd+4|24]. !store32[@cmd+8|@platform].
+!store32[@cmd+12|0x000f0000]. !store32[@cmd+16|0x000f0000]. @cmd+24 -> @cmd.
+!store32[@cmd|0x80000028]. !store32[@cmd+4|24]. !store64[@cmd+8|0x4000]. @cmd+24 -> @cmd.
+# Reproducible debug UUID with independent mixes over the code, imports and platform.
+!store32[@cmd|0x1b]. !store32[@cmd+4|24].
+0 -> @i. ?? @i < 4 [ !store32[@cmd+8+@i*4|:bitxor[2166136261|@platform+@i*0x9e3779b9]]. @i+1 -> @i. ]
+0 -> @step. ?? @step < 2 [
+ @image+0x4000 -> @buf. @codeSize -> @size. ? @step [ @manifest+32 -> @buf. @textSize -> @size. ]
+ 0 -> @j. ?? @j < @size [
+  0 -> @i. ?? @i < 4 [
+   @cmd+8+4*@i -> @header.
+   !store32[@header|:bitxor[:load32[@header]|:load8[@buf+@j]]*16777619]. @i+1 -> @i.
+  ] @j+1 -> @j.
+ ] @step+1 -> @step.
+] !store8[@cmd+14|:bitand[:load8[@cmd+14]|15]+0x40].
+!store8[@cmd+16|:bitand[:load8[@cmd+16]|63]+0x80]. @cmd+24 -> @cmd.
+@cmdCount+7 -> @cmdCount.
+0 -> @idx. ?? @idx < 6 [
+ :load64[@libs+@idx*16+8] -> @name. 0 -> @width. ?? :load8[@name+@width] [ @width+1 -> @width. ]
+ :bitand[24+@width+1+7|0xfffffffffffffff8] -> @value. !store32[@cmd|12]. !store32[@cmd+4|@value].
+ !store32[@cmd+8|24]. !store32[@cmd+16|0x10000]. !store32[@cmd+20|0x10000].
+ 0 -> @i. ?? @i < @width [ !store8[@cmd+24+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+ @cmd+@value -> @cmd. @cmdCount+1 -> @cmdCount. @idx+1 -> @idx.
+] !store32[@image+16|@cmdCount]. !store32[@image+20|@cmd-@image-32].
+# Stage and publish exclusively. On Linux the local staging file is executable.
+0 -> @i. ?? :load8[@dest+@i] [
+ ? @i >= 4088 [ !exit[64]. ] !store8[@scratch+@i|:load8[@dest+@i]]. @i+1 -> @i.
+] ? @i == 0 [ !exit[64]. ]
+".zlk-" -> @label. 0 -> @j. ?? :load8[@label+@j] [
+ !store8[@scratch+@i|:load8[@label+@j]]. @i+1 -> @i. @j+1 -> @j.
+]
+"0123456789abcdef" -> @label. 0 -> @j. -1 -> @fd.
+?? (@fd == -1)*(@j < 16) [
+ !store8[@scratch+@i|:load8[@label+@j]]. !store8[@scratch+@i+1|0].
+ :fileopen[@scratch|1] -> @fd. @j+1 -> @j.
+] ? @fd == -1 [ !exit[73]. ]
+0 -> @transferred. ?? (@transferred < @fileSize)*(@status == 0) [
+ :filewrite[@fd|@image+@transferred|@fileSize-@transferred] -> @n.
+ ? (@n == 0)+(@n > @fileSize-@transferred) [ 74 -> @status. ] ~ [ @transferred+@n -> @transferred. ]
+]
+? (:host[] == 1)*(@status == 0) [ ? :hostsyscall[91|@fd|448|0|0|0|0] != 0 [ 74 -> @status. ] ]
+? :filesync[@fd] != 0 [ 74 -> @status. ] ? :fileclose[@fd] != 0 [ 74 -> @status. ]
+? @status == 0 [ ? :filemove[@scratch|@dest] != 0 [ 73 -> @status. ] ]
+? @status [ :filedelete[@scratch] -> @n. ] !exit[@status].
