@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.6
+
+On Linux/X11 you can open a note first and start Thunar afterwards. Drag a Zpix onto the note, move the original file, then reopen the note to see the saved copy at the drop position. The fix also covers a second drop in the same window. [Startup-order checks](verification/note-canvas-x11-startup.ztext) · [Live capture](verification/host-note-x11-startup.zpix)
+
+The Linux and Windows kits include the rebuilt Notes canvas. Two clean builds reproduced all 141 products. The bootable ISO is byte-identical to 0.44.5. [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.6) · [Release checks](verification/zero-0.44.6.ztext)
+
 ## Zero OS 0.44.5
 
 **Drop a picture into a note.** In the guest, open a note on a writable ext4 volume with `notes B:|note-coast.ztext`. Drag a Zpix from the folder pane and release it on the page. The placement keeps a copy of the picture and its coordinates. On Linux or Windows, open an existing notebook with `zero-notes canvas ID` and drag a local Zpix from the file manager. [Guest guide](notes/guest/GUIDE.ztext) · [Linux and Windows guide](notes/canvas/GUIDE.ztext)

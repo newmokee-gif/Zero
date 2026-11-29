@@ -1,0 +1,19 @@
+ZTEXT00100000ab24182b84f0000000
+Zero Notes canvas | Starting a file manager after Notes
+
+Reproduction on Linux X11
+Open a notebook with zero-notes canvas. Then start the first Thunar instance in the X11 session. Drag one local .zpix file onto the sheet. In 0.44.5 the first two drops produced neither a picture nor a saved attachment. Closing and reopening Notes while Thunar remained open restored the next drop. Starting Thunar before Notes allowed all three drops to succeed. Two fresh Notes-first sessions reproduced the failure, one with tracing and one without.
+
+Verified fix
+The canvas uses an auxiliary X connection for drag-and-drop requests. In a Notes-first session two keyboard MappingNotify events arrived before a requested reply. The old reader returned to its caller after the first event and left replies queued for later requests. The corrected reader skips asynchronous events, consumes the extra data of a GenericEvent, and waits for the requested reply. A failed checked request still consumes its ordering reply.
+
+Start-order tests
+Each session started a new X server, D-Bus session, Thunar process and notebook. Two independent Notes-first sessions and one Thunar-first session passed all nine drops. For each session the first two drops took place in the original window and the third after reopening Notes. Each drop produced one attachment at the expected paper coordinates. Its source bytes and every displayed RGB pixel matched. The original note and source file retained their original bytes.
+
+A further Notes-first image test used the complete 384 by 192 Tide picture. The first drop, second drop and drop after reopening all succeeded. host-note-x11-startup.zpix captures the 1280 by 800 Notes window immediately after its first drop. Decoding the saved screenshot reproduced all captured RGB pixels.
+
+Reader checks
+A separate native Zero check exercised the production reader over a local socket pair. Twelve request sequences covered ordinary replies, interleaved mapping notifications, a variable-length event followed by a reply with data, request failures, checked-request ordering, setup rejection and the event size limit. The corrected reader passed all twelve. The 0.44.5 reader stopped at the second sequence, which interleaved two mapping notifications with one reply.
+
+Native GUI regressions
+The Linux X11 executable accepted a normal Thunar drop. All 73,728 Tide pixels persisted after the source moved and Notes reopened. Invalid selections, multiple files and drops outside the page preserved existing content. The Windows x64 executable received WM_DROPFILES under Wine through a real drag from Thunar. Its attachment survived relocating the source and renaming the note. All 73,728 picture pixels still matched on reopen.
