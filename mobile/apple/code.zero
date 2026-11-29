@@ -16,12 +16,26 @@
 0 => @len. 0 => @left. 0 => @right. 0 => @h. 0 => @idx. 0 => @op.
 0 => @aux.
 
-? :argcount[] != 3 [ !exit[64]. ]
+? (:argcount[] != 3)*(:argcount[] != 4) [ !exit[64]. ]
 :argument[1] -> @dir. :hostalloc[16777216] -> @m. ? @m == 0 [ !exit[71]. ]
 @m+4096 -> @functions. @m+65536 -> @imports. @m+131072 -> @locals.
 @m+163840 -> @ops. @m+196608 -> @ctrl. @m+262144 -> @refs.
 @m+550000 -> @path. @m+600000 -> @opmap. @m+680000 -> @stringpool.
 @m+1048576 -> @src. @m+2097152 -> @tokens. @m+8388608 -> @out. @m+11000000 -> @ctx.
+# An optional library fills only missing application functions. Persist its
+# path prefix length and platform probe handles outside the callback frames.
+? :argcount[] == 4 [
+ :argument[4] -> @s. 0 -> @i.
+ ?? :load8[@s+@i] [ ? @i>4000 [ !exit[64]. ] !store8[@path+4096+@i|:load8[@s+@i]]. @i+1 -> @i. ]
+ ? @i==0 [ !exit[64]. ] ? :load8[@path+4096+@i-1]!=47 [ !store8[@path+4096+@i|47]. @i+1 -> @i. ]
+ !store64[@m+4016|@i].
+ ? :host[]==2 [
+  :hostlibrary["kernel32.dll"] -> @s. ? @s==0 [ !exit[69]. ]
+  !store64[@m+3976|:hostsymbol[@s|"MultiByteToWideChar"]].
+  !store64[@m+3984|:hostsymbol[@s|"GetFileAttributesW"]]. !store64[@m+3992|:hostsymbol[@s|"GetLastError"]].
+  ? (:load64[@m+3976]==0)+(:load64[@m+3984]==0)+(:load64[@m+3992]==0) [ !exit[69]. ]
+ ]
+]
 # Shared fields: +0 output length, +8 error, +16 import count, +24 function count,
 # +32 relocation count, +40 function index, +48 frame bytes, +56 next token,
 # +64 requested machine word, +72 immediate, +80 source size, +88 token count,
@@ -536,7 +550,26 @@
 ? @result == 1 [
  !switch[@ctx+1024|@ctx].
  ?? 1 [
-:fileopen[:load64[@m+192]|0] -> @fd. ? @fd==-1 [ !exit[66]. ]
+ :load64[@m+192] -> @p. :fileopen[@p|0] -> @fd.
+ # :fileopen normalizes failures. Match an absent name separately before
+ # selecting a library file. An unreadable, linked or invalid app file wins.
+ ? (@fd==-1)*(:load64[@m+4008]!=0) [
+  0 -> @v.
+  ? :host[]==1 [
+   :hostsyscall[262|-100|@p|@path+16400|256|0|0] -> @result. ? @result==-2 [ 1 -> @v. ]
+  ] ~ [
+   :hostcall12[:load64[@m+3976]|65001|8|@p|-1|@path+8200|4096|0|0|0|0|0|0] -> @n.
+   ? @n [
+    :hostcall12[:load64[@m+3984]|@path+8200|0|0|0|0|0|0|0|0|0|0|0] -> @result.
+    ? :bitand[@result|0xffffffff]==0xffffffff [
+     :hostcall12[:load64[@m+3992]|0|0|0|0|0|0|0|0|0|0|0|0] -> @result.
+     ? (@result==2)+(@result==3) [ 1 -> @v. ]
+    ]
+   ]
+  ]
+  ? @v [ :fileopen[:load64[@m+4008]|0] -> @fd. ]
+ ]
+ ? @fd==-1 [ !exit[66]. ]
  :filesize[@fd] -> @size. ? @size>:load64[@m+208] [ !switch[@ctx+1024|@ctx+1152]. ]
  0 -> @n. ?? @n<@size [ :fileread[@fd|:load64[@m+200]+@n|@size-@n] -> @c. ? (@c==0)+(@c>@size-@n) [ !exit[74]. ] @n+@c -> @n. ]
  ? :fileread[@fd|@m+400|1] [ !exit[74]. ] ? :fileclose[@fd] [ !exit[74]. ]
@@ -658,6 +691,11 @@
   !store64[@m+40|@entry]. @functions+@entry*128 -> @p. !store64[@p+8|:load64[@m]].
   0 -> @j. ?? @j<:load64[@p] [ !store8[@path+@left+@j|:load8[@p+16+@j]]. @j+1 -> @j. ]
   ".zero" -> @s. 0 -> @k. ?? @k<6 [ !store8[@path+@left+@j+@k|:load8[@s+@k]]. @k+1 -> @k. ]
+  ? :load64[@m+4016] [
+   @path+4096+:load64[@m+4016] -> @ptr. 0 -> @k.
+   ?? :load8[@path+@left+@k] [ !store8[@ptr+@k|:load8[@path+@left+@k]]. @k+1 -> @k. ]
+   !store8[@ptr+@k|0]. !store64[@m+4008|@path+4096].
+  ]
   !store64[@m+192|@path]. !store64[@m+200|@src]. !store64[@m+208|524288]. !store64[@m+320|@ctx+0]. !switch[@ctx+0|@ctx+1024].
   !store64[@m+80|:load64[@m+216]]. 0 -> @k. ?? @k<:load64[@m+80] [ !store8[@m+14000000+@k|:load8[@src+@k]]. @k+1 -> @k. ] !store64[@m+232|0]. !store64[@m+296|@ctx+0]. !switch[@ctx+0|@ctx+640].
   # Count locals before emitting the fixed-size callback frame.
