@@ -329,7 +329,7 @@
 # Only this worker owns framebuffer/VGA output while the window pool exists.
 # The renderer owns its own 64 KiB arena. Publish its cursor backing once.
 !store64[@console+2656|:reserve[6144]].
-!store64[@console+2888|:reserve[16384]]. !store64[:load64[@console+2888]+14336|0]. !store64[:load64[@console+2888]+12384|0]. !store64[:load64[@console+2888]+12400|0]. !store64[:load64[@console+2888]+13024|0]. !store64[:load64[@console+2888]+11048|0].
+!store64[@console+2888|:reserve[16448]]. !store64[:load64[@console+2888]+16384|0]. !store64[:load64[@console+2888]+14336|0]. !store64[:load64[@console+2888]+12384|0]. !store64[:load64[@console+2888]+12400|0]. !store64[:load64[@console+2888]+13024|0]. !store64[:load64[@console+2888]+11048|0].
 # bank_b is private to the window worker. Up to 10x4 physical pixels of
 # the terminal underline are retained independently of the mouse save area.
 :reserve[224] -> @bank_b. !store64[@console+2936|@bank_b]. !store64[@bank_b+24|0].
@@ -608,7 +608,7 @@
      ? (@io_ok == 1)*(:load64[@console+2472] == 8) [
       ? @ready == 0 [ "ZERO / POINTER LAB" -> @message. ]
       ? @ready == 2 [ "PS/2" -> @message. ]
-      ? @ready == 3 [ "1 TIP  2 GRIP  3 GESTURE  4 KEYS  5 TRAIL  6 TIMING  7 EDIT  8 EDGE  ESC CLOSE" -> @message. ]
+      ? @ready == 3 [ "1 TIP  2 GRIP  3 DRAW  4 KEYS  5 TRAIL  6 TIME  7 EDIT  8 EDGE  9 ZONES" -> @message. ]
       ? @ready == 4 [ "POINTER LAB" -> @message. ]
      ]
      ? (@ready == 4)*:load64[@console+136] [
@@ -1021,6 +1021,26 @@
      ? (@i-44 < 9)*(@j-24 < 9) [ 0x75ddb8 -> @checksum. ]
      ? (@i-204 < 9)*(@j-24 < 9) [ 0xceabff -> @checksum. ]
     ]
+? :load64[@c5]==9 [
+# i/j are logical zero-offset canvas pixels; live positions are one-based.
+# Examine bottom to top. A later hit replaces the earlier one.
+0 -> @c2. 0 -> @c3. ?? @c3<3 [
+ :load8[@c5+16386+@c3] -> @c1.
+ ? (@i+1-:load8[@c5+16390+@c1*2]<112)*(@j+1-:load8[@c5+16391+@c1*2]<32) [ @c1 -> @c2. ]
+ @c3+1 -> @c3.
+]
+ ? @c2 [
+  @i+1-:load8[@c5+16390+@c2*2] -> @c1. @j+1-:load8[@c5+16391+@c2*2] -> @c3.
+  0x266c70 -> @checksum. 0x81dac9 -> @c4.
+  ? @c2==2 [ 0x624f91 -> @checksum. 0xc3a4ff -> @c4. ]
+  ? @c2==3 [ 0x97613b -> @checksum. 0xffc583 -> @c4. ]
+  # Each shape has an individual marker count at the top left.
+  ? (@c1>=6)*(@c1<6+@c2*5)*(:bitand[@c1-6|3]<2)*(@c3>=5)*(@c3<11) [ @c4 -> @checksum. ]
+  ? (@c1==0)+(@c1==111)+(@c3==0)+(@c3==31) [
+   @c4 -> @checksum. ? @c2==:load8[@c5+16385] [ 0xf8f1dc -> @checksum. ]
+  ]
+ ]
+]
 ? :load64[@c5]==7 [
  ? (@i-8<48)*(@j-4<48) [
   "000000111111222222333333444444555555666666777777" -> @text.
@@ -1833,6 +1853,23 @@
  1+:load64[@console+2776]+4*:load8[@console+2770] -> @c2.
  :load64[@console+2888] -> @c5.
  ? :load64[@console+2648]==@c5+12448 [ 16+:load64[@c5+12408] -> @c2. ]
+ ? (:load64[@console+2416]==1)*(:load64[@console+2472]==8)*(:load64[@c5]==9)*(:load64[@c5+32]==@current)*(:load64[@c5+24]!=0) [
+  :load64[@console+2552]-:load64[@c5+8] -> @i. :load64[@console+2560]-:load64[@c5+16] -> @j.
+  ? (@i<320*:load64[@c5+24])*(@j<56*:load64[@c5+24]) [
+   :shr[@i|:load64[@c5+24]-1] -> @i. :shr[@j|:load64[@c5+24]-1] -> @j.
+# i/j are logical zero-offset canvas pixels; live positions are one-based.
+# Examine bottom to top. A later hit replaces the earlier one.
+0 -> @c2. 0 -> @c3. ?? @c3<3 [
+ :load8[@c5+16386+@c3] -> @c1.
+ ? (@i+1-:load8[@c5+16390+@c1*2]<112)*(@j+1-:load8[@c5+16391+@c1*2]<32) [ @c1 -> @c2. ]
+ @c3+1 -> @c3.
+]
+   ? @c2 [
+    !store64[@console+2648|:load64[@console+2792+(@c2-1)*8]].
+    @c2+4*:load8[@console+2770] -> @c2.
+   ] ~ [ 1+:load64[@console+2776]+4*:load8[@console+2770] -> @c2. ]
+  ]
+ ]
  :load8[@console+2772] -> @c3.
  ? @c2!=@c3 [ !store16[@console+2772|@c3*256+@c2]. ]
  1 -> @k.
@@ -3981,11 +4018,39 @@
  !store64[@console+2472|0]. !store64[@c0+16|0]. !store64[@c5+40|0].
  !store64[@console+2576|:load64[@console+2576]+1].
 ] ~ [
- ? (@character >= 49)*(@character <= 56) [
+ ? (@character >= 49)*(@character <= 57) [
   !store64[@c5+12160|0]. !store64[@c5|@character-48]. !store64[@c5+480|0]. !store64[@c5+488|0]. !store64[@c5+312|0]. !store64[@c5+40|0]. !store64[@c5+48|0].
   !store64[@c5+128|0]. !store64[@c5+160|0]. !store64[@c5+96|:load64[@c5+88]].
   !store64[@console+2576|:load64[@console+2576]+1]. !store64[@c0+72|1].
  ]
+? :load64[@c5]==9 [
+ ? :load8[@c5+16384]==0 [
+  # One-based active selection, stack order, and paired top-left coordinates.
+  !store8[@c5+16385|1]. !store8[@c5+16386|1]. !store8[@c5+16387|2]. !store8[@c5+16388|3].
+  !store8[@c5+16392|62]. !store8[@c5+16393|5]. !store8[@c5+16394|108]. !store8[@c5+16395|13].
+  !store8[@c5+16396|150]. !store8[@c5+16397|20]. !store8[@c5+16384|1].
+ ]
+ ? ((@character>=65)*(@character<=67))+((@character>=97)*(@character<=99)) [
+  !store8[@c5+16385|:bitand[@character|31]]. !store64[@c0+72|1].
+ ]
+ :load8[@c5+16385] -> @k.
+ ? (@character>=256)*(@character<=259) [
+  @c5+16390+@k*2 -> @c4. :load8[@c4] -> @i. :load8[@c4+1] -> @j.
+  ? (@character==256)*(@j>1) [ @j-1 -> @j. ] ? (@character==257)*(@j<25) [ @j+1 -> @j. ]
+  ? (@character==258)*(@i>1) [ @i-1 -> @i. ] ? (@character==259)*(@i<209) [ @i+1 -> @i. ]
+  !store8[@c4|@i]. !store8[@c4+1|@j]. !store64[@c0+72|1].
+ ]
+ ? (@character==80)+(@character==112) [
+  ? :load8[@c5+16388]==@k [
+   !store8[@c5+16388|:load8[@c5+16387]]. !store8[@c5+16387|:load8[@c5+16386]]. !store8[@c5+16386|@k].
+  ] ~ [
+   ? :load8[@c5+16386]==@k [ !store8[@c5+16386|:load8[@c5+16387]]. ]
+   !store8[@c5+16387|:load8[@c5+16388]]. !store8[@c5+16388|@k].
+  ]
+  !store64[@c0+72|1].
+ ]
+ ? @character [ !store64[@console+2576|:load64[@console+2576]+1]. ]
+]
 # Pointer Lab: 8 by 8 RGBA pencil and a separately chosen hotspot.
 ? :load64[@c5] == 7 [
  ? :load64[@c5+12384] == 0 [
@@ -4170,6 +4235,16 @@
      ? @temporary==0 [ 16 -> @temporary. ]
     ]
     !store64[@c5+480|@temporary]. !store64[@c0+72|1].
+   ]
+   ? (:load64[@c5]==9)*@c3*@ready*(@done==0) [
+# i/j are logical zero-offset canvas pixels; live positions are one-based.
+# Examine bottom to top. A later hit replaces the earlier one.
+0 -> @c2. 0 -> @c3. ?? @c3<3 [
+ :load8[@c5+16386+@c3] -> @c1.
+ ? (@i+1-:load8[@c5+16390+@c1*2]<112)*(@j+1-:load8[@c5+16391+@c1*2]<32) [ @c1 -> @c2. ]
+ @c3+1 -> @c3.
+]
+    ? @c2 [ !store8[@c5+16385|@c2]. !store64[@c0+72|1]. ]
    ]
 ? (:load64[@c5]==7)*(:load64[@c5+13232]==0)*@c3*@ready*(@done==0) [
  # The editable squares each measure six logical pixels on both axes.
@@ -4619,7 +4694,7 @@
  :load64[@console+2888] -> @c4.
  ? @i == 1 [ "POINTER LAB 1Tip 2Grip 3Draw 4Keys 5Trail" -> @c3. ]
  ? @i == 2 [
-  "Space: tip  C: shift  6 Time 7 Edit 8 Edge" -> @c3.
+  "Space: tip  C: shift  6 Time 7 Edit 8 Edge 9 Zones" -> @c3.
   ? :load64[@c4] == 2 [ "Drag the edge handle. R resets it." -> @c3. ]
   ? :load64[@c4] == 3 [ "Drag A to B. G switches canvas zoom." -> @c3. ]
  ]
@@ -4703,6 +4778,20 @@
   ]
   ? @i==10 [ "N: toggle offset   R: clear" -> @c3. ]
  ]
+? :load64[@c4]==9 [
+ ? @i==1 [ "POINTER LAB  /  OVERLAPPING ZONES" -> @c3. ]
+ ? @i==2 [ "A  Mint / Fine     B  Violet / Standard" -> @c3. ]
+ ? @i==3 [ "C  Amber / Bold    Click selects top zone" -> @c3. ]
+ ? @i==8 [ "Selected A   /   Arrow keys move one px" -> @c3.
+  ? :load8[@c4+16385]==2 [ "Selected B   /   Arrow keys move one px" -> @c3. ]
+  ? :load8[@c4+16385]==3 [ "Selected C   /   Arrow keys move one px" -> @c3. ]
+ ]
+ ? @i==9 [ "Front A      /   P raises or lowers it" -> @c3.
+  ? :load8[@c4+16388]==2 [ "Front B      /   P raises or lowers it" -> @c3. ]
+  ? :load8[@c4+16388]==3 [ "Front C      /   P raises or lowers it" -> @c3. ]
+ ]
+ ? @i==10 [ "Esc: terminal    zones save A:|demo.zscn" -> @c3. ]
+]
 ? :load64[@c4] == 5 [
  ? @i == 2 [ "Click the squares to draw a route." -> @c3. ]
  ? @i == 3 [
@@ -6423,6 +6512,37 @@
 # END BOOKLET COMMAND
 # BEGIN NET COMMANDS
 # Native network and graphical settings commands.
+? (:load32[@command]==0x656e6f7a)*(:load16[@command+4]==115) [
+ 0 -> @operation. 9 -> @state. "Zones needs a graphical desktop with a PS/2 pointer.\r\n" -> @message.
+ :load64[@console+2888] -> @c4. :load64[@console+2400] -> @c5.
+ ? (@c4!=0)*(@c5!=0)*(:load64[@console+2408]!=0)*(:load64[@console+2048]!=0)*(:load64[@console+2520]!=0)*(:load64[@console]==2) [
+  ? :load8[@arguments]==0 [ 2110 -> @state. 0 -> @message. ] ~ [
+   "Use zones, zones save A:|NAME.zscn or zones open A:|NAME.zscn.\r\n" -> @message.
+   0 -> @done. ? :load32[@arguments]==0x65766173 [ 2 -> @done. ] ? :load32[@arguments]==0x6e65706f [ 1 -> @done. ]
+   ? @done*(:load8[@arguments+4]==32) [
+    @arguments+5 -> @pointer. ?? :load8[@pointer]==32 [ @pointer+1 -> @pointer. ]
+    (:load16[@pointer]==0x3a41)*(:load8[@pointer+2]==124) -> @valid.
+    0 -> @i. ? @valid [ @pointer+3 -> @pointer. ]
+    ?? @valid*(@i<32)*(:load8[@pointer+@i]!=0) [
+     :load8[@pointer+@i] -> @j.
+     ? ((@j>=65)*(@j<=90)+(@j>=97)*(@j<=122)+(@j>=48)*(@j<=57)+(@j==46)+(@j==45)+(@j==95))==0 [ 0 -> @valid. ]
+     @i+1 -> @i.
+    ]
+    ? (@i<6)+(@i>31) [ 0 -> @valid. ] ~ [
+     ? (:load8[@pointer+@i-5]!=46)+(:load32[@pointer+@i-4]!=0x6e63737a) [ 0 -> @valid. ]
+    ]
+    ? @valid [
+     ? (@done==2)*(:load8[@c4+16384]==0) [ "Open zones before saving a scene.\r\n" -> @message. ] ~ [
+      @c5+216000 -> @c5. !store64[@c5|@done]. !store64[@c5+336|7].
+      !store16[@c5+16|0x3a41]. !store8[@c5+18|124]. 0 -> @j.
+      ?? @j<=@i [ !store8[@c5+19+@j|:load8[@pointer+@j]]. @j+1 -> @j. ]
+      0 -> @message. 870 -> @state. ? @done==2 [ 2111 -> @state. ]
+     ]
+    ]
+   ]
+  ]
+ ]
+]
 # Save the last verified Trail hit as a checksummed ordinary Ztext document.
 # Use the existing exclusive ZeroFS snapshot transaction and its readback.
 ? (@operation==45)*(:load32[@arguments]==0x706d6173)*(:load16[@arguments+4]==0x656c)*((:load8[@arguments+6]==0)+(:load8[@arguments+6]==32)) [
@@ -7977,6 +8097,99 @@
      :load64[@c4+80] -> @c0. :load64[@c4+88] -> @c1. :load64[@c4+96] -> @c2.
      ? (@c2==0)+(@c2>128)+(:bitand[@c2|@c2-1]!=0)+(@c0<8192)+(@c0+95*@c2>20352)+(@c1<12288)+(@c1+63*@c2>20352) [ 0 -> @valid. ]
      ? @valid [ !store64[@c4|@c0]. !store64[@c4+8|@c1]. !store64[@c4+16|@c2]. 2080 -> @state. 0 -> @message. ]
+    ]
+   ]
+  ]
+ ]
+]
+? @boot_information*(@current==2110) [
+# Shared modal entry for the new command and for a verified file.
+!store64[@console+2416|1]. !store64[@console+2424|:load64[@console+2064]]. !store64[@console+2448|0].
+!store64[@console+2480|1]. !store64[@console+2488|-1]. 0 -> @line_length. 0 -> @overflow.
+# Original Zero WiFi modal initialization. Discovery rows remain owned by PCI.
+:load64[@console + 2408] -> @c0.
+? @c0 [
+ !store64[@c0 + 16| 7]. !store64[@c0 + 32| 1].
+ !store64[@c0 + 40| 0]. !store64[@c0 + 48| 1].
+ !store64[@c0 + 56| 0]. !store64[@c0 + 64| 0].
+ !store64[@c0 + 72| 1]. !store64[@c0 + 88| 0].
+ !store64[@c0 + 96| :load64[@c0 + 96] + 1].
+ !store64[@c0 + 104| 0]. !store64[@c0 + 112| 0].
+ 0 -> @i. ?? @i < 64 [ !store8[@c0 + 128 + @i| 0]. @i + 1 -> @i. ]
+]
+!store64[@c0+16|8].
+:load64[@console+2888] -> @c5. 0 -> @i.
+?? @i < 512 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+!store64[@c5+12160|0]. !store64[@c5+12168|0]. !store64[@c5|1]. !store64[@c5+112|317]. !store64[@c5+120|53].
+!store64[@console+2472|8]. !store64[@console+2088|:load64[@console+2088]+1]. !store64[@c0+72|1].
+!store64[@c5|9].
+ ? :load8[@c5+16384]==0 [
+  # One-based active selection, stack order, and paired top-left coordinates.
+  !store8[@c5+16385|1]. !store8[@c5+16386|1]. !store8[@c5+16387|2]. !store8[@c5+16388|3].
+  !store8[@c5+16392|62]. !store8[@c5+16393|5]. !store8[@c5+16394|108]. !store8[@c5+16395|13].
+  !store8[@c5+16396|150]. !store8[@c5+16397|20]. !store8[@c5+16384|1].
+ ]
+ 10 -> @state. 0 -> @message.
+]
+? @boot_information*(@current==2111) [
+ :load64[@console+2888]+16384 -> @c4. :load64[@console+2400]+216000 -> @c5. @c5+64 -> @text.
+ "ZSCENE01 A000,000 B000,000 C000,000 ABC S=A 00000000\n" -> @name.
+ 0 -> @i. ?? @i<53 [ !store8[@text+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+ 0 -> @k. ?? @k<3 [
+  0 -> @j. ?? @j<2 [
+   :load8[@c4+8+@k*2+@j] -> @temporary. 0 -> @ready.
+   ?? @temporary>=100 [ @temporary-100 -> @temporary. @ready+1 -> @ready. ]
+   @text+10+@k*9+@j*4 -> @pointer. !store8[@pointer|48+@ready]. 0 -> @ready.
+   ?? @temporary>=10 [ @temporary-10 -> @temporary. @ready+1 -> @ready. ]
+   !store8[@pointer+1|48+@ready]. !store8[@pointer+2|48+@temporary]. @j+1 -> @j.
+  ]
+  !store8[@text+36+@k|64+:load8[@c4+2+@k]]. @k+1 -> @k.
+ ]
+ !store8[@text+42|64+:load8[@c4+1]]. 2166136261 -> @checksum. 0 -> @i.
+ ?? @i<44 [ :bitand[:bitxor[@checksum|:load8[@text+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i. ]
+ 0 -> @i. ?? @i<8 [ !store8[@text+44+@i|:load8["0123456789ABCDEF"+:bitand[:shr[@checksum|(7-@i)*4]|15]]]. @i+1 -> @i. ]
+ !store64[@c5+8|53]. 0 -> @message. 870 -> @state.
+]
+? @boot_information*(@current==871) [
+ :load64[@console+2400]+216000 -> @c5.
+ ? :load64[@c5+336]==7 [
+  !store64[@c5+336|0]. 9 -> @state. "Scene file unavailable.\r\n" -> @message.
+  ? :load64[@c5+304]==4 [ "Scene file not found.\r\n" -> @message. ]
+  ? :load64[@c5+304]==5 [ "That name already exists. Scene was not saved.\r\n" -> @message. ]
+  ? :load64[@c5+304]==6 [ "ZeroFS is full. Scene was not saved.\r\n" -> @message. ]
+  ? :load64[@c5+304]==0 [
+   ? :load64[@c5]==2 [ "Scene saved to ZeroFS.\r\n" -> @message. ] ~ [
+    "Invalid scene. Current zones preserved.\r\n" -> @message. @c5+64 -> @text. @c5+360 -> @c4.
+    # Scratch fields have exactly the live layout. Publish only after all checks.
+    (:load64[@c5+8]==53)*(:load64[@text]==0x3130454e4543535a)*(:load8[@text+8]==32)*(:load8[@text+52]==10) -> @valid.
+    ? (:load16[@text+39]!=0x5320)+(:load8[@text+41]!=61)+(:load8[@text+43]!=32) [ 0 -> @valid. ]
+    :load8[@text+42]-64 -> @temporary. ? (@temporary<1)+(@temporary>3) [ 0 -> @valid. ] !store8[@c4+1|@temporary].
+    0 -> @k. 0 -> @slot. ?? (@k<3)*@valid [
+     @text+9+@k*9 -> @name. ? (:load8[@name]!=65+@k)+(:load8[@name+4]!=44)+(:load8[@name+8]!=32) [ 0 -> @valid. ]
+     :load8[@text+36+@k]-64 -> @temporary. ? (@temporary<1)+(@temporary>3) [ 0 -> @valid. ] ~ [
+      @temporary -> @ready. ? @temporary==3 [ 4 -> @ready. ] ? :bitand[@slot|@ready] [ 0 -> @valid. ] @slot+@ready -> @slot.
+      !store8[@c4+2+@k|@temporary].
+     ]
+     0 -> @j. ?? (@j<2)*@valid [
+      0 -> @ready. 0 -> @temporary. ?? @ready<3 [
+       :load8[@name+1+@j*4+@ready]-48 -> @character. ? @character>9 [ 0 -> @valid. ]
+       @temporary*10+@character -> @temporary. @ready+1 -> @ready.
+      ]
+      ? (@temporary<1)+((@j==0)*(@temporary>209))+(@j*(@temporary>25)) [ 0 -> @valid. ]
+      !store8[@c4+8+@k*2+@j|@temporary]. @j+1 -> @j.
+     ]
+     @k+1 -> @k.
+    ]
+    2166136261 -> @checksum. 0 -> @i. ?? (@i<44)*@valid [
+     :bitand[:bitxor[@checksum|:load8[@text+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+    ]
+    0 -> @i. ?? (@i<8)*@valid [
+     ? :load8[@text+44+@i]!=:load8["0123456789ABCDEF"+:bitand[:shr[@checksum|(7-@i)*4]|15]] [ 0 -> @valid. ] @i+1 -> @i.
+    ]
+    ? @valid [
+     !store8[@c4|1]. :load64[@console+2888]+16384 -> @c3. !store8[@c4+5|0]. !store16[@c4+6|0].
+     !store64[@c3|:load64[@c4]]. !store32[@c3+8|:load32[@c4+8]]. !store16[@c3+12|:load16[@c4+12]].
+     2110 -> @state. 0 -> @message.
     ]
    ]
   ]

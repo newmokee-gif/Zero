@@ -1,0 +1,68 @@
+? @boot_information*(@current==2110) [
+ # INCLUDE SCENE enter.zero.part
+ 10 -> @state. 0 -> @message.
+]
+? @boot_information*(@current==2111) [
+ :load64[@console+2888]+16384 -> @c4. :load64[@console+2400]+216000 -> @c5. @c5+64 -> @text.
+ "ZSCENE01 A000,000 B000,000 C000,000 ABC S=A 00000000\n" -> @name.
+ 0 -> @i. ?? @i<53 [ !store8[@text+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+ 0 -> @k. ?? @k<3 [
+  0 -> @j. ?? @j<2 [
+   :load8[@c4+8+@k*2+@j] -> @temporary. 0 -> @ready.
+   ?? @temporary>=100 [ @temporary-100 -> @temporary. @ready+1 -> @ready. ]
+   @text+10+@k*9+@j*4 -> @pointer. !store8[@pointer|48+@ready]. 0 -> @ready.
+   ?? @temporary>=10 [ @temporary-10 -> @temporary. @ready+1 -> @ready. ]
+   !store8[@pointer+1|48+@ready]. !store8[@pointer+2|48+@temporary]. @j+1 -> @j.
+  ]
+  !store8[@text+36+@k|64+:load8[@c4+2+@k]]. @k+1 -> @k.
+ ]
+ !store8[@text+42|64+:load8[@c4+1]]. 2166136261 -> @checksum. 0 -> @i.
+ ?? @i<44 [ :bitand[:bitxor[@checksum|:load8[@text+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i. ]
+ 0 -> @i. ?? @i<8 [ !store8[@text+44+@i|:load8["0123456789ABCDEF"+:bitand[:shr[@checksum|(7-@i)*4]|15]]]. @i+1 -> @i. ]
+ !store64[@c5+8|53]. 0 -> @message. 870 -> @state.
+]
+? @boot_information*(@current==871) [
+ :load64[@console+2400]+216000 -> @c5.
+ ? :load64[@c5+336]==7 [
+  !store64[@c5+336|0]. 9 -> @state. "Scene file unavailable.\r\n" -> @message.
+  ? :load64[@c5+304]==4 [ "Scene file not found.\r\n" -> @message. ]
+  ? :load64[@c5+304]==5 [ "That name already exists. Scene was not saved.\r\n" -> @message. ]
+  ? :load64[@c5+304]==6 [ "ZeroFS is full. Scene was not saved.\r\n" -> @message. ]
+  ? :load64[@c5+304]==0 [
+   ? :load64[@c5]==2 [ "Scene saved to ZeroFS.\r\n" -> @message. ] ~ [
+    "Invalid scene. Current zones preserved.\r\n" -> @message. @c5+64 -> @text. @c5+360 -> @c4.
+    # Scratch fields have exactly the live layout. Publish only after all checks.
+    (:load64[@c5+8]==53)*(:load64[@text]==0x3130454e4543535a)*(:load8[@text+8]==32)*(:load8[@text+52]==10) -> @valid.
+    ? (:load16[@text+39]!=0x5320)+(:load8[@text+41]!=61)+(:load8[@text+43]!=32) [ 0 -> @valid. ]
+    :load8[@text+42]-64 -> @temporary. ? (@temporary<1)+(@temporary>3) [ 0 -> @valid. ] !store8[@c4+1|@temporary].
+    0 -> @k. 0 -> @slot. ?? (@k<3)*@valid [
+     @text+9+@k*9 -> @name. ? (:load8[@name]!=65+@k)+(:load8[@name+4]!=44)+(:load8[@name+8]!=32) [ 0 -> @valid. ]
+     :load8[@text+36+@k]-64 -> @temporary. ? (@temporary<1)+(@temporary>3) [ 0 -> @valid. ] ~ [
+      @temporary -> @ready. ? @temporary==3 [ 4 -> @ready. ] ? :bitand[@slot|@ready] [ 0 -> @valid. ] @slot+@ready -> @slot.
+      !store8[@c4+2+@k|@temporary].
+     ]
+     0 -> @j. ?? (@j<2)*@valid [
+      0 -> @ready. 0 -> @temporary. ?? @ready<3 [
+       :load8[@name+1+@j*4+@ready]-48 -> @character. ? @character>9 [ 0 -> @valid. ]
+       @temporary*10+@character -> @temporary. @ready+1 -> @ready.
+      ]
+      ? (@temporary<1)+((@j==0)*(@temporary>209))+(@j*(@temporary>25)) [ 0 -> @valid. ]
+      !store8[@c4+8+@k*2+@j|@temporary]. @j+1 -> @j.
+     ]
+     @k+1 -> @k.
+    ]
+    2166136261 -> @checksum. 0 -> @i. ?? (@i<44)*@valid [
+     :bitand[:bitxor[@checksum|:load8[@text+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i.
+    ]
+    0 -> @i. ?? (@i<8)*@valid [
+     ? :load8[@text+44+@i]!=:load8["0123456789ABCDEF"+:bitand[:shr[@checksum|(7-@i)*4]|15]] [ 0 -> @valid. ] @i+1 -> @i.
+    ]
+    ? @valid [
+     !store8[@c4|1]. :load64[@console+2888]+16384 -> @c3. !store8[@c4+5|0]. !store16[@c4+6|0].
+     !store64[@c3|:load64[@c4]]. !store32[@c3+8|:load32[@c4+8]]. !store16[@c3+12|:load16[@c4+12]].
+     2110 -> @state. 0 -> @message.
+    ]
+   ]
+  ]
+ ]
+]
