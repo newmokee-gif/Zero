@@ -1,0 +1,253 @@
+member :: root | name [
+    host() => when [ root + "/" + name => return ]
+    path(root | name) => return
+]
+
+exactName :: root | name [
+    search(member(root | name)) => matches
+    matches => each actual [ actual == name => when [ 1 => return ] ]
+    0 => return
+]
+
+validNumber :: text | maximum [
+    decimal32(text | 0) => number
+    (number >= 1) * (number <= maximum) * (text == "" + number) => return
+]
+
+validName :: text [
+    (size(text) < 1) + (size(text) > 24) => when [ 0 => return ]
+    path(A | text) => checked
+    1 => return
+]
+
+releaseName :: slot | version [ "app" + slot + "v" + version + ".ezero" => return ]
+payloadName :: name | n [ name + "-p" + n + ".zpart" => return ]
+
+retain :: target | content [
+    fileexists(target) == 0 => when [ writefile(target | content) => wrote ]
+    read(target) == content => return
+]
+
+# Rows are [original filename, Unicode scalar count, checksum of the exact UTF-8 bytes].
+decode :: data | name [
+    lines(data) => rows
+    size(rows) < 14 => when [ [] => return ]
+    size(rows) => end
+    (rows[1] != ZAPPMOVE1) + (rows[2] != name) + (rows[end - 1] != ENDMOVE1) => when [ [] => return ]
+    (validNumber(rows[3] | 8) == 0) + (validNumber(rows[4] | 999999) == 0) => when [ [] => return ]
+    validNumber(rows[5] | 3) == 0 => when [ [] => return ]
+    decimal32(rows[5] | 0) => settings
+    decimal32(rows[6] | 6) => docs
+    (docs > 5) + (rows[6] != "" + docs) => when [ [] => return ]
+    settings + docs + 1 => count
+    end != 8 + count * 3 => when [ [] => return ]
+    1 => i
+    [] => signedRows
+    end - 1 => repeat [ signedRows + [rows[i]] => signedRows
+        i + 1 => i ]
+    join(signedRows | "\n") => signed
+    (rows[end] != "" + checksum(signed)) + (signed + "\n" + rows[end] != data) => when [ [] => return ]
+    7 => at
+    0 => total
+    [] => members
+    count => repeat [
+        rows[at] => file
+        validName(file) == 0 => when [ [] => return ]
+        members => each item [ item[1] == file => when [ [] => return ] ]
+        decimal32(rows[at + 1] | 8193) => length
+        (length > 8192) + (rows[at + 1] != "" + length) => when [ [] => return ]
+        total + length => total
+        total > 8192 => when [ [] => return ]
+        decimal32(rows[at + 2] | 0) => hash
+        rows[at + 2] != "" + hash => when [ [] => return ]
+        members + [[file | length | hash]] => members
+        at + 3 => at
+    ]
+    members[1] => program
+    (program[1] != releaseName(rows[3] | rows[4])) + (program[2] == 0) => when [ [] => return ]
+    [rows[3] | rows[4] | settings | docs | members] => return
+]
+
+matches :: location | item [
+    fileexists(location) == 0 => when [ 0 => return ]
+    read(location) => data
+    (size(data) == item[2]) * (checksum(data) == item[3]) => return
+]
+
+pack :: args [
+    (size(args) < 8) + (size(args) > 15) => when [ "Use pack source-folder transfer-folder set slot release settings-count settings... documents..." => show
+        0 => return ]
+    args[2] => source
+    args[3] => destination
+    args[4] => name
+    (validNumber(args[5] | 8) == 0) + (validNumber(args[6] | 999999) == 0) + (validNumber(args[7] | 3) == 0) => when [ "Invalid slot, version or number of settings files." => show
+        0 => return ]
+    decimal32(args[7] | 0) => configs
+    size(args) < 7 + configs => when [ "Missing settings filename." => show
+        0 => return ]
+    size(args) - 7 - configs => docs
+    docs > 5 => when [ "Choose at most five documents." => show
+        0 => return ]
+    [releaseName(args[5] | args[6])] => files
+    8 => at
+    size(args) - 7 => repeat [
+        validName(args[at]) == 0 => when [ "Invalid member name." => show
+            0 => return ]
+        files => each file [ file == args[at] => when [ "Each member must be selected once." => show
+                0 => return ] ]
+        files + [args[at]] => files
+        at + 1 => at
+    ]
+    [ZAPPMOVE1 | name | args[5] | args[6] | args[7] | "" + docs] => rows
+    [] => contents
+    0 => total
+    files => each file [
+        member(source | file) => sourcePath
+        exactName(source | file) == 0 => when [ "Missing selected member: " + file => show
+            0 => return ]
+        read(sourcePath) => text
+        total + size(text) => total
+        (total > 8192) + ((size(contents) == 0) * (size(text) == 0)) => when [ "Member outside the text size limit: " + file => show
+            0 => return ]
+        contents + [text] => contents
+        rows + [file | "" + size(text) | "" + checksum(text)] => rows
+    ]
+    join(rows + [ENDMOVE1] | "\n") => unsigned
+    unsigned + "\n" + checksum(unsigned) => manifest
+    member(destination | name + ".zmove") => indexPath
+    fileexists(indexPath) => when [ read(indexPath) != manifest => when [ "A different move set occupies this name." => show
+            0 => return ] ]
+    1 => n
+    contents => each text [
+        member(destination | payloadName(name | n)) => to
+        fileexists(to) => when [ read(to) != text => when [ "Transport member is occupied: " + n => show
+                0 => return ] ]
+        n + 1 => n
+    ]
+    1 => n
+    contents => each text [
+        retain(member(destination | payloadName(name | n)) | text) == 0 => when [ "Transport member write failed." => show
+            0 => return ]
+        n + 1 => n
+    ]
+    1 => n
+    files => each file [
+        (read(member(source | file)) != contents[n]) + (read(member(destination | payloadName(name | n))) != contents[n]) => when [
+            "A selected file changed. The move set was kept unpublished." => show
+            0 => return ]
+        n + 1 => n
+    ]
+    retain(indexPath | manifest) == 0 => when [ "Move manifest could not be published." => show
+        0 => return ]
+    "Packed one application, " + configs + " settings files and " + docs + " selected documents." => show
+    1 => return
+]
+
+openSet :: args [
+    args[1] => op
+    (op == inspect) * (size(args) != 3) + (op == restore) * (size(args) != 4) => when [ "Use inspect transfer-folder set, or restore transfer-folder set recipient-folder." => show
+        0 => return ]
+    args[2] => from
+    args[3] => name
+    member(from | name + ".zmove") => indexPath
+    fileexists(indexPath) == 0 => when [ "Move manifest is missing." => show
+        0 => return ]
+    read(indexPath) => original
+    decode(original | name) => set
+    size(set) != 5 => when [ "Invalid move manifest." => show
+        0 => return ]
+    set[5] => entries
+    1 => n
+    [] => contents
+    entries => each item [
+        member(from | payloadName(name | n)) => place
+        matches(place | item) == 0 => when [ "Transfer member is missing or damaged: " + item[1] => show
+            0 => return ]
+        read(place) => text
+        (size(text) != item[2]) + (checksum(text) != item[3]) => when [ "Transfer member changed." => show
+            0 => return ]
+        contents + [text] => contents
+        "Document" => role
+        n <= set[3] + 1 => when [ "Settings" => role ]
+        n == 1 => when [ "Application" => role ]
+        role + " / " + item[1] => show
+        n + 1 => n
+    ]
+    op == inspect => when [ "All transfer members checked." => show
+        1 => return ]
+    args[4] => target
+    1 => n
+    entries => each item [
+        member(target | item[1]) => where
+        fileexists(where) => when [ (read(where) != contents[n]) + (exactName(target | item[1]) == 0) => when [
+                "Recipient has different data: " + item[1] => show
+                0 => return ] ]
+        n + 1 => n
+    ]
+    host() == 0 => when [
+        path(target) != path(B) => when [ "Use the writable B work volume on the receiving system." => show
+            0 => return ]
+        "A:|app" + set[1] + ".zapp" => selection
+        "ZAPPSEL1|B:|" + releaseName(set[1] | set[2]) => reference
+        fileexists(selection) => when [ read(selection) != reference => when [ "The receiving application slot is occupied." => show
+                0 => return ] ]
+    ]
+    2 => n
+    size(entries) - 1 => repeat [
+        entries[n] => item
+        retain(member(target | item[1]) | contents[n]) == 0 => when [ "Recipient write failed: " + item[1] => show
+            0 => return ]
+        n + 1 => n
+    ]
+    1 => n
+    entries => each item [
+        n > 1 => when [
+            (exactName(target | item[1]) == 0) + (read(member(target | item[1])) != contents[n]) => when [
+                "A received document or setting changed." => show
+                0 => return ]
+        ]
+        read(member(from | payloadName(name | n))) != contents[n] => when [
+            "The restored bytes changed before publication." => show
+            0 => return ]
+        n + 1 => n
+    ]
+    read(indexPath) != original => when [ "The move manifest changed." => show
+        0 => return ]
+    entries[1] => program
+    retain(member(target | program[1]) | contents[1]) == 0 => when [ "The receiving program name is occupied." => show
+        0 => return ]
+    exactName(target | program[1]) == 0 => when [ "The receiving filesystem changed the program name." => show
+        0 => return ]
+    host() == 0 => when [ retain(selection | reference) == 0 => when [ "The receiving application slot is occupied." => show
+            0 => return ] ]
+    "Restored application " + set[1] + " / release " + set[2] + "." => show
+    1 => return
+]
+
+dispatch :: args [
+    size(args) < 3 => when [ "Choose pack, inspect or restore." => show
+        0 => return ]
+    args[1] == pack => when [ size(args) < 4 => when [ "Missing move set name." => show
+            0 => return ]
+        args[4] => name ] ~ [ args[3] => name ]
+    (size(name) < 1) + (size(name) > 12) => when [ "Choose a set name of 1 to 12 characters." => show
+        0 => return ]
+    path(A | name) => checked
+    args[1] == pack => when [ pack(args) => return ]
+    (args[1] == inspect) + (args[1] == restore) => when [ openSet(args) => return ]
+    "Choose pack, inspect or restore." => show
+    0 => return
+]
+
+host() => when [ dispatch(arguments()) => result ] ~ [
+    fileexists(A:|move.in) => when [
+        lines(read(A:|move.in)) => raw
+        size(raw) => count
+        count => when [ raw[count] == empty => when [ count - 1 => count ] ]
+        [] => args
+        1 => at
+        count => repeat [ args + [raw[at]] => args
+            at + 1 => at ]
+        dispatch(args) => result
+    ] ~ [ "Put one argument per line in A:|move.in." => show ]
+]

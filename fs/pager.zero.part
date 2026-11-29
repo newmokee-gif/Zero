@@ -1,19 +1,21 @@
-# Terminal-only stream client. Existing whole-file and Ztext validation run above.
-# 2048 selects the pager. 2049 owns keyboard input while a page is displayed.
-? @boot_information * (@current == 20) * (@operation == 7) * (:load64[@console+3056] == 0) [
- # A nested plain read can use the stream resolver directly. Keep the whole-file
- # and numeric-range paths for ordinary flat files, including checked Ztext.
- :load64[@console+3064] -> @pointer.
- ? :load8[@pointer+1] == 58 [ @pointer+2 -> @pointer. ]
- ? :load8[@pointer] == 124 [ @pointer+1 -> @pointer. ]
- ?? (:load8[@pointer] != 0)*(:load8[@pointer] != 124) [ @pointer+1 -> @pointer. ]
- ? :load8[@pointer] == 124 [ !store64[@console+3056|2048]. ]
+? @boot_information*(@current==20)*(@operation==7) [
+ :load64[@boot_information+144] -> @c1.
+ ? ((@c1==0)+(:load64[@boot_information+152]!=8388608))*(:load64[@console+3056]==2048) [ "Pager workspace unavailable.\r\n" -> @message. 9 -> @state. ]
+ ? (@c1!=0)*(:load64[@boot_information+152]==8388608)*((:load64[@console+3056]<=2045)+(:load64[@console+3056]==2048)) [
+  @c1+1618000 -> @c4. !store64[@c4|@arguments]. !store64[@c4+8|:load64[@console+3056]]. !store64[@c4+16|:load64[@console+3064]].
+  0 -> @i. ?? :load8[@arguments+@i] [ @i+1 -> @i. ] 0 -> @k.
+  ? @i>=6 [ ? (:load32[@arguments+@i-6]==0x65747a2e)*(:load16[@arguments+@i-2]==0x7478) [ 1 -> @k. ] ]
+  !store64[@c4+24|@k]. @arguments -> @pointer.
+  ? :load8[@pointer+1]==58 [ @pointer+2 -> @pointer. ] ? :load8[@pointer]==124 [ @pointer+1 -> @pointer. ]
+  ?? (:load8[@pointer]!=0)*(:load8[@pointer]!=124) [ @pointer+1 -> @pointer. ]
+  ? (:load8[@pointer]==124)+(:load64[@c4+8]==2048) [ 0 -> @message. 790 -> @state. ]
+ ]
 ]
-? @boot_information * (@current == 20) * (@operation == 7) * (:load64[@console+3056] == 2048) [
- 0 -> @message. 790 -> @state.
-]
-? @boot_information * (@current == 140) * (:load64[@memory+24576] == 2) * (:load64[@memory+24640] == 8) * (:load64[@memory+24672] == 1) * (:load64[@console+3056] == 0) [
- 0 -> @message. 790 -> @state.
+? @boot_information*(@current==140)*(:load64[@memory+24576]==2)*(:load64[@memory+24672]==1)*(:load64[@console+3056]<=2045) [
+ :load64[@boot_information+144] -> @c1.
+ ? (@c1!=0)*(:load64[@boot_information+152]==8388608) [
+  ? (:load64[@memory+24640]==8)+((:load64[@memory+24640]==1)*:load64[@c1+1618024]) [ 0 -> @message. 790 -> @state. ]
+ ]
 ]
 ? @boot_information * (@current == 790) [
  :load64[@boot_information+144] -> @c1. 0 -> @message. 9 -> @state.
@@ -21,11 +23,7 @@
  ? (@c1 == 0)+(:load64[@boot_information+152] != 8388608) [
   "Pager workspace unavailable.\r\n" -> @message.
  ] ~ [
-  :load64[@console+3064] -> @name. 0 -> @i. ?? :load8[@name+@i] [ @i+1 -> @i. ]
-  1 -> @valid. ? @i >= 6 [
-   ? (:load32[@name+@i-6] == 0x65747a2e)*(:load16[@name+@i-2] == 0x7478) [ 0 -> @valid. ]
-  ]
-  ? @valid == 0 [ "Use read NAME for checksum-verified Ztext.\r\n" -> @message. ] ~ [
+  :load64[@c1+1618000] -> @name.
    @c1+256 -> @c5. 0 -> @i. ?? @i < 512 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
    !store64[@c5|0x313053464f52455a]. !store64[@c5+8|1].
    !store64[@c5+16|@c5+256]. !store64[@c5+24|@c5+352].
@@ -44,10 +42,56 @@
      # At +16000: token, size, consumed bytes, buffer index/count, CR or wrap flag.
      0 -> @i. ?? @i < 80 [ !store64[@c5+16000+@i|0]. @i+8 -> @i. ]
      !store64[@c5+16000|:load64[@c5+64]]. !store64[@c5+16008|:load64[@c5+144]].
+     # A stream can be a plain journal or a checked document even without an
+     # extension. Read one sector before selecting the presentation.
+     !store64[@c5+16080|0]. !store64[@c5+16088|0]. !store64[@c5+16096|0].
+     !store64[@c5+16104|:load64[@c5+1617752]]. !store64[@c5+16112|:load64[@c5+1617760]].
+     !store64[@c5+16120|:load64[@c5+1617768]].
+     :load64[@c5+16008] -> @k. 0 -> @valid.
+     ? @k [
+      !store64[@c5+32|11]. !store64[@c5+40|:load64[@c5+16000]]. !store64[@c5+48|@c5+17408]. !store64[@c5+56|512]. !store64[@c5+80|1].
+      !switch[@c5+352|@c5+256]. :load64[@console+2496] -> @c5.
+      :load64[@c5+64] -> @j.
+      ? (@j==0)+(@j>512)+(@j>:load64[@c5+16008]) [ 1 -> @valid. ] ~ [ !store64[@c5+16032|@j]. ]
+     ]
      !store64[@console+3056|2049]. 791 -> @state. 0 -> @message.
+     ? @valid [ 0 -> @message. 796 -> @state. ] ~ [
+      :load64[@c5+16120] -> @valid.
+      ? :load64[@c5+16032]>=8 [
+       ? (:load64[@c5+17408]==0x313030545845545a)+(:load64[@c5+17408]==0x323030545845545a) [ 1 -> @valid. !store64[@c5+16120|1]. ]
+      ]
+      ? (@valid)+((:load64[@c5+16104]>0)*(:load64[@c5+16104]<=2045)) [
+       ? :load64[@c5+16008]>65536 [ "Checked text and selected views support up to 65536 file bytes.\r\n" -> @message. 793 -> @state. ] ~ [
+        @c5+1621760 -> @text. 0 -> @i. ?? @i<:load64[@c5+16032] [ !store8[@text+@i|:load8[@c5+17408+@i]]. @i+1 -> @i. ]
+        !store64[@c5+16088|@i]. 795 -> @state.
+       ]
+      ]
+     ]
     ]
    ]
-  ]
+ ]
+]
+# Pin the complete bounded file. A checksum failure in its final sector
+# must not leak an earlier page, and later paging must use the same bytes.
+? @boot_information*(@current==795) [
+ :load64[@console+2496] -> @c5. 0 -> @valid.
+ ?? (:load64[@c5+16088]<:load64[@c5+16008])*(@valid==0) [
+  :load64[@c5+16008]-:load64[@c5+16088] -> @j. ? @j>512 [ 512 -> @j. ]
+  !store64[@c5+32|11]. !store64[@c5+40|:load64[@c5+16000]]. !store64[@c5+48|@c5+1621760+:load64[@c5+16088]]. !store64[@c5+56|@j]. !store64[@c5+80|1].
+  !switch[@c5+352|@c5+256]. :load64[@console+2496] -> @c5. :load64[@c5+64] -> @k.
+  ? (@k==0)+(@k>512)+(@k>:load64[@c5+16008]-:load64[@c5+16088]) [ 1 -> @valid. ] ~ [ !store64[@c5+16088|:load64[@c5+16088]+@k]. ]
+ ]
+ ? @valid [ 0 -> @message. 796 -> @state. ] ~ [
+  !store8[@c5+1621760+:load64[@c5+16008]|0]. 794 -> @state.
+ ]
+]
+
+? @boot_information*(@current==796) [
+ :load64[@console+2496] -> @c5. :load64[@c5+96] -> @pointer.
+ "Pager read failed.\r\n" -> @message. 793 -> @state.
+ ? :load8[@pointer+17]==1 [
+  !store8[@pointer+18|3]. !store8[@pointer+19|1].
+  "Pager read failed; further writes blocked on this volume.\r\n" -> @message.
  ]
 ]
 # A page fits the active terminal, up to twelve rows and 72 cells. Keep its
@@ -73,13 +117,18 @@
   ? :load64[@c4+72] [ !store8[@c5+18432|10]. 1 -> @j. !store64[@c4+72|0]. ]
  ?? (@k < :load64[@c4+56])*(:load64[@c4+16] < :load64[@c4+8])*(@valid == 0) [
   ? :load64[@c4+24] == :load64[@c4+32] [
+   ? :load64[@c4+80] [
+    :load64[@c4+8]-:load64[@c4+16] -> @temporary. ? @temporary>512 [ 512 -> @temporary. ]
+    0 -> @c0. ?? @c0<@temporary [ !store8[@c5+17408+@c0|:load8[:load64[@c4+80]+:load64[@c4+16]+@c0]]. @c0+1 -> @c0. ]
+   ] ~ [
    !store64[@c5+32|11]. !store64[@c5+40|:load64[@c4]]. !store64[@c5+48|@c5+17408]. !store64[@c5+56|512]. !store64[@c5+80|1].
    !switch[@c5+352|@c5+256].
    :load64[@console+2496] -> @c5. @c5+16000 -> @c4.
    :load64[@c5+64] -> @temporary.
+   ]
    ? (@temporary == 0)+(@temporary > 512)+(@temporary > :load64[@c4+8]-:load64[@c4+16]) [ 1 -> @valid. ] ~ [
     !store64[@c4+24|0]. !store64[@c4+32|@temporary].
-    ? (:load64[@c4+16] == 0)*(@temporary >= 8)*((:load64[@c5+17408] == 0x313030545845545a)+(:load64[@c5+17408] == 0x323030545845545a)) [ 3 -> @valid. ]
+
    ]
   ]
   ? @valid == 0 [
@@ -127,7 +176,7 @@
    ]
   ]
   ? @valid == 2 [ "Page contains unsupported terminal bytes.\r\n" -> @message. ]
-  ? @valid == 3 [ "Use read NAME for checksum-verified Ztext.\r\n" -> @message. ]
+
   793 -> @state.
  ] ~ [
   ? @i [ !store8[@c5+18432+@j|10]. @j+1 -> @j. ]
@@ -148,5 +197,6 @@
  !switch[@c5+352|@c5+256].
  :load64[@console+2496] -> @c5. 9 -> @state. !store64[@console+3056|0].
  ? :load64[@c5+16072] [ "\r\n" -> @message. ]
- ? :load64[@c5+64] [ "Pager close failed.\r\n" -> @message. ]
+ ? :load64[@c5+16096] [ :load64[@c5+16080] -> @message. 12 -> @state. ]
+ ? :load64[@c5+64] [ "Pager close failed.\r\n" -> @message. 9 -> @state. ]
 ]

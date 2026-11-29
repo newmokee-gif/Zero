@@ -36,6 +36,17 @@
         :shr[@k|9]+1 -> @i.
         ? @i == :load64[@c0+32] [ 726 -> @state. ] ~ [
          :load64[@c0+40] -> @disk_select. :load64[@c0+8]+@i-1 -> @io_lba.
+         # Extent images belong to the individual read handle. Concurrent
+         # open, interleaved cursors and later inode lookups cannot change them.
+         @c5+1602048+:shr[@c0-@c5-2048|6]*64 -> @c1.
+         ? :load64[@c1] [
+          :shr[@i-1|3] -> @k. 0 -> @j. ?? @j<:load64[@c1] [
+           @c1+8+@j*12 -> @c2.
+           ? (@k>=:load32[@c2])*(@k<:load32[@c2]+:load16[@c2+4]) [
+            :load64[@c0+8]-:load32[@c1+16]*8+:load32[@c2+8]*8+@i-1-:load32[@c2]*8 -> @io_lba.
+           ] @j+1 -> @j.
+          ]
+         ]
          @memory+57344 -> @io_buffer. 1 -> @io_count. 0 -> @io_write.
          725 -> @io_return. 90 -> @state.
         ]
@@ -249,6 +260,11 @@
    !store64[@c0|@j]. !store64[@c0+24|0]. !store64[@c0+32|0].
    !store64[@c0+40|:load8[:load64[@c5+96]+16]]. !store64[@c0+48|:load64[@c5+104]].
    !store64[@c0+56|@c5+1597440+@i*512].
+   @c5+1602048+@i*64 -> @c2. !store64[@c2|0].
+   ? :load64[@c5+104]==1 [
+    !store64[@c2|:load64[@memory+26928]]. 0 -> @k.
+    ?? @k<:load64[@c2]*12 [ !store32[@c2+8+@k|:load32[@memory+26880+@k]]. @k+4 -> @k. ]
+   ]
    ? :load64[@c5+104] == 1 [
     !store64[@c0+8|:load64[@memory+24656]+:load64[@memory+25704]*8]. !store64[@c0+16|:load64[@memory+25712]].
    ] ~ [ !store64[@c0+8|:load64[@c5+168]]. !store64[@c0+16|:load64[@c5+144]]. ]

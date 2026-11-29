@@ -1,0 +1,207 @@
+# A bookmark alone cannot preserve a quotation if the source later changes.
+# The citation keeps the original lines and an independently reusable location.
+rowsWithoutFinalLF :: text [
+    lines(text) => rows
+    size(rows) => count
+    count == 0 => when [ [] => return ]
+    rows[count] != empty => when [ rows => return ]
+    [] => kept
+    1 => i
+    (count - 1) => repeat [
+        kept + [rows[i]] => kept
+        i + 1 => i
+    ]
+    kept => return
+]
+
+oneLine :: value | limit [
+    (size(value) == 0) + (size(value) > limit) => when [ 0 => return ]
+    size(lines(value)) == 1 => return
+]
+
+natural :: value | limit [
+    decimal32(value | 0) => n
+    (n == 0) + (n > limit) => when [ 0 => return ]
+    n => return
+]
+
+# Results hold title, author, requested printed page and its exact content lines.
+# Read the manuscript in bounded batches. The source may exceed the guest's
+# whole-file text limit. Finish validating later pages before accepting a mark.
+sourcePage :: filename | wanted [
+    host() => when [
+        fileexists(filename) == 0 => when [ "Source file unavailable." => show
+            [] => return ]
+    ] ~ [
+        # The guest's ordinary read profile stops at 400 bytes. Its directory
+        # and sequence operations also open larger lessons on an ext4 volume.
+        size(search(filename)) == 0 => when [ "Source file unavailable." => show
+            [] => return ]
+    ]
+    sequence(filename) => book
+    take(book | 4) => header
+    size(header) != 4 => when [ close(book) => done
+        "Invalid source header." => show
+        [] => return ]
+    natural(header[4] | 65535) => page
+    (header[1] != ZPAGES1) + (oneLine(header[2] | 120) == 0) + (oneLine(header[3] | 120) == 0) + (page == 0) => when [
+        close(book) => done
+        "Invalid source header." => show
+        [] => return
+    ]
+    [] => chosen
+    0 => onPage
+    0 => totalRows
+    0 => ink
+    257 => repeat [
+        take(book | 16) => batch
+        batch => each line [
+            totalRows + 1 => totalRows
+            totalRows > 4096 => when [ close(book) => done
+                "Source exceeds the supported number of rows." => show
+                [] => return ]
+            line == "===PAGE===" => when [
+                (ink == 0) + (page == 65535) => when [ close(book) => done
+                    "Invalid page break." => show
+                    [] => return ]
+                page + 1 => page
+                0 => onPage
+                0 => ink
+            ] ~ [
+                onPage + 1 => onPage
+                (onPage > 128) + (size(line) > 500) => when [ close(book) => done
+                    "Source page or line exceeds the supported size." => show
+                    [] => return ]
+                line != empty => when [ 1 => ink ]
+                page == wanted => when [ chosen + [line] => chosen ]
+            ]
+        ]
+        size(batch) < 16 => when [
+            close(book) => done
+            ink == 0 => when [ "Empty final page." => show
+                [] => return ]
+            size(chosen) == 0 => when [ "Page is outside this source." => show
+                [] => return ]
+            [header[2] | header[3] | wanted | chosen] => return
+        ]
+    ]
+    close(book) => done
+    "Source exceeds the supported number of rows." => show
+    [] => return
+]
+
+passage :: rows | first | last [
+    (first == 0) + (last < first) + (last > size(rows)) => when [ [] => return ]
+    [] => selected
+    0 => ink
+    first => i
+    (last - first + 1) => repeat [
+        selected + [rows[i]] => selected
+        rows[i] != empty => when [ 1 => ink ]
+        i + 1 => i
+    ]
+    ink == 0 => when [ [] => return ]
+    selected => return
+]
+
+location :: title | author | page | first | last [
+    title + " / " + author => show
+    "Printed page " + page + " | lines " + first + " to " + last => show
+]
+
+loadCard :: filename [
+    fileexists(filename) == 0 => when [ [] => return ]
+    rowsWithoutFinalLF(read(filename)) => rows
+    size(rows) < 8 => when [ [] => return ]
+    (rows[1] != ZCITE1) + (oneLine(rows[2] | 4095) == 0) + (oneLine(rows[3] | 120) == 0) + (oneLine(rows[4] | 120) == 0) => when [ [] => return ]
+    natural(rows[5] | 65535) => page
+    natural(rows[6] | 128) => first
+    natural(rows[7] | 128) => last
+    (page == 0) + (first == 0) + (last < first) => when [ [] => return ]
+    size(rows) != (last - first + 8) => when [ [] => return ]
+    passage(rows | 8 | size(rows)) => quote
+    size(quote) == 0 => when [ [] => return ]
+    quote => each line [ size(line) > 500 => when [ [] => return ] ]
+    [rows[2] | rows[3] | rows[4] | page | first | last | quote] => return
+]
+
+desk :: args [
+    size(args) == 0 => when [
+        "quotation page SOURCE PAGE" => show
+        "quotation mark SOURCE PAGE FIRST LAST NEW-CARD" => show
+        "quotation card CARD" => show
+        "quotation check CARD [SOURCE]" => show
+        0 => return
+    ]
+    args[1] => action
+    (action == "page") + (action == "mark") => when [
+        (action == "page") * (size(args) != 3) + (action == "mark") * (size(args) != 6) => when [ "Invalid page or mark arguments." => show
+            0 => return ]
+        natural(args[3] | 65535) => number
+        number == 0 => when [ "Enter a printed page number from 1 to 65535." => show
+            0 => return ]
+        sourcePage(args[2] | number) => source
+        size(source) == 0 => when [ 0 => return ]
+        source[4] => content
+        action == "page" => when [
+            source[1] + " / " + source[2] => show
+            "Printed page " + number => show
+            1 => i
+            content => each line [ "" + i + " | " + line => show
+                i + 1 => i ]
+            1 => return
+        ]
+        natural(args[4] | 128) => first
+        natural(args[5] | 128) => last
+        passage(content | first | last) => quote
+        size(quote) == 0 => when [ "Choose a nonempty range on this page." => show
+            0 => return ]
+        oneLine(args[2] | 4095) == 0 => when [ "Source path cannot be stored on a single line." => show
+            0 => return ]
+        fileexists(args[6]) => when [ "Card name already exists." => show
+            0 => return ]
+        [ZCITE1 | args[2] | source[1] | source[2] | "" + number | "" + first | "" + last] + quote => fields
+        join(fields | "\n") + "\n" => encoded
+        (host() == 0) * (size(encoded) > 400) => when [ "Selected quotation exceeds the guest card limit." => show
+            0 => return ]
+        writefile(args[6] | encoded) => written
+        "Quotation saved." => show
+        location(source[1] | source[2] | number | first | last) => done
+        1 => return
+    ]
+    (action == "card") + (action == "check") => when [
+        (size(args) < 2) + (size(args) > 3) + (action == "card") * (size(args) != 2) => when [
+            "Invalid card or check arguments." => show
+            0 => return ]
+        loadCard(args[2]) => card
+        size(card) == 0 => when [ "Invalid or unavailable citation card." => show
+            0 => return ]
+        location(card[2] | card[3] | card[4] | card[5] | card[6]) => done
+        action == "card" => when [
+            card[7] => each line [ line => show ]
+            "Source file: " + card[1] => show
+            1 => return
+        ]
+        card[1] => from
+        size(args) == 3 => when [ args[3] => from ]
+        sourcePage(from | card[4]) => reopened
+        size(reopened) == 0 => when [ "Source could not be verified." => show
+            0 => return ]
+        (reopened[1] != card[2]) + (reopened[2] != card[3]) => when [ "Source title or author differs." => show
+            0 => return ]
+        passage(reopened[4] | card[5] | card[6]) => current
+        (size(current) != size(card[7])) + (join(current | "\n") != join(card[7] | "\n")) => when [
+            "The selected passage has changed." => show
+            0 => return ]
+        "Verified against the source page." => show
+        1 => return
+    ]
+    "Unknown quotation command." => show
+    0 => return
+]
+
+host() => when [ desk(arguments()) => result ] ~ [
+    fileexists(quote.in) => when [ desk(rowsWithoutFinalLF(read(quote.in))) => result ] ~ [
+        "Put one quotation argument per line in A:|quote.in." => show
+    ]
+]

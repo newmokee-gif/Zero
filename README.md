@@ -10,27 +10,26 @@ The official license text is also available in our own [LICENSE.ztext](LICENSE.z
 
 ## Download
 
-The 0.41 preview includes the system image, native Linux and Windows kits,
-guest programs and their corresponding source. [What changed in 0.41](#version-041) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.41.0-preview.1)
+The 0.42 preview includes the system image, native Linux and Windows kits,
+guest programs and their corresponding source. [What changed in 0.42](#version-042) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.42.0-preview.1)
 
 | Download | Purpose |
 | --- | --- |
-| `zero-os-0.41.zmedia` | Own system-media container, written with Zero Flash |
-| `zero-os-0.41.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
-| `zero-native-linux-x64-0.41.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
-| `zero-native-windows-x64-0.41.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
-| `zero-programs-0.41.zpack` | 189 entries including guest programs, sources, sample data and utilities |
-| `zero-source-0.41-preview.zpack` | Complete corresponding source, seed and own tests |
-| `desktop-cursor-detail.zpix` | A close look at the live desktop arrow inside the active terminal |
-| `desktop-cursor.zpix` | The full 1920 by 1080 desktop with two working terminals and the Frost cursor |
-| `outline-auto.zpix` | The desktop pointer and its outline settings |
-| `outline-comparison.zpix` | Three desktop backgrounds with the Auto, Ink and Frost outlines |
-| `sprite-palette-input.zpix` | Pointer Lab accepting a six-digit RGB value |
-| `sprite-palette-rose.zpix` | The same drawing and action badge after editing a shared palette color |
-| `cursor-badge-clear.zpix` | An action badge with a transparent pixel over the hotspot |
-| `cursor-badge-covered.zpix` | An opaque badge pixel at the selected hotspot |
-| `ripple-full.zpix` | Two-bit and eight-bit ripple-carry timing in the running guest |
-| `native-kits.zpix` | Programs running from the extracted native development kits |
+| `zero-os-0.42.zmedia` | Own system-media container, written with Zero Flash |
+| `zero-os-0.42.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
+| `zero-native-linux-x64-0.42.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
+| `zero-native-windows-x64-0.42.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
+| `zero-programs-0.42.zpack` | 203 entries including guest programs, sources, sample data and utilities |
+| `zero-source-0.42-preview.zpack` | Complete corresponding source, seed and own tests |
+| `pointer-reason.zpix` | The terminal explaining the last two drawn cursor selections |
+| `checked-guide.zpix` | The new reader opening the complete kit guide from the previous release |
+| `ezero-stream-extents.zpix` | An Ezero program checking lines from two fragmented documents against a third file |
+| `latch-capture.zpix` | The latch holding its captured value as the data input changes |
+| `latch-review.zpix` | A marked clock tick and the resulting review on the latch board |
+| `quotation-notebook.zpix` | The source manuscript and the saved quotation card in two live terminals |
+| `application-transfer.zpix` | The receiving system opening the transferred application and chosen documents |
+| `zerofs-commit.zpix` | Live ATA diagnostics and recovery of a deliberately interrupted ZeroFS write |
+| `native-kits.zpix` | Applications run from the extracted Linux and Windows kits |
 | `zero-archive` / `zero-archive.exe` | Standalone original unpacker for the `.zpack` downloads |
 | `zero-text` / `zero-text.exe` | Standalone original reader for `.ztext` documentation |
 
@@ -39,7 +38,7 @@ directory name in the current directory**, preserving its `lib` subdirectory:
 
 ```console
 chmod +x zero-archive
-./zero-archive read zero-native-linux-x64-0.41.zpack zero-tools
+./zero-archive read zero-native-linux-x64-0.42.zpack zero-tools
 cd zero-tools
 ./zero-text read README.ztext
 ./zero examples/hello.zero hello
@@ -51,7 +50,7 @@ cd zero-tools
 On Windows, use the corresponding `.exe` programs and Windows kit:
 
 ```console
-zero-archive.exe read zero-native-windows-x64-0.41.zpack zero-tools
+zero-archive.exe read zero-native-windows-x64-0.42.zpack zero-tools
 cd zero-tools
 zero-text.exe read README.ztext
 zero.exe examples/hello.zero hello.exe
@@ -660,6 +659,24 @@ The fixed Drive catalogue contains 85,148 proposals in 86 documents. 288 have ve
 
 The fixed Drive catalogue contains 85,148 proposals in 86 documents. 292 have verified implementations, including 4 added in 0.41. 84,856 await full confirmation. Each native x64 kit has 439 files and 105 commands, including 49 compiled Ezero applications. The guest archive has 189 entries. [Catalogue](IDEAS.ztext) · [Evidence](verification/catalogue-0.41.ztext) · [Release passport](verification/release-passport-0.41.ztext)
 
+### Version 0.42
+
+**Find out why the cursor changed.** Enter `settings pointer why` to see what the compositor drew and the last different choice it made. The desktop reports its weight and outline. After using the right-hand canvas in Pointer Lab, the previous entry identifies the painted cursor and its Add or Remove badge. [The live diagnostic](distributions/pointer-reason.zpix) · [Controls](mouse/WHY.ztext)
+
+**Read a complete guide in the guest.** `read B:|tools|README.ztext` opens the kit guide in the terminal. Space or Enter advances a page, and Q or Esc returns to the prompt. Files within the supported ext4 profile can be read across multiple physical extents. The reader checks a Ztext document before displaying its first page and accepts up to 65,536 bytes. The guest terminal displays printable ASCII text. It reports a document with unsupported glyphs before opening it. Ezero programs can stream UTF-8 data from fragmented files. The supplied test compares all 418 lines against a third file. [Interleaved Ezero streams](distributions/ezero-stream-extents.zpix) [The open guide](distributions/checked-guide.zpix)
+
+**Watch a latch hold a bit.** Enter `latch`. Press `1` to flip the data input, `2` to toggle its enable signal, then Enter to record one tick. With enable low, changing the input leaves the output where it was. Select a tick with the arrows or mouse and press `M` to mark when the output was captured. [Recorded capture](distributions/latch-capture.zpix) · [Reviewing a mark](distributions/latch-review.zpix)
+
+**Keep a quotation with its source.** Run `run B:|quotation.ezero` to work with a paginated manuscript. The `mark` action saves a printed page number, a line range, the quoted text and source details to a new card. The `card` action reopens it. The `check` action compares it with the current edition when that source is available. [Notebook and manuscript](distributions/quotation-notebook.zpix) · [Example commands](ezero/examples/catalogue/quotation-quick.ztext)
+
+**Move an application and the files you choose.** The Ezero application `app-transfer` lets the sender select an installed Ezero application, its text settings and documents. On the receiving system, `inspect` checks the selected parts, then `restore` creates an installation that can run with the transfer volume disconnected. [Transfer on two systems](distributions/application-transfer.zpix) · [Pack and restore commands](ezero/examples/catalogue/app-transfer.ztext)
+
+**Guest program disk.** The tested disk holds 203 archive members. Place 169 at the root, 15 in `guides` and 19 in `tools`, following the guide in the archive. Use `read B:|tools|README.ztext` to open that guide inside the guest and `space B:|guides` to browse the full manuals.
+
+**Storage test observation.** One unattended UEFI x64 run reported a file error when saving the six-byte file `study.in` on ZeroFS. A cold boot recovered all four previously committed files. The new file became readable after the save was repeated. The original session ended before the ATA error report was captured. Separate tests showed that a flush failure and a write failure at the new bank header can leave the same disk contents. In the complete repeated BIOS32 and UEFI64 runs and 16 targeted cycles, the original failure did not recur. [A controlled failure](distributions/zerofs-commit.zpix) · [Transaction and recovery evidence](verification/zerofs-commit-0.42.ztext)
+
+The fixed Drive catalogue contains 85,148 proposals in 86 documents. 296 have verified implementations, including 4 added in 0.42. 84,852 await full confirmation. Each native x64 kit has 456 files and 107 commands, including 51 compiled Ezero applications. The guest archive has 203 entries. [Catalogue](IDEAS.ztext) · [Evidence](verification/catalogue-0.42.ztext) · [Release passport](verification/release-passport-0.42.ztext)
+
 The local browser covers a subset of HTML, CSS and JavaScript. Its original
 font draws ASCII, Russian Cyrillic and selected combining marks. Other base
 characters use a fallback glyph while retaining their UTF-8 when selected.
@@ -691,13 +708,13 @@ checks exercise Linux x86-64 and Windows x64 through Wine. The compiler
 fixed point and full output set can be checked from the source package by
 rebuilding into another empty directory and comparing the files.
 
-The 0.41 ISO and the disk extracted from Zmedia each passed three cold boots
+The 0.42 ISO and the disk extracted from Zmedia each passed three cold boots
 per guest mode in QEMU, covering x86 BIOS, x86-64 BIOS, UEFI IA32 and UEFI
 X64. The suite checked the shell, compilers and files across restarts. Four
 additional QEMU boots used genuine VirtualBox BIOS firmware. This host lacks
 the kernel device and hardened launcher required to run VirtualBox itself.
-Physical hardware remains unverified. [Media tests](verification/media-0.41.ztext)
-· [VirtualBox firmware test](verification/virtualbox-0.41.ztext) · [0.40 firmware test](verification/virtualbox-0.40.ztext) · [0.39 firmware test](verification/virtualbox-0.39.ztext) · [0.38 firmware test](verification/virtualbox-0.38.ztext) · [0.37 firmware test](verification/virtualbox-0.37.ztext) · [0.36 firmware test](verification/virtualbox-0.36.ztext) · [0.35 firmware test](verification/virtualbox-0.35.ztext) · [0.34 firmware test](verification/virtualbox-0.34.ztext) · [0.33 firmware test](verification/virtualbox-0.33.ztext) · [0.32 firmware test](verification/virtualbox-0.32.ztext) · [0.31 firmware test](verification/virtualbox-0.31.ztext) · [0.30 firmware test](verification/virtualbox-0.30.ztext) · [0.29 firmware test](verification/virtualbox-0.29.ztext) · [0.28 firmware test](verification/virtualbox-0.28.ztext) · [0.27 firmware test](verification/virtualbox-0.27.ztext) · [0.26 firmware test](verification/virtualbox-0.26.ztext)
+Physical hardware remains unverified. [Media tests](verification/media-0.42.ztext)
+· [VirtualBox firmware test](verification/virtualbox-0.42.ztext) · [0.41 firmware test](verification/virtualbox-0.41.ztext) · [0.40 firmware test](verification/virtualbox-0.40.ztext) · [0.39 firmware test](verification/virtualbox-0.39.ztext) · [0.38 firmware test](verification/virtualbox-0.38.ztext) · [0.37 firmware test](verification/virtualbox-0.37.ztext) · [0.36 firmware test](verification/virtualbox-0.36.ztext) · [0.35 firmware test](verification/virtualbox-0.35.ztext) · [0.34 firmware test](verification/virtualbox-0.34.ztext) · [0.33 firmware test](verification/virtualbox-0.33.ztext) · [0.32 firmware test](verification/virtualbox-0.32.ztext) · [0.31 firmware test](verification/virtualbox-0.31.ztext) · [0.30 firmware test](verification/virtualbox-0.30.ztext) · [0.29 firmware test](verification/virtualbox-0.29.ztext) · [0.28 firmware test](verification/virtualbox-0.28.ztext) · [0.27 firmware test](verification/virtualbox-0.27.ztext) · [0.26 firmware test](verification/virtualbox-0.26.ztext)
 · [0.25 firmware test](verification/virtualbox-0.25.ztext) · [0.24 firmware test](verification/virtualbox-0.24.ztext) · [Previous 0.23 firmware test](verification/virtualbox-0.23.ztext)
 
 Development rules: [AGENTS.md](AGENTS.md). Detailed documentation uses the own

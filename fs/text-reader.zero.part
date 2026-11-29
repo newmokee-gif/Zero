@@ -1,6 +1,6 @@
 # Original Ztext terminal decoder. Whole-file guest primitives keep raw bytes.
 # Decode only a completed terminal read; never print an unchecked payload.
-? @boot_information*((@current == 31)+(@current == 140)) [
+? @boot_information*((@current == 31)+(@current == 140)+(@current==794)) [
  0 -> @ready.
  ? (@current == 31)*(@operation == 7)*(@file != 0) [
   @file+36 -> @text. :load16[@file+34] -> @text_length. @file+1 -> @wanted. @name_length -> @i. 1 -> @ready.
@@ -8,15 +8,24 @@
  ? (@current == 140)*(:load64[@memory+24576] == 2)*(:load64[@memory+24640] == 0) [
   @listing -> @text. :load64[@memory+24632] -> @text_length. :load64[@memory+24584] -> @wanted. :load64[@memory+24592] -> @i. 1 -> @ready.
  ]
+ ? @current==794 [
+  :load64[@console+2496] -> @c5. @c5+1621760 -> @text. :load64[@c5+16008] -> @text_length. "" -> @wanted. 0 -> @i.
+  @text -> @message. 12 -> @state. 1 -> @ready.
+  ? :load64[@c5+16120]==0 [
+   0 -> @j. ?? (@j<@text_length)*(@state==12) [ :load8[@text+@j] -> @character.
+    ? ((@character<32)*(@character!=9)*(@character!=10)*(@character!=13))+(@character>126) [ "Page contains unsupported terminal bytes.\r\n" -> @message. 9 -> @state. ] @j+1 -> @j.
+   ]
+  ]
+ ]
  ? @ready [
-  0 -> @ready.
+  0 -> @ready. ? @current==794 [ :load64[:load64[@console+2496]+16120] -> @ready. ]
   ? @i >= 6 [
    ? (:load32[@wanted+@i-6] == 0x65747a2e)*(:load16[@wanted+@i-2] == 0x7478) [ 1 -> @ready. ]
   ]
   ? @text_length >= 8 [ ? (:load64[@text] == 0x313030545845545a)+(:load64[@text] == 0x323030545845545a) [ 1 -> @ready. ] ]
   ? @ready [
    "Invalid Ztext header or payload length.\r\n" -> @message. 9 -> @state. 1 -> @valid.
-   ? (@text_length < 32)+(@text_length > 400) [ 0 -> @valid. ]
+   ? (@text_length < 32)+(@text_length > 65536) [ 0 -> @valid. ]
    ? @valid [
     :load64[@text] -> @c4. 0 -> @c2.
     ? ((@c4 != 0x313030545845545a)*(@c4 != 0x323030545845545a))+(:load8[@text+31] != 10) [ 0 -> @valid. ]
@@ -51,6 +60,50 @@
     ]
     ]
    ]
+  ]
+  ? @current==794 [
+   :load64[@console+2496] -> @c5.
+   ? @state==12 [
+    @message -> @text. 0 -> @message.
+    # Selected spans are borrowed directly from the checked snapshot.
+    :load64[@c5+16104] -> @c2. :load64[@c5+16112] -> @c3.
+    ? (@c2>0)*(@c2<=2045) [
+     0 -> @i. 0 -> @j. 1 -> @k. 0 -> @c1.
+     ? @c2==2045 [
+      # The language work area is exclusively borrowed by this terminal
+      # command. Even all-newline input expands to fewer than 7 * 65536
+      # bytes; its formatted view ends below workspace+721000.
+      :load64[@boot_information+144]+262144 -> @pointer. !store32[@c5+16160|0x30303030]. !store8[@c5+16164|48]. 1 -> @c2. 65536 -> @c3.
+     ]
+     ?? (@i<@text_length)*(@k<=@c3) [
+      @i -> @c0. ?? (@i<@text_length)*(:load8[@text+@i]!=10)*(:load8[@text+@i]!=13) [ @i+1 -> @i. ]
+      ? @k>=@c2 [
+       ? :load64[@c5+16104]==2045 [
+        ? @k>1 [ !store8[@pointer+@j|10]. @j+1 -> @j. ]
+        @c5+16164 -> @c4. ?? :load8[@c4]==57 [ !store8[@c4|48]. @c4-1 -> @c4. ]
+        !store8[@c4|:load8[@c4]+1]. @c5+16160 -> @c4. ?? :load8[@c4]==48 [ @c4+1 -> @c4. ]
+        ?? @c4<@c5+16165 [ !store8[@pointer+@j|:load8[@c4]]. @c4+1 -> @c4. @j+1 -> @j. ]
+        !store8[@pointer+@j|32]. @j+1 -> @j.
+        ?? @c0<@i [ !store8[@pointer+@j|:load8[@text+@c0]]. @c0+1 -> @c0. @j+1 -> @j. ]
+       ] ~ [
+        ? @k==@c2 [ @c0 -> @c1. ] @i-@c1 -> @j.
+       ]
+      ]
+      ? @i<@text_length [ :load8[@text+@i] -> @character. @i+1 -> @i. ? (@character==13)*(@i<@text_length)*(:load8[@text+@i]==10) [ @i+1 -> @i. ] ]
+      @k+1 -> @k.
+     ]
+     ? :load64[@c5+16104]==2045 [ @pointer -> @text. @j -> @text_length. ] ~ [
+      ? @k<=@c3 [ "Line range exceeds file.\r\n" -> @message. ] ~ [ @text+@c1 -> @text. @j -> @text_length. ]
+     ]
+    ]
+    793 -> @state.
+    ? @message==0 [
+     !store8[@text+@text_length|0]. !store64[@c5+16080|@text].
+     !store64[@c5+16016|0]. !store64[@c5+16024|0]. !store64[@c5+16032|0].
+     ? (:load64[@c5+16104]!=2048)*(@text_length<=368) [ !store64[@c5+16096|1]. ] ~ [ 791 -> @state. ]
+     !store64[@c5+16008|@text_length].
+    ]
+   ] ~ [ 793 -> @state. ]
   ]
   ? (@state == 12)*(:load64[@console+3056] == 2047) [
    :load64[@console+2400] -> @c5. @message -> @text.
