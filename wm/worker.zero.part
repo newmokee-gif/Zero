@@ -2,11 +2,14 @@
 # Only this worker owns framebuffer/VGA output while the window pool exists.
 # The renderer owns its own 64 KiB arena. Publish its cursor backing once.
 !store64[@console+2656|:reserve[6144]].
-!store64[@console+2888|:reserve[12288]]. !store64[:load64[@console+2888]+11048|0].
+!store64[@console+2888|:reserve[14336]]. !store64[:load64[@console+2888]+12384|0]. !store64[:load64[@console+2888]+12400|0]. !store64[:load64[@console+2888]+11048|0].
 # bank_b is private to the window worker. Up to 10x4 physical pixels of
 # the terminal underline are retained independently of the mouse save area.
 :reserve[224] -> @bank_b. !store64[@console+2936|@bank_b]. !store64[@bank_b+24|0].
 !store64[@console+2944|:reserve[4096]].
+# Practice retains four terminal sessions and one shared working score matrix.
+:reserve[22528] -> @c5. !store64[@console+2960|@c5].
+0 -> @i. ?? @i < 12288 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
 -1 -> @status. -1 -> @timeout. -1 -> @line. !store64[@console + 2384 | 2].
 ?? 1 [
  # INCLUDE MOUSE restore.zero.part
@@ -155,7 +158,7 @@
      ? (@io_ok == 1)*(:load64[@console+2472] == 8) [
       ? @ready == 0 [ "ZERO / POINTER LAB" -> @message. ]
       ? @ready == 2 [ "PS/2" -> @message. ]
-      ? @ready == 3 [ "1 TIP  2 GRIP  3 GESTURE  4 KEYS  5 TRAIL  ESC CLOSE" -> @message. ]
+      ? @ready == 3 [ "1 TIP  2 GRIP  3 GESTURE  4 KEYS  5 TRAIL  6 TIMING  7 EDIT  ESC CLOSE" -> @message. ]
       ? @ready == 4 [ "POINTER LAB" -> @message. ]
      ]
      ? (@ready == 4)*:load64[@console+136] [
@@ -549,8 +552,12 @@
          ]
         ]
         ? @io_ok == 5 [
-         "TAB FOCUS    [ ] WIDTH    ESC CLOSE" -> @message. 35 -> @name_length.
+         "TAB FOCUS   CTRL+P PRINT   [ ] WIDTH   ESC CLOSE" -> @message. 48 -> @name_length.
          ? :load64[:load64[@console+2944]+1120]==2 [ "VALUE OUTSIDE RANGE" -> @message. 19 -> @name_length. ]
+         ? :load64[:load64[@console+2944]+1776] [
+          :load64[:load64[@console+2944]+1776] -> @message. 0 -> @name_length.
+          ?? :load8[@message+@name_length]>=32 [ @name_length+1 -> @name_length. ]
+         ]
         ]
         @io_buffer + @io_write - 19 -> @j. 0x89d8cd -> @checksum.
        ]
@@ -634,5 +641,6 @@
   ? @done [ !store64[@console + 280 | :load64[@console + 280] + 1]. ]
  ]
  # INCLUDE MOUSE draw.zero.part
+ # INCLUDE LATENCY present.zero.part
  !switch[@console + 608 | @console + 512].
 ]

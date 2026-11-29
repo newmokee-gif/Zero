@@ -1,0 +1,131 @@
+ # One synchronous ATA request: read/write count sectors or flush.
+ # Four legacy ATA positions. Physical and volume bounds are checked separately.
+ ? @current == 90 [
+  # Three 112-byte records occupy console+7680..8031 between the glyph grid
+  # and filesystem ABI. The last is private staging while this request runs.
+  !store64[@console+7920|@disk_select+1]. !store64[@console+7928|@io_lba].
+  !store64[@console+7936|@io_write]. !store64[@console+7944|0]. !store64[@console+7952|1].
+  !store64[@console+7960|256]. !store64[@console+7968|256]. !store64[@console+7976|0].
+  !store64[@console+7984|@io_lba]. !store64[@console+7992|@io_count]. !store64[@console+8000|0].
+  1 -> @io_ok. 0 -> @c3.
+  ? @disk_select <= 3 [
+   :load64[@memory + 25472 + @disk_select * 32] -> @c3.
+   ? @io_write != 3 [
+    ? :load64[@memory + 25480 + @disk_select * 32] == 0 [ 0 -> @io_ok. ]
+   ]
+  ] ~ [ 0 -> @io_ok. ]
+  ? @io_write > 3 [ 0 -> @io_ok. ]
+  ? @io_write == 3 [ ? @io_count != 1 [ 0 -> @io_ok. ] ]
+  ? @io_write != 2 [
+   ? @io_buffer < @memory [ 0 -> @io_ok. ]
+   ? @io_buffer + @io_count * 512 < @io_buffer [ 0 -> @io_ok. ]
+   ? @io_buffer + @io_count * 512 > @memory + 65536 [ 0 -> @io_ok. ]
+  ]
+  ? @io_write < 2 [
+   ? @io_count == 0 [ 0 -> @io_ok. ]
+   ? @io_count > 32 [ 0 -> @io_ok. ]
+   ? @io_lba >= 268435456 [ 0 -> @io_ok. ]
+   ? @io_lba + @io_count > @c3 [ 0 -> @io_ok. ]
+   ? @io_lba + @io_count < @io_lba [ 0 -> @io_ok. ]
+   ? (@io_return >= 200) * (@io_return < 600) [
+    ? @io_lba < :load64[@memory + 24656] [ 0 -> @io_ok. ]
+    ? @io_lba - :load64[@memory + 24656] + @io_count > :load64[@memory + 24664] [ 0 -> @io_ok. ]
+   ]
+  ]
+  ? (@io_write == 1) + (@io_write == 2) [
+   ? @io_return < 100 [
+    ? @disk_select != 0 [ 0 -> @io_ok. ]
+    ? @io_write == 1 [ ? @io_lba + @io_count > 18 [ 0 -> @io_ok. ] ]
+   ] ~ [
+    ? (@io_return < 200) + (@io_return >= 600) [ 0 -> @io_ok. ]
+   ]
+  ]
+  0x1f0 -> @c4. 0x3f6 -> @c5.
+  ? @disk_select >= 2 [ 0x170 -> @c4. 0x376 -> @c5. ]
+  0 -> @sector_index.
+  ? @io_write >= 2 [ 1 -> @io_count. ]
+  ? @io_ok == 0 [ 0 -> @io_count. ]
+  ?? @sector_index < @io_count [
+   ? @io_ok [
+    ? @io_write == 3 [ !out8[@c4 + 6| 0xa0 + :bitand[@disk_select| 1] * 16]. ]
+    ~ [ !out8[@c4 + 6| 0xe0 + :bitand[@disk_select| 1] * 16 + :bitand[:shr[@io_lba + @sector_index| 24]| 15]]. ]
+    # Phase 0 waits for an idle device, 1 for the command, 2 for the
+    # completion of a data sector. A flush finishes after phase 1.
+    0 -> @command_status.
+    ?? (@command_status < 3) * @io_ok [
+     :in8[@c5] -> @temporary. :in8[@c5] -> @temporary.
+     :in8[@c5] -> @temporary. :in8[@c5] -> @temporary.
+     0 -> @temporary. ? (@command_status == 1) * (@io_write != 2) [ 8 -> @temporary. ]
+     0 -> @ready. 0 -> @timeout.
+     ?? @ready == 0 [
+      :in8[@c4 + 7] -> @status.
+      ? (@status == 0) + (@status == 255) [ 0 -> @io_ok. 1 -> @ready. ]
+      ? @status < 128 [
+       # DF and ERR describe the submitted command. DRQ selects data/idle.
+       ? @command_status * :bitand[@status|0x21] [ 0 -> @io_ok. 1 -> @ready. ]
+       ? :bitand[@status|8] == @temporary [ 1 -> @ready. ]
+      ]
+      @timeout + 1 -> @timeout.
+      ? @timeout == 1000000 [ 0 -> @io_ok. 1 -> @ready. ]
+     ]
+     ? @io_ok==0 [
+      # Final sampled ATA status, logical phase and actual sector, before
+      # the loop advances. Read the error register only for a valid ERR.
+      !store64[@console+7928|@io_lba+@sector_index]. !store64[@console+7944|@command_status+1].
+      !store64[@console+7960|@status]. !store64[@console+7976|@timeout]. !store64[@console+8000|@sector_index+1].
+      ? (@status==0)+(@status==255) [ !store64[@console+7952|2]. ] ~ [
+       ? @timeout==1000000 [ !store64[@console+7952|5]. ] ~ [
+        !store64[@console+7952|4]. ? :bitand[@status|1] [ !store64[@console+7952|3]. ]
+       ]
+       ? (@command_status>0)*(@status<128)*(:bitand[@status|1]!=0) [ !store64[@console+7968|:in8[@c4+1]]. ]
+      ]
+     ]
+     ? @io_ok [
+      ? @command_status == 0 [
+       ? @io_write == 2 [ !out8[@c4 + 7| 0xe7]. ]
+       ~ [
+        ? @io_write == 3 [
+         !out8[@c4 + 2| 0]. !out8[@c4 + 3| 0]. !out8[@c4 + 4| 0]. !out8[@c4 + 5| 0].
+         !out8[@c4 + 7| 0xec].
+        ] ~ [
+         !out8[@c4 + 2| 1]. !out8[@c4 + 3| @io_lba + @sector_index].
+         !out8[@c4 + 4| :shr[@io_lba + @sector_index| 8]].
+         !out8[@c4 + 5| :shr[@io_lba + @sector_index| 16]].
+         ? @io_write == 0 [ !out8[@c4 + 7| 0x20]. ]
+         ~ [ !out8[@c4 + 7| 0x30]. ]
+        ]
+       ]
+      ]
+      ? @command_status == 1 [
+       ? @io_write == 2 [ 2 -> @command_status. ] ~ [
+        0 -> @word_index.
+        ?? @word_index < 256 [
+         @io_buffer + @sector_index * 512 + @word_index * 2 -> @pointer.
+         ? @io_write == 1 [ !out16[@c4| :load16[@pointer]]. ]
+         ~ [ !store16[@pointer| :in16[@c4]]. ]
+         @word_index + 1 -> @word_index.
+        ]
+       ]
+      ]
+     ]
+     @command_status+1 -> @command_status.
+    ]
+   ]
+   @sector_index + 1 -> @sector_index.
+  ]
+  ? @io_ok==0 [
+   # Successful requests preserve both histories. Consecutive equal rejected
+   # sectors in each history share a repeat count; polls and request grouping may differ.
+   !store64[@console+8008|@c0]. !store64[@console+8016|@c1]. !store64[@console+8024|@c2].
+   @console+7680 -> @c0. ? @io_write==3 [ @console+7792 -> @c0. ]
+   :load64[@c0]!=0 -> @c1. 16 -> @c2. ?? @c2<=64 [
+    ? :load64[@c0+@c2]!=:load64[@console+7904+@c2] [ 0 -> @c1. ] @c2+8 -> @c2.
+   ]
+   1 -> @c2. ? @c1 [ :load64[@c0+8]+1 -> @c2. ]
+   !store64[@c0+8|@c2]. 16 -> @c2. ?? @c2<=96 [
+    !store64[@c0+@c2|:load64[@console+7904+@c2]]. @c2+8 -> @c2.
+   ] !store64[@c0|:load64[@c0]+1].
+   :load64[@console+8008] -> @c0. :load64[@console+8016] -> @c1. :load64[@console+8024] -> @c2.
+  ]
+  @io_return -> @state.
+ ]

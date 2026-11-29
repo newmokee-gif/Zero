@@ -1,0 +1,225 @@
+# A package contains ordered modules with explicit source-line counts and a final
+# commit marker. Publication selects one complete privately named release.
+code :: package [
+    lines(package) => rows
+    size(rows) => n
+    n => when [ rows[n] == empty => when [ n - 1 => n ] ]
+    n < 5 => when [ empty => return ]
+    rows[1] != "ZAPPCODE1" => when [ empty => return ]
+    decimal32(rows[2] | 0) => modules
+    (modules < 1) + (modules > 8) => when [ empty => return ]
+    3 => at
+    [] => body
+    modules => repeat [
+        at >= n => when [ empty => return ]
+        decimal32(rows[at] | 0) => count
+        ((count < 1) + (count > 96) + (count >= n - at)) => when [ empty => return ]
+        at + 1 => at
+        count => repeat [ body + [rows[at]] => body
+            at + 1 => at ]
+    ]
+    (at != n) => when [ empty => return ]
+    rows[at] != "END-ZAPPCODE1" => when [ empty => return ]
+    join(body | "\n") + "\n" => return
+]
+
+release :: slot | version [ "app" + slot + "v" + version + ".ezero" => return ]
+
+originName :: slot | version [
+    "app" + slot + "v" + version + ".zorigin" => return
+]
+
+medium :: data [
+    lines(data) => rows
+    size(rows) => n
+    n => when [ rows[n] == empty => when [ n - 1 => n ] ]
+    n != 5 => when [ [] => return ]
+    (rows[1] != "ZMEDOR1") + (rows[5] != "END-ZMEDOR1") => when [ [] => return ]
+    decimal32(rows[2] | 0) => number
+    (number < 1) + (rows[2] != "" + number) => when [ [] => return ]
+    (size(rows[3]) < 1) + (size(rows[3]) > 24) + (size(rows[4]) < 1) + (size(rows[4]) > 24) => when [ [] => return ]
+    path(A | rows[3] | rows[4]) => checkedLabels
+    [rows[2] | rows[3] | rows[4]] => return
+]
+
+# Local installation profiles add an optional, versioned lesson book to the
+# required application. A core installation does not read or create the book.
+course :: content | package [
+    lines(content) => rows
+    size(rows) => n
+    n => when [ rows[n] == empty => when [ n - 1 => n ] ]
+    n < 7 => when [ [] => return ]
+    (rows[1] != ZAPPLESSON1) + (rows[2] != package) + (rows[n] != ENDLESSONS1) => when [ [] => return ]
+    decimal32(rows[3] | 0) => count
+    (count < 1) + (count > 4) + (rows[3] != "" + count) => when [ [] => return ]
+    4 => at
+    [] => lessons
+    count => repeat [
+        at + 2 >= n => when [ [] => return ]
+        rows[at] => title
+        (size(title) < 1) + (size(title) > 48) => when [ [] => return ]
+        lessons => each lesson [ lesson[1] == title => when [ [] => return ] ]
+        decimal32(rows[at + 1] | 0) => length
+        (length < 1) + (length > 32) + (rows[at + 1] != "" + length) + (at + 1 + length >= n) => when [ [] => return ]
+        at + 2 => at
+        [] => page
+        length => repeat [
+            page + [rows[at]] => page
+            at + 1 => at
+        ]
+        join(page | "\n") => text
+        (size(text) < 1) + (size(text) > 1800) => when [ [] => return ]
+        lessons + [[title | text]] => lessons
+    ]
+    at != n => when [ [] => return ]
+    lessons => return
+]
+
+sourceMember :: root | name [
+    host() => when [ root + "/" + name => return ]
+    path(root | name) => return
+]
+
+lessonLocation :: slot | revision [
+    "app" + slot + "v" + revision + ".zlearn" => name
+    host() => when [ name => return ]
+    "B:|" + name => return
+]
+
+listLessons :: book [
+    1 => i
+    book => each lesson [
+        "" + i + " / " + lesson[1] => show
+        i + 1 => i
+    ]
+]
+
+installedLessons :: args [
+    (size(args) < 3) + (size(args) > 4) => when [ "Use lessons, slot, release and optional lesson number." => show
+        0 => return ]
+    decimal32(args[2] | 0) => slot
+    decimal32(args[3] | 0) => version
+    (slot < 1) + (slot > 8) + (version < 1) + (version > 999999) + (args[2] != "" + slot) + (args[3] != "" + version) => when [ "Invalid slot or release." => show
+        0 => return ]
+    "B:|" => work
+    host() => when [ empty => work ]
+    "app" + slot + "v" + version => releaseID
+    work + releaseID + ".zready" => readyRecord
+    fileexists(readyRecord) == 0 => when [ "No optional lessons for this release." => show
+        0 => return ]
+    read(readyRecord) != releaseID => when [ "Invalid installed profile record." => show
+        0 => return ]
+    lessonLocation(args[2] | args[3]) => saved
+    fileexists(saved) == 0 => when [ "No optional lessons for this release." => show
+        0 => return ]
+    "B:|" => root
+    host() => when [ empty => root ]
+    root + originName(args[2] | args[3]) => label
+    (fileexists(label) == 0) + (fileexists(root + release(args[2] | args[3])) == 0) => when [ "The required application is missing." => show
+        0 => return ]
+    lines(read(label)) => origin
+    size(origin) != 9 => when [ "Invalid origin card." => show
+        0 => return ]
+    (origin[1] != ZAPPOR1) + (origin[2] != args[2]) + (origin[3] != args[3]) + (origin[9] != "END-ZAPPOR1") => when [ "Invalid origin card." => show
+        0 => return ]
+    course(read(saved) | origin[8]) => book
+    size(book) == 0 => when [ "Invalid optional lesson book." => show
+        0 => return ]
+    "Optional lessons for application " + slot + " / release " + version => show
+    size(args) == 3 => when [ listLessons(book) => shown
+        1 => return ]
+    decimal32(args[4] | 0) => index
+    (index < 1) + (index > size(book)) + (args[4] != "" + index) => when [ "No such lesson." => show
+        0 => return ]
+    book[index] => selected
+    selected[1] => show
+    selected[2] => show
+    1 => return
+]
+choose :: args [
+    size(args) != 7 => when [ "Use choose, slot, previous release, release, source, package and core or learning." => show
+        0 => return ]
+    decimal32(args[2] | 0) => slot
+    decimal32(args[3] | 1000000) => previous
+    decimal32(args[4] | 0) => version
+    (slot < 1) + (slot > 8) + (version < 1) + (version > 999999) + (previous > 999999) + (args[2] != "" + slot) + (args[3] != "" + previous) + (args[4] != "" + version) => when [ "Invalid slot or release." => show
+        0 => return ]
+    args[7] => choice
+    (choice != core) * (choice != learning) => when [ "Choose core or learning." => show
+        0 => return ]
+    (size(args[6]) < 1) + (size(args[6]) > 23) + (size(args[5]) < 1) + (size(args[5]) > 120) => when [ "Invalid local package or source name." => show
+        0 => return ]
+    lines(args[5] + "\n") => rootLines
+    (size(rootLines) != 2) + (rootLines[1] != args[5]) => when [ "Invalid source folder." => show
+        0 => return ]
+    path(A | args[6]) => checked
+    sourceMember(args[5] | media.zorigin) => label
+    sourceMember(args[5] | args[6]) => program
+    (fileexists(label) == 0) + (fileexists(program) == 0) => when [ "Missing required program or source medium." => show
+        0 => return ]
+    read(label) => originalLabel
+    medium(originalLabel) => identity
+    size(identity) != 3 => when [ "Invalid source-medium card." => show
+        0 => return ]
+    read(program) => package
+    code(package) => body
+    (body == empty) + (size(body) > 2000) => when [ "The mandatory program is invalid." => show
+        0 => return ]
+    "app" + slot + "v" + version => base
+    base + choice + ".zplan" => planName
+    "B:|" => store
+    host() => when [ empty => store ]
+    join(["ZAPPPLAN1/" + planName | args[3] | args[5] | args[6] | join(identity | "|")] | "\n") => plan
+    store + planName => location
+    fileexists(location) => when [ read(location) != plan => when [ "A different plan occupies this choice." => show
+        0 => return ] ]
+    "Required program: " + args[6] => show
+    choice == learning => when [
+        store + base + ".zready" => readyRecord
+        fileexists(readyRecord) => when [ read(readyRecord) != base => when [ "A different record occupies the selected profile." => show
+            0 => return ] ]
+        sourceMember(args[5] | args[6] + ".zlearn") => extra
+        fileexists(extra) == 0 => when [ "Missing optional lesson book. Choose core to install without it." => show
+            0 => return ]
+        read(extra) => content
+        course(content | args[6]) => book
+        size(book) == 0 => when [ "Invalid optional lesson book." => show
+            0 => return ]
+        "Optional lessons: " + size(book) => show
+        listLessons(book) => shown
+        store + base + ".zlearn" => saved
+        fileexists(saved) => when [ read(saved) != content => when [ "Different lessons occupy this release." => show
+            0 => return ] ] ~ [ writefile(saved | content) => wrote ]
+        read(saved) != content => when [ "The optional material failed its byte check." => show
+            0 => return ]
+    ] ~ [ "Optional lessons: skipped." => show ]
+    (read(label) != originalLabel) + (read(program) != package) => when [ "The local source changed. Select again." => show
+        0 => return ]
+    fileexists(location) == 0 => when [ writefile(location | plan) => wrote ]
+    read(location) != plan => when [ "The selected plan failed its byte check." => show
+        0 => return ]
+    "Ready to apply " + args[2] + " " + args[4] + " " + choice => show
+    1 => return
+]
+
+route :: args [
+    size(args) == 0 => when [ "Use choose or lessons." => show
+        0 => return ]
+    args[1] == choose => when [ choose(args) => return ]
+    args[1] == lessons => when [ installedLessons(args) => return ]
+    "Use choose or lessons." => show
+    0 => return
+]
+
+host() => when [ route(arguments()) => done ] ~ [
+    fileexists(A:|profile.in) => when [
+        lines(read(A:|profile.in)) => raw
+        size(raw) => n
+        n => when [ raw[n] == empty => when [ n - 1 => n ] ]
+        [] => args
+        1 => i
+        n => repeat [ args + [raw[i]] => args
+            i + 1 => i ]
+        route(args) => done
+    ] ~ [ "Put one argument per line in A:|profile.in." => show ]
+]

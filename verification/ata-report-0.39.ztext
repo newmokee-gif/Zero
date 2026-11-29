@@ -1,0 +1,37 @@
+ZTEXT0010000197212bf68760000000
+Zero OS 0.39 firmware integration. Real guest banner ZERO OS 0.39.0 / OWN LANGUAGE.
+e3917aa455375a55a63adaf3d66acb256a7425733dab775ff5a1eab238288a20  zero.iso
+094abe92358930ca011314ddc7db0d9c21904862f2834ade871599e4f9c43313  kernel.bin
+faa1af45bb372d63a265e3aabe1c8e4242007021f939204c867d4ac0d4e663bf  kernel32.bin
+The historical UEFI IA32 run of app-deploy.ezero from disk B returned only the general filesystem I/O error and write lock. It recorded no LBA, status or phase. Its cause remains undetermined. Its journal is preserved with fingerprint below.
+A new read-only terminal query, disks errors, lists one-based physical disk and block LBA, read/write/flush, rejected stage, status, error register when valid, poll/timeout result, original transfer size and the one-based sector inside it. disks errors probes distinguishes IDENTIFY responses from data transfers. A successful operation or a query never erases the boot-local history. Before a rejection, the data report states that no transfer was rejected.
+QEMU blkdebug reports errno 5 from real requests. The secondary, private ext4 disk is attached as disk two at the IDE slave position. ATA port traces independently observed status 0x41 on port 0x1f7, and error 0x04 on port 0x1f1. Normal hardware selection was preserved.
+- UEFI32 and UEFI64: read a file at filesystem block 17. A one-shot read EIO at LBA 136 interrupted part 1 of an eight-sector request. Both guests showed read, command stage, 0x41/0x04. The next successful read returned the original file with the report unchanged.
+- UEFI32 and UEFI64: a one-shot write EIO at physical LBA 0 interrupted the first sector of an ext4 create operation. Both guests showed write, completion stage after DRQ, 0x41/0x04. The original and attached disks matched in their entirety. The owner file remained readable and the existing failed-volume lock continued rejecting subsequent writes.
+- BIOS32: two permanent read failures at LBA 136 produced sequence 2, repeats 2. The counter advanced on a fresh hardware submission.
+- BIOS64: a clean control boot had no data-transfer rejection. In a separate boot, two once-only faults in the same eight-sector request showed failure at LBA 136, then LBA 137, request start 136 and part 2. Sequence became 2 and repeats returned to 1. A third read succeeded. Same disk SHA before and after.
+- Separate IDENTIFY history showed a nonresponding secondary slave, disk 4, select stage, status 0x00, error n/a, LBA n/a. Querying either record preserves the other.
+- UEFI64: pause an actual QEMU read_aio via blkdebug. Poll limit 1000000 reached at command phase, disk 2, LBA 0. Status 0xd0 and error n/a. Independent live host read from ATA status port also returned 0xd0. Resuming the old transfer left pending DRQ. The next command timed out at select with 0x58; it became sequence 2. The test did not add a live ATA reset or override the write lock.
+After removing the breakpoint, the same private VM was reset through QEMU system_reset. The UEFI boot completed again, both B:|fault and B:|owner returned their original data, and the attached volume remained byte-for-byte identical. This is boot-time device reinitialization on this tested virtual machine.
+
+UEFI32 read transcript 8ea29edd84c8b4e6c6495351cef8a8297327a01f73061a2984346a2a101437ef
+UEFI32 write transcript 98b5ca4e0cebb098ce9e3f351f885eb95ed25dd515eb807c00550b8cc9c07d5d
+BIOS32 repeat transcript 2c1290d80164eeb977b0e439bcf024f52827f21bc96f0b8fcbfa03c0124afca9
+BIOS64 multi transcript 933495aeaea7002df4babf2a01d6832e083a8e38a1ee1750441c41e6acc647d7
+BIOS64 clean transcript 1deffb76e53b6fd51b853406ca6bdd708effa569e2c2522d19047ffebbad5b16
+Independent UEFI64 IDE and timeout verification eed8e6a435ec1dbb7dda2ef1c0cb2f5e8072b0860644ade60a5f241479501806
+ATA transfer and timeout observation in Zero OS
+UEFI x86-64. Optical image SHA-256 e3917aa455375a55a63adaf3d66acb256a7425733dab775ff5a1eab238288a20
+
+Each test started with a separate exact copy of a private 16,777,216-byte ext4 image. The original and both attached copies after the failed write or read had SHA-256 0134415d26b82df5f235802627ba67bea25d54af2ca5b7746a2bce26a5db84c2. The owner file contained North pier owner notebook. The fault file contained Tide reader original.
+
+A stock emulator block fault was configured with errno 5, immediately on, once on. On reading B:|fault the guest reported Disk 2, operation read, phase command, LBA 136. debugfs independently located file extent block 17 of 4096 bytes. QEMU recorded an actual one-sector IDE read and block offset 69632 bytes. The kernel recorded ATA status 0x41 and error 0x04 in 1 polls. The hardware PIO trace independently read these values from 0x1f7 and 0x1f1.
+
+With the disk reset to its initial bytes, create B:|clean-note first requested write LBA 0. The ordinary successful control issued 56 sector writes and three flushes. At the injected first write the hardware accepted the data phase (DRQ 0x58), reported error on completion and committed zero bytes. The guest named disk 2, LBA 0, operation write, phase completion, status 0x41 and error 0x04 after 4045 polls. Both read and write reports displayed request size 8 and part 1. On each VM, the independently queried IDENTIFY probe kept disk 4 and missing/floating bus, with no error register. The original data error stayed byte-identical in the terminal after a successful read and the separate probe query.
+
+On a third unchanged disk, HMP qemu-io ide0-hd1 "break read_aio probe" kept a real guest read outstanding. The guest reached exactly one million polls with timeout yes, operation read, phase command, disk 2 LBA 0, hardware status 0xd0 and ATA error n/a. The host monitor read actual port 0x1f7 as 0xd0. After resume, the late sector left the device waiting in DRQ. Another read recorded the select timeout, status 0x58 and error n/a. Hardware port 0x1f7 also returned 0x58. After a real hardware reset the same guest disk returned both original files and all source bytes remained intact.
+
+Original evidence: common-v2-read/uefi64/3-io.trace, common-v2-write/uefi64/3-io.trace, their disk-report.png and .zpix, common-v2-read.log, common-v2-write.log and common-v2-timeout.log.
+
+96b4b64725e571ff7f0af5cd500f4135dfd1ccbc88eb4416c3299c409fad21e6  ata-error-read.png; native Zpix 9dcccf8ad4a155b7fa8dcaa46399fe1ce8484287bc4200191b9b7a816b04730b
+72462b6ac6629fd71c60b11831e7a3fc4d73116d7ee0acfcf00f4004c96fee0f  ata-error-write.png; native Zpix 175fd5854611c0a4d0b2a9b6deb5d5b6df90daf7788ff40e07844039df291159

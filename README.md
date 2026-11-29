@@ -10,27 +10,26 @@ The official license text is also available in our own [LICENSE.ztext](LICENSE.z
 
 ## Download
 
-The 0.38 preview includes the system image, native Linux and Windows kits,
-guest programs and their corresponding source. [What changed in 0.38](#version-038) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.38.0-preview.1)
+The 0.39 preview includes the system image, native Linux and Windows kits,
+guest programs and their corresponding source. [What changed in 0.39](#version-039) · [Download the release](https://github.com/newmokee-gif/Zero/releases/tag/v0.39.0-preview.1)
 
 | Download | Purpose |
 | --- | --- |
-| `zero-os-0.38.zmedia` | Own system-media container, written with Zero Flash |
-| `zero-os-0.38.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
-| `zero-native-linux-x64-0.38.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
-| `zero-native-windows-x64-0.38.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
-| `zero-programs-0.38.zpack` | 142 entries including guest programs, sources, sample data and utilities |
-| `zero-source-0.38-preview.zpack` | Complete corresponding source, seed and own tests |
-| `beacon-walk.zpix` | The original game and a fresh replay of its input |
-| `desk-core.zpix` | A step in the teaching machine with its two registers and four memory cells |
-| `ezero-forms-initial.zpix` | A form opened from Ezero code in the guest |
-| `ezero-forms-applied.zpix` | The same running form after resizing and input |
-| `application-origin.zpix` | The installed source card reopened with the source disk detached |
-| `native-kits.zpix` | The native tools running from an extracted kit |
-| `beat-scope.zpix` | The beat period measured from the sampled signal |
-| `beat-terminal.zpix` | The numbers behind the beat chart |
-| `study-project.zpix` | An editable bundled example enrolled in a study project |
-| `ezero-forms-native.zpix` | The same live form at two native window sizes |
+| `zero-os-0.39.zmedia` | Own system-media container, written with Zero Flash |
+| `zero-os-0.39.iso` | BIOS/UEFI optical compatibility image for a virtual machine |
+| `zero-native-linux-x64-0.39.zpack` | All native Linux programs, Zero/Ezero compilers and libraries |
+| `zero-native-windows-x64-0.39.zpack` | All native Windows programs, Zero/Ezero compilers and libraries |
+| `zero-programs-0.39.zpack` | 155 entries including guest programs, sources, sample data and utilities |
+| `zero-source-0.39-preview.zpack` | Complete corresponding source, seed and own tests |
+| `cursor-editor.zpix` | The cursor drawing and an exact hit on a one-pixel target |
+| `typing-tutor.zpix` | Typing practice based on the mistakes in three Zero expressions |
+| `logic-desk.zpix` | The wiring and four output rows of a half adder |
+| `installation-profiles.zpix` | The optional chapters on the installed learning volume |
+| `form-print-draft.zpix` | An Ezero form sent to the printer with its current number draft |
+| `form-print-detached.zpix` | A form retaining its draft after the printer is disconnected |
+| `pointer-timing.zpix` | The measured interval from a manual mark to the visible pointer trace |
+| `ata-error-read.zpix` | The ATA request, failing sector and controller status |
+| `native-kits.zpix` | Programs running from an extracted native development kit |
 | `zero-archive` / `zero-archive.exe` | Standalone original unpacker for the `.zpack` downloads |
 | `zero-text` / `zero-text.exe` | Standalone original reader for `.ztext` documentation |
 
@@ -39,7 +38,7 @@ directory name in the current directory**, preserving its `lib` subdirectory:
 
 ```console
 chmod +x zero-archive
-./zero-archive read zero-native-linux-x64-0.38.zpack zero-tools
+./zero-archive read zero-native-linux-x64-0.39.zpack zero-tools
 cd zero-tools
 ./zero-text read README.ztext
 ./zero examples/hello.zero hello
@@ -51,7 +50,7 @@ cd zero-tools
 On Windows, use the corresponding `.exe` programs and Windows kit:
 
 ```console
-zero-archive.exe read zero-native-windows-x64-0.38.zpack zero-tools
+zero-archive.exe read zero-native-windows-x64-0.39.zpack zero-tools
 cd zero-tools
 zero-text.exe read README.ztext
 zero.exe examples/hello.zero hello.exe
@@ -614,6 +613,24 @@ The Linux kit was exercised on Debian 13 and an isolated Arch Linux rolling x86-
 
 The fixed Drive catalogue contains 85,148 proposals in 86 documents. 277 have verified implementations, including 7 added in 0.38. 84,871 await full confirmation. Each native x64 kit has 399 files and 100 commands, including 45 compiled Ezero applications. The guest archive has 142 entries. [Catalogue](IDEAS.ztext) · [Evidence](verification/catalogue-0.38.ztext) · [Release passport](verification/release-passport-0.38.ztext)
 
+### Version 0.39
+
+**Draw your own cursor.** Enter `settings pointerlab` in Zero OS and press **7**. Paint an 8 × 8 arrow with mint, violet and frost over a transparent grid. Press **H** and click the cell that should land on the target. Move into the practice canvas and try to hit its single amber pixel. The canvas reports a hit or a miss at both display scales. To save the drawing, leave the lab and enter `create cursor B:|arrow` on a writable ext4 volume, using a new name and the letter assigned to your drive. The .zpix file stores the RGBA image. The hotspot belongs to the current practice session. [Editor controls](mouse/CURSOR-EDITOR.ztext) · [Saved transparent arrow](mouse/examples/arrow.zpix) · [Exact hit in Zero OS](distributions/cursor-editor.zpix)
+
+**Measure a pointer press.** In Zero OS enter `settings pointerlab` and press **6**. Press Space to mark a moment, then click inside the grid. The lab reads the guest timer when the mouse button arrives, when the orange trail first appears in the framebuffer and when the compositor finishes that frame. D adds a known delay for comparison. These readings cover the guest software path. [Pointer timing guide](mouse/TIMING.ztext) · [Measured trail](distributions/pointer-timing.zpix)
+
+**Practice typing Zero.** Enter `typing` in Zero OS or run `./zero-typing` from the extracted Linux kit or `zero-typing.exe` on Windows. Type the three short expressions. If you miss a symbol, the tutor shows its position and offers another valid Zero expression using the characters that gave you trouble. [Typing guide](learn/typing/GUIDE.ztext) · [Completed exercise](distributions/typing-tutor.zpix)
+
+**Build a half adder.** In Logic Desk, connect switches 1 and 2 to an XOR gate and an AND gate. Wire the two new nodes to the outputs. From the unpacked Linux kit, run `./apps/logic-desk table examples/catalogue/half.zlogic` on the supplied circuit to see how inputs 00, 01, 10 and 11 produce 00, 10, 10 and 01. Editing a gate writes a new version of the circuit. You can test both versions. [Commands for Zero OS and native kits](ezero/examples/catalogue/logic-desk.ztext) · [Circuit and truth table](distributions/logic-desk.zpix)
+
+**Print a filled Ezero form.** Press Ctrl+P inside the running Zero OS form. Its current text, selected slider value and number as typed are sent to LPT1 in keyboard focus order. Printing leaves the form open at the same field. If the printer is disconnected, the footer reports it. [Form controls](ezero/forms/GUI.ztext) · [A printed form with an uncommitted number](distributions/form-print-draft.zpix) · [Disconnected printer](distributions/form-print-detached.zpix)
+
+**Choose which lessons to install.** The Ezero installer offers Core and Learning. Both install the same required program. The Learning choice shows the optional pages before you apply it and keeps a local copy you can read after removing the source disk. [Choose, inspect and apply a profile](ezero/examples/catalogue/app-profile.ztext) · [Installed lessons](distributions/installation-profiles.zpix)
+
+**Inspect a disk error.** Enter `disks errors` in the guest to see the most recent failed ATA data request, its disk, sector and phase. `disks errors probes` shows errors seen while discovering devices. Both commands can be used while the disk's write protection is active. [ATA diagnostics](fs/ATA.ztext) · [Failed multi-sector read](distributions/ata-error-read.zpix)
+
+The fixed Drive catalogue contains 85,148 proposals in 86 documents. 283 have verified implementations, including 6 added in 0.39. 84,865 await full confirmation. Each native x64 kit has 417 files and 103 commands, including 47 compiled Ezero applications. The guest archive has 155 entries. [Catalogue](IDEAS.ztext) · [Evidence](verification/catalogue-0.39.ztext) · [Release passport](verification/release-passport-0.39.ztext)
+
 The local browser covers a subset of HTML, CSS and JavaScript. Its original
 font draws ASCII, Russian Cyrillic and selected combining marks. Other base
 characters use a fallback glyph while retaining their UTF-8 when selected.
@@ -645,13 +662,13 @@ checks exercise Linux x86-64 and Windows x64 through Wine. The compiler
 fixed point and full output set can be checked from the source package by
 rebuilding into another empty directory and comparing the files.
 
-The 0.38 ISO and the disk extracted from Zmedia each passed three cold boots
+The 0.39 ISO and the disk extracted from Zmedia each passed three cold boots
 per guest mode in QEMU, covering x86 BIOS, x86-64 BIOS, UEFI IA32 and UEFI
 X64. The suite checked the shell, compilers and files across restarts. Four
 additional QEMU boots used genuine VirtualBox BIOS firmware. This host lacks
 the kernel device and hardened launcher required to run VirtualBox itself.
-Physical hardware remains unverified. [Media tests](verification/media-0.38.ztext)
-· [VirtualBox firmware test](verification/virtualbox-0.38.ztext) · [0.37 firmware test](verification/virtualbox-0.37.ztext) · [0.36 firmware test](verification/virtualbox-0.36.ztext) · [0.35 firmware test](verification/virtualbox-0.35.ztext) · [0.34 firmware test](verification/virtualbox-0.34.ztext) · [0.33 firmware test](verification/virtualbox-0.33.ztext) · [0.32 firmware test](verification/virtualbox-0.32.ztext) · [0.31 firmware test](verification/virtualbox-0.31.ztext) · [0.30 firmware test](verification/virtualbox-0.30.ztext) · [0.29 firmware test](verification/virtualbox-0.29.ztext) · [0.28 firmware test](verification/virtualbox-0.28.ztext) · [0.27 firmware test](verification/virtualbox-0.27.ztext) · [0.26 firmware test](verification/virtualbox-0.26.ztext)
+Physical hardware remains unverified. [Media tests](verification/media-0.39.ztext)
+· [VirtualBox firmware test](verification/virtualbox-0.39.ztext) · [0.38 firmware test](verification/virtualbox-0.38.ztext) · [0.37 firmware test](verification/virtualbox-0.37.ztext) · [0.36 firmware test](verification/virtualbox-0.36.ztext) · [0.35 firmware test](verification/virtualbox-0.35.ztext) · [0.34 firmware test](verification/virtualbox-0.34.ztext) · [0.33 firmware test](verification/virtualbox-0.33.ztext) · [0.32 firmware test](verification/virtualbox-0.32.ztext) · [0.31 firmware test](verification/virtualbox-0.31.ztext) · [0.30 firmware test](verification/virtualbox-0.30.ztext) · [0.29 firmware test](verification/virtualbox-0.29.ztext) · [0.28 firmware test](verification/virtualbox-0.28.ztext) · [0.27 firmware test](verification/virtualbox-0.27.ztext) · [0.26 firmware test](verification/virtualbox-0.26.ztext)
 · [0.25 firmware test](verification/virtualbox-0.25.ztext) · [0.24 firmware test](verification/virtualbox-0.24.ztext) · [Previous 0.23 firmware test](verification/virtualbox-0.23.ztext)
 
 Development rules: [AGENTS.md](AGENTS.md). Detailed documentation uses the own

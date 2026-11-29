@@ -1,0 +1,155 @@
+# Two switches feed gates in construction order. Each wire points backwards.
+connectable :: kind [
+    ((kind == xor) + (kind == and) + (kind == or)) => return
+]
+
+evaluate :: gates | a | b [
+    [a | b] => states
+    gates => each gate [
+        states[gate[2]] => left
+        states[gate[3]] => right
+        left * right => value
+        gate[1] == xor => when [ (left != right) => value ]
+        gate[1] == or => when [ (left + right > 0) => value ]
+        states + [value] => states
+    ]
+    states => return
+]
+
+diagram :: gates | first | second [
+    "1 SWITCH A" => show
+    "2 SWITCH B" => show
+    3 => number
+    gates => each gate [
+        (empty + number + " " + gate[1] + " <- " + gate[2] + ", " + gate[3]) => show
+        number + 1 => number
+    ]
+    first => when [ ("Out 1 <- " + first + " | Out 2 <- " + second) => show ]
+]
+
+encode :: gates | first | second [
+    [ZLOGIC1 | empty + first | empty + second] => rows
+    gates => each gate [ rows + [gate[1] | empty + gate[2] | empty + gate[3]] => rows ]
+    join(rows | "\n") + "\n" => return
+]
+
+decode :: text [
+    lines(text) => linesIn
+    size(linesIn) < 3 => when [ [] => return ]
+    linesIn[1] != ZLOGIC1 => when [ [] => return ]
+    decimal32(linesIn[2] | 99) => outA
+    decimal32(linesIn[3] | 99) => outB
+    [] => gates
+    4 => i
+    2 => last
+    15 => repeat [
+        i > size(linesIn) => when [ 0 => i ]
+        i => when [
+            linesIn[i] == empty => when [ 0 => i ] ~ [
+                i + 2 > size(linesIn) => when [ [] => return ]
+                linesIn[i] => kind
+                decimal32(linesIn[i + 1] | 99) => x
+                decimal32(linesIn[i + 2] | 99) => y
+                (connectable(kind) == 0) + (x < 1) + (y < 1) + (x > last) + (y > last) => when [ [] => return ]
+                gates + [[kind | x | y]] => gates
+                last + 1 => last
+                i + 3 => i
+            ]
+        ]
+    ]
+    (outA > last) + (outB > last) + ((outA == 0) != (outB == 0)) => when [ [] => return ]
+    encode(gates | outA | outB) != text => when [ [] => return ]
+    [gates | outA | outB] => return
+]
+
+store :: dest | gates | first | second [
+    fileexists(dest) => when [ "Choose a new circuit name." => show
+        0 => return ]
+    writefile(dest | encode(gates | first | second)) => saved
+    diagram(gates | first | second) => shown
+    "Circuit saved." => show
+    1 => return
+]
+
+row :: gates | first | second | a | b [
+    evaluate(gates | a | b) => states
+    (empty + a + " " + b + " | " + states[first] + " " + states[second]) => show
+]
+
+work :: args [
+    size(args) < 2 => when [ "logic-desk new F | gate F OP X Y NEW | edit F NODE OP X Y NEW | wire F OUT1 OUT2 NEW | show F | table F | test F A B" => show
+        0 => return ]
+    args[1] => op
+    args[2] => name
+    (op == new) * (size(args) == 2) => when [ store(name | [] | 0 | 0) => return ]
+    fileexists(name) == 0 => when [ "Circuit not found." => show
+        0 => return ]
+    decode(read(name)) => design
+    size(design) == 0 => when [ "Invalid ZLOGIC1 circuit." => show
+        0 => return ]
+    design[1] => gates
+    size(gates) + 2 => last
+    (op == gate) * (size(args) == 6) => when [
+        (size(gates) >= 15) + (connectable(args[3]) == 0) => when [ "Choose a gate (xor, and, or) within the 15-gate limit." => show
+            0 => return ]
+        decimal32(args[4] | 0) => x
+        decimal32(args[5] | 0) => y
+        (x == 0) + (x > last) + (y == 0) + (y > last) => when [ "Connect an existing numbered node." => show
+            0 => return ]
+        store(args[6] | gates + [[args[3] | x | y]] | design[2] | design[3]) => return
+    ]
+    (op == edit) * (size(args) == 7) => when [
+        decimal32(args[3] | 0) => node
+        decimal32(args[5] | 0) => x
+        decimal32(args[6] | 0) => y
+        (node < 3) + (node > last) + (connectable(args[4]) == 0) => when [
+            "Choose an existing gate and a supported operation." => show
+            0 => return ]
+        (x == 0) + (x >= node) + (y == 0) + (y >= node) => when [
+            "Each input must precede the edited gate." => show
+            0 => return ]
+        [] => revised
+        3 => at
+        gates => each previous [
+            at == node => when [ revised + [[args[4] | x | y]] => revised ] ~ [
+                revised + [previous] => revised ]
+            at + 1 => at
+        ]
+        store(args[7] | revised | design[2] | design[3]) => return
+    ]
+    (op == wire) * (size(args) == 5) => when [
+        decimal32(args[3] | 0) => x
+        decimal32(args[4] | 0) => y
+        (x == 0) + (x > last) + (y == 0) + (y > last) => when [ "Connect an existing numbered node." => show
+            0 => return ]
+        store(args[5] | gates | x | y) => return
+    ]
+    (op == "show") * (size(args) == 2) => when [ diagram(gates | design[2] | design[3]) => return ]
+    design[2] == 0 => when [ "Wire the two outputs first." => show
+        0 => return ]
+    (op == table) * (size(args) == 2) => when [
+        "A B | Out1 Out2" => show
+        0 => a
+        2 => repeat [ 0 => b
+            2 => repeat [ row(gates | design[2] | design[3] | a | b) => seen
+                b + 1 => b ]
+            a + 1 => a ]
+        1 => return
+    ]
+    (op == test) * (size(args) == 4) => when [
+        decimal32(args[3] | 2) => a
+        decimal32(args[4] | 2) => b
+        (a > 1) + (b > 1) => when [ "Each switch accepts 0 or 1." => show
+            0 => return ]
+        row(gates | design[2] | design[3] | a | b) => seen
+        1 => return
+    ]
+    "Use gate, edit, wire, show, test or table." => show
+]
+inputRows :: name [
+    fileexists(name) == 0 => when [ [] => return ]
+    [] => args
+    lines(read(name)) => each field [ field != empty => when [args + [field] => args] ]
+    args => return
+]
+host() => when [ work(arguments()) => result ] ~ [ work(inputRows(logic.in)) => result ]

@@ -1,0 +1,100 @@
+# c5 points to a 3072-byte session. text points to a separate 16384-byte
+# scratchpad. arguments is the submitted NUL-terminated line. On call ready
+# is 1 for an explicit new session and 0 for an ordinary input. Strings and
+# byte counters are bounded; no typed Zero expression is ever executed.
+# Persistent fields: lesson (0 closed, 1..3 examples, 4 personalized), attempts,
+# initial edits, last edit distance. Frequency tables start at 512 and 1280.
+0 -> @done. 0 -> @c4. 0 -> @valid.
+? @ready [
+ 0 -> @i. ?? @i < 3072 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+ !store64[@c5|1]. 1 -> @done.
+ "Zero typing practice\r\nCopy each expression and press Enter. :repeat shows it again; :quit leaves.\r\nExercise %n of 3\r\n%t\r\n" -> @wanted.
+]
+? @done == 0 [
+ 0 -> @c0. 0 -> @c4. ?? (:load8[@arguments+@c0] != 0)*(@c0 < 97) [
+  :load8[@arguments+@c0] -> @character. ? (@character < 32)+(@character > 126) [ 1 -> @c4. ] @c0+1 -> @c0.
+ ]
+ ? (@c0 > 96)+@c4 [ "Use up to 96 printable ASCII characters. Try the same line.\r\n%t\r\n" -> @wanted. 1 -> @done. ]
+ ? @c0 == 0 [ "Empty attempt. The score is unchanged.\r\n%t\r\n" -> @wanted. 1 -> @done. ]
+ ? (@c0 == 5)*(:load32[@arguments] == 0x6975713a)*(:load8[@arguments+4] == 116) [
+  !store64[@c5|0]. "Typing practice closed.\r\n" -> @wanted. 1 -> @done.
+ ]
+ ? (@c0 == 7)*(:load32[@arguments] == 0x7065723a)*(:load16[@arguments+4] == 0x6165)*(:load8[@arguments+6] == 116) [
+  "Repeat the same line. The score is unchanged.\r\n%t\r\n" -> @wanted. 1 -> @done.
+ ]
+]
+? @done == 0 [
+ # At most 64 target bytes and 96 input bytes. Each distance fits one byte.
+ :load64[@c5+40] -> @c1. :load64[@c5+48] -> @pointer.
+ 0 -> @j. ?? @j <= @c0 [ !store8[@text+@j|@j]. @j+1 -> @j. ]
+ 1 -> @i. ?? @i <= @c1 [
+  @text+@i*97 -> @name. !store8[@name|@i]. 1 -> @j.
+  ?? @j <= @c0 [
+   :load8[@name+@j-98]+(:load8[@pointer+@i-1] != :load8[@arguments+@j-1]) -> @c2.
+   :load8[@name+@j-97]+1 -> @c3. ? @c3 < @c2 [ @c3 -> @c2. ]
+   :load8[@name+@j-1]+1 -> @c3. ? @c3 < @c2 [ @c3 -> @c2. ]
+   !store8[@name+@j|@c2]. @j+1 -> @j.
+  ] @i+1 -> @i.
+ ]
+ :load8[@text+@c1*97+@c0] -> @c4. !store64[@c5+24|@c4].
+ ? :load64[@c5] < 4 [ !store64[@c5+8|:load64[@c5+8]+1]. !store64[@c5+16|:load64[@c5+16]+@c4]. ]
+ ? @c4 [
+  # Prefer identical suffixes, then unmatched expected or extra bytes, then
+  # substitution. Repeated equal-cost alignments remain deterministic.
+  @c1 -> @i. @c0 -> @j. ?? @i+@j [
+   @text+@i*97+@j -> @name. 0 -> @ready. :load8[@name] -> @c2.
+   ? @i*@j [ ? :load8[@pointer+@i-1] == :load8[@arguments+@j-1] [ @i-1 -> @i. @j-1 -> @j. 1 -> @ready. ] ]
+   ? (@ready == 0)*(@i != 0) [ ? :load8[@name-97]+1 == @c2 [
+    :load8[@pointer+@i-1] -> @character. @i -> @k. @i-1 -> @i. 2 -> @ready.
+   ] ]
+   ? (@ready == 0)*(@j != 0) [ ? :load8[@name-1]+1 == @c2 [
+    :load8[@arguments+@j-1] -> @character. @i+1 -> @k. @j-1 -> @j. 3 -> @ready.
+   ] ]
+   ? @ready == 0 [
+    :load8[@pointer+@i-1] -> @character. @i -> @k. @i-1 -> @i. @j-1 -> @j. 4 -> @ready.
+   ]
+   ? @ready > 1 [
+    !store64[@c5+64|@ready]. !store64[@c5+72|@character]. !store64[@c5+80|@k].
+    ? :load64[@c5] < 4 [
+     @c5+512+(@character-32)*8 -> @name. ? @ready == 3 [ @c5+1280+(@character-32)*8 -> @name. ]
+     !store64[@name|:load64[@name]+1].
+    ]
+   ]
+  ]
+  "Edits %d. First difference at position %p. %r %c.\r\nTry again\r\n%t\r\n" -> @wanted.
+ ] ~ [
+  :load64[@c5]+1 -> @c2. !store64[@c5|@c2].
+  "Correct. Exercise %n of 3\r\n%t\r\n" -> @wanted.
+  ? @c2 == 4 [
+   ? :load64[@c5+16] == 0 [
+    !store64[@c5|0]. "Complete. %a attempts, 0 edits. All three expressions were exact.\r\n" -> @wanted.
+   ] ~ [
+    # Rank up to three distinct hard symbols. Ties use the lower ASCII value.
+    0 -> @k. ?? @k < 3 [
+     0 -> @c2. 0 -> @c3. 32 -> @i. ?? @i <= 126 [
+      0 -> @valid. 0 -> @j. ?? @j < @k [ ? :load8[@c5+96+@j] == @i [ 1 -> @valid. ] @j+1 -> @j. ]
+      :load64[@c5+512+(@i-32)*8]+:load64[@c5+1280+(@i-32)*8] -> @c4.
+      ? (@valid == 0)*(@c4 > @c3) [ @i -> @c2. @c4 -> @c3. ] @i+1 -> @i.
+     ] !store8[@c5+96+@k|@c2]. @k+1 -> @k.
+    ]
+    # A quoted text literal bound to @focus is a genuine standalone Zero
+    # statement. Quote and backslash are escaped in its literal payload.
+    !store8[@c5+2048|34]. 1 -> @k. 0 -> @i. ?? @i < 2 [
+     0 -> @j. ?? @j < 3 [ :load8[@c5+96+@j] -> @character. ? @character [
+      ? (@character == 34)+(@character == 92) [ !store8[@c5+2048+@k|92]. @k+1 -> @k. ]
+      !store8[@c5+2048+@k|@character]. @k+1 -> @k.
+     ] @j+1 -> @j. ] @i+1 -> @i.
+    ]
+    "\" => @focus." -> @pointer. 0 -> @j. ?? :load8[@pointer+@j] [ !store8[@c5+2048+@k|:load8[@pointer+@j]]. @k+1 -> @k. @j+1 -> @j. ] !store8[@c5+2048+@k|0].
+    "Summary: %a attempts, %e edits.\r\nDifficult symbols: %h\r\nYour practice line\r\n%t\r\n" -> @wanted.
+   ]
+  ]
+  ? @c2 == 5 [ !store64[@c5|0]. "Personal practice complete.\r\n" -> @wanted. ]
+ ]
+]
+:load64[@c5] -> @c0. " " -> @pointer.
+? @c0 == 1 [ "!put[65]." -> @pointer. ]
+? @c0 == 2 [ ":bitand[13|3] => @bits." -> @pointer. ]
+? @c0 == 3 [ "? 1 [ !put[66]. ]" -> @pointer. ]
+? @c0 == 4 [ @c5+2048 -> @pointer. ]
+!store64[@c5+48|@pointer]. 0 -> @i. ?? :load8[@pointer+@i] [ @i+1 -> @i. ] !store64[@c5+40|@i].

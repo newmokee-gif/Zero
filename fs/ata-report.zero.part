@@ -1,0 +1,61 @@
+# The data-transfer record and IDENTIFY-probe record are separate. Formatting
+# is read-only; no ATA ports are touched and no failure is acknowledged here.
+? (@current==1880)+(@current==1881) [
+ @console+7680 -> @pointer. ? @current==1881 [ @console+7792 -> @pointer. ]
+ 9 -> @state.
+ ? :load64[@pointer]==0 [
+  "No ATA transfer rejection this boot.\r\n" -> @message.
+  ? @current==1881 [ "No ATA IDENTIFY probe rejection this boot.\r\n" -> @message. ]
+ ] ~ [
+  0 -> @i. 1 -> @temporary. ?? @i<20 [
+   !store64[@listing+512+@i*8|@temporary]. @temporary*10 -> @temporary. @i+1 -> @i.
+  ]
+  0 -> @i. 0 -> @j. ?? @i<14 [
+   1 -> @ready. 0 -> @name. 0 -> @wanted.
+   ? @i==0 [ "ATA transfer report\r\nSequence " -> @text. ? @current==1881 [ "ATA IDENTIFY probe report\r\nSequence " -> @text. ] :load64[@pointer] -> @wanted. ]
+   ? @i==1 [ ", repeats " -> @text. :load64[@pointer+8] -> @wanted. ]
+   ? @i==2 [ "\r\nDisk " -> @text. :load64[@pointer+16] -> @wanted. ]
+   ? @i==3 [ ", LBA " -> @text. :load64[@pointer+24] -> @wanted. ? :load64[@pointer+32]>=2 [ "n/a" -> @name. ] ]
+   ? @i==4 [
+    "\r\nOperation " -> @text. "unknown" -> @name. :load64[@pointer+32] -> @temporary.
+    ? @temporary==0 [ "read" -> @name. ] ? @temporary==1 [ "write" -> @name. ]
+    ? @temporary==2 [ "flush" -> @name. ] ? @temporary==3 [ "identify" -> @name. ]
+   ]
+   ? @i==5 [
+    "\r\nPhase " -> @text. "validate" -> @name. :load64[@pointer+40] -> @temporary.
+    ? @temporary==1 [ "select" -> @name. ] ? @temporary==2 [ "command" -> @name. ]
+    ? @temporary==3 [ "completion" -> @name. ]
+   ]
+   ? @i==6 [
+    "\r\nReason " -> @text. "request rejected before device access" -> @name. :load64[@pointer+48] -> @temporary.
+    ? @temporary==2 [ "device absent or floating bus" -> @name. ]
+    ? @temporary==3 [ "device reported ERR" -> @name. ]
+    ? @temporary==4 [ "device reported DF" -> @name. ]
+    ? @temporary==5 [ "poll limit reached" -> @name. ]
+   ]
+   ? @i==7 [ "\r\nATA status " -> @text. :load64[@pointer+56] -> @wanted. 2 -> @ready. ]
+   ? @i==8 [ ", ATA error " -> @text. :load64[@pointer+64] -> @wanted. 2 -> @ready. ]
+   ? @i==9 [ "\r\nPolls " -> @text. :load64[@pointer+72] -> @wanted. ]
+   ? @i==10 [ ", timeout " -> @text. "no" -> @name. ? :load64[@pointer+72]==1000000 [ "yes (1000000 polls)" -> @name. ] ]
+   ? @i==11 [ "\r\nRequest LBA " -> @text. :load64[@pointer+80] -> @wanted. ? :load64[@pointer+32]>=2 [ "n/a" -> @name. ] ]
+   ? @i==12 [ ", sectors " -> @text. :load64[@pointer+88] -> @wanted. ? :load64[@pointer+32]>=2 [ "n/a" -> @name. ] ]
+   ? @i==13 [ ", part " -> @text. :load64[@pointer+96] -> @wanted. ? (@wanted==0)+(:load64[@pointer+32]>=2) [ "n/a" -> @name. ] ]
+   0 -> @k. ?? :load8[@text+@k] [ !store8[@listing+@j|:load8[@text+@k]]. @j+1 -> @j. @k+1 -> @k. ]
+   ? (@ready==2)*(@wanted>255) [ "n/a" -> @name. ]
+   ? @name [
+    0 -> @k. ?? :load8[@name+@k] [ !store8[@listing+@j|:load8[@name+@k]]. @j+1 -> @j. @k+1 -> @k. ]
+   ] ~ [
+    ? @ready==2 [
+     "0123456789abcdef" -> @text. !store16[@listing+@j|0x7830].
+     !store8[@listing+@j+2|:load8[@text+:shr[@wanted|4]]]. !store8[@listing+@j+3|:load8[@text+:bitand[@wanted|15]]]. @j+4 -> @j.
+    ] ~ [
+     20 -> @k. 0 -> @c3. ?? @k [
+      @k-1 -> @k. :load64[@listing+512+@k*8] -> @c0. 0 -> @c2.
+      ?? @wanted>=@c0 [ @wanted-@c0 -> @wanted. @c2+1 -> @c2. ]
+      ? @c3+@c2+(@k==0) [ !store8[@listing+@j|48+@c2]. @j+1 -> @j. 1 -> @c3. ]
+     ]
+    ]
+   ] @i+1 -> @i.
+  ] !store32[@listing+@j|0x00000a0d]. @listing -> @message.
+ ]
+]

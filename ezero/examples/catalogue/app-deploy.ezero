@@ -1,9 +1,14 @@
+recordLength :: rows [
+    size(rows) => n
+    n => when [ rows[n] == empty => when [ n - 1 => return ] ]
+    n => return
+]
+
 # A package contains ordered modules with explicit source-line counts and a final
 # commit marker. Publication selects one complete privately named release.
 code :: package [
     lines(package) => rows
-    size(rows) => n
-    n => when [ rows[n] == empty => when [ n - 1 => n ] ]
+    recordLength(rows) => n
     n < 5 => when [ empty => return ]
     rows[1] != "ZAPPCODE1" => when [ empty => return ]
     decimal32(rows[2] | 0) => modules
@@ -18,8 +23,7 @@ code :: package [
         count => repeat [ body + [rows[at]] => body
             at + 1 => at ]
     ]
-    (at != n) => when [ empty => return ]
-    rows[at] != "END-ZAPPCODE1" => when [ empty => return ]
+    (at != n) + (rows[n] != "END-ZAPPCODE1") => when [ empty => return ]
     join(body | "\n") + "\n" => return
 ]
 
@@ -45,9 +49,10 @@ apply :: args [
     "A:|" => system
     host() => when [ empty => store
         empty => system ]
-    store + release(args[2] | args[4]) => target
+    release(args[2] | args[4]) => releaseName
+    store + releaseName => target
     system + "app" + args[2] + ".zapp" => selection
-    "ZAPPSEL1|B:|" + release(args[2] | args[4]) => reference
+    "ZAPPSEL1|B:|" + releaseName => reference
     fileexists(target) => when [
         read(target) != body => when [ "Release name is occupied by different data." => show
             0 => return ]
@@ -85,8 +90,7 @@ originName :: slot | version [
 
 medium :: data [
     lines(data) => rows
-    size(rows) => n
-    n => when [ rows[n] == empty => when [ n - 1 => n ] ]
+    recordLength(rows) => n
     n != 5 => when [ [] => return ]
     (rows[1] != "ZMEDOR1") + (rows[5] != "END-ZMEDOR1") => when [ [] => return ]
     decimal32(rows[2] | 0) => number
@@ -98,7 +102,7 @@ medium :: data [
 
 locationLabel :: input | drive [
     drive == 0 => when [ input == "Native folder" => when [ input => return ] ]
-    [A | B | C | D | E | F | G | H | I | J | K | L | M | N | O | P | Q | R | S | T | U | V | W | X | Y | Z] => letters
+    lines("A\nB\nC\nD\nE\nF\nG\nH\nI\nJ\nK\nL\nM\nN\nO\nP\nQ\nR\nS\nT\nU\nV\nW\nX\nY\nZ") => letters
     letters => each letter [
         "Guest volume " + letter => label
         drive => when [
@@ -108,13 +112,21 @@ locationLabel :: input | drive [
     empty => return
 ]
 
-originStatus :: slot | version [
+workingRoot :: [
+    host() => when [ empty => return ]
+    "B:|" => return
+]
+
+validRelease :: slot | version [
     decimal32(slot | 0) => sid
     decimal32(version | 0) => revision
-    ((sid < 1) + (sid > 8) + (revision < 1) + (revision > 999999) + (slot != "" + sid) + (version != "" + revision)) => when [ "Invalid slot or release." => show
+    ((sid >= 1) * (sid <= 8) * (revision >= 1) * (revision <= 999999) * (slot == "" + sid) * (version == "" + revision)) => return
+]
+
+originStatus :: slot | version [
+    validRelease(slot | version) == 0 => when [ "Invalid slot or release." => show
         0 => return ]
-    "B:|" => store
-    host() => when [ empty => store ]
+    workingRoot() => store
     store + originName(slot | version) => location
     fileexists(location) == 0 => when [ "No origin card for this release." => show
         0 => return ]
@@ -144,16 +156,24 @@ originStatus :: slot | version [
     1 => return
 ]
 
+sourceMember :: root | name [
+    host() => when [ root + "/" + name => return ]
+    path(root | name) => return
+]
+
+retain :: destination | contents [
+    fileexists(destination) == 0 => when [ writefile(destination | contents) => written ]
+    read(destination) == contents => return
+]
+
 withOrigin :: args [
     size(args) != 6 => when [ "Use install-origin or prepare-origin, slot, previous, release, medium root, package name." => show
         0 => return ]
     args[1] => action
     host() * (action == "install-origin") => when [ "Use prepare-origin on a native host, then install on Zero OS." => show
         0 => return ]
-    decimal32(args[2] | 0) => slot
     decimal32(args[3] | 1000000) => previous
-    decimal32(args[4] | 0) => version
-    ((slot < 1) + (slot > 8) + (previous > 999999) + (version < 1) + (version > 999999) + (args[2] != "" + slot) + (args[3] != "" + previous) + (args[4] != "" + version)) => when [ "Invalid slot or release." => show
+    (validRelease(args[2] | args[4]) == 0) + (previous > 999999) + (args[3] != "" + previous) => when [ "Invalid slot or release." => show
         0 => return ]
     args[5] => root
     root == empty => when [ "Provide the source medium root." => show
@@ -162,19 +182,16 @@ withOrigin :: args [
     path(A | filename) => checkedName
     size(filename) > 31 => when [ "Package name is too long." => show
         0 => return ]
-    "B:|" => store
+    workingRoot() => store
     host() => when [
-        root + "/" + filename => source
-        root + "/media.zorigin" => descriptor
-        empty => store
         "Native folder" => displayRoot
     ] ~ [
         size(root) != 1 => when [ "Use one guest drive letter." => show
             0 => return ]
         locationLabel(root | 1) => displayRoot
-        path(root | filename) => source
-        path(root | media.zorigin) => descriptor
     ]
+    sourceMember(root | filename) => source
+    sourceMember(root | media.zorigin) => descriptor
     fileexists(descriptor) == 0 => when [ "Source medium has no identity card." => show
         0 => return ]
     read(descriptor) => initialDescriptor
@@ -203,21 +220,54 @@ withOrigin :: args [
                 0 => return ]
         ]
     ]
-    apply(["prepare" | args[2] | args[3] | args[4] | source]) == 0 => when [ 0 => return ]
+    [args[2] | args[3] | args[4] | source] => request
+    apply(["prepare"] + request) == 0 => when [ 0 => return ]
     fileexists(descriptor) == 0 => when [ "Source medium changed during preparation. Retry with the original medium." => show
         0 => return ]
     read(descriptor) != initialDescriptor => when [ "Source medium changed during preparation. Retry with the original medium." => show
         0 => return ]
-    fileexists(receipt) == 0 => when [ writefile(receipt | card) => written ]
-    read(receipt) != card => when [ "Origin card failed its byte comparison." => show
+    retain(receipt | card) == 0 => when [ "Origin card failed its byte comparison." => show
         0 => return ]
     "Origin recorded from " + identity[2] + "." => show
     action == "prepare-origin" => when [ 1 => return ]
-    apply(["activate" | args[2] | args[3] | args[4] | source]) => return
+    apply(["activate"] + request) => return
+]
+
+# Confirm a local installation choice recorded by app-profile.
+applyPlan :: args [
+    size(args) != 4 => when [ "Use apply-plan, slot, release and core or learning." => show
+        0 => return ]
+    workingRoot() => store
+    "app" + args[2] + "v" + args[3] => base
+    base + args[4] + ".zplan" => name
+    path(A | name) => checked
+    lines(read(store + name)) => rows
+    size(rows) != 5 => when [ "Invalid installation plan." => show
+        0 => return ]
+    (rows[1] != "ZAPPPLAN1/" + name) + ((args[4] != core) * (args[4] != learning)) => when [ "Invalid installation plan." => show
+        0 => return ]
+    host() => when [ "prepare-origin" => action ] ~ [ "install-origin" => action ]
+    join(medium(read(sourceMember(rows[3] | media.zorigin))) | "|") != rows[5] => when [ "The source medium differs from the selected plan." => show
+        0 => return ]
+    store + base + ".zready" => readyRecord
+    args[4] == learning => when [
+        fileexists(readyRecord) => when [ read(readyRecord) != base => when [ "A different record occupies the selected profile." => show
+            0 => return ] ]
+        read(store + base + ".zlearn") != read(sourceMember(rows[3] | rows[4] + ".zlearn")) => when [ "The selected lessons changed." => show
+            0 => return ]
+    ]
+    withOrigin([action | args[2] | rows[2] | args[3] | rows[3] | rows[4]]) == 0 => when [ 0 => return ]
+    args[4] == learning => when [
+        retain(readyRecord | base) == 0 => when [ "A different record occupies the selected profile." => show
+            0 => return ]
+    ]
+    "Applied selected installation profile." => show
+    1 => return
 ]
 
 dispatch :: args [
     size(args) => when [
+        args[1] == "apply-plan" => when [ applyPlan(args) => return ]
         (args[1] == "install-origin") + (args[1] == "prepare-origin") => when [ withOrigin(args) => return ]
         args[1] == "origin" => when [
             size(args) != 3 => when [ "Use origin, slot and release." => show
@@ -231,8 +281,7 @@ dispatch :: args [
 host() => when [ dispatch(arguments()) => done ] ~ [
     fileexists(A:|deploy.in) => when [
         lines(read(A:|deploy.in)) => raw
-        size(raw) => n
-        n => when [ raw[n] == empty => when [ n - 1 => n ] ]
+        recordLength(raw) => n
         [] => args
         1 => i
         n => repeat [ args + [raw[i]] => args

@@ -110,39 +110,7 @@
   ]
   # Print the same checked text as a completed read. Finish errors keep their
   # original message and never reach LPT1. The whole file is validated first.
-  ? (@state == 12)*(:load64[@console+3056] == 2046) [
-   9 -> @state. @message -> @text. 0 -> @i. 0 -> @k.
-   "LPT1 printer unavailable.\r\n" -> @message.
-   :in8[0x379] -> @status.
-   ? (@status != 255)*(@status != 0)*(@text_length <= 400) [
-    # SPP SELECTIN and INIT at idle. Status bits 7/4/3 mean ready,
-    # selected and healthy. Bit 5 indicates paper out.
-    !out8[0x37a|12]. 1 -> @ready.
-    ?? (@i <= @text_length)*@ready [
-     ? @k [ 10 -> @character. 0 -> @k. ] ~ [
-      12 -> @character.
-      ? @i < @text_length [
-       :load8[@text+@i] -> @character.
-       ? (@character == 13)+(@character == 10) [
-        ? (@character == 13)*(@i+1 < @text_length)*(:load8[@text+@i+1] == 10) [ @i+1 -> @i. ]
-        13 -> @character. 1 -> @k.
-       ]
-      ]
-      @i+1 -> @i.
-     ]
-     0 -> @j. :in8[0x379] -> @status.
-     ?? (:bitand[@status|0xb8] != 0x98)*(@j < 65536) [
-      @j+1 -> @j. :in8[0x379] -> @status.
-     ]
-     ? :bitand[@status|0xb8] == 0x98 [
-      !out8[0x378|@character]. :in8[0x379] -> @status.
-      !out8[0x37a|13]. :in8[0x379] -> @status. !out8[0x37a|12].
-     ] ~ [ 0 -> @ready. ]
-    ]
-    "LPT1 stopped. Partial page possible.\r\n" -> @message.
-    ? @ready [ "Page sent to LPT1.\r\n" -> @message. ]
-   ]
-  ]
+  ? (@state == 12)*(:load64[@console+3056] == 2046) [ 2031 -> @state. ]
   # Selection runs only after the plain-text and Ztext validation above.
   # Writing forward to listing is safe even if the input already lives there.
   ? (@state == 12) * :load64[@console + 3056] [
@@ -179,4 +147,47 @@
    ]
   ]
  ]
+]
+
+# Both a completed file read and the live Ezero form reach this single LPT1
+# writer. Only the validated read path uses the filesystem. A modal snapshot
+# remains valid in private scene memory throughout the bounded port handshake.
+? (@state==2031)+(@state==2032) [
+ @message -> @text.
+ ? @state==2032 [ :load64[@console+2944] -> @c5. @c5+2560 -> @text. :load64[@c5+1784] -> @text_length. ]
+ 0 -> @i. 0 -> @k.
+ "LPT1 printer unavailable.\r\n" -> @message.
+ :in8[0x379] -> @status.
+ ? (@status != 255)*(@status != 0)*(@text_length <= 400) [
+  # SPP SELECTIN and INIT at idle. Status bits 7/4/3 mean ready,
+  # selected and healthy. Bit 5 indicates paper out.
+  !out8[0x37a|12]. 1 -> @ready.
+  ?? (@i <= @text_length)*@ready [
+   ? @k [ 10 -> @character. 0 -> @k. ] ~ [
+    12 -> @character.
+    ? @i < @text_length [
+     :load8[@text+@i] -> @character.
+     ? (@character == 13)+(@character == 10) [
+      ? (@character == 13)*(@i+1 < @text_length)*(:load8[@text+@i+1] == 10) [ @i+1 -> @i. ]
+      13 -> @character. 1 -> @k.
+     ]
+    ]
+    @i+1 -> @i.
+   ]
+   0 -> @j. :in8[0x379] -> @status.
+   ?? (:bitand[@status|0xb8] != 0x98)*(@j < 65536) [
+    @j+1 -> @j. :in8[0x379] -> @status.
+   ]
+   ? :bitand[@status|0xb8] == 0x98 [
+    !out8[0x378|@character]. :in8[0x379] -> @status.
+    !out8[0x37a|13]. :in8[0x379] -> @status. !out8[0x37a|12].
+   ] ~ [ 0 -> @ready. ]
+  ]
+  "LPT1 stopped. Partial page possible.\r\n" -> @message.
+  ? @ready [ "Page sent to LPT1.\r\n" -> @message. ]
+ ]
+ ? @state==2032 [
+  !store64[@c5+1776|@message]. :load64[@console+2112] -> @c0. !store64[@c0+64|:load64[@c0+64]+1].
+  10 -> @state.
+ ] ~ [ 9 -> @state. ]
 ]
