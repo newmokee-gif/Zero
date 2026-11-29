@@ -1,0 +1,157 @@
+# Validate the two original ZeroFS snapshots independently, as the kernel does
+# at mount. The input stays read-only, including when recovering an older bank.
+:load64[@mobile] -> @fsInput. :load64[@mobile+8] -> @fsBytes.
+:load64[@mobile+16] -> @fsOut. :load64[@mobile+24] -> @fsCap.
+:load64[@mobile+48] -> @fsAction. :load64[@mobile+56] -> @fsPick.
+0 -> @fsError. 0 -> @fsUsed. 0 -> @fsCount.
+!store64[@mobile+32|0]. !store64[@mobile+40|200]. !store64[@mobile+88|0].
+!store64[@mobile+96|0]. !store64[@mobile+104|0]. !store64[@mobile+112|0].
+!store64[@mobile+120|0]. !store64[@mobile+128|0]. !store64[@mobile+136|0]. !store64[@mobile+144|0].
+? (@fsBytes < 4608)+:bitand[@fsBytes|511] [ 422 -> @fsError. ]
+0 -> @fsBank.
+?? (@fsBank < 2)*(@fsError == 0) [
+ @fsInput+@fsBank*4608 -> @fsBase. 0 -> @fsGood.
+ ? @fsBytes >= (@fsBank+1)*4608 [
+  1 -> @fsGood.
+  ? (:load64[@fsBase] != 0x31303053464f525a)+(:load64[@fsBase+8] == 0) [ 0 -> @fsGood. ]
+  ? :load64[@fsBase]+:load64[@fsBase+8]+:load64[@fsBase+16] != :load64[@fsBase+24] [ 0 -> @fsGood. ]
+  0 -> @fsSum. 512 -> @fsI.
+  ?? @fsI < 4608 [ @fsSum+:load8[@fsBase+@fsI]*(@fsI+1) -> @fsSum. @fsI+1 -> @fsI. ]
+  ? @fsSum != :load64[@fsBase+16] [ 0 -> @fsGood. ]
+  0 -> @fsSlot. ?? (@fsSlot < 8)*@fsGood [
+   @fsBase+512+@fsSlot*512 -> @fsRecord.
+   ? :load8[@fsRecord] [
+    ? (:load8[@fsRecord] != 1)+(:load8[@fsRecord+1] == 0) [ 0 -> @fsGood. ]
+    0 -> @fsEnd. 0 -> @fsI. ?? (@fsI < 32)*(@fsEnd == 0) [
+     :load8[@fsRecord+1+@fsI] -> @fsC.
+     ? @fsC == 0 [ 1 -> @fsEnd. ] ~ [
+      ? ((@fsC >= 65)*(@fsC <= 90)+(@fsC >= 97)*(@fsC <= 122)+(@fsC >= 48)*(@fsC <= 57)+(@fsC == 46)+(@fsC == 95)+(@fsC == 45)) == 0 [ 0 -> @fsGood. ]
+     ] @fsI+1 -> @fsI.
+    ] ? @fsEnd == 0 [ 0 -> @fsGood. ]
+    0 -> @fsJ. ?? (@fsJ < @fsSlot)*@fsGood [
+     @fsBase+512+@fsJ*512 -> @fsOther.
+     ? :load8[@fsOther] == 1 [
+      0 -> @fsI. 1 -> @fsSame.
+      ?? (@fsI < 32)*@fsSame [
+       :load8[@fsRecord+1+@fsI] -> @fsC.
+       ? @fsC != :load8[@fsOther+1+@fsI] [ 0 -> @fsSame. ] ~ [
+        ? @fsC == 0 [ 0 -> @fsGood. 0 -> @fsSame. ]
+       ] @fsI+1 -> @fsI.
+      ]
+     ] @fsJ+1 -> @fsJ.
+    ]
+    :load16[@fsRecord+34] -> @fsLength.
+    ? @fsLength > 400 [ 0 -> @fsGood. ] ~ [
+     ? :load8[@fsRecord+36+@fsLength] != 0 [ 0 -> @fsGood. ]
+     0 -> @fsI. ?? @fsI < @fsLength [
+      :load8[@fsRecord+36+@fsI] -> @fsC.
+      ? (@fsC > 126)+((@fsC < 32)*(@fsC != 9)*(@fsC != 10)*(@fsC != 13)) [ 0 -> @fsGood. ]
+      @fsI+1 -> @fsI.
+     ]
+    ]
+   ] @fsSlot+1 -> @fsSlot.
+  ]
+  ? @fsGood [ !store64[@mobile+128+@fsBank*8|:load64[@fsBase+8]]. ]
+ ] @fsBank+1 -> @fsBank.
+]
+? @fsError == 0 [
+ 1 -> @fsBank. ? :load64[@mobile+136] > :load64[@mobile+128] [ 2 -> @fsBank. ]
+ ? :load64[@mobile+120+@fsBank*8] == 0 [ 422 -> @fsError. ] ~ [
+  !store64[@mobile+144|@fsBank]. @fsInput+(@fsBank-1)*4608 -> @fsBase.
+ ]
+]
+? @fsError == 0 [
+ 0 -> @fsSlot. 0 -> @fsMember.
+ ?? @fsSlot < 8 [
+  @fsBase+512+@fsSlot*512 -> @fsRecord.
+  ? :load8[@fsRecord] [
+   @fsCount+1 -> @fsCount.
+   ? @fsCount == @fsPick [ @fsRecord -> @fsMember. ]
+  ] @fsSlot+1 -> @fsSlot.
+ ]
+ ? @fsAction == 1 [
+  ? @fsMember == 0 [ 404 -> @fsError. ] ~ [
+   !store64[@mobile+16|@fsMember+36]. !store64[@mobile+32|:load16[@fsMember+34]].
+   !store64[@mobile+80|"application/octet-stream"]. !store64[@mobile+88|1]. !store64[@mobile+96|@fsMember+1].
+  ]
+ ] ~ [ ? @fsAction == 3 [
+  # Build the same 288-byte member index consumed by the Zpack carrier.
+  ? @fsCount*288 > @fsCap [ 413 -> @fsError. ] ~ [
+   0 -> @fsSlot. ?? @fsSlot < 8 [
+    @fsBase+512+@fsSlot*512 -> @fsRecord.
+    ? :load8[@fsRecord] [
+     @fsOut+@fsUsed -> @fsDest. 0 -> @fsI.
+     ?? @fsI < 288 [ !store64[@fsDest+@fsI|0]. @fsI+8 -> @fsI. ]
+     0 -> @fsI. ?? :load8[@fsRecord+1+@fsI] [
+      !store8[@fsDest+@fsI|:load8[@fsRecord+1+@fsI]]. @fsI+1 -> @fsI.
+     ]
+     :load16[@fsRecord+34] -> @fsLength. 2166136261 -> @fsSum. 0 -> @fsI.
+     ?? @fsI < @fsLength [
+      :bitand[:bitxor[@fsSum|:load8[@fsRecord+36+@fsI]]*16777619|4294967295] -> @fsSum. @fsI+1 -> @fsI.
+     ]
+     !store64[@fsDest+256|@fsRecord+36-@fsInput]. !store64[@fsDest+264|@fsLength]. !store64[@fsDest+272|@fsSum].
+     @fsUsed+288 -> @fsUsed.
+    ] @fsSlot+1 -> @fsSlot.
+   ]
+   !store64[@mobile+32|@fsUsed]. !store64[@mobile+104|@fsCount]. !store64[@mobile+112|288].
+  ]
+ ] ~ [ ? @fsAction == 0 [
+  ? @fsPick > 1 [ 404 -> @fsError. ]
+  :load64[@mobile+64] -> @fsToken. ? @fsToken == 0 [ 400 -> @fsError. ]
+  0 -> @fsI. ?? (@fsI < 32)*(@fsError == 0) [
+   :load8[@fsToken+@fsI] -> @fsC.
+   ? ((@fsC >= 48)*(@fsC <= 57)+(@fsC >= 97)*(@fsC <= 102)) == 0 [ 400 -> @fsError. ]
+   @fsI+1 -> @fsI.
+  ] ? @fsError == 0 [ ? :load8[@fsToken+32] [ 400 -> @fsError. ] ]
+  0 -> @fsPhase. 0 -> @fsSlot. 0 -> @fsNumber.
+  ?? (@fsPhase < 3)*(@fsError == 0) [
+   "" -> @fsTemplate.
+   ? @fsPhase == 0 [
+    "<section class='archive-summary'><h2>ZeroFS volume</h2><p>Bank A %A &middot; Bank B %B &middot; Active %C</p></section><ol class='archive-list'>" -> @fsTemplate.
+    1 -> @fsPhase.
+   ] ~ [ ? @fsPhase == 1 [
+    ? @fsSlot < 8 [
+     @fsBase+512+@fsSlot*512 -> @fsRecord. @fsSlot+1 -> @fsSlot.
+     ? :load8[@fsRecord] [
+      @fsNumber+1 -> @fsNumber.
+      "<li><a download href='/member/%T/%I'><bdi>%N</bdi><small>%L bytes &middot; Download</small></a></li>" -> @fsTemplate.
+     ]
+    ] ~ [ 2 -> @fsPhase. ]
+   ] ~ [
+    "</ol>" -> @fsTemplate. ? @fsCount == 0 [ "</ol><p>This volume has no files.</p>" -> @fsTemplate. ]
+    3 -> @fsPhase.
+   ] ]
+   0 -> @fsJ. ?? :load8[@fsTemplate+@fsJ]*(@fsError == 0) [
+    @fsTemplate+@fsJ -> @fsText. 1 -> @fsN.
+    ? :load8[@fsText] == 37 [
+     @fsJ+1 -> @fsJ. :load8[@fsTemplate+@fsJ] -> @fsC. 0 -> @fsN.
+     ? (@fsC == 65)+(@fsC == 66) [
+      "unavailable" -> @fsText. ? :load64[@mobile+128+(@fsC-65)*8] [ "valid" -> @fsText. ]
+     ]
+     ? @fsC == 67 [ "A" -> @fsText. ? @fsBank == 2 [ "B" -> @fsText. ] ]
+     ? @fsC == 84 [ @fsToken -> @fsText. ]
+     ? @fsC == 73 [ "012345678" + @fsNumber -> @fsText. 1 -> @fsN. ]
+     ? @fsC == 78 [ @fsRecord+1 -> @fsText. ]
+     ? @fsC == 76 [
+      :load16[@fsRecord+34] -> @fsValue. 100 -> @fsDiv. 0 -> @fsN.
+      # Write the size digits in place in the bounded response buffer.
+      @fsOut+@fsUsed -> @fsText.
+      0 -> @fsI. ?? @fsI < 3 [
+       0 -> @fsDigit. ?? @fsValue >= @fsDiv [ @fsValue-@fsDiv -> @fsValue. @fsDigit+1 -> @fsDigit. ]
+       ? @fsN+@fsDigit+(@fsDiv == 1) [
+        ? @fsN < @fsCap-@fsUsed [ !store8[@fsText+@fsN|@fsDigit+48]. @fsN+1 -> @fsN. ] ~ [ 413 -> @fsError. ]
+       ]
+       ? @fsDiv == 100 [ 10 -> @fsDiv. ] ~ [ 1 -> @fsDiv. ] @fsI+1 -> @fsI.
+      ]
+     ]
+     ? (@fsN == 0)*(@fsError == 0) [ ?? :load8[@fsText+@fsN] [ @fsN+1 -> @fsN. ] ]
+    ]
+    ? @fsN > @fsCap-@fsUsed [ 413 -> @fsError. ] ~ [
+     0 -> @fsI. ?? @fsI < @fsN [ !store8[@fsOut+@fsUsed|:load8[@fsText+@fsI]]. @fsUsed+1 -> @fsUsed. @fsI+1 -> @fsI. ]
+    ] @fsJ+1 -> @fsJ.
+   ]
+  ]
+  ? @fsError == 0 [ !store64[@mobile+32|@fsUsed]. ]
+ ] ~ [ 400 -> @fsError. ] ] ]
+]
+? @fsError [ !store64[@mobile+32|0]. !store64[@mobile+40|@fsError]. ]
