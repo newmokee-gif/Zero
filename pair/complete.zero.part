@@ -1,0 +1,70 @@
+ ? :load64[@c5+160] == 1 [
+  0 -> @i. ?? @i < 32 [ !store8[@c5+104+@i|:load8[@c5+2400+@i]]. @i+1 -> @i. ]
+  # The comparison code binds the file metadata and both addresses in sender-first order.
+  2166136261 -> @k. 0 -> @i. ?? @i < 72 [ :bitand[:bitxor[@k|:load8[@c5+64+@i]]*16777619|0xffffffff] -> @k. @i+1 -> @i. ]
+  0 -> @i. ?? @i < 6 [ :bitand[:bitxor[@k|:load8[:load64[@console+2400]+256+@i]]*16777619|0xffffffff] -> @k. @i+1 -> @i. ]
+  0 -> @i. ?? @i < 6 [ :bitand[:bitxor[@k|:load8[@c5+40+@i]]*16777619|0xffffffff] -> @k. @i+1 -> @i. ]
+  !store32[@c5+176|@k].
+  !store64[@c5+8|1]. !store64[@c5+16|0]. !store64[@c5+24|0]. !store64[@c5+144|0]. !store64[@c5+32|1]. !store64[@c5+168|1].
+ ]
+ ? :load64[@c5+160] >= 2 [
+  # Both acceptance and publication check the name. Another terminal can create
+  # it between these actions. Never select a used record for the new file.
+  1 -> @valid. :load64[@c5+160] -> @status.
+  ? @status == 3 [
+   0 -> @i. ?? @i < 32 [ ? :load8[@c5+104+@i] != :load8[@c5+2400+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+   ? @valid == 0 [ !store64[@c5+8|3]. "File SHA-256 mismatch. Use pair retry.\r\n" -> @message. ]
+  ]
+  ? @valid [
+   @c5+704 -> @name. 0 -> @free_file. 0 -> @slot. ?? @slot < 8 [
+    @memory+9728+@slot*512 -> @pointer. ? :load8[@pointer] [
+     0 -> @j. ?? :load8[@name+@j]*(:load8[@pointer+1+@j] == :load8[@name+@j]) [ @j+1 -> @j. ]
+     ? (:load8[@name+@j] == 0)*(:load8[@pointer+1+@j] == 0) [ 0 -> @valid. ]
+    ] ~ [ ? @free_file == 0 [ @pointer -> @free_file. ] ] @slot+1 -> @slot.
+   ]
+   "Destination already exists or disk is full. File preserved.\r\n" -> @message.
+   ? @valid*(@free_file != 0)*@fs_ready [
+    ? @status == 2 [ !store64[@c5+8|3]. !store64[@c5+32|2]. "Receiver approved. Use pair save after arrival.\r\n" -> @message. ] ~ [
+     0 -> @i. ?? @i < 512 [ !store64[@free_file+@i|0]. @i+8 -> @i. ]
+     0 -> @i. ?? :load8[@name+@i] [ !store8[@free_file+1+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+     :load16[@c5+68] -> @k. !store16[@free_file+34|@k]. 0 -> @i.
+     ?? @i < @k [ !store8[@free_file+36+@i|:load8[@c5+256+@i]]. @i+1 -> @i. ]
+     !store8[@free_file|1]. !store64[@c5+8|7]. 0 -> @message. 70 -> @state.
+    ]
+   ]
+  ]
+ ]
+ ? :load64[@c5+168] [
+  :load64[@c5+8] -> @status.
+  ? @status == 0 [
+   "Listening. This peer: " -> @text. "0123456789abcdef" -> @name. 0 -> @i.
+   ?? :load8[@text+@i] [ !store8[@listing+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+   0 -> @j. ?? @j < 6 [ :load8[:load64[@console+2400]+256+@j] -> @k.
+    !store8[@listing+@i|:load8[@name+:shr[@k|4]]]. !store8[@listing+@i+1|:load8[@name+:bitand[@k|15]]]. @i+2 -> @i. @j+1 -> @j.
+   ]
+   !store32[@listing+@i|0x0a0d]. @listing -> @message.
+  ]
+  ? @status [
+   "Offering " -> @name. ? @status == 2 [ "Offered " -> @name. ] ? @status == 3 [ "Waiting for " -> @name. ]
+   ? @status == 4 [ "Ready to save " -> @name. ] ? @status == 5 [ "Saved " -> @name. ] ? @status == 6 [ "Peer saved " -> @name. ]
+   0 -> @i. ?? :load8[@name+@i] [ !store8[@listing+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+   0 -> @j. ?? :load8[@c5+72+@j] [ !store8[@listing+@i|:load8[@c5+72+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+   " (" -> @name. !store16[@listing+@i|:load16[@name]]. @i+2 -> @i.
+   :load16[@c5+68] -> @k. 0 -> @ready. 100 -> @j. ?? @j [
+    0 -> @c0. ?? @k >= @j [ @k-@j -> @k. @c0+1 -> @c0. ]
+    ? @c0+@ready+(@j == 1) [ !store8[@listing+@i|48+@c0]. @i+1 -> @i. 1 -> @ready. ]
+    ? @j == 100 [ 10 -> @j. ] ~ [ ? @j == 10 [ 1 -> @j. ] ~ [ 0 -> @j. ] ]
+   ]
+   " bytes). Code " -> @name. 0 -> @j. ?? :load8[@name+@j] [ !store8[@listing+@i|:load8[@name+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+   "0123456789abcdef" -> @name. :load32[@c5+176] -> @k.
+   0 -> @j. ?? @j < 6 [ !store8[@listing+@i|:load8[@name+:bitand[:shr[@k|20-@j*4]|15]]]. @i+1 -> @i. @j+1 -> @j. ]
+   ? (@status == 5)+(@status == 6) [
+    "\r\nSHA-256 " -> @text. 0 -> @j. ?? :load8[@text+@j] [ !store8[@listing+@i|:load8[@text+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+    0 -> @j. ?? @j < 32 [ :load8[@c5+104+@j] -> @k. !store8[@listing+@i|:load8[@name+:shr[@k|4]]]. !store8[@listing+@i+1|:load8[@name+:bitand[@k|15]]]. @i+2 -> @i. @j+1 -> @j. ]
+   ]
+   !store32[@listing+@i|0x0a0d]. @listing -> @message.
+  ]
+ ]
+]
+]
+]

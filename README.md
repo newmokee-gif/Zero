@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.4
+
+Two Zero OS guests can transfer a file over a trusted local Ethernet segment. Enter `pair open` and `pair status` in both terminals. The sender offers a ZeroFS file, both users confirm the same six-digit hexadecimal code, and the receiver chooses a free filename. Both terminals show the SHA-256 once the receiver saves the file. The guest supports files of up to 400 bytes containing printable ASCII, tab, CR or LF. [Pairing commands](pair/GUEST.ztext)
+
+Type `files` in the guest to rename a file. Choose its displayed number, type `rename`, press Enter and give it a new name. An existing destination is preserved. [File manager controls](fs/ACTION-PALETTE.ztext)
+
+[Download the ISO and corresponding source](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.4) · [Guest and compiler checks](verification/zero-0.44.4.ztext) · [File transfer and rename on two guests](verification/guest-file-workflow.ztext)
+
 ## Zero OS 0.44.3
 
 On two Zero OS guests with PCnet and writable ZeroFS disks, type `mail open` to see their Ethernet addresses. A note stays in the sender's outbox if the recipient closes the mailbox before acknowledging it. After the recipient saves the acknowledgement, the sender can see it with `mail out`. [Guest commands and limits](mailbox/GUEST.ztext)

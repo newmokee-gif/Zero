@@ -1,0 +1,67 @@
+ZTEXT00100001c18587cfadc0000000
+Zero OS 0.44.4 • one-file pairing and compiler capacity
+
+Release ISO SHA-256
+6b59eeab5c0956ef66873302c4b7b2ec3785c798a26e58584cfdd548b1b151cc
+
+Guest reproduction
+Boot the same ISO in two machines with separate writable ATA volumes, distinct PCnet MACs and a private shared Ethernet segment. Use prepared ZeroFS volumes, then enable the network on both. The test machines used 52:54:00:12:34:01 and 52:54:00:12:34:02. Pairing works on the A: root with one ZeroFS text file of at most 400 bytes. Compare the six hex digits on both screens. Replace CODE with the actual value when entering these commands.
+
+Both         pair open
+Sender       save source One original file delivered by two Zero guests
+Recipient    save kept untouched
+Sender       pair offer 525400123402 source
+Recipient    pair status
+Recipient    pair accept CODE copy
+Sender       pair allow CODE
+Recipient    pair status
+Recipient    pair save
+Both         pair status
+Recipient    read copy
+Recipient    read kept
+
+Both operators read SHA-256 344c02a81f996868f8e8cae9e0a6468da31996d7862274a5506afc09d6649dd0 for the 46-byte copy. The receiver still read the full copy and the original contents of kept after reboot. In the recorded runs the sender also changed its local source after offering it. The received file retained the offered snapshot. Two matching PCnet captures contained four ZPF1 frames in order, from the offer through recipient consent, file data and the saved receipt. Each matched the same size, digest and complete offer record. The offer itself contained just its record. The payload frame carried the selected bytes exactly once.
+
+Three independent pairs completed this case under QEMU. The configurations were BIOS x86-64 to BIOS x86-64, BIOS x86 with long mode disabled to UEFI x86-64, and UEFI IA32 with long mode disabled to BIOS x86-64. Two framebuffer captures from the first pair are verification/paired-transfer-sender.zpix and verification/paired-transfer-receiver.zpix. Each was decoded with the release zero-picture and matched the original 1920 by 1080 screen pixel for pixel.
+
+Further cases on the same ISO
+1. Incorrect codes entered at either terminal, a destination with a slash and an occupied name at acceptance were rejected. When the recipient accepted first, it waited until the sender also approved. Additional runs granted consent in the opposite order.
+2. BIOS x86-64 to BIOS x86 transferred 0, 55, 56, 63, 64, 65 and 400 bytes. For each size both terminals matched an independently calculated SHA-256. This covered the SHA padding and block boundaries and the full ZeroFS file size.
+3. Creating the destination after acceptance and before saving kept the existing bytes. A forced ATA write error left the attempted file absent after reboot. In both cases the two captures contained no saved receipt.
+4. A UEFI x86-64 sender and BIOS x86 recipient were used to check data before recipient consent, an unrelated source MAC, and a changed byte after consent. The receiver declined publication in every case. Its checked SHA-256 caught the changed byte. Its trace had no saved receipt.
+5. UEFI x86-64 to UEFI IA32 tested cancellation after recipient approval. No payload followed. In a fresh session both guests used pair retry on offer, consent, data and receipt. Both captures contained matching duplicate frames of each kind. The receiver wrote the new file once. A second pair save was rejected.
+6. All 17 guest boots across these six scenarios displayed the 0.44.4 banner. These measurements used virtual PCnet and ATA devices on an isolated, unencrypted Ethernet segment. The comparison code identifies the offer. The protocol assumes trusted peers and offers no cryptographic peer authentication.
+
+Reproduce compiler output
+In the release source directory use the published Zero compiler on kernel.zero. Direct binary stdout to new files in an empty test directory. The following examples are for a Linux shell, or cmd.exe on Windows with zero.exe and zero-sha256.exe on PATH.
+
+zero --raw < kernel.zero > test-kernel64.bin
+zero --raw32 < kernel.zero > test-kernel32.bin
+zero-sha256 test-kernel64.bin
+zero-sha256 test-kernel32.bin
+
+Both Linux x86-64 and Windows x86-64 executables under Wine produced these exact release kernel bytes from the 723268-byte input.
+x86-64   805625 bytes   15705c52a46f24fd2629f9719de428be7b20d5fc65e5f6ceb35712f487480747
+x86      953381 bytes   0441d92ca96cad66b79b0a13aef29b522c20e771f468f05d724b6949bb6c06ab
+
+The Zero compiler's first and second self-hosted stage outputs both measured 131101 bytes, SHA-256 a82c45492f1bdf0e86ff15e471f4b0bd624523a6664d1c2d772eea1ea04b47e8. Standalone zero-check on each platform reported 182 total, zero failures. A further 23 raw compilation cases produced identical results on Linux and Wine, covering the earlier kernels, historical IA32 limits, long sources and 1048575, 1048576 and 1048577 bytes of generated code. For long raw source the first two output sizes succeeded. The last returned status 5 and emitted zero bytes.
+
+Reproduce the token and spelling checks
+Build verification/compiler-spelling-fixture.zero with zero --host on Linux or zero --windows for a Windows executable. Each mode emits exactly 1048576 bytes of source to standard output. Example Linux session in a scratch directory, assuming both Zero tools and the fixture source are available.
+
+zero --host < compiler-spelling-fixture.zero > spelling
+chmod +x spelling
+./spelling tokens-exact > sample.zero
+zero --raw < sample.zero > sample64.bin
+zero --raw32 < sample.zero > sample32.bin
+
+On Windows use zero.exe --windows to generate spelling.exe. Use cmd.exe redirection for the source and binaries. Repeat with each mode. Read the compiler process exit code after each invocation. Linux and Windows/Wine generated identical fixture bytes. Both backends on each platform gave these results.
+tokens-exact       250923 source tokens plus EOF, status 0
+tokens-over        250924 source tokens plus EOF, status 2, zero output
+spelling-exact     117388 standalone five-byte literal spellings, status 1, zero output
+spelling-over      117389 standalone five-byte literal spellings, status 2, zero output
+repeated-builtin   79170 occurrences of !disable., status 0
+
+The standalone literals deliberately reach the parser's syntax error at the compacted spelling limit. One more literal instead reaches the lexer's space check before parsing. Repeated builtin names share verified retained bytes. A variable name with the same cache bucket as load8 was interleaved with the builtin and a literal containing its spelling. The resulting x86 and x86-64 code remained byte-identical to the earlier compiler. Binding a variable using the reserved name returned syntax status 1 in both compilers.
+
+A separate 69-case comparison ran 138 compiler invocations. It exercised 239999, 240000 and 240001 tokens on either side of the 524288/524289-byte raw-source switch, the one-MiB input and output ceilings and literal widths 4095/4096. Previously valid outputs agreed byte for byte, including exact 917504-byte historical output where applicable. verification/compiler-capacity-fixture.zero remains available to recreate those older IA32 boundaries.

@@ -321,6 +321,16 @@
  :load64[@console+2400]+26112 -> @c1.
  !store64[:load64[@console+2400]+824|@c1].
 ]
+? :load64[@console+2400] [
+# Keep the firmware's 64 KiB kernel arena intact. A larger window pool can
+# lend its final unused slot to this optional network session.
+!store64[:load64[@console+2400]+832|0].
+? :load64[@console+2400]*(:load64[@console+2056] > 2) [
+ :load64[@console+2056]-1 -> @i. !store64[@console+2056|@i].
+ :load64[@console+2048]+@i*8192 -> @c1. 0 -> @j.
+ ?? @j < 4096 [ !store64[@c1+@j|0]. @j+8 -> @j. ] !store64[:load64[@console+2400]+832|@c1].
+]
+]
 # END NET INIT
   :load64[@boot_information + 112] -> @c0.
   :load64[@boot_information + 120] -> @c1.
@@ -2387,6 +2397,62 @@
   ]
  ] ]
 ]
+? :load64[@console+2400] [
+? :load64[:load64[@console+2400]+832] [
+# ZPF1 shares the PCnet Ethernet demultiplexer with the mailbox. All fields in
+# a reply must match the outstanding single-file offer on the same unicast link.
+? (@io_count >= 92)*(@io_count <= 492)*(:load16[@io_buffer+12] == 0xb588)*(:load32[@io_buffer+14] == 0x3146505a) [
+ :load64[:load64[@console+2400]+832] -> @c5.
+ ? :load64[@c5]*:load64[@work+144] [
+  :load8[@io_buffer+18] -> @c0. :load16[@io_buffer+24] -> @c1.
+  (@c0 >= 1)*(@c0 <= 4)*(@c1 <= 400)*(:load8[@io_buffer+19] == 0)*(:load16[@io_buffer+26] == 0)*(:load32[@io_buffer+20] != 0) -> @valid.
+  ? @io_count != 92+(@c0 == 3)*@c1 [ 0 -> @valid. ]
+  0 -> @i. 0 -> @j. 0 -> @k. ?? @i < 6 [
+   ? :load8[@work+256+@i] != :load8[@io_buffer+@i] [ 0 -> @valid. ]
+   ? :load8[@io_buffer+6+@i] != :load8[@io_buffer+@i] [ 1 -> @j. ]
+   @k+:load8[@io_buffer+6+@i] -> @k. @i+1 -> @i.
+  ]
+  ? (:bitand[:load8[@io_buffer+6]|1] != 0)+(@j == 0)+(@k == 0) [ 0 -> @valid. ]
+  ? @valid [
+   ? (@c0 == 1)*(:load64[@c5+8] == 0) [
+    0 -> @i. ?? (@i < 32)*(:load8[@io_buffer+28+@i] != 0) [
+     :load8[@io_buffer+28+@i] -> @j.
+     ? (((@j >= 65)*(@j <= 90))+((@j >= 97)*(@j <= 122))+((@j >= 48)*(@j <= 57))+(@j == 46)+(@j == 45)+(@j == 95)) == 0 [ 0 -> @valid. ] @i+1 -> @i.
+    ] ? (@i == 0)+(@i == 32) [ 0 -> @valid. ]
+    ?? @i < 32 [ ? :load8[@io_buffer+28+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+    ? @valid [
+     0 -> @i. ?? @i < 72 [ !store8[@c5+64+@i|:load8[@io_buffer+20+@i]]. @i+1 -> @i. ]
+     0 -> @i. ?? @i < 6 [ !store8[@c5+40+@i|:load8[@io_buffer+6+@i]]. @i+1 -> @i. ]
+  # The comparison code binds the file metadata and both addresses in sender-first order.
+  2166136261 -> @k. 0 -> @i. ?? @i < 72 [ :bitand[:bitxor[@k|:load8[@c5+64+@i]]*16777619|0xffffffff] -> @k. @i+1 -> @i. ]
+  0 -> @i. ?? @i < 6 [ :bitand[:bitxor[@k|:load8[@io_buffer+6+@i]]*16777619|0xffffffff] -> @k. @i+1 -> @i. ]
+  0 -> @i. ?? @i < 6 [ :bitand[:bitxor[@k|:load8[@io_buffer+@i]]*16777619|0xffffffff] -> @k. @i+1 -> @i. ]
+  !store32[@c5+176|@k].
+     !store64[@c5+8|2].
+    ]
+   ] ~ [
+    0 -> @i. ?? (@i < 6)*@valid [ ? :load8[@c5+40+@i] != :load8[@io_buffer+6+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+    0 -> @i. ?? (@i < 72)*@valid [ ? :load8[@c5+64+@i] != :load8[@io_buffer+20+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+    ? @valid [
+     ? (@c0 == 2)*(:load64[@c5+8] == 1) [
+      !store64[@c5+24|1]. ? :load64[@c5+16] [ !store64[@c5+32|3]. ]
+     ]
+     ? (@c0 == 3)*(:load64[@c5+8] == 3) [
+      0 -> @i. ?? (@i < @c1)*@valid [
+       :load8[@io_buffer+92+@i] -> @j. ? ((@j < 32)*(@j != 9)*(@j != 10)*(@j != 13))+(@j > 126) [ 0 -> @valid. ] @i+1 -> @i.
+      ] ? @valid [
+       0 -> @i. ?? @i < @c1 [ !store8[@c5+256+@i|:load8[@io_buffer+92+@i]]. @i+1 -> @i. ] !store64[@c5+8|4].
+      ]
+     ]
+     ? (@c0 == 3)*(:load64[@c5+8] == 5) [ !store64[@c5+32|4]. ]
+     ? (@c0 == 4)*(:load64[@c5+8] == 1)*:load64[@c5+16]*:load64[@c5+24]*:load64[@c5+144] [ !store64[@c5+32|0]. !store64[@c5+8|6]. ]
+    ]
+   ]
+  ]
+ ]
+]
+]
+]
 # ARP replies populate only the pending exact next-hop cache.
 ? (@io_count >= 42) * (:load16[@io_buffer + 12] == 0x0608) * (:load64[@work + 64] != 0) [
  ? (:load64[@io_buffer + 14] == 0x0200040600080100) * (:load32[@io_buffer + 28] == :load32[@work + 224]) * (:load32[@io_buffer + 38] == :load32[@work + 64]) [
@@ -3104,6 +3170,22 @@
  0 -> @i. ?? @i < @c0 [ !store8[@text+20+@i|:load8[@c5+64+@i]]. @i+1 -> @i. ]
  !store64[@work+216|@c0+20]. !store64[@work+208|1]. !store64[@c5+8|0].
 ] ]
+? :load64[@console+2400] [
+? :load64[:load64[@console+2400]+832] [
+:load64[:load64[@console+2400]+832] -> @c5. :load64[@c5+32] -> @c0.
+? @c0*:load64[@c5]*:load64[@work+144]*(:load64[@work+208] == 0)*(:load64[@work+232] == 0) [
+ @work+14336 -> @text. 0 -> @i. ?? @i < 6 [
+  !store8[@text+@i|:load8[@c5+40+@i]]. !store8[@text+6+@i|:load8[@work+256+@i]]. @i+1 -> @i.
+ ]
+ !store16[@text+12|0xb588]. !store32[@text+14|0x3146505a]. !store8[@text+18|@c0]. !store8[@text+19|0].
+ 0 -> @i. ?? @i < 72 [ !store8[@text+20+@i|:load8[@c5+64+@i]]. @i+1 -> @i. ]
+ 92 -> @j. ? @c0 == 3 [
+  0 -> @i. ?? @i < :load16[@c5+68] [ !store8[@text+92+@i|:load8[@c5+256+@i]]. @i+1 -> @i. ] @j+@i -> @j. !store64[@c5+144|1].
+ ]
+ !store64[@work+216|@j]. !store64[@work+208|1]. !store64[@c5+32|0].
+]
+]
+]
 # END NET CLIENT POLL
   # Automatic DHCP discovery/request/renewal, with bounded retry pacing.
   ? (:load64[@work+752] == 0) * :load64[@work + 144] * (:load64[@work + 232] == 0) * (:load64[@work + 208] == 0) [
@@ -3195,7 +3277,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.44.3 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.44.4 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -3826,7 +3908,10 @@
     ? @character == 127 [ 8 -> @character. ]
     ? @character == 10 [
      !store8[@line + @line_length| 0]. "\r\n" -> @message.
-     ? @overflow [ 11 -> @state. ] ~ [ 20 -> @state. ]
+     ? @overflow [ 11 -> @state. ] ~ [
+      20 -> @state.
+      ? :load64[@console+2112] [ ? :load64[:load64[@console+2112]+944] [ 2201 -> @state. ] ]
+     ]
     ] ~ [
      ? @character == 8 [
       ? @line_length [ @line_length - 1 -> @line_length. !store8[@echo_byte| 8]. !store8[@echo_byte + 1| 32]. !store8[@echo_byte + 2| 8]. !store8[@echo_byte + 3| 0]. @echo_byte -> @message. ]
@@ -7243,6 +7328,224 @@
   ]
  ]
 ]
+? (:load32[@command] == 0x72696170)*(:load8[@command+4] == 0) [
+ 0 -> @operation. 9 -> @state. "Pair needs a PCnet workspace and three window slots.\r\n" -> @message.
+ ? :load64[@console+2400] [ ? :load64[:load64[@console+2400]+832] [
+ :load64[:load64[@console+2400]+832] -> @c5. :load64[@console+2400] -> @c4.
+ !store64[@c5+160|0]. !store64[@c5+168|0]. 0 -> @operation. 9 -> @state.
+ "pair open | close | offer MAC FILE | allow CODE | accept CODE NEW | save | status | retry\r\n" -> @message.
+ 0 -> @status. 1 -> @i. ?? @i <= 8 [
+  "open" -> @name. ? @i == 2 [ "close" -> @name. ] ? @i == 3 [ "offer" -> @name. ] ? @i == 4 [ "allow" -> @name. ]
+  ? @i == 5 [ "accept" -> @name. ] ? @i == 6 [ "save" -> @name. ] ? @i == 7 [ "status" -> @name. ] ? @i == 8 [ "retry" -> @name. ]
+  0 -> @j. ?? :load8[@name+@j]*(:load8[@name+@j] == :load8[@arguments+@j]) [ @j+1 -> @j. ]
+  ? :load8[@name+@j] == 0 [
+   ? ((@i >= 3)*(@i <= 5)*(:load8[@arguments+@j] == 32))+(((@i < 3)+(@i > 5))*(:load8[@arguments+@j] == 0)) [ @i -> @status. @arguments+@j+1 -> @pointer. ]
+  ] @i+1 -> @i.
+ ]
+ ? @status == 2 [
+  !store64[@c5|0]. !store64[@c5+8|0]. !store64[@c5+16|0]. !store64[@c5+24|0]. !store64[@c5+32|0]. !store64[@c5+144|0].
+  "Pair closed. Existing files retained.\r\n" -> @message.
+ ]
+ ? @status == 1 [
+  "An active PCnet link and a writable ZeroFS disk are required.\r\n" -> @message.
+  ? @c4 [ ? :load64[@c4+144]*@fs_ready [ !store64[@c5|1]. "Pair listening. Use pair status.\r\n" -> @message. ] ]
+ ]
+ ? @status > 2 [
+  "Open the pair session first.\r\n" -> @message.
+  ? :load64[@c5] [
+   "Command unavailable in this transfer state.\r\n" -> @message.
+   ? (@status == 7) [ !store64[@c5+168|1]. ]
+   ? (@status == 3)*(:load64[@c5+8] == 0)*@fs_ready [
+    "Use offer with a peer MAC and one ZeroFS filename.\r\n" -> @message.
+    1 -> @valid. 0 -> @i. 0 -> @done. 0 -> @ready. ?? (@i < 6)*@valid [
+     0 -> @k. 0 -> @j. ?? (@j < 2)*@valid [
+      :load8[@pointer+@i*2+@j] -> @character.
+      ? (@character >= 48)*(@character <= 57) [ @character-48 -> @character. ] ~ [
+       ? (@character >= 97)*(@character <= 102) [ @character-87 -> @character. ] ~ [ 0 -> @valid. ]
+      ] @k*16+@character -> @k. @j+1 -> @j.
+     ]
+     !store8[@c5+40+@i|@k]. @done+@k -> @done. ? :load8[@c4+256+@i] != @k [ 1 -> @ready. ] @i+1 -> @i.
+    ]
+    ? (:load8[@pointer+12] != 32)+(:bitand[:load8[@c5+40]|1] != 0)+(@done == 0)+(@ready == 0) [ 0 -> @valid. ]
+    ? @valid [
+     @pointer+13 -> @name. 0 -> @file. 0 -> @slot. ?? @slot < 8 [
+      @memory+9728+@slot*512 -> @pointer. ? :load8[@pointer] [
+       0 -> @j. ?? :load8[@name+@j]*(:load8[@pointer+1+@j] == :load8[@name+@j]) [ @j+1 -> @j. ]
+       ? (:load8[@name+@j] == 0)*(:load8[@pointer+1+@j] == 0) [ @pointer -> @file. ]
+      ] @slot+1 -> @slot.
+     ]
+     "Selected ZeroFS file not found.\r\n" -> @message. ? @file [
+      0 -> @i. ?? @i < 72 [ !store8[@c5+64+@i|0]. @i+1 -> @i. ]
+      !store64[@c5+48|:load64[@c5+48]+1]. :bitxor[:load32[@console+440]|:load32[@memory+9224]*65537+:load32[@c5+48]] -> @j.
+      ? @j == 0 [ 1 -> @j. ] !store32[@c5+64|@j]. :load16[@file+34] -> @k. !store16[@c5+68|@k].
+      0 -> @i. ?? :load8[@name+@i] [ !store8[@c5+72+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+      0 -> @i. ?? @i < @k [ !store8[@c5+256+@i|:load8[@file+36+@i]]. @i+1 -> @i. ] !store64[@c5+160|1].
+     ]
+    ]
+   ]
+   ? ((@status == 4)*(:load64[@c5+8] == 1))+((@status == 5)*(:load64[@c5+8] == 2)) [
+    :load32[@c5+176] -> @k. 1 -> @valid. "0123456789abcdef" -> @name.
+    0 -> @i. ?? @i < 6 [ ? :load8[@pointer+@i] != :load8[@name+:bitand[:shr[@k|20-@i*4]|15]] [ 0 -> @valid. ] @i+1 -> @i. ]
+    ? (@status == 4)*(:load8[@pointer+6] != 0) [ 0 -> @valid. ]
+    ? (@status == 5)*(:load8[@pointer+6] != 32) [ 0 -> @valid. ]
+    "Code mismatch. Transfer has not been approved.\r\n" -> @message.
+    ? @valid [
+     ? @status == 4 [
+      !store64[@c5+16|1]. ? :load64[@c5+24] [ !store64[@c5+32|3]. ]
+      "Sender approved. Use pair status for the receipt.\r\n" -> @message.
+     ] ~ [
+      @pointer+7 -> @name. 0 -> @i. ?? (@i < 32)*(:load8[@name+@i] != 0) [
+       :load8[@name+@i] -> @j. ? (((@j >= 65)*(@j <= 90))+((@j >= 97)*(@j <= 122))+((@j >= 48)*(@j <= 57))+(@j == 46)+(@j == 45)+(@j == 95)) == 0 [ 0 -> @valid. ] @i+1 -> @i.
+      ]
+      ? (@i == 0)+(@i >= 32)+((@i == 1)*(:load8[@name] == 46))+((@i == 2)*(:load16[@name] == 0x2e2e)) [ 0 -> @valid. ]
+      "Choose a new ZeroFS name of 1 to 31 characters.\r\n" -> @message. ? @valid [
+       0 -> @j. ?? @j <= @i [ !store8[@c5+704+@j|:load8[@name+@j]]. @j+1 -> @j. ] !store64[@c5+160|2].
+      ]
+     ]
+    ]
+   ]
+   ? (@status == 6)*(:load64[@c5+8] == 4)*@fs_ready [ !store64[@c5+160|3]. ]
+   ? @status == 8 [
+    0 -> @k. ? :load64[@c5+8] == 1 [ 1 -> @k. ? :load64[@c5+16]*:load64[@c5+24] [ 3 -> @k. ] ]
+    ? :load64[@c5+8] == 3 [ 2 -> @k. ] ? :load64[@c5+8] == 5 [ 4 -> @k. ]
+    ? @k [ !store64[@c5+32|@k]. "Pair frame queued again.\r\n" -> @message. ]
+   ]
+  ]
+ ]
+# SHA-256 for the ZeroFS file snapshot. The compression rounds and constants
+# are the original Zero updater algorithm. No host or firmware hash service.
+? (:load64[@c5+160] == 1)+(:load64[@c5+160] == 3) [
+ @c5+1792 -> @file.
+ !store32[@file|0x428a2f98]. !store32[@file+4|0x71374491]. !store32[@file+8|0xb5c0fbcf]. !store32[@file+12|0xe9b5dba5].
+ !store32[@file+16|0x3956c25b]. !store32[@file+20|0x59f111f1]. !store32[@file+24|0x923f82a4]. !store32[@file+28|0xab1c5ed5].
+ !store32[@file+32|0xd807aa98]. !store32[@file+36|0x12835b01]. !store32[@file+40|0x243185be]. !store32[@file+44|0x550c7dc3].
+ !store32[@file+48|0x72be5d74]. !store32[@file+52|0x80deb1fe]. !store32[@file+56|0x9bdc06a7]. !store32[@file+60|0xc19bf174].
+ !store32[@file+64|0xe49b69c1]. !store32[@file+68|0xefbe4786]. !store32[@file+72|0x0fc19dc6]. !store32[@file+76|0x240ca1cc].
+ !store32[@file+80|0x2de92c6f]. !store32[@file+84|0x4a7484aa]. !store32[@file+88|0x5cb0a9dc]. !store32[@file+92|0x76f988da].
+ !store32[@file+96|0x983e5152]. !store32[@file+100|0xa831c66d]. !store32[@file+104|0xb00327c8]. !store32[@file+108|0xbf597fc7].
+ !store32[@file+112|0xc6e00bf3]. !store32[@file+116|0xd5a79147]. !store32[@file+120|0x06ca6351]. !store32[@file+124|0x14292967].
+ !store32[@file+128|0x27b70a85]. !store32[@file+132|0x2e1b2138]. !store32[@file+136|0x4d2c6dfc]. !store32[@file+140|0x53380d13].
+ !store32[@file+144|0x650a7354]. !store32[@file+148|0x766a0abb]. !store32[@file+152|0x81c2c92e]. !store32[@file+156|0x92722c85].
+ !store32[@file+160|0xa2bfe8a1]. !store32[@file+164|0xa81a664b]. !store32[@file+168|0xc24b8b70]. !store32[@file+172|0xc76c51a3].
+ !store32[@file+176|0xd192e819]. !store32[@file+180|0xd6990624]. !store32[@file+184|0xf40e3585]. !store32[@file+188|0x106aa070].
+ !store32[@file+192|0x19a4c116]. !store32[@file+196|0x1e376c08]. !store32[@file+200|0x2748774c]. !store32[@file+204|0x34b0bcb5].
+ !store32[@file+208|0x391c0cb3]. !store32[@file+212|0x4ed8aa4a]. !store32[@file+216|0x5b9cca4f]. !store32[@file+220|0x682e6ff3].
+ !store32[@file+224|0x748f82ee]. !store32[@file+228|0x78a5636f]. !store32[@file+232|0x84c87814]. !store32[@file+236|0x8cc70208].
+ !store32[@file+240|0x90befffa]. !store32[@file+244|0xa4506ceb]. !store32[@file+248|0xbef9a3f7]. !store32[@file+252|0xc67178f2].
+ @c5+2048 -> @file. @c5+2336 -> @free_file.
+  !store32[@free_file|0x6a09e667]. !store32[@free_file+4|0xbb67ae85]. !store32[@free_file+8|0x3c6ef372]. !store32[@free_file+12|0xa54ff53a].
+  !store32[@free_file+16|0x510e527f]. !store32[@free_file+20|0x9b05688c]. !store32[@free_file+24|0x1f83d9ab]. !store32[@free_file+28|0x5be0cd19].
+ @c5+1024 -> @pointer. :load16[@c5+68] -> @k. 0 -> @i.
+ ?? @i < @k [ !store8[@pointer+@i|:load8[@c5+256+@i]]. @i+1 -> @i. ]
+ !store8[@pointer+@i|128]. @i+1 -> @i.
+ ?? :bitand[@i|63] != 56 [ !store8[@pointer+@i|0]. @i+1 -> @i. ]
+ 0 -> @j. ?? @j < 8 [ !store8[@pointer+@i+@j|0]. @j+1 -> @j. ]
+ !store8[@pointer+@i+6|:shr[@k*8|8]]. !store8[@pointer+@i+7|@k*8].
+ @i+8 -> @name_length. 0 -> @slot. ?? @slot < @name_length [ 0 -> @i.
+    ?? @i < 16 [
+     @pointer+@slot+@i*4 -> @j.
+     !store32[@file+@i*4|:load8[@j]*16777216+:load8[@j+1]*65536+:load8[@j+2]*256+:load8[@j+3]]. @i+1 -> @i.
+    ]
+    ?? @i < 64 [
+     :load32[@file+(@i-15)*4] -> @wanted. :load32[@file+(@i-2)*4] -> @equal.
+     :bitxor[:bitxor[:shr[@wanted|7]|:bitand[@wanted*33554432|0xffffffff]]|:bitxor[:shr[@wanted|18]|:bitand[@wanted*16384|0xffffffff]]] -> @character.
+     :bitxor[@character|:shr[@wanted|3]] -> @character.
+     :bitxor[:bitxor[:shr[@equal|17]|:bitand[@equal*32768|0xffffffff]]|:bitxor[:shr[@equal|19]|:bitand[@equal*8192|0xffffffff]]] -> @valid.
+     :bitxor[@valid|:shr[@equal|10]] -> @valid.
+     !store32[@file+@i*4|:load32[@file+(@i-16)*4]+@character+:load32[@file+(@i-7)*4]+@valid]. @i+1 -> @i.
+    ]
+    :load32[@free_file] -> @c0. :load32[@free_file+4] -> @c1. :load32[@free_file+8] -> @c2. :load32[@free_file+12] -> @c3.
+    :load32[@free_file+16] -> @temporary. :load32[@free_file+20] -> @ready. :load32[@free_file+24] -> @done. :load32[@free_file+28] -> @status.
+    0 -> @i.
+    ?? @i < 64 [
+     :bitxor[:bitxor[:shr[@temporary|6]|:bitand[@temporary*67108864|0xffffffff]]|:bitxor[:shr[@temporary|11]|:bitand[@temporary*2097152|0xffffffff]]] -> @character.
+     :bitxor[@character|:bitxor[:shr[@temporary|25]|:bitand[@temporary*128|0xffffffff]]] -> @character.
+     :bitxor[:bitand[@temporary|@ready]|:bitand[:bitxor[@temporary|0xffffffff]|@done]] -> @valid.
+     @status+@character+@valid+:load32[@c5+1792+@i*4]+:load32[@file+@i*4] -> @text_length.
+     :bitxor[:bitxor[:shr[@c0|2]|:bitand[@c0*1073741824|0xffffffff]]|:bitxor[:shr[@c0|13]|:bitand[@c0*524288|0xffffffff]]] -> @character.
+     :bitxor[@character|:bitxor[:shr[@c0|22]|:bitand[@c0*1024|0xffffffff]]] -> @character.
+     :bitxor[:bitxor[:bitand[@c0|@c1]|:bitand[@c0|@c2]]|:bitand[@c1|@c2]] -> @valid.
+     @done -> @status. @ready -> @done. @temporary -> @ready. :bitand[@c3+@text_length|0xffffffff] -> @temporary.
+     @c2 -> @c3. @c1 -> @c2. @c0 -> @c1. :bitand[@text_length+@character+@valid|0xffffffff] -> @c0. @i+1 -> @i.
+    ]
+    !store32[@free_file|:load32[@free_file]+@c0]. !store32[@free_file+4|:load32[@free_file+4]+@c1]. !store32[@free_file+8|:load32[@free_file+8]+@c2]. !store32[@free_file+12|:load32[@free_file+12]+@c3].
+    !store32[@free_file+16|:load32[@free_file+16]+@temporary]. !store32[@free_file+20|:load32[@free_file+20]+@ready]. !store32[@free_file+24|:load32[@free_file+24]+@done]. !store32[@free_file+28|:load32[@free_file+28]+@status].
+  @slot+64 -> @slot.
+ ]
+ 0 -> @i. ?? @i < 32 [
+  !store8[@c5+2400+@i|:shr[:load32[@free_file+:bitand[@i|0xfffffffc]]|(3-:bitand[@i|3])*8]]. @i+1 -> @i.
+ ]
+]
+ ? :load64[@c5+160] == 1 [
+  0 -> @i. ?? @i < 32 [ !store8[@c5+104+@i|:load8[@c5+2400+@i]]. @i+1 -> @i. ]
+  # The comparison code binds the file metadata and both addresses in sender-first order.
+  2166136261 -> @k. 0 -> @i. ?? @i < 72 [ :bitand[:bitxor[@k|:load8[@c5+64+@i]]*16777619|0xffffffff] -> @k. @i+1 -> @i. ]
+  0 -> @i. ?? @i < 6 [ :bitand[:bitxor[@k|:load8[:load64[@console+2400]+256+@i]]*16777619|0xffffffff] -> @k. @i+1 -> @i. ]
+  0 -> @i. ?? @i < 6 [ :bitand[:bitxor[@k|:load8[@c5+40+@i]]*16777619|0xffffffff] -> @k. @i+1 -> @i. ]
+  !store32[@c5+176|@k].
+  !store64[@c5+8|1]. !store64[@c5+16|0]. !store64[@c5+24|0]. !store64[@c5+144|0]. !store64[@c5+32|1]. !store64[@c5+168|1].
+ ]
+ ? :load64[@c5+160] >= 2 [
+  # Both acceptance and publication check the name. Another terminal can create
+  # it between these actions. Never select a used record for the new file.
+  1 -> @valid. :load64[@c5+160] -> @status.
+  ? @status == 3 [
+   0 -> @i. ?? @i < 32 [ ? :load8[@c5+104+@i] != :load8[@c5+2400+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+   ? @valid == 0 [ !store64[@c5+8|3]. "File SHA-256 mismatch. Use pair retry.\r\n" -> @message. ]
+  ]
+  ? @valid [
+   @c5+704 -> @name. 0 -> @free_file. 0 -> @slot. ?? @slot < 8 [
+    @memory+9728+@slot*512 -> @pointer. ? :load8[@pointer] [
+     0 -> @j. ?? :load8[@name+@j]*(:load8[@pointer+1+@j] == :load8[@name+@j]) [ @j+1 -> @j. ]
+     ? (:load8[@name+@j] == 0)*(:load8[@pointer+1+@j] == 0) [ 0 -> @valid. ]
+    ] ~ [ ? @free_file == 0 [ @pointer -> @free_file. ] ] @slot+1 -> @slot.
+   ]
+   "Destination already exists or disk is full. File preserved.\r\n" -> @message.
+   ? @valid*(@free_file != 0)*@fs_ready [
+    ? @status == 2 [ !store64[@c5+8|3]. !store64[@c5+32|2]. "Receiver approved. Use pair save after arrival.\r\n" -> @message. ] ~ [
+     0 -> @i. ?? @i < 512 [ !store64[@free_file+@i|0]. @i+8 -> @i. ]
+     0 -> @i. ?? :load8[@name+@i] [ !store8[@free_file+1+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+     :load16[@c5+68] -> @k. !store16[@free_file+34|@k]. 0 -> @i.
+     ?? @i < @k [ !store8[@free_file+36+@i|:load8[@c5+256+@i]]. @i+1 -> @i. ]
+     !store8[@free_file|1]. !store64[@c5+8|7]. 0 -> @message. 70 -> @state.
+    ]
+   ]
+  ]
+ ]
+ ? :load64[@c5+168] [
+  :load64[@c5+8] -> @status.
+  ? @status == 0 [
+   "Listening. This peer: " -> @text. "0123456789abcdef" -> @name. 0 -> @i.
+   ?? :load8[@text+@i] [ !store8[@listing+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+   0 -> @j. ?? @j < 6 [ :load8[:load64[@console+2400]+256+@j] -> @k.
+    !store8[@listing+@i|:load8[@name+:shr[@k|4]]]. !store8[@listing+@i+1|:load8[@name+:bitand[@k|15]]]. @i+2 -> @i. @j+1 -> @j.
+   ]
+   !store32[@listing+@i|0x0a0d]. @listing -> @message.
+  ]
+  ? @status [
+   "Offering " -> @name. ? @status == 2 [ "Offered " -> @name. ] ? @status == 3 [ "Waiting for " -> @name. ]
+   ? @status == 4 [ "Ready to save " -> @name. ] ? @status == 5 [ "Saved " -> @name. ] ? @status == 6 [ "Peer saved " -> @name. ]
+   0 -> @i. ?? :load8[@name+@i] [ !store8[@listing+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+   0 -> @j. ?? :load8[@c5+72+@j] [ !store8[@listing+@i|:load8[@c5+72+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+   " (" -> @name. !store16[@listing+@i|:load16[@name]]. @i+2 -> @i.
+   :load16[@c5+68] -> @k. 0 -> @ready. 100 -> @j. ?? @j [
+    0 -> @c0. ?? @k >= @j [ @k-@j -> @k. @c0+1 -> @c0. ]
+    ? @c0+@ready+(@j == 1) [ !store8[@listing+@i|48+@c0]. @i+1 -> @i. 1 -> @ready. ]
+    ? @j == 100 [ 10 -> @j. ] ~ [ ? @j == 10 [ 1 -> @j. ] ~ [ 0 -> @j. ] ]
+   ]
+   " bytes). Code " -> @name. 0 -> @j. ?? :load8[@name+@j] [ !store8[@listing+@i|:load8[@name+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+   "0123456789abcdef" -> @name. :load32[@c5+176] -> @k.
+   0 -> @j. ?? @j < 6 [ !store8[@listing+@i|:load8[@name+:bitand[:shr[@k|20-@j*4]|15]]]. @i+1 -> @i. @j+1 -> @j. ]
+   ? (@status == 5)+(@status == 6) [
+    "\r\nSHA-256 " -> @text. 0 -> @j. ?? :load8[@text+@j] [ !store8[@listing+@i|:load8[@text+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+    0 -> @j. ?? @j < 32 [ :load8[@c5+104+@j] -> @k. !store8[@listing+@i|:load8[@name+:shr[@k|4]]]. !store8[@listing+@i+1|:load8[@name+:bitand[@k|15]]]. @i+2 -> @i. @j+1 -> @j. ]
+   ]
+   !store32[@listing+@i|0x0a0d]. @listing -> @message.
+  ]
+ ]
+]
+]
+]
 # END NET COMMANDS
  # BEGIN BROWSER COMMANDS
 # The browser owns one modal session. Its private region never aliases windows.
@@ -7721,7 +8024,7 @@
    ]
   ]
   ? @operation == 1 [
-   "help | info | devices | disks | tasks | windows | clear\r\ndisks errors [probes] - last ATA rejection this boot\r\nbrush - paint and measure tool footprints\r\nlatch - mark the capture on a timing diagram\r\nadder / open B:|NAME.zlogic - logic patch board\r\nfractal [save A:|NAME / open V:|NAME] - Mandelbrot workshop\r\ntyping - Zero expression typing practice\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\nmail - local notes; mail open shows your Ethernet address\r\nwifi - wireless connection interface\r\nsettings [pointer|pointerlab] - display, pointer weights and input tests\r\nsettings sample [A:|]NAME - save a Trail hit and pointer profile\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nread NAME [# or FIRST[-LAST]] print - 80 columns, 60 rows per LPT1 page\r\nprint [B:|]NAME - LPT1\r\nfatfiles [capacity] / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
+   "help | info | devices | disks | tasks | windows | clear\r\ndisks errors [probes] - last ATA rejection this boot\r\nbrush - paint and measure tool footprints\r\nlatch - mark the capture on a timing diagram\r\nadder / open B:|NAME.zlogic - logic patch board\r\nfractal [save A:|NAME / open V:|NAME] - Mandelbrot workshop\r\ntyping - Zero expression typing practice\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\nmail - local notes; mail open shows your Ethernet address\r\npair - transfer a file by code on local Ethernet\r\nwifi - wireless connection interface\r\nsettings [pointer|pointerlab] - display, pointer weights and input tests\r\nsettings sample [A:|]NAME - save a Trail hit and pointer profile\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\nfiles - select and rename a file on ZeroFS\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nread NAME [# or FIRST[-LAST]] print - 80 columns, 60 rows per LPT1 page\r\nprint [B:|]NAME - LPT1\r\nfatfiles [capacity] / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
   ]
   ? @operation == 2 [
    "x86-64 monolithic kernel, entirely Zero.\r\n3 cooperative native threads; private stacks.\r\nTerminal sessions share one command engine.\r\n32-bit pixel colors; animated status indicators.\r\nATA volumes: ZeroFS, ext4, NTFS, Btrfs.\r\nBounded file profiles; roots A:| through Z:|.\r\nSingle CPU; automatic PCnet IPv4 networking.\r\n" -> @message.
@@ -8839,7 +9142,12 @@
   ]
   ? @io_ok [
    9 - @active_bank -> @io_lba. 90 -> @state.
-   ? (@operation == 46)*(@current == 72) [
+   (@operation == 46)+(@operation == 106) -> @ready.
+   # Verify a paired file's inactive bank before publishing its header.
+   ? :load64[@console+2400] [ :load64[:load64[@console+2400]+832] -> @c0.
+    ? @c0 [ ? :load64[@c0+8] == 7 [ 1 -> @ready. ] ]
+   ]
+   ? @ready*(@current == 72) [
     @io_lba+1 -> @io_lba. @bank_a -> @io_buffer. 8 -> @io_count.
     0 -> @io_write. 75 -> @io_return.
    ] ~ [
@@ -9451,6 +9759,124 @@
   ? :load64[@c1+48] [ !store64[@c1+16|0]. !store64[@c1+48|0]. ]
   ? :load64[@c1+56] [ !store64[@c1+8|:load64[@c1+56]]. !store64[@c1+56|0]. "Acknowledgment saved and queued.\r\n" -> @message. ]
  ] ]
+]
+? :load64[@console+2400] [
+? :load64[:load64[@console+2400]+832] [
+# State 74 follows data, flush, header, flush. The staged new file owns its
+# ordinary ZeroFS slot exclusively until the command returns to the prompt.
+? @boot_information*(:load64[:load64[:load64[@console+2400]+832]+8] == 7) [
+ ? (@current == 74)*@io_ok [ !store64[:load64[:load64[@console+2400]+832]+8|5]. !store64[:load64[:load64[@console+2400]+832]+32|4]. "Saved to disk. Pair receipt queued.\r\n" -> @message. ]
+ ? (@current == 79)+((@current == 74)*(@io_ok == 0)) [ !store64[:load64[:load64[@console+2400]+832]+8|4]. !store64[:load64[:load64[@console+2400]+832]+32|0]. ]
+]
+]
+]
+# ZeroFS keyboard action palette. The focused session owns mode (+944),
+# directory generation (+952) and selected physical file record (+960).
+? @boot_information*(@current == 20) [
+ ? (:load32[@command] == 0x656c6966)*(:load16[@command+4] == 115) [
+  9 -> @state. "Use files on the current writable ZeroFS volume.\r\n" -> @message.
+  :load64[@memory+24688] -> @i. @memory+24832+@i*24 -> @pointer.
+  ? (:load8[@arguments] == 0)*(:load64[@console+2112] != 0)*@fs_ready*(@i < :load64[@memory+24704]) [
+   ? (:load8[@pointer+17] == 4)*(:load8[@pointer+16] == 0)*(:load64[@pointer] == 0)*(:load8[@pointer+19] == 0) [
+    2200 -> @state. 0 -> @message.
+   ]
+  ]
+ ]
+]
+# Formatting restarts the on-disk generation at one. Invalidate every open
+# selection before it can alias a new directory with the old generation.
+? @boot_information*(@current == 60) [
+ :load64[@console+2048] -> @pointer. 0 -> @i.
+ ?? @i < :load64[@console+2056] [
+  ? :load64[@pointer] [ !store64[@pointer+952|0]. ]
+  @pointer+8192 -> @pointer. @i+1 -> @i.
+ ]
+]
+? @current == 2200 [
+ :load64[@console+2112] -> @c5. !store64[@c5+944|0]. !store64[@c5+952|:load64[@work+8]].
+ "Zero Files\r\n" -> @text. 0 -> @j.
+ ?? :load8[@text+@j] [ !store8[@listing+@j|:load8[@text+@j]]. @j+1 -> @j. ]
+ 0 -> @slot. 0 -> @k.
+ ?? @slot < 8 [
+  @work+512+@slot*512 -> @pointer.
+  ? :load8[@pointer] [
+   @k+1 -> @k. !store8[@listing+@j|48+@k]. !store16[@listing+@j+1|0x202e]. @j+3 -> @j.
+   0 -> @i. ?? :load8[@pointer+1+@i] [
+    !store8[@listing+@j|:load8[@pointer+1+@i]]. @j+1 -> @j. @i+1 -> @i.
+   ] !store16[@listing+@j|0x0a0d]. @j+2 -> @j.
+  ] @slot+1 -> @slot.
+ ]
+ 9 -> @state. "No files.\r\n" -> @message.
+ ? @k [ !store8[@listing+@j|0]. @listing -> @message. !store64[@c5+944|1]. ]
+]
+? (@current == 9)*@boot_information [
+ :load64[@console+2112] -> @c5. ? @c5 [
+  :load64[@c5+944] -> @i.
+  ? @i == 1 [ "File number> " -> @message. ] ? @i == 2 [ "Action> " -> @message. ]
+  ? @i == 3 [ "Enter to choose> " -> @message. ] ? @i == 4 [ "New name> " -> @message. ]
+ ]
+]
+? @current == 2201 [
+ :load64[@console+2112] -> @c5. :load64[@c5+944] -> @k. 9 -> @state.
+ 0 -> @wanted.
+ ? (@fs_ready == 0)+(:load64[@c5+952] != :load64[@work+8]) [
+  "Directory changed or locked. Open files again.\r\n" -> @message. 0 -> @k.
+  !store64[@c5+944|0].
+ ]
+ ? (@k != 4)*(@line_length == 4)*(:load32[@line] == 0x74697571) [
+  "Closed.\r\n" -> @message. 0 -> @k. !store64[@c5+944|0].
+ ]
+ ? @k == 1 [
+  0 -> @slot. 0 -> @j. 0 -> @file. "Choose a listed file number or type quit.\r\n" -> @message.
+  ?? @slot < 8 [
+   @work+512+@slot*512 -> @pointer.
+   ? :load8[@pointer] [
+    @j+1 -> @j. ? (@line_length == 1)*(:load8[@line] == 48+@j) [ @pointer -> @file. ]
+   ] @slot+1 -> @slot.
+  ]
+  ? @file [ !store64[@c5+960|@file]. !store64[@c5+944|2]. "Selected: " -> @wanted. ]
+ ]
+ ? @k == 2 [
+  "rename" -> @text. 0 -> @i. ?? (@i < @line_length)*(@i < 6)*(:load8[@text+@i] == :load8[@line+@i]) [ @i+1 -> @i. ]
+  ? @i*(@i == @line_length) [ !store64[@c5+944|3]. "Rename " -> @wanted. ]
+  ~ [ "No matching action. Type rename or quit.\r\n" -> @message. ]
+ ]
+ ? @k == 3 [
+  ? @line_length [ "Press Enter to choose Rename, or type quit.\r\n" -> @message. ]
+  ~ [ !store64[@c5+944|4]. 0 -> @message. ]
+ ]
+ ? @k == 4 [
+  !store64[@c5+944|0]. 0 -> @i. ?? :load8[@line+@i] > 32 [ @i+1 -> @i. ]
+  ? (@i != 0)*(@i == @line_length) [ @line -> @arguments. 106 -> @operation. 30 -> @state. 0 -> @message. ]
+  ~ [ "No file changed. Enter a single filename.\r\n" -> @message. ]
+ ]
+]
+# A closed manager cannot race the disk engine. Focus switches run only while
+# state 10 waits for a key. The captured generation also guards pane switches.
+? (@current == 31)*(@operation == 106) [
+ :load64[@console+2112] -> @c5. :load64[@c5+960] -> @pointer.
+ ? @file [ "File already exists; nothing changed.\r\n" -> @message. ]
+ ~ [
+  ? (:load64[@work+8] == -1)+(:load64[@c5+952] != :load64[@work+8])+(@fs_ready == 0) [
+   "Directory changed, locked or at generation limit. File unchanged.\r\n" -> @message.
+  ] ~ [
+   0 -> @i. ?? @i < 32 [ !store8[@pointer+1+@i|0]. @i+1 -> @i. ]
+   0 -> @i. ?? @i < @name_length [ !store8[@pointer+1+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+   70 -> @state.
+  ]
+ ]
+]
+? (@current == 74)*(@operation == 106)*@io_ok [
+ :load64[@console+2112] -> @c5. "Renamed to " -> @wanted.
+]
+? (@current == 2201)+((@current == 74)*(@operation == 106)*@io_ok) [
+ ? @wanted [
+  0 -> @j. ?? :load8[@wanted+@j] [ !store8[@listing+@j|:load8[@wanted+@j]]. @j+1 -> @j. ]
+  :load64[@c5+960]+1 -> @pointer. 0 -> @i.
+  ?? :load8[@pointer+@i] [ !store8[@listing+@j|:load8[@pointer+@i]]. @i+1 -> @i. @j+1 -> @j. ]
+  ? @current == 74 [ !store8[@listing+@j|46]. @j+1 -> @j. ]
+  !store16[@listing+@j|0x0a0d]. !store8[@listing+@j+2|0]. @listing -> @message.
+ ]
 ]
 # The data-transfer record and IDENTIFY-probe record are separate. Formatting
 # is read-only; no ATA ports are touched and no failure is acknowledged here.

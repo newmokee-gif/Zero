@@ -1,0 +1,32 @@
+# Emit an exact one-MiB source fixture for the long raw-kernel lexer.
+# Compile stdout with --raw and --raw32. The selected mode controls the fence.
+0 => @selected. 0 => @name. 0 => @mode. 0 => @choice. 0 => @i.
+0 => @word. 0 => @width. 0 => @count. 0 => @trailing. 0 => @size.
+? :argcount[] != 1 [ !exit[64]. ] :argument[1] -> @selected.
+1 -> @choice.
+?? @choice <= 5 [
+ "tokens-exact" -> @name.
+ ? @choice == 2 [ "tokens-over" -> @name. ]
+ ? @choice == 3 [ "spelling-exact" -> @name. ]
+ ? @choice == 4 [ "spelling-over" -> @name. ]
+ ? @choice == 5 [ "repeated-builtin" -> @name. ]
+ 0 -> @i. ?? :load8[@name+@i]*(:load8[@name+@i] == :load8[@selected+@i]) [ @i+1 -> @i. ]
+ ? :load8[@name+@i] == :load8[@selected+@i] [ @choice -> @mode. ]
+ @choice+1 -> @choice.
+]
+? @mode == 0 [ !exit[64]. ]
+# !halt. contains three tokens. ?0[] contains four. Both contribute valid code.
+"!halt." -> @word. 6 -> @width. 83641 -> @count.
+? @mode == 2 [ 83640 -> @count. 1 -> @trailing. ]
+# A freestanding literal plus period deliberately reaches the grammar error
+# only when the lexer successfully retains the five-byte spelling per record.
+? (@mode == 3)+(@mode == 4) [
+ "\"hello\"." -> @word. 8 -> @width. 117388+(@mode == 4) -> @count.
+]
+? @mode == 5 [ "!disable." -> @word. 9 -> @width. 79170 -> @count. ]
+?? @count [
+ 0 -> @i. ?? @i < @width [ !put[:load8[@word+@i]]. @i+1 -> @i. ]
+ @size+@width -> @size. @count-1 -> @count.
+]
+? @trailing [ !put[63]. !put[48]. !put[91]. !put[93]. @size+4 -> @size. ]
+?? @size < 1048576 [ !put[32]. @size+1 -> @size. ]

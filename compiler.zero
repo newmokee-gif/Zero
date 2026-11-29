@@ -1322,6 +1322,9 @@
  @memory+:shr[@n+31|4]*16 -> @tokens.
  # Before emission the output area is available for temporary tokens.
  @stack-16 -> @tokenFence.
+ # A 256-slot cache is private to long raw-source lexing. Slot zero means
+ # unused. All cache lookups compare length and every identifier byte.
+ 0 -> @i. ?? @i < 2048 [ !store64[@meta+3072+@i|0]. @i+8 -> @i. ]
 ]
 # Tokens are 12 bytes: kind u32, then value u64 or offset/length u32 pair.
 0 -> @p. 0 -> @count.
@@ -1437,10 +1440,22 @@
   # and punctuation have already been consumed and are free to reuse.
   ? (@n > 524288)*((@tt==256)+(@tt==258)+(@tt>=500)) [
    @nlen -> @rawSpan. ? @tt==258 [ @p-1-@tv -> @rawSpan. ]
-   0 -> @j. ?? @j<@rawSpan [
-    !store8[@source+@lexBytes+@j|:load8[@source+@tv+@j]]. @j+1 -> @j.
+   0 -> @d. 0 -> @z.
+   ? ((@tt == 256)+(@tt >= 500))*((@mode == 2)+(@mode == 4)) [
+    0 -> @i. 0 -> @z. ?? @i < @rawSpan [ :bitand[@z*33+:load8[@source+@tv+@i]|255] -> @z. @i+1 -> @i. ]
+    @meta+3072+@z*8 -> @z. :load32[@z] -> @v.
+    ? (@v != 0)*(:load32[@z+4] == @rawSpan) [
+     0 -> @i. ?? (@i < @rawSpan)*(:load8[@source+@v-1+@i] == :load8[@source+@tv+@i]) [ @i+1 -> @i. ]
+     ? @i == @rawSpan [ 1 -> @d. @v-1 -> @tv. ]
+    ]
    ]
-   @lexBytes -> @tv. @lexBytes+@rawSpan -> @lexBytes.
+   ? @d == 0 [
+    0 -> @j. ?? @j<@rawSpan [
+     !store8[@source+@lexBytes+@j|:load8[@source+@tv+@j]]. @j+1 -> @j.
+    ]
+    @lexBytes -> @tv. @lexBytes+@rawSpan -> @lexBytes.
+    ? @z [ !store32[@z|@tv+1]. !store32[@z+4|@rawSpan]. ]
+   ]
   ]
   !store32[@tokens + @count * 12 | @tt].
   !store64[@tokens + @count * 12 + 4 | @tv].

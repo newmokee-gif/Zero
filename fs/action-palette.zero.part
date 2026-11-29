@@ -1,0 +1,108 @@
+# ZeroFS keyboard action palette. The focused session owns mode (+944),
+# directory generation (+952) and selected physical file record (+960).
+? @boot_information*(@current == 20) [
+ ? (:load32[@command] == 0x656c6966)*(:load16[@command+4] == 115) [
+  9 -> @state. "Use files on the current writable ZeroFS volume.\r\n" -> @message.
+  :load64[@memory+24688] -> @i. @memory+24832+@i*24 -> @pointer.
+  ? (:load8[@arguments] == 0)*(:load64[@console+2112] != 0)*@fs_ready*(@i < :load64[@memory+24704]) [
+   ? (:load8[@pointer+17] == 4)*(:load8[@pointer+16] == 0)*(:load64[@pointer] == 0)*(:load8[@pointer+19] == 0) [
+    2200 -> @state. 0 -> @message.
+   ]
+  ]
+ ]
+]
+# Formatting restarts the on-disk generation at one. Invalidate every open
+# selection before it can alias a new directory with the old generation.
+? @boot_information*(@current == 60) [
+ :load64[@console+2048] -> @pointer. 0 -> @i.
+ ?? @i < :load64[@console+2056] [
+  ? :load64[@pointer] [ !store64[@pointer+952|0]. ]
+  @pointer+8192 -> @pointer. @i+1 -> @i.
+ ]
+]
+? @current == 2200 [
+ :load64[@console+2112] -> @c5. !store64[@c5+944|0]. !store64[@c5+952|:load64[@work+8]].
+ "Zero Files\r\n" -> @text. 0 -> @j.
+ ?? :load8[@text+@j] [ !store8[@listing+@j|:load8[@text+@j]]. @j+1 -> @j. ]
+ 0 -> @slot. 0 -> @k.
+ ?? @slot < 8 [
+  @work+512+@slot*512 -> @pointer.
+  ? :load8[@pointer] [
+   @k+1 -> @k. !store8[@listing+@j|48+@k]. !store16[@listing+@j+1|0x202e]. @j+3 -> @j.
+   0 -> @i. ?? :load8[@pointer+1+@i] [
+    !store8[@listing+@j|:load8[@pointer+1+@i]]. @j+1 -> @j. @i+1 -> @i.
+   ] !store16[@listing+@j|0x0a0d]. @j+2 -> @j.
+  ] @slot+1 -> @slot.
+ ]
+ 9 -> @state. "No files.\r\n" -> @message.
+ ? @k [ !store8[@listing+@j|0]. @listing -> @message. !store64[@c5+944|1]. ]
+]
+? (@current == 9)*@boot_information [
+ :load64[@console+2112] -> @c5. ? @c5 [
+  :load64[@c5+944] -> @i.
+  ? @i == 1 [ "File number> " -> @message. ] ? @i == 2 [ "Action> " -> @message. ]
+  ? @i == 3 [ "Enter to choose> " -> @message. ] ? @i == 4 [ "New name> " -> @message. ]
+ ]
+]
+? @current == 2201 [
+ :load64[@console+2112] -> @c5. :load64[@c5+944] -> @k. 9 -> @state.
+ 0 -> @wanted.
+ ? (@fs_ready == 0)+(:load64[@c5+952] != :load64[@work+8]) [
+  "Directory changed or locked. Open files again.\r\n" -> @message. 0 -> @k.
+  !store64[@c5+944|0].
+ ]
+ ? (@k != 4)*(@line_length == 4)*(:load32[@line] == 0x74697571) [
+  "Closed.\r\n" -> @message. 0 -> @k. !store64[@c5+944|0].
+ ]
+ ? @k == 1 [
+  0 -> @slot. 0 -> @j. 0 -> @file. "Choose a listed file number or type quit.\r\n" -> @message.
+  ?? @slot < 8 [
+   @work+512+@slot*512 -> @pointer.
+   ? :load8[@pointer] [
+    @j+1 -> @j. ? (@line_length == 1)*(:load8[@line] == 48+@j) [ @pointer -> @file. ]
+   ] @slot+1 -> @slot.
+  ]
+  ? @file [ !store64[@c5+960|@file]. !store64[@c5+944|2]. "Selected: " -> @wanted. ]
+ ]
+ ? @k == 2 [
+  "rename" -> @text. 0 -> @i. ?? (@i < @line_length)*(@i < 6)*(:load8[@text+@i] == :load8[@line+@i]) [ @i+1 -> @i. ]
+  ? @i*(@i == @line_length) [ !store64[@c5+944|3]. "Rename " -> @wanted. ]
+  ~ [ "No matching action. Type rename or quit.\r\n" -> @message. ]
+ ]
+ ? @k == 3 [
+  ? @line_length [ "Press Enter to choose Rename, or type quit.\r\n" -> @message. ]
+  ~ [ !store64[@c5+944|4]. 0 -> @message. ]
+ ]
+ ? @k == 4 [
+  !store64[@c5+944|0]. 0 -> @i. ?? :load8[@line+@i] > 32 [ @i+1 -> @i. ]
+  ? (@i != 0)*(@i == @line_length) [ @line -> @arguments. 106 -> @operation. 30 -> @state. 0 -> @message. ]
+  ~ [ "No file changed. Enter a single filename.\r\n" -> @message. ]
+ ]
+]
+# A closed manager cannot race the disk engine. Focus switches run only while
+# state 10 waits for a key. The captured generation also guards pane switches.
+? (@current == 31)*(@operation == 106) [
+ :load64[@console+2112] -> @c5. :load64[@c5+960] -> @pointer.
+ ? @file [ "File already exists; nothing changed.\r\n" -> @message. ]
+ ~ [
+  ? (:load64[@work+8] == -1)+(:load64[@c5+952] != :load64[@work+8])+(@fs_ready == 0) [
+   "Directory changed, locked or at generation limit. File unchanged.\r\n" -> @message.
+  ] ~ [
+   0 -> @i. ?? @i < 32 [ !store8[@pointer+1+@i|0]. @i+1 -> @i. ]
+   0 -> @i. ?? @i < @name_length [ !store8[@pointer+1+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+   70 -> @state.
+  ]
+ ]
+]
+? (@current == 74)*(@operation == 106)*@io_ok [
+ :load64[@console+2112] -> @c5. "Renamed to " -> @wanted.
+]
+? (@current == 2201)+((@current == 74)*(@operation == 106)*@io_ok) [
+ ? @wanted [
+  0 -> @j. ?? :load8[@wanted+@j] [ !store8[@listing+@j|:load8[@wanted+@j]]. @j+1 -> @j. ]
+  :load64[@c5+960]+1 -> @pointer. 0 -> @i.
+  ?? :load8[@pointer+@i] [ !store8[@listing+@j|:load8[@pointer+@i]]. @i+1 -> @i. @j+1 -> @j. ]
+  ? @current == 74 [ !store8[@listing+@j|46]. @j+1 -> @j. ]
+  !store16[@listing+@j|0x0a0d]. !store8[@listing+@j+2|0]. @listing -> @message.
+ ]
+]
