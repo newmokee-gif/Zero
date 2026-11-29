@@ -1,0 +1,35 @@
+ZTEXT00100000dbeda7e7d980000000
+Zero Apple linker and simulator code-directory signer
+
+Build the two original host tools with the native Zero compiler.
+
+zero mobile/apple/link.zero zero-apple-link --host
+zero mobile/apple/simulator-sign.zero zero-apple-adhoc --host
+
+A target build supplies a flat ARM64 machine-code image with its native main at the start. Instructions use PC-relative addressing. The linker accepts image data up to two MiB and a ZTEXT001 import document. Each import is one ASCII line containing the library, a colon, and the ABI symbol with its leading underscore. LF and CRLF are accepted. The final line may end at EOF. An empty list is valid.
+
+System:_malloc
+objc:_objc_msgSend
+Foundation:_NSLog
+UIKit:_UIApplicationMain
+CoreGraphics:_CGColorGetAlpha
+UniformTypeIdentifiers:_UTTypeData
+
+Library keys may also be written as 1 through 6 in the displayed order. Each import names a unique native symbol. The original order determines the 8-byte GOT slot numbers, beginning at physical byte offset zero in the GOT. The interpreter-free arm64 Mach-O starts its code at file offset 0x4000. Relative to that first instruction, the writable GOT starts at 0x200000. The 64 KiB zero-initialized application storage starts at 0x204000. Apple dyld supplies every indirect symbol address at load time.
+
+zero-apple-link device CODE.bin IMPORTS.ztext DEVICE_EXECUTABLE
+zero-apple-link simulator CODE.bin IMPORTS.ztext SIMULATOR_EXECUTABLE
+
+The two outputs have different platform commands. Both target ARM64 and a minimum iOS version of 15. The executable destination must be new. The linker stages the complete file and publishes it exclusively. Headers carry segments and sections, a symbol table, indirect symbols, dyld binding information, the framework references, a UUID and the native main entry point.
+
+For an ARM64 simulator bundle, create an ad-hoc CodeDirectory on the completed simulator executable. The tool reuses the project's in-memory SHA-256 implementation from media/format-worker.zero.part. It hashes each 4096-byte page and records a native LC_CODE_SIGNATURE. If supplied, the original Info.plist and the bundle resource envelope become special hash slots 1 and 3.
+
+zero-apple-adhoc org.zero.pocket SIMULATOR_EXECUTABLE NEW_EXECUTABLE
+zero-apple-adhoc org.zero.pocket SIMULATOR_EXECUTABLE NEW_EXECUTABLE Info.plist
+zero-apple-adhoc org.zero.pocket SIMULATOR_EXECUTABLE NEW_EXECUTABLE Info.plist CodeResources
+
+Place the resulting executable into its simulator bundle. For a physical iPhone, build the device platform variant and use normal Apple development signing for the complete app bundle with a valid provisioning profile. These tools require no signing secrets. No device entitlement, identity or provisioning profile is generated. An ad-hoc simulator CodeDirectory carries no CMS identity.
+
+Verification
+
+LLVM 19 independently decoded both target platforms, the main entry point and all six library ordinals. Tests checked the GOT, BSS, symbol, string and indirect tables, duplicate entries, malformed lengths, invalid byte sequences, CRLF, an empty import set, and the full two MiB and 512-import boundaries. Native source input, position and no-overwrite behavior were checked on repeat runs. Independent SHA-256 recomputation matched every simulator code page, the final short page and the optional Info and resource slots. Re-signing an already signed image or a device-platform image was rejected. The simulator signature was independently parsed with apple-codesign 0.29. These format checks ran on Linux.
