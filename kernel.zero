@@ -316,6 +316,11 @@
   ]
  ]
 ]
+# Separate mailbox area. Network-worker and command slots are published after their bytes.
+? :load64[@console+2400] [
+ :load64[@console+2400]+26112 -> @c1.
+ !store64[:load64[@console+2400]+824|@c1].
+]
 # END NET INIT
   :load64[@boot_information + 112] -> @c0.
   :load64[@boot_information + 120] -> @c1.
@@ -2363,6 +2368,25 @@
      ]
     ]
 # BEGIN NET CLIENT RECEIVE
+# Local experimental Ethernet type 88b5. Accept only our own unicast frames on a listening mailbox.
+? (@io_count >= 67)*(@io_count <= 130)*(:load16[@io_buffer+12] == 0xb588)*(:load32[@io_buffer+14] == 0x31574d5a) [
+ :load64[@work+824] -> @c5. :load8[@io_buffer+18] -> @c0. :load8[@io_buffer+19] -> @c1.
+ ? @c5 [ ? :load64[@c5]*:load64[@work+144]*((@c0 == 1)+(@c0 == 2))*(@c1+20 == @io_count)*(:load32[@io_buffer+20] == 0x314c4d5a)*(:load8[@io_buffer+24] == 80)*(:load8[@io_buffer+65] == 32) [
+  1 -> @c2. "0123456789abcdef" -> @name. 0 -> @i. ?? @i < 6 [
+   ? :load8[@work+256+@i] != :load8[@io_buffer+@i] [ 0 -> @c2. ]
+   0 -> @j. ?? @j < 2 [
+    @io_buffer+6 -> @pointer. @io_buffer+25 -> @text. ? @j [ @io_buffer -> @pointer. @io_buffer+37 -> @text. ]
+    ? @c0 == 2 [ @io_buffer -> @pointer. ? @j [ @io_buffer+6 -> @pointer. ] ]
+    :load8[@pointer+@i] -> @k. ? (:load8[@name+:shr[@k|4]] != :load8[@text+@i*2])+(:load8[@name+:bitand[@k|15]] != :load8[@text+@i*2+1]) [ 0 -> @c2. ] @j+1 -> @j.
+   ] @i+1 -> @i.
+  ]
+  49 -> @i. ?? @i < 65 [ :load8[@io_buffer+@i] -> @k. ? (((@k >= 48)*(@k <= 57))+((@k >= 97)*(@k <= 102))) == 0 [ 0 -> @c2. ] @i+1 -> @i. ]
+  66 -> @i. ?? @i < @io_count [ :load8[@io_buffer+@i] -> @k. ? (@k < 32)+(@k > 126) [ 0 -> @c2. ] @i+1 -> @i. ]
+  ? @c2 [ @c5+16 -> @pointer. @c5+256 -> @text. ? @c0 == 2 [ @c5+24 -> @pointer. @c5+448 -> @text. ]
+   ? :load64[@pointer] == 0 [ 0 -> @i. ?? @i < @c1 [ !store8[@text+@i|:load8[@io_buffer+20+@i]]. @i+1 -> @i. ] !store8[@text+@i|0]. !store64[@pointer|@c1]. ]
+  ]
+ ] ]
+]
 # ARP replies populate only the pending exact next-hop cache.
 ? (@io_count >= 42) * (:load16[@io_buffer + 12] == 0x0608) * (:load64[@work + 64] != 0) [
  ? (:load64[@io_buffer + 14] == 0x0200040600080100) * (:load32[@io_buffer + 28] == :load32[@work + 224]) * (:load32[@io_buffer + 38] == :load32[@work + 64]) [
@@ -3072,6 +3096,14 @@
  ]
  ? :load64[@work + 408] [ !store64[@work + 400|3]. !store64[@work + 464|0]. !store64[@work + 544|0]. ]
 ]
+# Queue a single prepared application frame through the ordinary PCnet TX descriptor.
+:load64[@work+824] -> @c5.
+? @c5 [ ? :load64[@c5+8]*:load64[@work+144]*(:load64[@work+208] == 0)*(:load64[@work+232] == 0) [
+ @work+14336 -> @text. 0 -> @i. ?? @i < 6 [ !store8[@text+@i|:load8[@c5+40+@i]]. !store8[@text+6+@i|:load8[@work+256+@i]]. @i+1 -> @i. ]
+ !store16[@text+12|0xb588]. !store32[@text+14|0x31574d5a]. !store8[@text+18|:load64[@c5+32]]. :load64[@c5+8] -> @c0. !store8[@text+19|@c0].
+ 0 -> @i. ?? @i < @c0 [ !store8[@text+20+@i|:load8[@c5+64+@i]]. @i+1 -> @i. ]
+ !store64[@work+216|@c0+20]. !store64[@work+208|1]. !store64[@c5+8|0].
+] ]
 # END NET CLIENT POLL
   # Automatic DHCP discovery/request/renewal, with bounded retry pacing.
   ? (:load64[@work+752] == 0) * :load64[@work + 144] * (:load64[@work + 232] == 0) * (:load64[@work + 208] == 0) [
@@ -3163,7 +3195,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.44.2 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.44.3 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -7105,6 +7137,112 @@
   ]
  ]
 ]
+# Clear an abandoned deferred response before accepting a new top-level shell command.
+? :load64[@console+2400] [ :load64[:load64[@console+2400]+824] -> @c0. ? @c0 [ !store64[@c0+56|0]. !store64[@c0+48|0]. ] ]
+# A one-note inbox and outbox on the guest's normal writable ZeroFS volume A.
+? (:load32[@command] == 0x6c69616d)*(:load8[@command+4] == 0) [
+ 0 -> @operation. 9 -> @state. "mail open | close | write PEER-MAC TEXT | send | receive | inbox | ack | out\r\n" -> @message.
+ :load64[@console+2400] -> @c4. 0 -> @c5. ? @c4 [ :load64[@c4+824] -> @c5. ]
+ ? @c5 == 0 [ "Mailbox network workspace unavailable.\r\n" -> @message. ] ~ [
+  0 -> @status. 1 -> @i. ?? @i <= 8 [
+   "open" -> @name. ? @i == 2 [ "close" -> @name. ] ? @i == 3 [ "write" -> @name. ] ? @i == 4 [ "send" -> @name. ]
+   ? @i == 5 [ "receive" -> @name. ] ? @i == 6 [ "inbox" -> @name. ] ? @i == 7 [ "ack" -> @name. ] ? @i == 8 [ "out" -> @name. ]
+   0 -> @j. ?? :load8[@name+@j]*(:load8[@name+@j] == :load8[@arguments+@j]) [ @j+1 -> @j. ]
+   ? :load8[@name+@j] == 0 [ ? (:load8[@arguments+@j] == 0)+((@i == 3)*(:load8[@arguments+@j] == 32)) [ @i -> @status. ] ] @i+1 -> @i.
+  ]
+  ? @status == 2 [ !store64[@c5|0]. !store64[@c5+8|0]. !store64[@c5+16|0]. !store64[@c5+24|0]. "Mailbox closed. Disk records retained.\r\n" -> @message. ]
+  ? @status == 1 [
+   "Mailbox needs an active PCnet link.\r\n" -> @message. ? :load64[@c4+144] [
+    !store64[@c5|1]. "Mailbox open. Address " -> @name. 0 -> @i. ?? :load8[@name+@i] [ !store8[@listing+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+    "0123456789abcdef" -> @name. 0 -> @j. ?? @j < 6 [ :load8[@c4+256+@j] -> @k. !store8[@listing+@i|:load8[@name+:shr[@k|4]]]. !store8[@listing+@i+1|:load8[@name+:bitand[@k|15]]]. @i+2 -> @i. @j+1 -> @j. ] !store32[@listing+@i|0x0a0d]. @listing -> @message.
+   ]
+  ]
+  ? @status >= 3 [
+   "Mailbox needs its writable ZeroFS disk.\r\n" -> @message.
+   ? @fs_ready [
+    # Look only at ordinary records of the validated active ZeroFS bank. A coincident non-mail file is preserved.
+    "mail.out" -> @name. ? (@status >= 5)*(@status <= 7) [ "mail.in" -> @name. ]
+    0 -> @file. 0 -> @slot. ?? @slot < 8 [ @memory+9728+@slot*512 -> @pointer.
+     ? :load8[@pointer] [ 0 -> @j. ?? :load8[@name+@j]*(:load8[@pointer+1+@j] == :load8[@name+@j]) [ @j+1 -> @j. ]
+      ? (:load8[@name+@j] == 0)*(:load8[@pointer+1+@j] == 0) [ @pointer -> @file. ]
+     ] @slot+1 -> @slot.
+    ]
+    1 -> @valid. 0 -> @text_length. ? @file [
+     :load16[@file+34] -> @text_length. @file+36 -> @file.
+     ? (@text_length < 47)+(@text_length > 110)+(:load32[@file] != 0x314c4d5a)+((:load8[@file+4] != 80)*(:load8[@file+4] != 65))+(:load8[@file+45] != 32) [ 0 -> @valid. ]
+     5 -> @i. ?? (@i < 45)*@valid [ :load8[@file+@i] -> @j. ? (((@j >= 48)*(@j <= 57))+((@j >= 97)*(@j <= 102))) == 0 [ 0 -> @valid. ] @i+1 -> @i. ]
+     46 -> @i. ?? (@i < @text_length)*@valid [ :load8[@file+@i] -> @j. ? (@j < 32)+(@j > 126) [ 0 -> @valid. ] @i+1 -> @i. ]
+    ]
+    0 -> @ready. 0 -> @done. 0 -> @temporary. 0 -> @free_file.
+    ? @valid == 0 [ "Conflicting mailbox file. Existing bytes preserved.\r\n" -> @message. ] ~ [
+     ? @status == 3 [
+      "Use mail write 12-lowercase-hex-MAC TEXT (1..64 ASCII bytes).\r\n" -> @message. @arguments+5 -> @pointer. 1 -> @valid.
+      ? :load8[@pointer] != 32 [ 0 -> @valid. ] ~ [ @pointer+1 -> @pointer. ]
+      0 -> @i. ?? (@i < 12)*@valid [ :load8[@pointer+@i] -> @j. ? (((@j >= 48)*(@j <= 57))+((@j >= 97)*(@j <= 102))) == 0 [ 0 -> @valid. ] @i+1 -> @i. ]
+      ? @valid [ ? (:load8[@pointer+12] != 32)+(:bitand[:load8[@pointer+1]+((:load8[@pointer+1] >= 97)*9)|1] != 0) [ 0 -> @valid. ] ]
+      ? @valid [ 0 -> @i. ?? (@i < 65)*(:load8[@pointer+13+@i] != 0) [ :load8[@pointer+13+@i] -> @j. ? (@j < 32)+(@j > 126) [ 0 -> @valid. ] @i+1 -> @i. ] ? (@i == 0)+(@i > 64) [ 0 -> @valid. ] ]
+      ? @valid [
+       1 -> @equal. ? @file [ ? :load8[@file+4] == 80 [ 0 -> @equal. "An outgoing note is still pending.\r\n" -> @message. ] ]
+       ? (:load64[@c4+144] == 0)+(:load64[@memory+9224] == -1) [ 0 -> @equal. "A ready PCnet link and ZeroFS generation are required.\r\n" -> @message. ]
+       ? @equal [ !store64[@c5+24|0]. @c5+720 -> @free_file. !store32[@free_file|0x314c4d5a]. !store8[@free_file+4|80]. "0123456789abcdef" -> @text.
+        0 -> @j. ?? @j < 6 [ :load8[@c4+256+@j] -> @k. !store8[@free_file+5+@j*2|:load8[@text+:shr[@k|4]]]. !store8[@free_file+6+@j*2|:load8[@text+:bitand[@k|15]]]. @j+1 -> @j. ]
+        0 -> @j. ?? @j < 12 [ !store8[@free_file+17+@j|:load8[@pointer+@j]]. @j+1 -> @j. ]
+        :load64[@memory+9224]+1 -> @k. 0 -> @j. ?? @j < 16 [ !store8[@free_file+29+@j|:load8[@text+:bitand[:shr[@k|60-@j*4]|15]]]. @j+1 -> @j. ]
+        !store8[@free_file+45|32]. 0 -> @j. ?? @j < @i [ !store8[@free_file+46+@j|:load8[@pointer+13+@j]]. @j+1 -> @j. ] @i+46 -> @temporary. 80 -> @ready.
+       ]
+      ]
+     ]
+     ? @status == 5 [
+      "No received note. Open the mailbox and ask the sender to send again.\r\n" -> @message.
+      :load64[@c5+16] -> @temporary. ? @temporary [
+       @c5+256 -> @free_file. 1 -> @equal. ? @file [
+        @text_length == @temporary -> @equal. 5 -> @i. ?? @equal*(@i < @temporary) [ ? :load8[@file+@i] != :load8[@free_file+@i] [ 0 -> @equal. ] @i+1 -> @i. ]
+        ? @equal [ !store64[@c5+16|0]. "Already in inbox.\r\n" -> @message. 0 -> @equal. ] ~ [
+         ? :load8[@file+4] == 65 [ 1 -> @equal. ] ~ [ "Confirm the current inbox note first.\r\n" -> @message. ]
+        ]
+       ] ? @equal [ 80 -> @ready. !store64[@c5+48|1]. ]
+      ]
+     ]
+     ? (@status == 4)+(@status == 7) [
+      "No stored note.\r\n" -> @message. ? @file [
+       "Open the mailbox on a ready PCnet link first.\r\n" -> @message.
+       ? :load64[@c5]*:load64[@c4+144] [
+        "Wait for the pending transmission.\r\n" -> @message. ? :load64[@c5+8] == 0 [
+         "Outgoing note already acknowledged.\r\n" -> @message.
+         ? (@status == 7)+(:load8[@file+4] == 80) [
+          @file+17 -> @pointer. 1 -> @done. ? @status == 7 [ @file+5 -> @pointer. 2 -> @done. ]
+          0 -> @i. ?? @i < 6 [ 0 -> @k. 0 -> @j. ?? @j < 2 [ :load8[@pointer+@i*2+@j] -> @character. ? @character >= 97 [ @character-87 -> @character. ] ~ [ @character-48 -> @character. ] @k*16+@character -> @k. @j+1 -> @j. ] !store8[@c5+40+@i|@k]. @i+1 -> @i. ]
+          0 -> @i. ?? @i < @text_length [ !store8[@c5+64+@i|:load8[@file+@i]]. @i+1 -> @i. ] !store8[@c5+68|80]. !store64[@c5+32|@done].
+          ? (@status == 7)*(:load8[@file+4] == 80) [ !store64[@c5+56|@text_length]. ] ~ [ !store64[@c5+8|@text_length]. ]
+          "Sent. The note remains pending until its acknowledgment arrives.\r\n" -> @message.
+          ? @status == 7 [ "Acknowledgment sent.\r\n" -> @message. ? :load8[@file+4] == 80 [ @file -> @free_file. @text_length -> @temporary. 65 -> @ready. ] ]
+         ]
+        ]
+       ]
+      ]
+     ]
+     ? (@status == 8)+(@status == 6) [
+      "No stored note.\r\n" -> @message. ? @file [
+       "Pending: " -> @text. ? :load8[@file+4] == 65 [ "Acknowledged: " -> @text. ]
+       0 -> @i. ?? :load8[@text+@i] [ !store8[@listing+@i|:load8[@text+@i]]. @i+1 -> @i. ] 46 -> @j. ?? @j < @text_length [ !store8[@listing+@i|:load8[@file+@j]]. @i+1 -> @i. @j+1 -> @j. ] !store32[@listing+@i|0x0a0d]. @listing -> @message.
+       ? (@status == 8)*(:load8[@file+4] == 80)*(:load64[@c5+24] != 0) [
+        :load64[@c5+24] == @text_length -> @equal. 5 -> @i. ?? (@i < @text_length)*@equal [ ? :load8[@file+@i] != :load8[@c5+448+@i] [ 0 -> @equal. ] @i+1 -> @i. ]
+        !store64[@c5+24|0]. ? @equal [ @file -> @free_file. @text_length -> @temporary. 65 -> @ready. ]
+       ]
+      ]
+     ]
+     ? @ready [
+      # Delegate every mutation to the ordinary guest volume path, flags and two-bank commit.
+      "A:|mail.out " -> @text. ? (@status == 5)+(@status == 7) [ "A:|mail.in " -> @text. ]
+      @c5+1000 -> @arguments. 0 -> @i. ?? :load8[@text+@i] [ !store8[@arguments+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+      0 -> @j. ?? @j < @temporary [ !store8[@arguments+@i+@j|:load8[@free_file+@j]]. @j+1 -> @j. ] !store8[@arguments+@i+4|@ready]. !store8[@arguments+@i+@j|0].
+      6 -> @operation. 0 -> @message.
+     ]
+    ]
+   ]
+  ]
+ ]
+]
 # END NET COMMANDS
  # BEGIN BROWSER COMMANDS
 # The browser owns one modal session. Its private region never aliases windows.
@@ -7583,7 +7721,7 @@
    ]
   ]
   ? @operation == 1 [
-   "help | info | devices | disks | tasks | windows | clear\r\ndisks errors [probes] - last ATA rejection this boot\r\nbrush - paint and measure tool footprints\r\nlatch - mark the capture on a timing diagram\r\nadder / open B:|NAME.zlogic - logic patch board\r\nfractal [save A:|NAME / open V:|NAME] - Mandelbrot workshop\r\ntyping - Zero expression typing practice\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\nwifi - wireless connection interface\r\nsettings [pointer|pointerlab] - display, pointer weights and input tests\r\nsettings sample [A:|]NAME - save a Trail hit and pointer profile\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nread NAME [# or FIRST[-LAST]] print - 80 columns, 60 rows per LPT1 page\r\nprint [B:|]NAME - LPT1\r\nfatfiles [capacity] / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
+   "help | info | devices | disks | tasks | windows | clear\r\ndisks errors [probes] - last ATA rejection this boot\r\nbrush - paint and measure tool footprints\r\nlatch - mark the capture on a timing diagram\r\nadder / open B:|NAME.zlogic - logic patch board\r\nfractal [save A:|NAME / open V:|NAME] - Mandelbrot workshop\r\ntyping - Zero expression typing practice\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\nmail - local notes; mail open shows your Ethernet address\r\nwifi - wireless connection interface\r\nsettings [pointer|pointerlab] - display, pointer weights and input tests\r\nsettings sample [A:|]NAME - save a Trail hit and pointer profile\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:| - select a separate volume root\r\nwatch [B:|] - list the current/selected root\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]] / del NAME\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nread NAME [# or FIRST[-LAST]] print - 80 columns, 60 rows per LPT1 page\r\nprint [B:|]NAME - LPT1\r\nfatfiles [capacity] / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
   ]
   ? @operation == 2 [
    "x86-64 monolithic kernel, entirely Zero.\r\n3 cooperative native threads; private stacks.\r\nTerminal sessions share one command engine.\r\n32-bit pixel colors; animated status indicators.\r\nATA volumes: ZeroFS, ext4, NTFS, Btrfs.\r\nBounded file profiles; roots A:| through Z:|.\r\nSingle CPU; automatic PCnet IPv4 networking.\r\n" -> @message.
@@ -9305,6 +9443,14 @@
   ]
  ]
  ? @valid [ @text+9 -> @arguments. 0 -> @message. 120 -> @state. ]
+]
+# State 74 is reached after ZeroFS wrote and flushed the inactive bank's new header.
+# Only this successful first confirmation may release the staged receipt to PCnet.
+? @boot_information*(@current == 74)*@io_ok [
+ :load64[@console+2400] -> @c0. ? @c0 [ :load64[@c0+824] -> @c1. ? @c1 [
+  ? :load64[@c1+48] [ !store64[@c1+16|0]. !store64[@c1+48|0]. ]
+  ? :load64[@c1+56] [ !store64[@c1+8|:load64[@c1+56]]. !store64[@c1+56|0]. "Acknowledgment saved and queued.\r\n" -> @message. ]
+ ] ]
 ]
 # The data-transfer record and IDENTIFY-probe record are separate. Formatting
 # is read-only; no ATA ports are touched and no failure is acknowledged here.

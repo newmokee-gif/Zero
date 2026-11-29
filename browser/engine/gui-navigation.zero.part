@@ -22,7 +22,7 @@
     !store64[@web+280|:hostsymbol[@v0|"GetFileAttributesW"]].
    ]
   ]
-  :hostalloc[832] -> @v0. !store64[@web+896|@v0].
+  :hostalloc[5120] -> @v0. !store64[@web+896|@v0].
   !store64[@web+880|1]. !store64[@web+888|1].
   ?? 1 [
    :load64[@web+248] -> @v30. 0 -> @v31. 0 -> @v29.
@@ -166,6 +166,88 @@
    :load64[@web+896] -> @v25. :load64[@web+880] -> @v28.
    :load64[@web+888]-1 -> @v26. @v26 -> @v27.
    0 -> @v23. 0 -> @v24.
+   # Clear PCM visibility before candidate scripts or another tab can run.
+   ? ((@v30 >= 1)*(@v30 <= 8))+(@v30 == 10)+(@v30 == 12) [
+    !store64[@web+1493808|0]. !store64[@web+1493824|0]. !store64[@web+1493832|0].
+   ]
+   ? (@v30 == 6)*(@v25 != 0) [
+    # A document can reflect a previously read sample into its DOM. Start a
+    # duplicate from its source if this tab ever granted microphone access.
+    0 -> @v0. 0 -> @v1. ?? @v0 < 16 [
+     ? :load8[@v25+1024+@v26*512+@v0*32+31] [ 1 -> @v1. ] @v0+1 -> @v0.
+    ] !store64[@web+1493856|@v1].
+   ]
+   # Microphone decisions live outside snapshots, private recovery and document memory.
+   # Tab metadata +832 holds a pending record pointer, +840 the prompt. Eight
+   # private tab rows at +1024 have sixteen 32-byte origin records each.
+   # Byte zero is 1 (allow) or 2 (deny). An unanswered record stays zero.
+   ? (@v30 >= 20)*(@v30 <= 24) [
+    !store64[@web+2720|"Microphone permissions unavailable."].
+    ? @v25 [
+     :load64[@v25+832] -> @v0.
+     ? (@v30 == 20)+(@v30 == 24) [
+      !store64[@v25+832|0]. :load64[@web+64] -> @v1. 0 -> @v2.
+      ? @httpFrame*(@v1 != 0) [
+       # This field has already passed the HTTP parser. Local files have opaque
+       # origins. Of our HTTP-only navigation profile, just loopback is eligible.
+       "http://127." -> @v3. 1 -> @v4. 0 -> @v5.
+       ?? (@v5 < 11)*@v4 [ ? :load8[@v1+@v5] != :load8[@v3+@v5] [ 0 -> @v4. ] @v5+1 -> @v5. ]
+       ? @v4 [
+        7 -> @v5. ?? (@v5 < 30)*(:load8[@v1+@v5] != 47)*(:load8[@v1+@v5] != 0) [ @v5+1 -> @v5. ]
+        ? :load8[@v1+@v5] == 47 [ @v5-7 -> @v2. ]
+       ]
+      ]
+      !store64[@web+2720|"Microphone requests require a trusted loopback site."].
+      ? @v2 [
+       @v25+1024+@v26*512 -> @v3. 0 -> @v4. 0 -> @v5. 0 -> @v6. 0 -> @v11.
+       ?? (@v4 < 16)*(@v5 == 0) [
+        @v3+@v4*32 -> @v7.
+        ? :load8[@v7] [
+         0 -> @v8. ?? (@v8 < @v2)*(:load8[@v7+1+@v8] == :load8[@v1+7+@v8]) [ @v8+1 -> @v8. ]
+         ? (@v8 == @v2)*(:load8[@v7+1+@v8] == 0) [ :load8[@v7] -> @v5. @v7 -> @v11. ]
+        ] ~ [ ? @v6 == 0 [ @v7 -> @v6. ] ] @v4+1 -> @v4.
+       ]
+       ? @v30 == 24 [
+        !store64[@web+1493808|0]. !store64[@web+1493824|0]. !store64[@web+1493832|0].
+        ? @v11 [ !store8[@v11|2]. ]
+        !store64[@web+2720|"Microphone access revoked for this site in this tab."].
+       ] ~ [
+       !store64[@web+2720|"This tab reached its microphone permission limit."].
+       ? (@v5 == 0)*(@v6 != 0) [
+        0 -> @v8. ?? @v8 < @v2 [
+         :load8[@v1+7+@v8] -> @v9. !store8[@v6+1+@v8|@v9]. !store8[@v25+840+@v8|@v9]. @v8+1 -> @v8.
+        ] !store8[@v6+1+@v2|0].
+        " - use selected mic? Y / N" -> @v10. 0 -> @v8.
+        ?? :load8[@v10+@v8] [ !store8[@v25+840+@v2+@v8|:load8[@v10+@v8]]. @v8+1 -> @v8. ]
+        !store8[@v25+840+@v2+@v8|0].
+        # Match the actual chrome glyph width. A clipped prompt cannot authorize.
+        8+(@v2+@v8)*12 -> @v9. !store64[@v25+992|@v9].
+        !store64[@web+2720|"Widen the window and ask again."].
+        ? :load64[@web+40] >= @v9 [ !store64[@v25+832|@v6]. !store64[@web+2720|@v25+840]. ]
+       ]
+       ? @v5 == 1 [
+        !store64[@web+1493808|@v11]. "Opening selected microphone. F8 revokes access." -> @v10.
+        ? :load64[@web+1493840] [ "Mic active. F8 revokes access." -> @v10. ] !store64[@web+2720|@v10].
+       ]
+       ? @v5 == 2 [ !store64[@web+2720|"Microphone permission denied for this site in this tab."]. ]
+       ]
+      ]
+     ] ~ [
+      !store64[@v25+832|0]. !store64[@web+2720|0].
+      ? @v0 [
+       ? @v30 == 21 [
+        !store64[@web+2720|"Widen the window and ask again."].
+        ? :load64[@web+40] >= :load64[@v25+992] [
+         !store8[@v0|1]. !store8[@v0+31|1]. !store64[@web+1493808|@v0]. !store64[@web+2720|"Opening selected microphone. F8 revokes access."].
+        ]
+       ]
+       ? @v30 == 22 [ !store8[@v0|2]. !store64[@web+2720|"Microphone permission denied for this site in this tab."]. ]
+      ]
+     ]
+    ]
+   ] ~ [
+    ? @v25 [ ? :load64[@v25+832] [ !store64[@v25+832|0]. !store64[@web+2720|0]. ] ]
+   ]
    ? (@v30 >= 6)*(@v30 <= 8)*(@v25 != 0) [
     @v25+512+@v26*32 -> @v20.
     !store64[@v20+8|@guideHistory]. !store64[@v20+16|@guideNext]. !store64[@v20+24|@guideCount].
@@ -203,6 +285,9 @@
        # Close both dense arrays over the removed slot; pointers retain one owner.
        @v26 -> @v0. ?? @v0+1 < @v28 [
         !store64[@v25+768+@v0*8|:load64[@v25+768+(@v0+1)*8]].
+        0 -> @v1. ?? @v1 < 512 [
+         !store64[@v25+1024+@v0*512+@v1|:load64[@v25+1024+(@v0+1)*512+@v1]]. @v1+8 -> @v1.
+        ]
         0 -> @v1. ?? @v1 < 64 [
          !store64[@v25+@v0*64+@v1|:load64[@v25+(@v0+1)*64+@v1]]. @v1+8 -> @v1.
         ]
@@ -211,6 +296,7 @@
         ] @v0+1 -> @v0.
        ]
        @v28-1 -> @v28. !store64[@v25+768+@v28*8|0]. 0 -> @v1.
+       ?? @v1 < 512 [ !store64[@v25+1024+@v28*512+@v1|0]. @v1+8 -> @v1. ] 0 -> @v1.
        ?? @v1 < 64 [ !store64[@v25+@v28*64+@v1|0]. @v1+8 -> @v1. ] 0 -> @v1.
        ?? @v1 < 32 [ !store64[@v25+512+@v28*32+@v1|0]. @v1+8 -> @v1. ]
        ? @v27 > @v26 [ @v27-1 -> @v27. ]
@@ -282,12 +368,12 @@
       @v25+512+@v0*32 -> @v1.
       ? :load64[@v1] [ :hostfree[:load64[@v1]|1187840] -> @v2. ]
       ? :load64[@v1+8] [ :hostfree[:load64[@v1+8]|10690560] -> @v2. ] @v0+1 -> @v0.
-     ] :hostfree[@v25|832] -> @v0. !store64[@web+896|0].
+     ] :hostfree[@v25|5120] -> @v0. !store64[@web+896|0].
     ] ~ [ ? @guideHistory [ :hostfree[@guideHistory|10690560] -> @v0. ] ]
     0 -> @guideHistory. 0 -> @guideNext. 0 -> @guideCount.
     !store64[@web+880|0]. !store64[@web+888|0].
    ] ~ [
-    ? (@v25 != 0)*((@v30 == 0)+(@v30 == 2)+(@v30 == 4)+(@v30 >= 6)) [
+    ? (@v25 != 0)*((@v30 == 0)+(@v30 == 2)+(@v30 == 4)+((@v30 >= 6)*(@v30 < 12))) [
      @web+1880000 -> @v1. 0 -> @v0. 0 -> @v2.
      ?? :load8[@v1+@v0] [
       :load8[@v1+@v0] -> @v3.

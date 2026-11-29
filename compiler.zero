@@ -1431,7 +1431,7 @@
    ]
   ]
   # Include the following EOF token before using space up to the output buffer.
-  ? (@count >= 240000)+(@tokens+(@count+2)*12 > @tokenFence) [ !exit[2]. ]
+  ? ((@count >= 240000)*((@n <= 524288)+((@mode != 2)*(@mode != 4))))+(@tokens+(@count+2)*12 > @tokenFence) [ !exit[2]. ]
   # After lexing, operands only refer to identifier bytes and the original
   # spelling inside string literals. Keep those spans; comments, whitespace
   # and punctuation have already been consumed and are free to reuse.
@@ -1463,12 +1463,13 @@
 ]
 # Kernel outputs end sixteen bytes before the parser stack. Reserve every
 # live 12-byte token, including EOF, before using the unused token capacity.
-# Dense input retains the full original 640 KiB window; sparse input can
-# produce a raw kernel up to 896 KiB without changing the 4 MiB guest arena.
+# The short-source profile retains its 896-KiB ceiling. Long raw kernels
+# can use at most one MiB of unused space before the parser stack.
 ? (@mode == 2)+(@mode == 4) [
  @tokens+(@count+1)*12 -> @x.
  :shr[@x+15|4]*16 -> @output.
- ? @output < @stack-917520 [ @stack-917520 -> @output. ]
+ @stack-917520 -> @x. ? @n > 524288 [ @stack-1048592 -> @x. ]
+ ? @output < @x [ @x -> @output. ]
  @stack-16-@output -> @limit.
 ]
 # Action frames contain operation, first operand and second operand (24 bytes).

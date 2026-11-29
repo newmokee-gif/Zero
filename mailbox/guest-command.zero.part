@@ -1,0 +1,106 @@
+# Clear an abandoned deferred response before accepting a new top-level shell command.
+? :load64[@console+2400] [ :load64[:load64[@console+2400]+824] -> @c0. ? @c0 [ !store64[@c0+56|0]. !store64[@c0+48|0]. ] ]
+# A one-note inbox and outbox on the guest's normal writable ZeroFS volume A.
+? (:load32[@command] == 0x6c69616d)*(:load8[@command+4] == 0) [
+ 0 -> @operation. 9 -> @state. "mail open | close | write PEER-MAC TEXT | send | receive | inbox | ack | out\r\n" -> @message.
+ :load64[@console+2400] -> @c4. 0 -> @c5. ? @c4 [ :load64[@c4+824] -> @c5. ]
+ ? @c5 == 0 [ "Mailbox network workspace unavailable.\r\n" -> @message. ] ~ [
+  0 -> @status. 1 -> @i. ?? @i <= 8 [
+   "open" -> @name. ? @i == 2 [ "close" -> @name. ] ? @i == 3 [ "write" -> @name. ] ? @i == 4 [ "send" -> @name. ]
+   ? @i == 5 [ "receive" -> @name. ] ? @i == 6 [ "inbox" -> @name. ] ? @i == 7 [ "ack" -> @name. ] ? @i == 8 [ "out" -> @name. ]
+   0 -> @j. ?? :load8[@name+@j]*(:load8[@name+@j] == :load8[@arguments+@j]) [ @j+1 -> @j. ]
+   ? :load8[@name+@j] == 0 [ ? (:load8[@arguments+@j] == 0)+((@i == 3)*(:load8[@arguments+@j] == 32)) [ @i -> @status. ] ] @i+1 -> @i.
+  ]
+  ? @status == 2 [ !store64[@c5|0]. !store64[@c5+8|0]. !store64[@c5+16|0]. !store64[@c5+24|0]. "Mailbox closed. Disk records retained.\r\n" -> @message. ]
+  ? @status == 1 [
+   "Mailbox needs an active PCnet link.\r\n" -> @message. ? :load64[@c4+144] [
+    !store64[@c5|1]. "Mailbox open. Address " -> @name. 0 -> @i. ?? :load8[@name+@i] [ !store8[@listing+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+    "0123456789abcdef" -> @name. 0 -> @j. ?? @j < 6 [ :load8[@c4+256+@j] -> @k. !store8[@listing+@i|:load8[@name+:shr[@k|4]]]. !store8[@listing+@i+1|:load8[@name+:bitand[@k|15]]]. @i+2 -> @i. @j+1 -> @j. ] !store32[@listing+@i|0x0a0d]. @listing -> @message.
+   ]
+  ]
+  ? @status >= 3 [
+   "Mailbox needs its writable ZeroFS disk.\r\n" -> @message.
+   ? @fs_ready [
+    # Look only at ordinary records of the validated active ZeroFS bank. A coincident non-mail file is preserved.
+    "mail.out" -> @name. ? (@status >= 5)*(@status <= 7) [ "mail.in" -> @name. ]
+    0 -> @file. 0 -> @slot. ?? @slot < 8 [ @memory+9728+@slot*512 -> @pointer.
+     ? :load8[@pointer] [ 0 -> @j. ?? :load8[@name+@j]*(:load8[@pointer+1+@j] == :load8[@name+@j]) [ @j+1 -> @j. ]
+      ? (:load8[@name+@j] == 0)*(:load8[@pointer+1+@j] == 0) [ @pointer -> @file. ]
+     ] @slot+1 -> @slot.
+    ]
+    1 -> @valid. 0 -> @text_length. ? @file [
+     :load16[@file+34] -> @text_length. @file+36 -> @file.
+     ? (@text_length < 47)+(@text_length > 110)+(:load32[@file] != 0x314c4d5a)+((:load8[@file+4] != 80)*(:load8[@file+4] != 65))+(:load8[@file+45] != 32) [ 0 -> @valid. ]
+     5 -> @i. ?? (@i < 45)*@valid [ :load8[@file+@i] -> @j. ? (((@j >= 48)*(@j <= 57))+((@j >= 97)*(@j <= 102))) == 0 [ 0 -> @valid. ] @i+1 -> @i. ]
+     46 -> @i. ?? (@i < @text_length)*@valid [ :load8[@file+@i] -> @j. ? (@j < 32)+(@j > 126) [ 0 -> @valid. ] @i+1 -> @i. ]
+    ]
+    0 -> @ready. 0 -> @done. 0 -> @temporary. 0 -> @free_file.
+    ? @valid == 0 [ "Conflicting mailbox file. Existing bytes preserved.\r\n" -> @message. ] ~ [
+     ? @status == 3 [
+      "Use mail write 12-lowercase-hex-MAC TEXT (1..64 ASCII bytes).\r\n" -> @message. @arguments+5 -> @pointer. 1 -> @valid.
+      ? :load8[@pointer] != 32 [ 0 -> @valid. ] ~ [ @pointer+1 -> @pointer. ]
+      0 -> @i. ?? (@i < 12)*@valid [ :load8[@pointer+@i] -> @j. ? (((@j >= 48)*(@j <= 57))+((@j >= 97)*(@j <= 102))) == 0 [ 0 -> @valid. ] @i+1 -> @i. ]
+      ? @valid [ ? (:load8[@pointer+12] != 32)+(:bitand[:load8[@pointer+1]+((:load8[@pointer+1] >= 97)*9)|1] != 0) [ 0 -> @valid. ] ]
+      ? @valid [ 0 -> @i. ?? (@i < 65)*(:load8[@pointer+13+@i] != 0) [ :load8[@pointer+13+@i] -> @j. ? (@j < 32)+(@j > 126) [ 0 -> @valid. ] @i+1 -> @i. ] ? (@i == 0)+(@i > 64) [ 0 -> @valid. ] ]
+      ? @valid [
+       1 -> @equal. ? @file [ ? :load8[@file+4] == 80 [ 0 -> @equal. "An outgoing note is still pending.\r\n" -> @message. ] ]
+       ? (:load64[@c4+144] == 0)+(:load64[@memory+9224] == -1) [ 0 -> @equal. "A ready PCnet link and ZeroFS generation are required.\r\n" -> @message. ]
+       ? @equal [ !store64[@c5+24|0]. @c5+720 -> @free_file. !store32[@free_file|0x314c4d5a]. !store8[@free_file+4|80]. "0123456789abcdef" -> @text.
+        0 -> @j. ?? @j < 6 [ :load8[@c4+256+@j] -> @k. !store8[@free_file+5+@j*2|:load8[@text+:shr[@k|4]]]. !store8[@free_file+6+@j*2|:load8[@text+:bitand[@k|15]]]. @j+1 -> @j. ]
+        0 -> @j. ?? @j < 12 [ !store8[@free_file+17+@j|:load8[@pointer+@j]]. @j+1 -> @j. ]
+        :load64[@memory+9224]+1 -> @k. 0 -> @j. ?? @j < 16 [ !store8[@free_file+29+@j|:load8[@text+:bitand[:shr[@k|60-@j*4]|15]]]. @j+1 -> @j. ]
+        !store8[@free_file+45|32]. 0 -> @j. ?? @j < @i [ !store8[@free_file+46+@j|:load8[@pointer+13+@j]]. @j+1 -> @j. ] @i+46 -> @temporary. 80 -> @ready.
+       ]
+      ]
+     ]
+     ? @status == 5 [
+      "No received note. Open the mailbox and ask the sender to send again.\r\n" -> @message.
+      :load64[@c5+16] -> @temporary. ? @temporary [
+       @c5+256 -> @free_file. 1 -> @equal. ? @file [
+        @text_length == @temporary -> @equal. 5 -> @i. ?? @equal*(@i < @temporary) [ ? :load8[@file+@i] != :load8[@free_file+@i] [ 0 -> @equal. ] @i+1 -> @i. ]
+        ? @equal [ !store64[@c5+16|0]. "Already in inbox.\r\n" -> @message. 0 -> @equal. ] ~ [
+         ? :load8[@file+4] == 65 [ 1 -> @equal. ] ~ [ "Confirm the current inbox note first.\r\n" -> @message. ]
+        ]
+       ] ? @equal [ 80 -> @ready. !store64[@c5+48|1]. ]
+      ]
+     ]
+     ? (@status == 4)+(@status == 7) [
+      "No stored note.\r\n" -> @message. ? @file [
+       "Open the mailbox on a ready PCnet link first.\r\n" -> @message.
+       ? :load64[@c5]*:load64[@c4+144] [
+        "Wait for the pending transmission.\r\n" -> @message. ? :load64[@c5+8] == 0 [
+         "Outgoing note already acknowledged.\r\n" -> @message.
+         ? (@status == 7)+(:load8[@file+4] == 80) [
+          @file+17 -> @pointer. 1 -> @done. ? @status == 7 [ @file+5 -> @pointer. 2 -> @done. ]
+          0 -> @i. ?? @i < 6 [ 0 -> @k. 0 -> @j. ?? @j < 2 [ :load8[@pointer+@i*2+@j] -> @character. ? @character >= 97 [ @character-87 -> @character. ] ~ [ @character-48 -> @character. ] @k*16+@character -> @k. @j+1 -> @j. ] !store8[@c5+40+@i|@k]. @i+1 -> @i. ]
+          0 -> @i. ?? @i < @text_length [ !store8[@c5+64+@i|:load8[@file+@i]]. @i+1 -> @i. ] !store8[@c5+68|80]. !store64[@c5+32|@done].
+          ? (@status == 7)*(:load8[@file+4] == 80) [ !store64[@c5+56|@text_length]. ] ~ [ !store64[@c5+8|@text_length]. ]
+          "Sent. The note remains pending until its acknowledgment arrives.\r\n" -> @message.
+          ? @status == 7 [ "Acknowledgment sent.\r\n" -> @message. ? :load8[@file+4] == 80 [ @file -> @free_file. @text_length -> @temporary. 65 -> @ready. ] ]
+         ]
+        ]
+       ]
+      ]
+     ]
+     ? (@status == 8)+(@status == 6) [
+      "No stored note.\r\n" -> @message. ? @file [
+       "Pending: " -> @text. ? :load8[@file+4] == 65 [ "Acknowledged: " -> @text. ]
+       0 -> @i. ?? :load8[@text+@i] [ !store8[@listing+@i|:load8[@text+@i]]. @i+1 -> @i. ] 46 -> @j. ?? @j < @text_length [ !store8[@listing+@i|:load8[@file+@j]]. @i+1 -> @i. @j+1 -> @j. ] !store32[@listing+@i|0x0a0d]. @listing -> @message.
+       ? (@status == 8)*(:load8[@file+4] == 80)*(:load64[@c5+24] != 0) [
+        :load64[@c5+24] == @text_length -> @equal. 5 -> @i. ?? (@i < @text_length)*@equal [ ? :load8[@file+@i] != :load8[@c5+448+@i] [ 0 -> @equal. ] @i+1 -> @i. ]
+        !store64[@c5+24|0]. ? @equal [ @file -> @free_file. @text_length -> @temporary. 65 -> @ready. ]
+       ]
+      ]
+     ]
+     ? @ready [
+      # Delegate every mutation to the ordinary guest volume path, flags and two-bank commit.
+      "A:|mail.out " -> @text. ? (@status == 5)+(@status == 7) [ "A:|mail.in " -> @text. ]
+      @c5+1000 -> @arguments. 0 -> @i. ?? :load8[@text+@i] [ !store8[@arguments+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+      0 -> @j. ?? @j < @temporary [ !store8[@arguments+@i+@j|:load8[@free_file+@j]]. @j+1 -> @j. ] !store8[@arguments+@i+4|@ready]. !store8[@arguments+@i+@j|0].
+      6 -> @operation. 0 -> @message.
+     ]
+    ]
+   ]
+  ]
+ ]
+]

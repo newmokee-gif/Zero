@@ -5,10 +5,17 @@
 0 => @i. 0 => @j. 0 => @length. 0 => @body. 0 => @status. 0 => @response.
 0 => @prefix. 0 => @value. 0 => @power. 0 => @digit. 0 => @request.
 0 => @route. 0 => @literal. 0 => @same.
-? (:host[] != 1)+(:argcount[] != 1) [ !exit[64]. ]
+0 => @microphone.
+? (:host[] != 1)+((:argcount[] != 1)*(:argcount[] != 2)) [ !exit[64]. ]
+? :argcount[] == 2 [
+ :argument[2] -> @arg. "--microphone" -> @literal. 0 -> @i.
+ ?? :load8[@literal+@i] [ ? :load8[@arg+@i] != :load8[@literal+@i] [ !exit[64]. ] @i+1 -> @i. ]
+ ? :load8[@arg+@i] [ !exit[64]. ] 1 -> @microphone.
+]
 :argument[1] -> @arg. :load8[@arg] -> @role.
 ? ((@role != 65)*(@role != 66))+(:load8[@arg+1] != 0) [ !exit[64]. ]
 38107 -> @port. ? @role == 66 [ 38108 -> @port. ]
+? @microphone [ @port+8 -> @port. ]
 !store16[@arena|2]. !store8[@arena+2|:shr[@port|8]]. !store8[@arena+3|@port].
 !store32[@arena+4|0x0100007f]. !store64[@arena+8|0]. !store32[@arena+16|1].
 :hostsyscall[41|2|0x80001|6|0|0|0] -> @listener. ? @listener > 0x7fffffff [ !exit[69]. ]
@@ -19,6 +26,10 @@
 @arena+256 -> @request. @arena+4352 -> @response.
 "Origin A ready on 127.0.0.1:38107\n" -> @literal.
 ? @role == 66 [ "Origin B ready on 127.0.0.1:38108\n" -> @literal. ]
+? @microphone [
+ "Microphone test site A ready on 127.0.0.1:38115\n" -> @literal.
+ ? @role == 66 [ "Microphone test site B ready on 127.0.0.1:38116\n" -> @literal. ]
+]
 0 -> @i. ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ]
 ?? 1 [
  :hostsyscall[43|@listener|0|0|0|0|0] -> @peer. ? @peer > 0x7fffffff [ !exit[69]. ]
@@ -59,6 +70,10 @@
  ]
  ? @route == 5 [
   "<h1>Saved private value</h1><a href='/profile'>Read profile</a><script>localStorage.setItem('scope','Hidden');</script>" -> @body.
+ ]
+ ? @microphone [
+  "<h1>Audio desk A</h1><p>Microphone permission for this tab</p><button onclick='zero.requestMicrophone()'>Ask for permission</button><p><a href='http://127.0.0.1:38116/'>Visit site B</a></p><button onclick=\"document.getElementById('level').textContent='Frames '+zero.microphoneFrames()+' peak '+zero.microphonePeak()+' samples '+zero.microphoneSample(1)+','+zero.microphoneSample(2)+','+zero.microphoneSample(3)+','+zero.microphoneSample(17);\">Read samples</button><p id=level>Waiting for input</p>" -> @body.
+  ? @role == 66 [ "<h1>Audio desk B</h1><p>Microphone permission for this tab</p><button onclick='zero.requestMicrophone();'>Ask for permission</button><p><a href='http://127.0.0.1:38115/return'>Return to site A</a></p><button onclick=\"document.getElementById('level').textContent='Frames '+zero.microphoneFrames()+' peak '+zero.microphonePeak()+' samples '+zero.microphoneSample(1)+','+zero.microphoneSample(2)+','+zero.microphoneSample(3)+','+zero.microphoneSample(17);\">Read samples</button><p id=level>Waiting for input</p>" -> @body. ]
  ]
  ? @route == 0 [ "HTTP/1.1 404 Not Found\r\nConnection: close\r\nContent-Length: " -> @status. "Not found" -> @body. ]
  0 -> @length. ?? :load8[@body+@length] [ @length+1 -> @length. ]

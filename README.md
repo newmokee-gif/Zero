@@ -8,13 +8,21 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.3
+
+On two Zero OS guests with PCnet and writable ZeroFS disks, type `mail open` to see their Ethernet addresses. A note stays in the sender's outbox if the recipient closes the mailbox before acknowledging it. After the recipient saves the acknowledgement, the sender can see it with `mail out`. [Guest commands and limits](mailbox/GUEST.ztext)
+
+In Zero Web for Linux and Windows, a loopback site can request the microphone. The prompt displays the site's address and port. Press **Y** to allow capture in that tab or **N** to deny it. **F8** stops the stream and revokes access. A reopened tab asks again. [Microphone setup and controls](browser/engine/MICROPHONE.ztext)
+
+[Current ISO, tools and corresponding source](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.3) · [Verification](verification/zero-0.44.3.ztext)
+
 ## Zero OS 0.44.2
 
 Drag a terminal title to a screen edge to snap it, then drag the divider to resize both windows. In `brush`, press **L** to draw a pattern in Conway's Game of Life, **N** to advance one generation or **R** to run and pause.
 
 The Linux and Windows picture tool offers a keyboard palette with `zero-picture gallery FOLDER`. Pick blue to find pictures with a majority of visible blue pixels. The matching Zero Web builds isolate script storage by the origin that loaded the page. After a crash, the browser offers to reopen ordinary local pages and HTTP paths. The HTTP retry sends a fresh GET and omits form values and query strings.
 
-[Current ISO, tools and corresponding source](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.2) · [Verification](verification/zero-0.44.2.ztext)
+[0.44.2 image, tools and corresponding source](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.2) · [Verification](verification/zero-0.44.2.ztext)
 
 ## Zero OS 0.44.1
 

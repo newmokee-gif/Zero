@@ -2459,6 +2459,16 @@
        1 -> @v24. @v11 -> @v26. 0 -> @v12.
        ?? @v12 < @v26 [ !store8[@v0+1024+@v12|:load8[@v0+@v12]]. @v12+1 -> @v12. ]
       ] ~ [
+       # An application binding named zero still shadows the browser extension.
+       0 -> @v30. ? (@v9 == 256)*(@v11 == 4)*(:load32[@v0] == 0x6f72657a) [
+        1 -> @v30. 0 -> @v12. ?? (@v12 < @v23)*@v30 [
+         @v0+2048+@v12*640 -> @v13. ? (:load32[@v13] == 0x6f72657a)*(:load8[@v13+4] == 0) [ 0 -> @v30. ]
+         @v12+1 -> @v12.
+        ]
+       ]
+       ? @v30 [
+        90 -> @v8. 1000 -> @v6.
+       ] ~ [
        ? (@v9 == 256)*(@v11 == 12)*(:load64[@v0] == 0x6f74536c61636f6c)*(:load32[@v0+8] == 0x65676172) [
         !store64[@v0+1720|2]. 70 -> @v8. 1000 -> @v6.
        ] ~ [ ? @v9 == 256 [
@@ -2472,9 +2482,39 @@
          :load64[@v27+32] -> @v24. :load64[@v27+40] -> @v25. :load64[@v27+48] -> @v26.
          0 -> @v12. ?? @v12 < @v26 [ !store8[@v0+1024+@v12|:load8[@v27+64+@v12]]. @v12+1 -> @v12. ]
         ]
-       ] ~ [ !store64[@web+16|65]. ] ]
+       ] ~ [ !store64[@web+16|65]. ] ] ]
       ]
      ]
+    ]
+    # zero.microphoneFrames(), zero.microphonePeak() and
+    # zero.microphoneSample(one-based literal index). PCM samples are exposed
+    # in offset binary (32768 is silence), within this interpreter's integers.
+    ? (@v7 >= 90)*(@v7 <= 94) [
+     1 -> @v12.
+     ? @v7 == 90 [ ? @v9 != 46 [ 0 -> @v12. ] 91 -> @v8. ]
+     ? @v7 == 91 [
+      0 -> @v13. 0 -> @v15. ?? (@v13 < 3)*(@v15 == 0) [
+       "microphoneFrames" -> @v14. ? @v13 == 1 [ "microphonePeak" -> @v14. ] ? @v13 == 2 [ "microphoneSample" -> @v14. ]
+       0 -> @v16. ?? (@v16 < @v11)*(:load8[@v14+@v16] == :load8[@v0+@v16]) [ @v16+1 -> @v16. ]
+       ? (@v9 == 256)*(@v16 == @v11)*(:load8[@v14+@v16] == 0) [ @v13+1 -> @v15. ] @v13+1 -> @v13.
+      ] !store64[@v0+1880|@v15]. ? @v15 == 0 [ 0 -> @v12. ] 92 -> @v8.
+     ]
+     ? @v7 == 92 [ ? @v9 != 40 [ 0 -> @v12. ] 94 -> @v8. ? :load64[@v0+1880] == 3 [ 93 -> @v8. ] ]
+     ? @v7 == 93 [ ? @v9 != 257 [ 0 -> @v12. ] !store64[@v0+1888|@v10]. 94 -> @v8. ]
+     1000 -> @v6.
+     ? @v7 == 94 [
+      ? @v9 != 41 [ 0 -> @v12. ]
+      0 -> @v24. 0 -> @v25. 0 -> @v26. :load64[@v0+1880] -> @v13.
+      0 -> @v14. ? :load64[@web+1493808] [ :load64[@web+1493824] -> @v14. ]
+      ? @v13 == 1 [ @v14 -> @v25. ]
+      ? (@v13 == 2)*(@v14 != 0) [ :load64[@web+1493832] -> @v25. ]
+      ? @v13 == 3 [
+       :load64[@v0+1888] -> @v13. ? (@v13 > 0)*(@v13 <= @v14) [
+        :bitxor[:load16[@web+1493952+(@v13-1)*2]|32768] -> @v25.
+       ] ~ [ 2 -> @v24. ]
+      ] 52 -> @v6.
+     ]
+     ? @v12 == 0 [ !store64[@web+16|65]. ]
     ]
     ? (@v6 == 52)*(:load64[@web+16] == 0) [
       ? @v29 == 0 [
@@ -3652,7 +3692,7 @@
     !store64[@web+280|:hostsymbol[@v0|"GetFileAttributesW"]].
    ]
   ]
-  :hostalloc[832] -> @v0. !store64[@web+896|@v0].
+  :hostalloc[5120] -> @v0. !store64[@web+896|@v0].
   !store64[@web+880|1]. !store64[@web+888|1].
   ?? 1 [
    :load64[@web+248] -> @v30. 0 -> @v31. 0 -> @v29.
@@ -3796,6 +3836,88 @@
    :load64[@web+896] -> @v25. :load64[@web+880] -> @v28.
    :load64[@web+888]-1 -> @v26. @v26 -> @v27.
    0 -> @v23. 0 -> @v24.
+   # Clear PCM visibility before candidate scripts or another tab can run.
+   ? ((@v30 >= 1)*(@v30 <= 8))+(@v30 == 10)+(@v30 == 12) [
+    !store64[@web+1493808|0]. !store64[@web+1493824|0]. !store64[@web+1493832|0].
+   ]
+   ? (@v30 == 6)*(@v25 != 0) [
+    # A document can reflect a previously read sample into its DOM. Start a
+    # duplicate from its source if this tab ever granted microphone access.
+    0 -> @v0. 0 -> @v1. ?? @v0 < 16 [
+     ? :load8[@v25+1024+@v26*512+@v0*32+31] [ 1 -> @v1. ] @v0+1 -> @v0.
+    ] !store64[@web+1493856|@v1].
+   ]
+   # Microphone decisions live outside snapshots, private recovery and document memory.
+   # Tab metadata +832 holds a pending record pointer, +840 the prompt. Eight
+   # private tab rows at +1024 have sixteen 32-byte origin records each.
+   # Byte zero is 1 (allow) or 2 (deny). An unanswered record stays zero.
+   ? (@v30 >= 20)*(@v30 <= 24) [
+    !store64[@web+2720|"Microphone permissions unavailable."].
+    ? @v25 [
+     :load64[@v25+832] -> @v0.
+     ? (@v30 == 20)+(@v30 == 24) [
+      !store64[@v25+832|0]. :load64[@web+64] -> @v1. 0 -> @v2.
+      ? @httpFrame*(@v1 != 0) [
+       # This field has already passed the HTTP parser. Local files have opaque
+       # origins. Of our HTTP-only navigation profile, just loopback is eligible.
+       "http://127." -> @v3. 1 -> @v4. 0 -> @v5.
+       ?? (@v5 < 11)*@v4 [ ? :load8[@v1+@v5] != :load8[@v3+@v5] [ 0 -> @v4. ] @v5+1 -> @v5. ]
+       ? @v4 [
+        7 -> @v5. ?? (@v5 < 30)*(:load8[@v1+@v5] != 47)*(:load8[@v1+@v5] != 0) [ @v5+1 -> @v5. ]
+        ? :load8[@v1+@v5] == 47 [ @v5-7 -> @v2. ]
+       ]
+      ]
+      !store64[@web+2720|"Microphone requests require a trusted loopback site."].
+      ? @v2 [
+       @v25+1024+@v26*512 -> @v3. 0 -> @v4. 0 -> @v5. 0 -> @v6. 0 -> @v11.
+       ?? (@v4 < 16)*(@v5 == 0) [
+        @v3+@v4*32 -> @v7.
+        ? :load8[@v7] [
+         0 -> @v8. ?? (@v8 < @v2)*(:load8[@v7+1+@v8] == :load8[@v1+7+@v8]) [ @v8+1 -> @v8. ]
+         ? (@v8 == @v2)*(:load8[@v7+1+@v8] == 0) [ :load8[@v7] -> @v5. @v7 -> @v11. ]
+        ] ~ [ ? @v6 == 0 [ @v7 -> @v6. ] ] @v4+1 -> @v4.
+       ]
+       ? @v30 == 24 [
+        !store64[@web+1493808|0]. !store64[@web+1493824|0]. !store64[@web+1493832|0].
+        ? @v11 [ !store8[@v11|2]. ]
+        !store64[@web+2720|"Microphone access revoked for this site in this tab."].
+       ] ~ [
+       !store64[@web+2720|"This tab reached its microphone permission limit."].
+       ? (@v5 == 0)*(@v6 != 0) [
+        0 -> @v8. ?? @v8 < @v2 [
+         :load8[@v1+7+@v8] -> @v9. !store8[@v6+1+@v8|@v9]. !store8[@v25+840+@v8|@v9]. @v8+1 -> @v8.
+        ] !store8[@v6+1+@v2|0].
+        " - use selected mic? Y / N" -> @v10. 0 -> @v8.
+        ?? :load8[@v10+@v8] [ !store8[@v25+840+@v2+@v8|:load8[@v10+@v8]]. @v8+1 -> @v8. ]
+        !store8[@v25+840+@v2+@v8|0].
+        # Match the actual chrome glyph width. A clipped prompt cannot authorize.
+        8+(@v2+@v8)*12 -> @v9. !store64[@v25+992|@v9].
+        !store64[@web+2720|"Widen the window and ask again."].
+        ? :load64[@web+40] >= @v9 [ !store64[@v25+832|@v6]. !store64[@web+2720|@v25+840]. ]
+       ]
+       ? @v5 == 1 [
+        !store64[@web+1493808|@v11]. "Opening selected microphone. F8 revokes access." -> @v10.
+        ? :load64[@web+1493840] [ "Mic active. F8 revokes access." -> @v10. ] !store64[@web+2720|@v10].
+       ]
+       ? @v5 == 2 [ !store64[@web+2720|"Microphone permission denied for this site in this tab."]. ]
+       ]
+      ]
+     ] ~ [
+      !store64[@v25+832|0]. !store64[@web+2720|0].
+      ? @v0 [
+       ? @v30 == 21 [
+        !store64[@web+2720|"Widen the window and ask again."].
+        ? :load64[@web+40] >= :load64[@v25+992] [
+         !store8[@v0|1]. !store8[@v0+31|1]. !store64[@web+1493808|@v0]. !store64[@web+2720|"Opening selected microphone. F8 revokes access."].
+        ]
+       ]
+       ? @v30 == 22 [ !store8[@v0|2]. !store64[@web+2720|"Microphone permission denied for this site in this tab."]. ]
+      ]
+     ]
+    ]
+   ] ~ [
+    ? @v25 [ ? :load64[@v25+832] [ !store64[@v25+832|0]. !store64[@web+2720|0]. ] ]
+   ]
    ? (@v30 >= 6)*(@v30 <= 8)*(@v25 != 0) [
     @v25+512+@v26*32 -> @v20.
     !store64[@v20+8|@guideHistory]. !store64[@v20+16|@guideNext]. !store64[@v20+24|@guideCount].
@@ -3833,6 +3955,9 @@
        # Close both dense arrays over the removed slot; pointers retain one owner.
        @v26 -> @v0. ?? @v0+1 < @v28 [
         !store64[@v25+768+@v0*8|:load64[@v25+768+(@v0+1)*8]].
+        0 -> @v1. ?? @v1 < 512 [
+         !store64[@v25+1024+@v0*512+@v1|:load64[@v25+1024+(@v0+1)*512+@v1]]. @v1+8 -> @v1.
+        ]
         0 -> @v1. ?? @v1 < 64 [
          !store64[@v25+@v0*64+@v1|:load64[@v25+(@v0+1)*64+@v1]]. @v1+8 -> @v1.
         ]
@@ -3841,6 +3966,7 @@
         ] @v0+1 -> @v0.
        ]
        @v28-1 -> @v28. !store64[@v25+768+@v28*8|0]. 0 -> @v1.
+       ?? @v1 < 512 [ !store64[@v25+1024+@v28*512+@v1|0]. @v1+8 -> @v1. ] 0 -> @v1.
        ?? @v1 < 64 [ !store64[@v25+@v28*64+@v1|0]. @v1+8 -> @v1. ] 0 -> @v1.
        ?? @v1 < 32 [ !store64[@v25+512+@v28*32+@v1|0]. @v1+8 -> @v1. ]
        ? @v27 > @v26 [ @v27-1 -> @v27. ]
@@ -3912,12 +4038,12 @@
       @v25+512+@v0*32 -> @v1.
       ? :load64[@v1] [ :hostfree[:load64[@v1]|1187840] -> @v2. ]
       ? :load64[@v1+8] [ :hostfree[:load64[@v1+8]|10690560] -> @v2. ] @v0+1 -> @v0.
-     ] :hostfree[@v25|832] -> @v0. !store64[@web+896|0].
+     ] :hostfree[@v25|5120] -> @v0. !store64[@web+896|0].
     ] ~ [ ? @guideHistory [ :hostfree[@guideHistory|10690560] -> @v0. ] ]
     0 -> @guideHistory. 0 -> @guideNext. 0 -> @guideCount.
     !store64[@web+880|0]. !store64[@web+888|0].
    ] ~ [
-    ? (@v25 != 0)*((@v30 == 0)+(@v30 == 2)+(@v30 == 4)+(@v30 >= 6)) [
+    ? (@v25 != 0)*((@v30 == 0)+(@v30 == 2)+(@v30 == 4)+((@v30 >= 6)*(@v30 < 12))) [
      @web+1880000 -> @v1. 0 -> @v0. 0 -> @v2.
      ?? :load8[@v1+@v0] [
       :load8[@v1+@v0] -> @v3.
@@ -3940,6 +4066,143 @@
   ]
  ]
  !switch[@web+1024|@web+1792].
+]
+# Browser-owned input. A trusted permission worker publishes the requesting
+# record at web+1493808. Navigation clears it before replacing a document.
+# Page expressions can only read the most recent bounded block, via the
+# one-based sample API. No handle, socket name or physical device ID enters JS.
+? (@httpFrame != 0)*(:load64[@web+72] == 1) [
+ :hostalloc[131072] -> @v0.
+ ? @v0 [
+  !store64[@web+1493800|@v0]. :fork[@v0|@v0+49152|81920] -> @v1.
+  ? @v1 == 1 [
+   :load64[@web+1493800] -> @v28. :host[] -> @v27. 0 -> @v26. -1 -> @v25.
+   0 -> @v24. 0 -> @v23. 0 -> @v22. 0 -> @v15.
+   ? @v27 == 2 [
+    :hostlibrary["winmm.dll"] -> @v0.
+    ? @v0 [
+     !store64[@v28+512|:hostsymbol[@v0|"waveInOpen"]].
+     !store64[@v28+520|:hostsymbol[@v0|"waveInPrepareHeader"]].
+     !store64[@v28+528|:hostsymbol[@v0|"waveInAddBuffer"]].
+     !store64[@v28+536|:hostsymbol[@v0|"waveInStart"]].
+     !store64[@v28+544|:hostsymbol[@v0|"waveInReset"]].
+     !store64[@v28+552|:hostsymbol[@v0|"waveInUnprepareHeader"]].
+     !store64[@v28+560|:hostsymbol[@v0|"waveInClose"]].
+    ]
+   ]
+   ?? 1 [
+    !switch[@v28|@web+1024].
+    :load64[@web+1493808] -> @v21. 0 -> @v20. 0 -> @v19.
+    ? ((@v26 != 0)*(@v26 != @v21))+@v15 [ 1 -> @v19. ]
+    ? (@v21 != 0)*(@v26 == 0)*(@v19 == 0) [
+     @v21 -> @v26. 0 -> @v22.
+     ? @v27 == 1 [
+      # A capture-only PulseAudio simple-protocol socket provided by the
+      # account's audio service. Verify the private directory and peer UID.
+      :hostsyscall[102|0|0|0|0|0|0] -> @v0. @v0 -> @v1. @v28+258 -> @v2.
+      "/tmp/zero-web-audio-" -> @v3. 0 -> @v4.
+      ?? :load8[@v3+@v4] [ !store8[@v2+@v4|:load8[@v3+@v4]]. @v4+1 -> @v4. ]
+      1000000000 -> @v5. 0 -> @v6. ?? @v5 [
+       0 -> @v7. ?? @v1 >= @v5 [ @v1-@v5 -> @v1. @v7+1 -> @v7. ]
+       ? @v6+@v7+(@v5 == 1) [ !store8[@v2+@v4|48+@v7]. @v4+1 -> @v4. 1 -> @v6. ]
+       0 -> @v7. ? @v5 > 1 [ 1 -> @v7. ?? @v7*10 < @v5 [ @v7*10 -> @v7. ] ] @v7 -> @v5.
+      ]
+      !store8[@v2+@v4|0].
+      :hostsyscall[262|-100|@v2|@v28+640|256|0|0] -> @v1.
+      ? (@v1 != 0)+(:bitand[:load32[@v28+664]|0xf1ff] != 0x41c0)+(:load32[@v28+668] != @v0) [ 1 -> @v20. ]
+      ? @v20 == 0 [
+       "/capture" -> @v3. 0 -> @v5. ?? @v5 < 9 [ !store8[@v2+@v4+@v5|:load8[@v3+@v5]]. @v5+1 -> @v5. ]
+       !store16[@v28+256|1]. :hostsyscall[41|1|0x80801|0|0|0|0] -> @v25.
+       ? @v25 > 0x7fffffff [ -1 -> @v25. 1 -> @v20. ] ~ [
+        :hostsyscall[42|@v25|@v28+256|@v4+11|0|0|0] -> @v1.
+        !store32[@v28+632|12].
+        ? @v1+:hostsyscall[55|@v25|1|17|@v28+608|@v28+632|0] [ 1 -> @v20. ]
+        ? :load32[@v28+612] != @v0 [ 1 -> @v20. ]
+       ]
+      ]
+     ] ~ [
+      0 -> @v0. ?? @v0 < 7 [ ? :load64[@v28+512+@v0*8] == 0 [ 1 -> @v20. ] @v0+1 -> @v0. ]
+      ? @v20 == 0 [
+       # WAVEFORMATEX, mono signed PCM16 at 48000 Hz. WAVE_MAPPER honors
+       # the capture device selected by the operating system.
+       !store16[@v28+1024|1]. !store16[@v28+1026|1]. !store32[@v28+1028|48000].
+       !store32[@v28+1032|96000]. !store16[@v28+1036|2]. !store16[@v28+1038|16]. !store16[@v28+1040|0].
+       !store64[@v28+1056|0]. :hostcall12[:load64[@v28+512]|@v28+1056|4294967295|@v28+1024|0|0|0|0|0|0|0|0|0] -> @v1.
+       ? @v1 [ 1 -> @v20. ] ~ [
+        :load64[@v28+1056] -> @v24. !store64[@v28+576|@v24]. 0 -> @v23.
+        ?? (@v23 < 4)*(@v20 == 0) [
+         @v28+1152+@v23*64 -> @v2. 0 -> @v3. ?? @v3 < 48 [ !store64[@v2+@v3|0]. @v3+8 -> @v3. ]
+         !store64[@v2|@v28+8192+@v23*2048]. !store32[@v2+8|2048].
+         :hostcall12[:load64[@v28+520]|@v24|@v2|48|0|0|0|0|0|0|0|0|0] -> @v1.
+         ? @v1 [ 1 -> @v20. ] ~ [
+          @v23+1 -> @v23. :hostcall12[:load64[@v28+528]|@v24|@v2|48|0|0|0|0|0|0|0|0|0] -> @v1.
+          ? @v1 [ 1 -> @v20. ]
+         ]
+        ]
+        ? @v20 == 0 [ :hostcall12[:load64[@v28+536]|@v24|0|0|0|0|0|0|0|0|0|0|0] -> @v1. ? @v1 [ 1 -> @v20. ] ]
+       ]
+      ]
+     ]
+    ]
+    ? @v26*(@v26 == @v21)*(@v20 == 0)*(@v19 == 0) [
+     0 -> @v16. 0 -> @v17. 0 -> @v18.
+     ? @v27 == 1 [
+      @v28+4096 -> @v16.
+      # Preserve odd trailing bytes across UNIX stream reads.
+      ? @v22 [ :load8[@v16] -> @v18. ]
+      :hostsyscall[0|@v25|@v16+@v22|2048-@v22|0|0|0] -> @v17.
+      ? @v17 <= 2048 [
+       ? @v17 == 0 [ 1 -> @v20. ] ~ [
+        @v17+@v22 -> @v17. :bitand[@v17|1] -> @v22. ? @v22 [ :load8[@v16+@v17-1] -> @v18. ] @v17-@v22 -> @v17.
+       ]
+      ] ~ [ ? (@v17 != -11)*(@v17 != -4) [ 1 -> @v20. ] 0 -> @v17. ]
+     ] ~ [
+      @v28+1152+@v22*64 -> @v18.
+      ? :bitand[:load32[@v18+24]|1] [
+       :load64[@v18] -> @v16. :load32[@v18+12] -> @v17.
+       ? (@v17 > 2048)+:bitand[@v17|1] [ 1 -> @v20. 0 -> @v17. ]
+      ]
+     ]
+     ? @v17 [
+      :shr[@v17|1] -> @v0. ? @v0 > 512 [ @v16+(@v0-512)*2 -> @v16. 512 -> @v0. ]
+      0 -> @v1. 0 -> @v2. ?? @v1 < @v0 [
+       :load16[@v16+@v1*2] -> @v3. !store16[@web+1493952+@v1*2|@v3].
+       ? @v3 >= 32768 [ 65536-@v3 -> @v3. ] ? @v3 > @v2 [ @v3 -> @v2. ] @v1+1 -> @v1.
+      ]
+      !store64[@web+1493824|@v0]. !store64[@web+1493832|@v2].
+      ? (:load64[@web+1493840] == 0)+(:load64[@web+2720] == 0) [
+       !store64[@web+2720|"Mic active. F8 revokes access."]. !store64[@web+1493848|1].
+      ] !store64[@web+1493840|1].
+     ]
+     ? @v27 == 1 [ ? @v22 [ !store8[@v28+4096|@v18]. ] ] ~ [
+      ? @v16 [
+       !store32[@v18+12|0]. :hostcall12[:load64[@v28+528]|@v24|@v18|48|0|0|0|0|0|0|0|0|0] -> @v1.
+       ? @v1 [ 1 -> @v20. ] @v22+1 -> @v22. ? @v22 == 4 [ 0 -> @v22. ]
+      ]
+     ]
+    ]
+    ? @v19+@v20 [
+     ? @v25 != -1 [ :hostsyscall[3|@v25|0|0|0|0|0] -> @v0. -1 -> @v25. ]
+     ? @v24 [
+      :hostcall12[:load64[@v28+544]|@v24|0|0|0|0|0|0|0|0|0|0|0] -> @v0.
+      0 -> @v1. ?? @v1 < @v23 [
+       @v28+1152+@v1*64 -> @v2. ? :bitand[:load32[@v2+24]|2] [
+        :hostcall12[:load64[@v28+552]|@v24|@v2|48|0|0|0|0|0|0|0|0|0] -> @v0.
+       ] @v1+1 -> @v1.
+      ]
+      :hostcall12[:load64[@v28+560]|@v24|0|0|0|0|0|0|0|0|0|0|0] -> @v0.
+      ? (@v0 == 0)+(@v0 == 5) [ 0 -> @v24. 0 -> @v15. !store64[@v28+576|0]. ] ~ [ 1 -> @v15. ]
+     ]
+     ? @v15 == 0 [ 0 -> @v26. 0 -> @v23. 0 -> @v22. ] !store64[@web+1493824|0]. !store64[@web+1493832|0]. !store64[@web+1493840|0].
+     0 -> @v0. ?? @v0 < 1024 [ !store64[@web+1493952+@v0|0]. @v0+8 -> @v0. ]
+     ? @v20 [
+      !store64[@web+1493808|0]. !store64[@web+2720|"No microphone input. Check the selected device."]. !store64[@web+1493848|1].
+     ]
+    ]
+   ]
+  ]
+  !switch[@web+1024|@v0].
+ ]
 ]
 # Worker-private scratch registers.
 # @v0 Stack; @v1 Fork; @v2 Mem; @v3 Host; @v4 Op.
@@ -5265,7 +5528,7 @@
     ? @v7 == 65361 [ 1 -> @u18. ] ? @v7 == 65363 [ 2 -> @u18. ] ? @v7 == 65362 [ 3 -> @u18. ] ? @v7 == 65364 [ 4 -> @u18. ]
     ? @v7 == 65360 [ 5 -> @u18. ] ? @v7 == 65367 [ 6 -> @u18. ] ? @v7 == 65365 [ 7 -> @u18. ] ? @v7 == 65366 [ 8 -> @u18. ]
     ? @v7 == 65535 [ 9 -> @u18. ] ? @v7 == 65288 [ 10 -> @u18. ] ? @v7 == 65293 [ 11 -> @u18. ] ? @v7 == 65289 [ 12 -> @u18. ? :bitand[@u19|1] [ 1032 -> @u18. ] ] ? @v7 == 65056 [ 1032 -> @u18. ]
-    ? @v7 == 65478 [ 1121 -> @u18. ] ? @v7 == 65481 [ 1122 -> @u18. ]
+    ? @v7 == 65477 [ 1124 -> @u18. ] ? @v7 == 65478 [ 1121 -> @u18. ] ? @v7 == 65481 [ 1122 -> @u18. ]
     ? @v7 == 65472 [ 1021 -> @u18. ]
     ? @v7 == 65475 [ 1104 -> @u18. ? :bitand[@u19|1] [ 1105 -> @u18. ] ]
     ? (:bitand[@u19|8] != 0)*(@v7 == 65361) [ 1107 -> @u18. ]
@@ -5295,7 +5558,7 @@
    :bitand[@u19 | 32768] -> @u19.
    ? @v7 == 37 [ 1 -> @u18. ] ? @v7 == 39 [ 2 -> @u18. ] ? @v7 == 38 [ 3 -> @u18. ] ? @v7 == 40 [ 4 -> @u18. ]
    ? @v7 == 36 [ 5 -> @u18. ] ? @v7 == 35 [ 6 -> @u18. ] ? @v7 == 33 [ 7 -> @u18. ] ? @v7 == 34 [ 8 -> @u18. ]
-   ? @v7 == 120 [ 1121 -> @u18. ] ? @v7 == 123 [ 1122 -> @u18. ]
+   ? @v7 == 119 [ 1124 -> @u18. ] ? @v7 == 120 [ 1121 -> @u18. ] ? @v7 == 123 [ 1122 -> @u18. ]
    ? @v7 == 114 [ 1021 -> @u18. ] ? @v7 == 46 [ 9 -> @u18. ] ? @v7 == 27 [ 1006 -> @u18. ] ? @v7 == 116 [ 1003 -> @u18. ]
    ? @v7 == 117 [
     1104 -> @u18. :hostcall12[:load64[@u13+64]|16|0|0|0|0|0|0|0|0|0|0|0] -> @v2. ? :bitand[@v2|32768] [ 1105 -> @u18. ]
@@ -5476,6 +5739,23 @@
    ? (@u18 != 1004)*(@u18 != 1006) [ 0 -> @u18. ] 0 -> @u20.
   ]
  ]
+ # Only trusted chrome handles answers. A navigation or pointer gesture
+ # dismisses an unanswered request. Never send its answer to the page.
+ :load64[@web+896] -> @v0.
+ ? @v0 [
+  ? :load64[@v0+832]*((@u18 != 0)+(@u20 != 0))*@u4 [
+   23 -> @v1.
+   ? (@u18 == 89)+(@u18 == 121) [ 21 -> @v1. ]
+   ? (@u18 == 78)+(@u18 == 110) [ 22 -> @v1. ]
+   ? (@v1 != 23)+(@u18 == 1006) [ 0 -> @u18. ]
+   ? @u20 [ 0 -> @u20. !store64[@web+224|0]. !store64[@web+360|0]. ]
+   !store64[@web+248|@v1]. !switch[@web+1024|@web+1792].
+   !switch[@web+1024|@web+1664]. 1 -> @u5.
+  ]
+ ]
+ ? (@u18 == 1124)*(@httpFrame != 0)*@u4 [
+  !store64[@web+248|24]. !switch[@web+1024|@web+1792]. 0 -> @u18. 1 -> @u5.
+ ]
  # Dismiss the bookmark message on the next deliberate action. A click on
  # the message itself cannot activate a link hidden behind the status line.
  ? (:load64[@web+2720] != 0)*((@u18 != 0)+(@u20 != 0))*@u4 [
@@ -5643,6 +5923,19 @@
      !store64[@web+264|@v0]. 1010 -> @u18. ? :load64[@web+1000] [ !store64[@web+992|@v0]. 1106 -> @u18. ]
     ]
     ? (:load64[@v1+16] == 0x6e6f74747562)*(:bitand[:load64[@v1+496]|2] == 0)*(:load8[@web+844096+(@v0-1)*256] != 0) [
+     # This original permission-only API requires a deliberate button click.
+     # No script supplies an origin or an answer, and no media stream is returned.
+     @web+844096+(@v0-1)*256 -> @v2. "zero.requestMicrophone()" -> @v3. 0 -> @v4.
+     ?? (:load8[@v3+@v4] != 0)*(:load8[@v3+@v4] == :load8[@v2+@v4]) [ @v4+1 -> @v4. ]
+     0 -> @v5.
+     ? :load8[@v3+@v4] == 0 [
+      ? :load8[@v2+@v4] == 59 [ @v4+1 -> @v4. ]
+      ? :load8[@v2+@v4] == 0 [ 1 -> @v5. ]
+     ]
+     ? @v5 [
+      !store64[@web+248|20]. !switch[@web+1024|@web+1792].
+      !switch[@web+1024|@web+1664]. 1 -> @u5.
+     ] ~ [
      # A failing handler can contain earlier successful writes. Preserve the
      # current document and its bindings until the whole event succeeds.
      !store64[@web+176|@v0]. !store64[@web+240|:load64[@web+24]].
@@ -5659,6 +5952,7 @@
       0 -> @v1. ? :load64[@web+88] > :load64[@web+48] [ :load64[@web+88]-:load64[@web+48] -> @v1. ]
       ? :load64[@web+80] > @v1 [ !store64[@web+80|@v1]. !switch[@web+1024|@web+1664]. ]
       1 -> @u5.
+     ]
      ]
     ]
    ]
@@ -5682,7 +5976,7 @@
    ? (@v3 >= 1)*(@v3 <= @v1) [ !store64[@web+904|@v3]. 7 -> @v2. ]
    ? @v2 [
     !store64[@web+248|@v2]. !switch[@web+1024|@web+1792].
-    ? (:load64[@web+256] != 0)*(:load64[@web+4072] != 0)*(@v2 == 6) [
+    ? (:load64[@web+256] != 0)*((:load64[@web+4072] != 0)+(:load64[@web+1493856] != 0))*(@v2 == 6) [
      !store64[@web+16|0]. !store64[@web+24|0]. !store64[@web+80|0].
      !store64[@web+344|0]. !store64[@web+352|0]. !store64[@web+688|0]. !store64[@web+936|0].
      !switch[@web+1024|@web+1536]. !switch[@web+1024|@web+1152]. !switch[@web+1024|@web+1408]. !switch[@web+1024|@web+1280].
@@ -5777,12 +6071,27 @@
    1 -> @u5.
   ]
  ]
+ ? :load64[@web+1493800]*@u4 [
+  !switch[@web+1024|:load64[@web+1493800]]. ? :load64[@web+1493848] [ !store64[@web+1493848|0]. 1 -> @u5. ]
+ ]
  ? @u5*@u4 [
   ? :load64[@web+920] [ !store64[@web+976|1]. !switch[@web+1024|@web+2432]. ]
   ? :load64[@web+3696] [ !store64[@web+3720|6]. !switch[@web+1024|@web+3840]. ]
   ? :load64[@web+3624] [ !store64[@web+3616|4]. !switch[@web+1024|@web+3456]. ]
   ? :load64[@web+2720] [ !store64[@web+2704|4]. !switch[@web+1024|@web+2816]. ]
 
+  # This native recording indicator remains visible over other status text.
+  ? (:load64[@web+1493840] != 0)*(:load64[@web+40] >= 18)*(:load64[@web+48] >= 18) [
+   :load64[@web+40] -> @v0. :load64[@web+48] -> @v1.
+   0 -> @v2. ?? @v2 < 12 [
+    0 -> @v3. ?? @v3 < 12 [
+     0 -> @v4. ? (@v2 >= 2)*(@v2 < 10)*(@v3 >= 2)*(@v3 < 10) [ 1 -> @v4. ]
+     ? ((@v2 >= 4)*(@v2 < 8))+((@v3 >= 4)*(@v3 < 8)) [ 1 -> @v4. ]
+     ? @v4 [ !store32[@u1+((@v1-17+@v2)*@v0+@v0-17+@v3)*4|0xe44252]. ]
+     @v3+1 -> @v3.
+    ] @v2+1 -> @v2.
+   ]
+  ]
   # Draw a reversible selection boundary for presentation alone. A complete
   # renderer pass after presentation keeps the capture raster unmarked.
   ? :load64[@web+3976] [
@@ -5837,13 +6146,18 @@
 ]
 
 
- ? :load64[@web+3976] [ !switch[@web+1024|@web+1664]. ]
+ ? :load64[@web+3976]+:load64[@web+1493840] [ !switch[@web+1024|@web+1664]. ]
  0 -> @u5.
  ]
  ? (:load64[@web+4040] != 0)*(:load64[@web+4080] != 0)*@u4 [
   !store64[@web+4080|0]. !store64[@web+4048|1]. !switch[@web+1024|:load64[@web+4040]].
  ]
  :hostwait[10] -> @v0.
+]
+? :load64[@web+1493800] [
+ !store64[@web+1493808|0]. !switch[@web+1024|:load64[@web+1493800]].
+ # If a failing Windows driver still owns a buffer, let process teardown release it.
+ ? :load64[:load64[@web+1493800]+576] == 0 [ :hostfree[:load64[@web+1493800]|131072] -> @v0. ] !store64[@web+1493800|0].
 ]
 ? :load64[@web+4040] [
  ? @u17 == 0 [ !store64[@web+4048|2]. !switch[@web+1024|:load64[@web+4040]]. ]
