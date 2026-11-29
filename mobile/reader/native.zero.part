@@ -1,0 +1,245 @@
+# Native reader ABI. The caller owns a 160-byte record and non-overlapping
+# input/output buffers. No OS, file, thread or allocation primitive is used.
+# All offsets are in bytes. Return the original UTF-8 text, a coordinate list
+# of table fields, or a cell grid suitable for a native font.
+!store64[@mobile+32|0]. !store64[@mobile+96|0]. !store64[@mobile+104|0].
+!store64[@mobile+112|0]. !store64[@mobile+120|0]. !store64[@mobile+128|0].
+!store64[@mobile+136|0]. !store64[@mobile+144|0].
+:load64[@mobile+16] -> @mfOut. :load64[@mobile+24] -> @mfCap. 0 -> @mfUsed.
+:load64[@mobile] -> @mfIn. :load64[@mobile+8] -> @mfSize.
+0 -> @mfType. 0 -> @mfErr. !store64[@mobile+32|0].
+? @mfSize >= 8 [
+ :load64[@mfIn] -> @mfVal.
+ ? @mfVal == :load64["ZTEXT001"] [ 1 -> @mfType. ]
+ ? @mfVal == :load64["ZTEXT002"] [ 2 -> @mfType. ]
+ ? @mfVal == :load64["ZTABLE01"] [ 3 -> @mfType. ]
+ ? @mfVal == :load64["ZCELLMAP"] [ 4 -> @mfType. ]
+ ? :bitand[@mfVal|0xffffffffffffff] == :bitand[:load64["ZCELLS1"]|0xffffffffffffff] [ 5 -> @mfType. ]
+]
+? @mfType == 0 [
+ :load64[@mobile+72] -> @mfText. 0 -> @mfLen.
+ ? @mfText [ ?? :load8[@mfText+@mfLen] [ @mfLen+1 -> @mfLen. ] ]
+ 1 -> @mfI. ?? (@mfI <= 3)*(@mfType == 0) [
+  ".zero" -> @mfName. 5 -> @mfWidth.
+  ? @mfI == 2 [ ".ezero" -> @mfName. 6 -> @mfWidth. ]
+  ? @mfI == 3 [ ".zero.part" -> @mfName. 10 -> @mfWidth. ]
+  ? @mfLen >= @mfWidth [
+   0 -> @mfJ. 1 -> @mfVal.
+   ?? (@mfJ < @mfWidth)*@mfVal [
+    :load8[@mfText+@mfLen-@mfWidth+@mfJ] -> @mfByte.
+    ? (@mfByte >= 65)*(@mfByte <= 90) [ @mfByte+32 -> @mfByte. ]
+    ? @mfByte != :load8[@mfName+@mfJ] [ 0 -> @mfVal. ]
+    @mfJ+1 -> @mfJ.
+   ]
+   ? @mfVal [ 6+(@mfI == 2) -> @mfType. ]
+  ]
+  @mfI+1 -> @mfI.
+ ]
+ ? @mfType == 0 [ 415 -> @mfErr. ]
+]
+? (@mfErr == 0)*((@mfType == 1)+(@mfType == 2)+(@mfType >= 6)) [
+ @mfIn -> @mfText. @mfSize -> @mfLen.
+ ? @mfType <= 2 [
+  ? @mfSize < 32 [ 422 -> @mfErr. ] ~ [
+   0 -> @mfCount. 8 -> @mfI.
+   ?? (@mfCount < 3)*(@mfErr == 0) [
+    8 -> @mfWidth. ? @mfCount == 2 [ 7 -> @mfWidth. ] 0 -> @mfVal. 0 -> @mfJ.
+    ?? (@mfJ < @mfWidth)*(@mfErr == 0) [
+     :load8[@mfIn+@mfI] -> @mfByte.
+     ? (@mfByte >= 48)*(@mfByte <= 57) [ @mfByte-48 -> @mfByte. ] ~ [
+      ? (@mfByte >= 97)*(@mfByte <= 102) [ @mfByte-87 -> @mfByte. ] ~ [ 422 -> @mfErr. ]
+     ]
+     @mfVal*16+@mfByte -> @mfVal. @mfJ+1 -> @mfJ. @mfI+1 -> @mfI.
+    ]
+    ? @mfCount == 0 [ @mfVal -> @mfLen. ]
+    ? @mfCount == 1 [ @mfVal -> @mfExpected. ]
+    ? @mfCount == 2 [ @mfVal -> @mfLines. ]
+    @mfCount+1 -> @mfCount.
+   ]
+   ? (:load8[@mfIn+31] != 10)+(@mfLen > 1048576)+(@mfLen != @mfSize-32)+((@mfType == 1)*(@mfLines != 0)) [ 422 -> @mfErr. ]
+   @mfIn+32 -> @mfText.
+  ]
+ ]
+]
+? (@mfErr == 0)*(@mfType == 3) [
+ ? @mfSize < 32 [ 422 -> @mfErr. ] ~ [
+  :load32[@mfIn+12] -> @mfRows. :load32[@mfIn+16] -> @mfCells. :load32[@mfIn+20] -> @mfBytes.
+  ? (:load32[@mfIn+8] != @mfSize)+(:load32[@mfIn+28] != 0)+(@mfRows > 65535)+(@mfCells > 262144)+(@mfBytes > 4194304)+(@mfSize != 32+@mfRows*4+@mfCells*4+@mfBytes) [ 422 -> @mfErr. ]
+ ]
+ ? @mfErr == 0 [
+  2166136261 -> @mfHash. 0 -> @mfI.
+  ?? @mfI < @mfSize [
+   0 -> @mfByte. ? (@mfI < 24)+(@mfI >= 28) [ :load8[@mfIn+@mfI] -> @mfByte. ]
+   :bitand[:bitxor[@mfHash|@mfByte]*16777619|0xffffffff] -> @mfHash. @mfI+1 -> @mfI.
+  ]
+  ? @mfHash != :load32[@mfIn+24] [ 422 -> @mfErr. ]
+ ]
+]
+
+? (@mfErr == 0)*((@mfType <= 3)+(@mfType >= 6)) [
+ 1 -> @mfRow. 1 -> @mfCol. 0 -> @mfCount. 0 -> @mfTotal. 1 -> @mfMore.
+ ? @mfType == 3 [
+  32 -> @mfAt. 0 -> @mfWidth. ? @mfRows == 0 [ 0 -> @mfMore. ]
+ ]
+ ?? @mfMore*(@mfErr == 0) [
+  ? @mfType == 3 [
+   ? @mfCol == 1 [
+    ? @mfSize-@mfAt < 4 [ 422 -> @mfErr. ] ~ [
+     :load32[@mfIn+@mfAt] -> @mfWidth. @mfAt+4 -> @mfAt.
+     ? (@mfWidth == 0)+(@mfWidth > 4096)+(@mfWidth > @mfCells-@mfCount) [ 422 -> @mfErr. ]
+     ? @mfWidth > :load64[@mobile+112] [ !store64[@mobile+112|@mfWidth]. ]
+    ]
+   ]
+   ? @mfErr == 0 [
+    ? @mfSize-@mfAt < 4 [ 422 -> @mfErr. ] ~ [
+     :load32[@mfIn+@mfAt] -> @mfLen. @mfAt+4 -> @mfAt.
+     ? (@mfLen > @mfSize-@mfAt)+(@mfLen > @mfBytes-@mfTotal) [ 422 -> @mfErr. ]
+     @mfIn+@mfAt -> @mfText.
+    ]
+   ]
+   # A field address is one-based. Staging output stays private until all
+   # cells, counts and the end of the original file have been checked.
+   0 -> @mfJ.
+   ?? (@mfJ < 2)*(@mfErr == 0) [
+    @mfRow -> @mfVal. ? @mfJ [ @mfCol -> @mfVal. ] 1 -> @mfLimit.
+    ?? @mfVal >= @mfLimit*10 [ @mfLimit*10 -> @mfLimit. ]
+    ?? @mfLimit*(@mfErr == 0) [
+     48 -> @mfByte. ?? @mfVal >= @mfLimit [ @mfVal-@mfLimit -> @mfVal. @mfByte+1 -> @mfByte. ]
+     ? @mfUsed >= @mfCap [ 413 -> @mfErr. ] ~ [ !store8[@mfOut+@mfUsed|@mfByte]. @mfUsed+1 -> @mfUsed. ]
+     0 -> @mfLo. 1 -> @mfHi.
+     ?? @mfHi < @mfLimit [ @mfHi -> @mfLo. @mfHi*10 -> @mfHi. ] @mfLo -> @mfLimit.
+    ]
+    46 -> @mfByte. ? @mfJ [ 9 -> @mfByte. ] ? @mfUsed >= @mfCap [ 413 -> @mfErr. ] ~ [ !store8[@mfOut+@mfUsed|@mfByte]. @mfUsed+1 -> @mfUsed. ]
+    @mfJ+1 -> @mfJ.
+   ]
+  ]
+  0 -> @mfI. 0 -> @mfNeed. 128 -> @mfLo. 191 -> @mfHi.
+  2166136261 -> @mfHash. 0 -> @mfPrev.
+  ? (@mfType != 3)*(@mfLen > @mfCap-@mfUsed) [ 413 -> @mfErr. ]
+  ?? (@mfI < @mfLen)*(@mfErr == 0) [
+   :load8[@mfText+@mfI] -> @mfByte.
+   ? @mfNeed [
+    ? (@mfByte < @mfLo)+(@mfByte > @mfHi) [ 422 -> @mfErr. ]
+    @mfNeed-1 -> @mfNeed. 128 -> @mfLo. 191 -> @mfHi.
+   ] ~ [
+    ? @mfByte == 0 [ 422 -> @mfErr. ]
+    ? @mfByte >= 128 [
+     ? (@mfByte < 194)+(@mfByte > 244) [ 422 -> @mfErr. ] ~ [
+      1 -> @mfNeed.
+      ? @mfByte >= 224 [ 2 -> @mfNeed. ? @mfByte == 224 [ 160 -> @mfLo. ] ? @mfByte == 237 [ 159 -> @mfHi. ] ]
+      ? @mfByte >= 240 [ 3 -> @mfNeed. ? @mfByte == 240 [ 144 -> @mfLo. ] ? @mfByte == 244 [ 143 -> @mfHi. ] ]
+     ]
+    ]
+   ]
+   ? @mfType != 3 [
+    :bitand[:bitxor[@mfHash|@mfByte]*16777619|0xffffffff] -> @mfHash.
+    ? @mfByte == 13 [ !store64[@mobile+144|:load64[@mobile+144]+1]. ]
+    ? @mfByte == 10 [
+     ? @mfPrev == 13 [
+      !store64[@mobile+144|:load64[@mobile+144]-1]. !store64[@mobile+136|:load64[@mobile+136]+1].
+     ] ~ [ !store64[@mobile+128|:load64[@mobile+128]+1]. ]
+    ]
+    @mfByte -> @mfPrev.
+   ]
+   ? @mfUsed >= @mfCap [ 413 -> @mfErr. ] ~ [ !store8[@mfOut+@mfUsed|@mfByte]. @mfUsed+1 -> @mfUsed. ]
+   @mfI+1 -> @mfI.
+  ]
+  ? @mfNeed*(@mfErr == 0) [ 422 -> @mfErr. ]
+  ? @mfType == 3 [
+   ? @mfUsed >= @mfCap [ 413 -> @mfErr. ] ~ [ !store8[@mfOut+@mfUsed|10]. @mfUsed+1 -> @mfUsed. ]
+   @mfAt+@mfLen -> @mfAt. @mfCount+1 -> @mfCount. @mfTotal+@mfLen -> @mfTotal.
+   @mfCol+1 -> @mfCol. ? @mfCol > @mfWidth [ 1 -> @mfCol. @mfRow+1 -> @mfRow. ]
+   ? @mfRow > @mfRows [ 0 -> @mfMore. ]
+  ] ~ [
+   0 -> @mfMore.
+   :load64[@mobile+128]+:load64[@mobile+136]+:load64[@mobile+144] -> @mfVal.
+   ? @mfLen*(@mfPrev != 10)*(@mfPrev != 13) [ @mfVal+1 -> @mfVal. ]
+   !store64[@mobile+104|@mfVal].
+   ? (@mfType <= 2)*(@mfErr == 0) [
+    ? (@mfHash != @mfExpected)+((@mfType == 2)*(@mfVal != @mfLines)) [ 422 -> @mfErr. ]
+   ]
+  ]
+ ]
+ ? @mfType == 3 [
+  ? (@mfErr == 0)*((@mfAt != @mfSize)+(@mfCount != @mfCells)+(@mfTotal != @mfBytes)) [ 422 -> @mfErr. ]
+  !store64[@mobile+104|@mfRows]. !store64[@mobile+120|@mfCount].
+ ]
+]
+? (@mfErr == 0)*((@mfType == 4)+(@mfType == 5)) [
+ 0 -> @mfWidth. 0 -> @mfRows. 0 -> @mfCol. 0 -> @mfTotal.
+ ? @mfType == 4 [
+  ? (@mfSize < 12)+(@mfSize > 6218) [ 422 -> @mfErr. ] ~ [
+   ? (:load8[@mfIn+8] != 49)+(:load8[@mfIn+9] != 10) [ 422 -> @mfErr. ]
+  ]
+  10 -> @mfI.
+  ?? (@mfI < @mfSize)*(@mfErr == 0) [
+   :load8[@mfIn+@mfI] -> @mfByte.
+   ? @mfByte == 10 [
+    ? @mfRows == 0 [ @mfCol -> @mfWidth. ]
+    ? (@mfCol == 0)+(@mfCol != @mfWidth)+(@mfRows >= 64) [ 422 -> @mfErr. ]
+    @mfRows+1 -> @mfRows. 0 -> @mfCol.
+   ] ~ [
+    ? ((@mfByte != 46)*(@mfByte != 35))+(@mfCol >= 96)+(@mfRows >= 64) [ 422 -> @mfErr. ]
+    @mfCol+1 -> @mfCol. ? @mfByte == 35 [ @mfTotal+1 -> @mfTotal. ]
+   ]
+   @mfI+1 -> @mfI.
+  ]
+  ? (@mfRows == 0)+(@mfCol != 0) [ 422 -> @mfErr. ]
+ ] ~ [
+  7 -> @mfI. ? (@mfSize < 12)+(@mfSize > 32) [ 422 -> @mfErr. ]
+  ? @mfErr == 0 [
+   ? :load8[@mfIn+@mfI] == 13 [ @mfI+1 -> @mfI. ]
+   ? :load8[@mfIn+@mfI] != 10 [ 422 -> @mfErr. ] @mfI+1 -> @mfI.
+  ]
+  0 -> @mfCount.
+  ?? (@mfI < @mfSize)*(@mfErr == 0) [
+   @mfI -> @mfAt. 0 -> @mfVal.
+   1 -> @mfNeed. ?? (@mfI < @mfSize)*(@mfErr == 0)*@mfNeed [
+    :load8[@mfIn+@mfI] -> @mfByte.
+    ? (@mfByte == 10)+(@mfByte == 13) [ 0 -> @mfNeed. ] ~ [
+    ? (@mfByte < 48)+(@mfByte > 57)+(@mfI-@mfAt >= 2) [ 422 -> @mfErr. ] ~ [ @mfVal*10+@mfByte-48 -> @mfVal. ]
+    @mfI+1 -> @mfI. ]
+   ]
+   ? (@mfI == @mfAt)+((@mfI-@mfAt > 1)*(:load8[@mfIn+@mfAt] == 48)) [ 422 -> @mfErr. ]
+   ? @mfCount == 0 [
+    @mfVal -> @mfWidth. ? (@mfWidth < 2)+(@mfWidth > 4) [ 422 -> @mfErr. ]
+    1 -> @mfLimit. 0 -> @mfJ. ?? (@mfJ < @mfWidth)*(@mfErr == 0) [ @mfLimit*2 -> @mfLimit. @mfJ+1 -> @mfJ. ]
+   ] ~ [
+    ? (@mfRows >= 4)+(@mfVal >= @mfLimit) [ 422 -> @mfErr. ] ~ [
+     !store8[@mobile+152+@mfRows|@mfVal]. @mfRows+1 -> @mfRows.
+     0 -> @mfJ. ?? @mfJ < @mfWidth [ :bitand[:shr[@mfVal|@mfJ]|1]+@mfTotal -> @mfTotal. @mfJ+1 -> @mfJ. ]
+    ]
+   ]
+   ? @mfI < @mfSize [
+    ? :load8[@mfIn+@mfI] == 13 [
+     @mfI+1 -> @mfI. ? @mfI == @mfSize [ 422 -> @mfErr. ] ~ [ ? :load8[@mfIn+@mfI] != 10 [ 422 -> @mfErr. ] ]
+    ]
+    @mfI+1 -> @mfI.
+   ] @mfCount+1 -> @mfCount.
+  ]
+  ? @mfRows < 2 [ 422 -> @mfErr. ]
+ ]
+
+ ? @mfErr == 0 [
+  !store64[@mobile+104|@mfRows]. !store64[@mobile+112|@mfWidth]. !store64[@mobile+120|@mfTotal].
+  0 -> @mfRow. ?? (@mfRow < @mfRows)*(@mfErr == 0) [
+   0 -> @mfCol. ?? (@mfCol < @mfWidth)*(@mfErr == 0) [
+    ? @mfType == 4 [ :load8[@mfIn+10+@mfRow*(@mfWidth+1)+@mfCol] == 35 -> @mfVal. ] ~ [
+     :bitand[:shr[:load8[@mobile+152+@mfRow]|@mfCol]|1] -> @mfVal.
+    ]
+    46 -> @mfByte. ? @mfVal [ 35 -> @mfByte. ]
+    ? @mfUsed >= @mfCap [ 413 -> @mfErr. ] ~ [ !store8[@mfOut+@mfUsed|@mfByte]. @mfUsed+1 -> @mfUsed. ]
+    @mfCol+1 -> @mfCol.
+   ]
+   ? @mfUsed >= @mfCap [ 413 -> @mfErr. ] ~ [ !store8[@mfOut+@mfUsed|10]. @mfUsed+1 -> @mfUsed. ]
+   @mfRow+1 -> @mfRow.
+  ]
+ ]
+]
+? @mfErr == 0 [
+ !store64[@mobile+40|200]. !store64[@mobile+32|@mfUsed]. !store64[@mobile+96|@mfType].
+] ~ [
+ !store64[@mobile+40|@mfErr]. !store64[@mobile+32|0].
+ !store64[@mobile+104|0]. !store64[@mobile+112|0]. !store64[@mobile+120|0].
+ !store64[@mobile+128|0]. !store64[@mobile+136|0]. !store64[@mobile+144|0].
+]
