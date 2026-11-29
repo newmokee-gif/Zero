@@ -116,35 +116,62 @@
  (:load64[@memory+26240]-1)*:load64[@memory+25616] -> @c3.
  @memory+49152+:bitand[@c3|4095] -> @pointer.
  ? :bitand[:load16[@pointer]| 0xf000] != 0x4000 [ 0 -> @valid. ]
- ? :load32[@pointer + 4] != 4096 [ 0 -> @valid. ]
+ # A linear root may span eight 4 KiB blocks. Multi-block roots are read-only.
+ :load32[@pointer+4] -> @c3. :shr[@c3|12] -> @c4.
+ ? (@c4==0)+(@c4>8)+:bitand[@c3|4095] [ 0 -> @valid. ]
+ ? (@c4>1)*((:load64[@memory+26240]!=2)+(:load64[@memory+24576]>2)) [ 0 -> @valid. ]
+ !store64[@memory+32200|@c4]. !store64[@memory+32208|0]. !store64[@memory+32216|0].
  ? :load32[@pointer + 108] != 0 [ 0 -> @valid. ]
- ? :load32[@pointer + 28] != 8 [ 0 -> @valid. ]
+ ? :load32[@pointer+28] != @c4*8 [ 0 -> @valid. ]
  ? :load32[@pointer + 104] != 0 [ 0 -> @valid. ]
  ? :load16[@pointer + 26] < 2 [ 0 -> @valid. ]
  ? :load32[@pointer + 20] != 0 [ 0 -> @valid. ]
  ? :load32[@pointer + 116] != 0 [ 0 -> @valid. ]
- 0 -> @c0.
- ? :load32[@pointer + 32] == 0x80000 [
-  ? :load32[@memory + 33888] != 66 [ 0 -> @valid. ]
-  # Extent header fields are magic f30a, one extent, four slots and depth zero.
-  ? :load64[@pointer + 40] != 0x000000040001f30a [ 0 -> @valid. ]
-  ? :load32[@pointer + 52] != 0 [ 0 -> @valid. ]
-  ? :load16[@pointer + 56] != 1 [ 0 -> @valid. ]
-  ? :load16[@pointer + 58] != 0 [ 0 -> @valid. ]
-  :load32[@pointer + 60] -> @c0.
+ # Decode the current directory into the bounded logical-to-physical table.
+ # The root table at 32136 survives a subsequent child lookup or file read.
+ ? :load32[@pointer+32] == 0x80000 [
+  :load16[@pointer+42] -> @c1.
+  ? (:load32[@memory+33888]!=66)+(:load16[@pointer+40]!=0xf30a)+(@c1==0)+(@c1>4)+(:load16[@pointer+44]!=4)+(:load16[@pointer+46]!=0) [ 0 -> @valid. ]
+  0 -> @i. 0 -> @done.
+  ?? (@i<@c1)*@valid [
+   @pointer+52+@i*12 -> @c2. :load16[@c2+4] -> @c3. :load32[@c2+8] -> @c5.
+   ? (:load32[@c2]!=@done)+(@c3==0)+(@done+@c3>@c4)+(:load16[@c2+6]!=0) [ 0 -> @valid. ]
+   0 -> @j. ?? (@j<@c3)*@valid [
+    !store64[@memory+32256+@done*8|@c5+@j]. @done+1 -> @done. @j+1 -> @j.
+   ] @i+1 -> @i.
+  ]
+  ? @done!=@c4 [ 0 -> @valid. ]
  ] ~ [
-  ? :load32[@pointer + 32] != 0 [ 0 -> @valid. ]
-  :load32[@pointer + 40] -> @c0.
-  44 -> @i. ?? @i < 100 [ ? :load32[@pointer + @i] [ 0 -> @valid. ] @i + 4 -> @i. ]
+  ? :load32[@pointer+32]!=0 [ 0 -> @valid. ]
+  0 -> @i. ?? (@i<15)*@valid [
+   :load32[@pointer+40+@i*4] -> @c0.
+   ? @i<@c4 [ !store64[@memory+32256+@i*8|@c0]. ] ~ [ ? @c0 [ 0 -> @valid. ] ]
+   @i+1 -> @i.
+  ]
  ]
- ? (@c0 < 2) + (@c0 >= :load64[@memory + 25600]) [ 0 -> @valid. ]
- ? (@c0 == :load64[@memory + 25624]) + (@c0 == :load64[@memory + 25632]) [ 0 -> @valid. ]
- ? (@c0 >= :load64[@memory + 25640]) * (@c0 < :load64[@memory + 25640] + :load64[@memory + 25792]) [ 0 -> @valid. ]
- ? @valid [
-  :bitand[@c0| 7] -> @j. 1 -> @k. ?? @j [ @k * 2 -> @k. @j - 1 -> @j. ]
-  ? :bitand[:load8[@memory + 40960 + :shr[@c0| 3]]| @k] == 0 [ 0 -> @valid. ]
+ 0 -> @i. ?? (@i<@c4)*@valid [
+  :load64[@memory+32256+@i*8] -> @c0.
+  ? (@c0<2)+(@c0>=:load64[@memory+25600])+(@c0==:load64[@memory+25624])+(@c0==:load64[@memory+25632])+((@c0>=:load64[@memory+25640])*(@c0<:load64[@memory+25640]+:load64[@memory+25792])) [ 0 -> @valid. ]
+  0 -> @j. ?? @j<@i [ ? @c0==:load64[@memory+32256+@j*8] [ 0 -> @valid. ] @j+1 -> @j. ]
+  ? :load64[@memory+26240]!=2 [
+   0 -> @j. ?? @j<:load64[@memory+32128] [ ? @c0==:load64[@memory+32136+@j*8] [ 0 -> @valid. ] @j+1 -> @j. ]
+  ]
+  ? @valid [
+   ? :bitand[:load8[@memory+40960+:shr[@c0|3]]|:shr[128|7-:bitand[@c0|7]]]==0 [ 0 -> @valid. ]
+  ]
+  @i+1 -> @i.
  ]
- ? :load64[@memory+26240] == 2 [ !store64[@memory+25648|@c0]. ]
+ :load64[@memory+32256] -> @c0.
+ ? @valid*(:load64[@memory+26240]==2) [
+  !store64[@memory+25648|@c0]. !store64[@memory+32128|@c4].
+  0 -> @i. ?? @i<@c4 [ !store64[@memory+32136+@i*8|:load64[@memory+32256+@i*8]]. @i+1 -> @i. ]
+ ]
+ ? @valid*(@c4>1)*(:load64[@memory+24576]==2) [
+  # During lookup, the next inode and file I/O pages are available as two
+  # bitmaps. Record a seen and a repeated bit per allocated inode, across
+  # all directory blocks. Both maps expire before reading the target inode.
+  0 -> @i. ?? @i<8192 [ !store64[@memory+57344+@i|0]. @i+8 -> @i. ]
+ ]
  !store64[@memory+26256|@c0]. !store64[@memory+26264|:load16[@pointer+26]].
  ? @valid [
   :load64[@memory + 24656] + @c0 * 8 -> @io_lba.
@@ -155,13 +182,17 @@
 ]
 ? @current == 206 [
  @io_ok -> @valid.
+ ? :load64[@memory+32208]==0 [
  !store64[@memory + 25680| 4096]. !store64[@memory + 25688| 4096].
  !store64[@memory + 25776| 0].
+ ]
  :load64[@memory + 24576] -> @c5.
- ? ((:load64[@memory+24648] == 764) + (:load64[@memory+24648] == 765)) * ((@c5 != 1) + (:load64[@memory+24624] > 2044)) [
+ # The inode-indexed root path needs its paired 2 KiB buffer. The walker
+ # streams inode metadata directly and can use the standard 64 KiB listing.
+ ? ((:load64[@memory+24648]==764)+(:load64[@memory+24648]==765))*((@c5!=1)+(:load64[@memory+24624]>65537)+((:load64[@memory+24648]==764)*(:load64[@memory+24624]>2044))) [
   0 -> @valid. !store64[@memory+24640|7].
  ]
- !store64[@memory+25800|0]. !store64[@memory+25808|0]. !store64[@memory+26272|0]. !store64[@memory+26280|0].
+ ? :load64[@memory+32208]==0 [ !store64[@memory+25800|0]. !store64[@memory+25808|0]. !store64[@memory+26272|0]. !store64[@memory+26280|0]. ]
  ? (@c5 > 5)*((@c5 != 6)+(:load64[@memory+24648] != 766)+(:load64[@memory+26224] == 0)+(:load64[@memory+26224] > 8)) [ 0 -> @valid. !store64[@memory + 24640| 7]. ]
  ? @c5 >= 2 [
   :load64[@memory + 24592] -> @c0. :load64[@memory + 24584] -> @pointer.
@@ -187,18 +218,25 @@
  ]
  ? @c5 == 3 [ ? :load64[@memory + 24608] [ 0 -> @valid. !store64[@memory + 24640| 7]. ] ]
  # Validate the complete directory before any mutation or successful mount.
- 0 -> @i. 0 -> @c4.
+ 0 -> @i. :load64[@memory+32216] -> @c4.
  ?? (@i < 4096) * @valid [
   @memory + 53248 + @i -> @pointer.
   :load32[@pointer] -> @c0. :load16[@pointer + 4] -> @c1. :load8[@pointer + 6] -> @c2.
   :bitand[8 + @c2 + 3| 0xfffffffc] -> @c3.
-  ? (@c1 < 8) + (:bitand[@c1| 3] != 0) + (@i + @c1 > 4096) + (@c3 > @c1) [ 0 -> @valid. ]
+  ? (@c1 < 8) + (:bitand[@c1| 3] != 0) + ((@i+@c1>4088)*(@i+@c1!=4096)) + (@c3 > @c1) [ 0 -> @valid. ]
   ? @c0 > :load64[@memory + 25608] [ 0 -> @valid. ]
   ? @valid [
    ? @c0 [
     # Every directory reference must name an allocated inode.
     :bitand[@c0 - 1| 7] -> @j. 1 -> @k. ?? @j [ @k * 2 -> @k. @j - 1 -> @j. ]
     ? :bitand[:load8[@memory + 45056 + :shr[@c0 - 1| 3]]| @k] == 0 [ 0 -> @valid. ]
+    ? (:load64[@memory+32200]>1)*(@c5==2) [
+     :shr[@c0-1|3] -> @j. :shr[128|7-:bitand[@c0-1|7]] -> @k.
+     :load8[@memory+57344+@j] -> @temporary.
+     ? :bitand[@temporary|@k] [
+      ? :bitand[:load8[@memory+61440+@j]|@k]==0 [ !store8[@memory+61440+@j|:load8[@memory+61440+@j]+@k]. ]
+     ] ~ [ !store8[@memory+57344+@j|@temporary+@k]. ]
+    ]
     ? @c5 == 6 [
      ? :load8[@pointer+7] == 2 [ !store64[@memory+26272|:load64[@memory+26272]+1]. ]
      ? :load8[@pointer+7] == 0 [ !store64[@memory+26280|1]. ]
@@ -250,6 +288,7 @@
       ? @ready [
        ? :load64[@memory + 25680] != 4096 [ 0 -> @valid. ]
        !store64[@memory + 25680| @i]. !store64[@memory + 25656| @c0].
+       !store64[@memory+32224|:load8[@pointer+7]].
       ]
      ]
     ]
@@ -270,9 +309,19 @@
    @i + @c1 -> @i.
   ]
  ]
+ :load64[@memory+32208]+1 -> @i.
+ ? @valid*(@i<:load64[@memory+32200]) [
+  !store64[@memory+32216|@c4]. !store64[@memory+32208|@i].
+  :load64[@memory+24656]+:load64[@memory+32256+@i*8]*8 -> @io_lba.
+  @memory+53248 -> @io_buffer. 8 -> @io_count. 0 -> @io_write. 206 -> @io_return. 90 -> @state.
+ ] ~ [
  ? (:load64[@memory + 25800] != 1) + (:load64[@memory + 25808] != 1) [ 0 -> @valid. ]
+ ? @valid*(@c5==2)*(:load64[@memory+32200]>1)*(:load64[@memory+25680]!=4096) [
+  :load64[@memory+25656]-1 -> @i.
+  ? :bitand[:load8[@memory+61440+:shr[@i|3]]|:shr[128|7-:bitand[@i|7]]] [ 0 -> @valid. ]
+ ]
  ? @valid [
-  !store64[@memory + 24680| 3]. !store64[@memory + 24672| 1].
+  !store64[@memory + 24680|1+2*(:load64[@memory+32128]==1)]. !store64[@memory + 24672| 1].
   ? @c5 <= 1 [
    ? @c5 == 1 [
     ? :load64[@memory + 24624] == 0 [ !store64[@memory + 24640| 6]. ]
@@ -302,16 +351,19 @@
   ? @io_ok == 0 [ !store64[@memory + 24640| 3]. ]
   299 -> @state.
  ]
+ ]
 ]
 ? @current == 207 [
  @io_ok -> @valid. 1 -> @status.
- :load8[@memory + 53248 + :load64[@memory + 25680] + 7] -> @c0.
+ :load64[@memory+32224] -> @c0.
  ? (@c0 != 0) * (@c0 != 1) [
   0 -> @valid. 2 -> @status.
   # A read probe of a named directory or symlink is an ordinary miss.
   ? ((:load64[@memory+24648] == 720)+(:load64[@memory+24648] == 724))*(:load64[@memory+24576] == 2) [ 4 -> @status. ]
  ]
- # A singly-linked file must not have a second directory reference.
+ # Multi-block lookups already checked every directory reference using
+ # the temporary maps, before the selected inode replaced their first page.
+ ? :load64[@memory+32200]==1 [
  0 -> @i. 0 -> @c0.
  ?? @i < 4096 [
   @memory + 53248 + @i -> @pointer.
@@ -319,6 +371,7 @@
   @i + :load16[@pointer + 4] -> @i.
  ]
  ? @c0 != 1 [ 0 -> @valid. ]
+ ]
  @memory + 57344 + :load64[@memory + 25672] -> @pointer.
  ? :bitand[:load16[@pointer]| 0xf000] != 0x8000 [ 0 -> @valid. ]
  ? :load16[@pointer + 26] != 1 [ 0 -> @valid. ]
@@ -400,6 +453,7 @@
    ? (@c2 == :load64[@memory + 25624]) + (@c2 == :load64[@memory + 25632]) + (@c2 == :load64[@memory + 25648]) [ 0 -> @valid. ]
    ? (@c2 >= :load64[@memory + 25640]) * (@c2 < :load64[@memory + 25640] + :load64[@memory + 25792]) [ 0 -> @valid. ]
    ? (@c2 == :load64[@memory+26256]) [ 0 -> @valid. ]
+   0 -> @i. ?? @i<:load64[@memory+32128] [ ? @c2==:load64[@memory+32136+@i*8] [ 0 -> @valid. ] @i+1 -> @i. ]
    0 -> @i. ?? @i < :load64[@memory+26232] [
     ? @c2 == :load64[@memory+26424+@i*32] [ 0 -> @valid. ] @i+1 -> @i.
    ]
@@ -806,7 +860,7 @@
   ? :load64[@memory+25680] != 4096 [
    # Reused prefixes must lead to allocated directories with correct dot
    # links. A regular file in the path is an explicit conflict.
-   :load8[@memory+53255+:load64[@memory+25680]] -> @c1.
+   :load64[@memory+32224] -> @c1.
    ? (@c1 != 0)*(@c1 != 2) [ !store64[@memory+24640|5]. ] ~ [
     :load64[@memory+25656] -> @c1. @c1 != 2 -> @valid. 0 -> @i.
     ?? @i < @k [ ? :load64[@memory+26416+@i*32] == @c1 [ 0 -> @valid. ] @i+1 -> @i. ]
@@ -952,8 +1006,8 @@
  !store8[@memory+28000|2]. !store64[@memory+26224|0]. !store64[@memory+26240|1].
  !store64[@memory+24632|0]. !store64[@memory+26136|-1].
  @memory+26304 -> @c0. 0 -> @i. ?? @i < 72 [ !store64[@c0+@i|0]. @i+8 -> @i. ]
- !store64[@c0|2]. !store64[@c0+8|2]. !store64[@c0+24|:load64[@memory+25648]]. !store64[@c0+32|1].
- 281 -> @state.
+ !store64[@c0|2]. !store64[@c0+8|2]. !store64[@c0+24|:load64[@memory+25648]]. !store64[@c0+32|:load64[@memory+32128]].
+ 281 -> @state. ? :load64[@memory+32128]>1 [ 282 -> @state. ]
 ]
 ? @current == 281 [
  :load64[@memory+26224] -> @k. @memory+26304+@k*72 -> @c0.
@@ -999,7 +1053,9 @@
 ]
 ? @current == 282 [
  @memory+26304+:load64[@memory+26224]*72 -> @c0.
- :load64[@memory+24656]+(:load64[@c0+24]+:load64[@c0+40])*8 -> @io_lba.
+ :load64[@c0+24]+:load64[@c0+40] -> @c1.
+ ? :load64[@memory+26224]==0 [ :load64[@memory+32136+:load64[@c0+40]*8] -> @c1. ]
+ :load64[@memory+24656]+@c1*8 -> @io_lba.
  @memory+53248 -> @io_buffer. 8 -> @io_count. 0 -> @io_write. 284 -> @io_return. 90 -> @state.
 ]
 ? @current == 284 [
@@ -1058,6 +1114,7 @@
  ]
  0 -> @i. ?? (@i < @c1)*@valid [
   @c2+@i -> @c3.
+  0 -> @j. ?? @j<:load64[@memory+32128] [ ? @c3==:load64[@memory+32136+@j*8] [ 0 -> @valid. ] @j+1 -> @j. ]
   ? (@c3 < 2)+(@c3 >= :load64[@memory+25600])+(@c3 == :load64[@memory+25624])+(@c3 == :load64[@memory+25632])+(@c3 == :load64[@memory+25648])+((@c3 >= :load64[@memory+25640])*(@c3 < :load64[@memory+25640]+:load64[@memory+25792])) [ 0 -> @valid. ] ~ [
    ? :bitand[:load8[@memory+40960+:shr[@c3|3]]|:shr[128|7-:bitand[@c3|7]]] == 0 [ 0 -> @valid. ]
   ]

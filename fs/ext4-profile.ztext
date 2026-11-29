@@ -1,4 +1,4 @@
-ZTEXT00100002735e8ad15860000000
+ZTEXT00100002cc36249c2bd0000000
 Original Zero ext4 backend: bounded interoperable profile
 
 All guest implementation is new Zero source. Published format descriptions:
@@ -16,7 +16,22 @@ feature mask must be zero; incompatible mask 2 or 66; readonly-compatible mask
 superblock and group-descriptor copies. All referenced metadata and data must
 lie inside the volume. Unrecognized profiles are rejected before disk writes.
 
-Root directory must be one ordinary 4096-byte directory block. Files are
+The root directory may contain one through eight linear 4096-byte blocks.
+A read-only root can use up to four initialized depth-zero extents or
+direct pointers. Logical blocks must cover the entire directory in order.
+Physical blocks may be separated or appear in reverse physical order.
+Every block must be allocated, distinct, inside the volume and outside
+fixed metadata. The driver checks each directory record within its own
+block, the inode allocation bitmap, names and dot links before completing
+a lookup or publishing the listing. A named regular file must occur just
+once, and its data blocks must differ from every root directory block.
+
+A single-block root retains the existing writable profile. A root with
+two through eight blocks mounts read-only; disks shows that status.
+Watch, search, read, run and the guest file service can use it. New files,
+changes, removals and directory creation are refused before a disk write.
+
+Ordinary file operations on the writable profile use
 ordinary singly-linked regular files with at most one allocated 4096-byte block,
 at most 400 bytes of ASCII text, and names of 1..31 ASCII bytes (no slash, dot,
 dot-dot or whitespace). Direct mapping or one initialized depth-zero extent is
@@ -57,16 +72,18 @@ Depth 1 uses the existing root listing. For deeper searches a bounded
 stack walks directories and emits root-relative paths separated by |.
 Symlinks and special files are skipped. Each traversed child directory
 must have one to eight contiguous 4096-byte blocks in a single initialized
-inline extent or contiguous direct pointers. The root keeps its one-block
-profile. Directory blocks must be allocated and outside fixed metadata.
+inline extent or contiguous direct pointers. The walk follows the validated
+logical map for each block of a multi-block root. Directory blocks must be allocated and outside fixed metadata.
 Each directory's dot and dot-dot entries must name itself and its parent.
 The walk permits up to 128 distinct directory inodes including the root.
 
 Components used for descent or output must fit 31 bytes of printable
 ASCII and exclude slash and vertical bar. Metadata filters apply to
 regular files before collecting their qualified names. The collected
-paths including their LF terminators must fit 2043 bytes before applying
-the basename glob. The largest path is 255 bytes. A profile, capacity,
+paths including their LF terminators must fit the caller's listing buffer
+before applying the basename glob. The guest shell uses its 65537-byte
+buffer, including the trailing NUL, for ordinary and metadata searches.
+The legacy indexed caller retains its 2044-byte buffer. The largest path is 255 bytes. A profile, capacity,
 metadata or I/O error discards the whole result. Nested search is
 read-only. Regular-file reads, creation, update, removal and GO use the root.
 
@@ -137,11 +154,15 @@ for cursors and memory+27000..31087 for its bounded root inode index.
 Deep search reuses this exclusive scratch area with request state at
 26224..26295, eight frames at 26304..26879, a path at 27000..27255 and
 a 4096-byte visited-inode bitmap at 28000..32095 (offsets from memory).
+The root block map and streaming cursor use 32128..32319. A multi-block
+file lookup temporarily uses 57344..65535 to track seen and repeated
+inodes. These pages become available again before reading the target inode.
 The
 two 16KiB I/O buffers are memory+32768 and memory+49152. Completion
 returns through header+72. Wrong format10, unsupported1, corrupt2, I/O3,
 missing4, exists5, capacity6, argument7, too-large8, recovery-required9 are
-distinct. Probe success sets filesystem ID1 and mounted+writable flags3.
+distinct. A successful probe sets filesystem ID1 and flags3 on a writable
+single-block root, or flags1 on a read-only multi-block root.
 
 External e2fsprogs are only fixture generation and independent validation tools;
 they are not copied into the OS, called by guest code, or linked to the driver.

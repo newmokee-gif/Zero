@@ -2,7 +2,7 @@
 # Only this worker owns framebuffer/VGA output while the window pool exists.
 # The renderer owns its own 64 KiB arena. Publish its cursor backing once.
 !store64[@console+2656|:reserve[6144]].
-!store64[@console+2888|:reserve[14336]]. !store64[:load64[@console+2888]+12384|0]. !store64[:load64[@console+2888]+12400|0]. !store64[:load64[@console+2888]+13024|0]. !store64[:load64[@console+2888]+11048|0].
+!store64[@console+2888|:reserve[16384]]. !store64[:load64[@console+2888]+14336|0]. !store64[:load64[@console+2888]+12384|0]. !store64[:load64[@console+2888]+12400|0]. !store64[:load64[@console+2888]+13024|0]. !store64[:load64[@console+2888]+11048|0].
 # bank_b is private to the window worker. Up to 10x4 physical pixels of
 # the terminal underline are retained independently of the mouse save area.
 :reserve[224] -> @bank_b. !store64[@console+2936|@bank_b]. !store64[@bank_b+24|0].
@@ -137,6 +137,12 @@
      ? @io_ok == 3 [
       ? @ready == 2 [ "ZERO+EZERO" -> @message. ] ? @ready == 4 [ "CODE EDITOR" -> @message. ]
      ]
+     ? (@io_ok==1)*(:load64[@console+2472]==11) [
+      ? @ready==0 [ "ZERO / STUDIO" -> @message. ]
+      ? @ready==2 [ "PAINT" -> @message. ]
+      ? @ready==3 [ "B BRUSH   E ERASER   1-3 INK   DRAG TO PAINT" -> @message. ]
+      ? @ready==4 [ "BRUSH STUDIO" -> @message. ]
+     ]
      ? (@io_ok==1)*(:load64[@console+2472]==10) [
       ? @ready==0 [ "ZERO / TIMING" -> @message. ]
       ? @ready==2 [ "LOGIC" -> @message. ]
@@ -152,8 +158,12 @@
      ? @io_ok == 4 [
       ? @ready == 0 [ "ZERO / PICTURE" -> @message. ]
       ? @ready == 2 [ "ZPIX" -> @message. ]
-      ? @ready == 3 [ "ESC CLOSE" -> @message. ]
+      ? @ready == 3 [ "V COMPARE POINTER   ESC CLOSE" -> @message. ]
       ? @ready == 4 [ "PICTURE VIEWER" -> @message. ]
+      ? :load64[:load64[@console+2400]+163880] [
+       ? @ready==3 [ "1 2 3 SELECT   ARROWS MOVE CROP   V OR ESC BACK" -> @message. ]
+       ? @ready==4 [ "POINTER CONTRAST" -> @message. ]
+      ]
      ]
      ? @io_ok == 6 [
       ? @ready == 0 [ "ZERO / FRACTAL" -> @message. ]
@@ -286,7 +296,7 @@
         ? @io_count > 404 [ @io_lba+:shr[@io_count-404|1] -> @io_lba. 404 -> @io_count. ]
         ? @io_write > 302 [ @io_buffer+:shr[@io_write-302|1] -> @io_buffer. 302 -> @io_write. ]
        ]
-       ? (@io_ok==1)*((:load64[@console+2472]==9)+(:load64[@console+2472]==10)) [
+       ? (@io_ok==1)*((:load64[@console+2472]==9)+(:load64[@console+2472]==10)+(:load64[@console+2472]==11)) [
         # The circuit window owns its input while open. Keep its controls in
         # view even if the focused terminal behind it is a narrow scroll tile.
         416 -> @io_count. ? @io_count>@wanted-16 [ @wanted-16 -> @io_count. ]
@@ -508,9 +518,13 @@
       # INCLUDE MOUSE lab-draw.zero.part
       # INCLUDE ADDER paint.zero.part
       # INCLUDE LATCH paint.zero.part
+      # INCLUDE BRUSH paint.zero.part
       # A verified RGB thumbnail is private to this active modal. Keep its
       # integer magnification inside the same bounds as the owning window.
-      ? ((@io_ok == 4)+(@io_ok==6))*(@valid == 0) [
+      # INCLUDE PICTURE pointer-samples.zero.part
+      (@io_ok==6) -> @ready.
+      ? @io_ok==4 [ (:load64[:load64[@console+2400]+163880]==0) -> @ready. ]
+      ? @ready*(@valid==0) [
        :load64[@console+2400]+163840 -> @c0. :load64[@c0] -> @c1. :load64[@c0+8] -> @c2. @c0+8192 -> @c0.
        8 -> @ready. 3 -> @c3.
        ?? (@ready > 1)*((@c1*@ready > @io_count-32)+(@c2*@ready > @io_write-92)) [
@@ -552,6 +566,7 @@
        ? @io_ok [ "WIFI CONNECTION" -> @message. 15 -> @name_length. ? :load64[@console+2472] [ "APPLICATION" -> @message. 11 -> @name_length. ] ]
        ? (@io_ok == 1)*(:load64[@console+2472] == 7) [ "DISPLAY SETTINGS" -> @message. 16 -> @name_length. ]
        ? (@io_ok == 1)*(:load64[@console+2472] == 8) [ "POINTER LAB" -> @message. 11 -> @name_length. ]
+       ? (@io_ok==1)*(:load64[@console+2472]==11) [ "BRUSH STUDIO" -> @message. 12 -> @name_length. ]
        ? (@io_ok==1)*(:load64[@console+2472]==10) [ "LATCH SCOPE" -> @message. 11 -> @name_length. ]
        ? (@io_ok==1)*(:load64[@console+2472]==9) [ "CIRCUIT WORKSHOP" -> @message. 16 -> @name_length. ]
        ? @io_ok == 2 [ "ZERO BROWSER" -> @message. 12 -> @name_length. ]
@@ -568,12 +583,16 @@
         @overflow + @ready - 1 -> @i. ? @i >= @text_length [ @i - @text_length -> @i. ]
         @console + 3072 + @i * @line_length -> @message. @line_length -> @name_length.
         @io_buffer + 50 + (@ready - 1) * 16 -> @j. 0xdce3ef -> @checksum.
-        ? (@io_ok==1)*(:load64[@console+2472]==10)*(@ready>=8) [ @j+36 -> @j. ]
+        ? (@io_ok==1)*((:load64[@console+2472]==10)+(:load64[@console+2472]==11))*(@ready>=8) [ @j+36 -> @j. ]
         ? (@io_ok==5)*((@ready==3)+((@ready==6)*(:load8[:load64[@console+2944]+256]!=0))) [ @j-4 -> @j. ]
        ]
        ? @ready == @text_length + 1 [
         "READY" -> @message. 5 -> @name_length.
         ? @sector_index == @disk_select [ "FOCUSED" -> @message. 7 -> @name_length. ]
+        ? @io_ok==4 [ ? :load64[:load64[@console+2400]+163880] [
+         "PANEL TOO SMALL TO COMPARE" -> @message. 26 -> @name_length.
+         ? (@io_count>=224)*(@io_write>=132) [ :load64[@console+2400]+164096 -> @message. 43 -> @name_length. ]
+        ] ]
         ? @io_ok==6 [ "CLICK A REGION TO MAGNIFY IT" -> @message. 28 -> @name_length. ]
         ? @pointer==@disk_ready [
          "F6 SAVE   F8 BUILD/RUN" -> @message. 22 -> @name_length.
