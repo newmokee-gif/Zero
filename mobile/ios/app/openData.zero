@@ -1,0 +1,121 @@
+0 => @data.
+0 => @name.
+0 => @size.
+0 => @bytes.
+0 => @warning.
+0 => @kind.
+0 => @magic.
+0 => @m.
+0 => @capacity.
+0 => @width.
+0 => @height.
+0 => @workspace.
+0 => @nothing.
+0 => @status.
+0 => @vc.
+0 => @content.
+0 => @prompt.
+0 => @index.
+0 => @stored.
+0 => @generation.
+0 => @string.
+0 => @format.
+0 => @released.
+0 => @message.
+0 => @shown.
+0 => @ok.
+# A controller owns its data, including when opening members of a nested archive.
+:arg0[] -> @data. :arg1[] -> @name.
+:msg[@data|"length"] -> @size. :msg[@data|"bytes"] -> @bytes.
+? @size > 67108864 [ :invoke["notice"|:text["Choose a file of 64 MiB or less."]] -> @warning. !exit[0]. ]
+0 -> @kind. 0 -> @magic.
+? @size >= 8 [
+ :load64[@bytes] -> @magic.
+ ? (@magic == 0x3130304b4341505a)+(@magic == 0x3230304b4341505a) [ 1 -> @kind. ]
+ ? @magic == 0x31303053464f525a [ 2 -> @kind. ]
+ ? (@magic == 0x313030305849505a)+(@magic == 0x323030305849505a) [ 3 -> @kind. ]
+]
+? (@size >= 4616)*(@kind == 0) [ ? :load64[@bytes+4608] == 0x31303053464f525a [ 2 -> @kind. ] ]
+? :msg[:msg[:msg[@name|"pathExtension"]|"lowercaseString"]|"isEqualToString:"|:text["zerofs"]] [ 2 -> @kind. ]
+? @kind == 0 [ ? :arg2[] [ 4 -> @kind. ] ]
+:native["calloc"|1|256] -> @m.
+? @m == 0 [ !exit[0]. ]
+!store64[@m|@bytes]. !store64[@m+8|@size]. !store64[@m+72|:msg[@name|"UTF8String"]].
+8388608 -> @capacity.
+? (@kind == 1)+(@kind == 2) [ 131072 -> @capacity. ]
+? @kind == 3 [
+ 4 -> @capacity.
+ ? @size >= 64 [
+  :load32[@bytes+8] -> @width. :load32[@bytes+12] -> @height.
+  ? (@width > 0)*(@width <= 3840)*(@height > 0)*(@height <= 2160) [ @width*@height*4 -> @capacity. ]
+ ]
+]
+? @kind == 4 [ 1 -> @capacity. ]
+:msg[:class["NSMutableData"]|"dataWithLength:"|@capacity] -> @workspace.
+? @workspace == 0 [ :native["free"|@m] -> @nothing. !exit[0]. ]
+!store64[@m+16|:msg[@workspace|"mutableBytes"]]. !store64[@m+24|@capacity].
+200 -> @status. 0 -> @vc. 0 -> @content. 0 -> @prompt.
+? (@kind == 1)+(@kind == 2) [
+ !store64[@m+48|3].
+ ? @kind == 1 [ :invoke["coreArchive"|@m] -> @status. ] ~ [ :invoke["coreDisk"|@m] -> @status. ]
+ ? @status == 200 [
+  :msg[:msg[:class["ZFDirectory"]|"alloc"]|"initWithStyle:"|2] -> @vc.
+  :msg[:class["NSData"]|"dataWithBytes:length:"|:load64[@m+16]|:load64[@m+32]] -> @index.
+  :invoke["record"|@vc|16|@index] -> @stored.
+  :invoke["record"|@vc|24|:msg[:class["NSNumber"]|"numberWithUnsignedLongLong:"|:load64[@m+104]]] -> @stored.
+  :invoke["record"|@vc|32|:msg[:class["NSNumber"]|"numberWithUnsignedLongLong:"|@kind]] -> @stored.
+  :text["Zpack archive"] -> @prompt.
+  ? @kind == 2 [
+   :text["ZeroFS · bank A · generation "] -> @prompt. :load64[@m+128] -> @generation.
+   ? :load64[@m+144] == 2 [ :text["ZeroFS · bank B · generation "] -> @prompt. :load64[@m+136] -> @generation. ]
+   :msg[@prompt|"stringByAppendingString:"|:invoke["quantity"|@generation]] -> @prompt.
+  ]
+ ]
+] ~ [
+ ? @kind == 3 [
+  !store64[@m+48|4]. :invoke["corePicture"|@m] -> @status.
+  ? @status == 200 [
+   :invoke["imageView"|@workspace|:load64[@m+104]|:load64[@m+112]] -> @content.
+   ? @content == 0 [ 422 -> @status. ]
+   :msg[:invoke["quantity"|:load64[@m+104]]|"stringByAppendingString:"|:text[" × "]] -> @prompt.
+   :msg[@prompt|"stringByAppendingString:"|:invoke["quantity"|:load64[@m+112]]] -> @prompt.
+   :msg[@prompt|"stringByAppendingString:"|:text[" px · Zpix"]] -> @prompt.
+  ]
+ ] ~ [
+  0 -> @string.
+  ? @kind == 4 [
+   :msg[:msg[:class["NSString"]|"alloc"]|"initWithData:encoding:"|@data|4] -> @string.
+   :text["ZeroFS · UTF-8"] -> @prompt.
+  ] ~ [
+   :invoke["coreText"|@m] -> @status.
+   ? @status == 200 [
+    :msg[:msg[:class["NSString"]|"alloc"]|"initWithBytes:length:encoding:"|:load64[@m+16]|:load64[@m+32]|4] -> @string.
+    :text["UTF-8"] -> @prompt. :load64[@m+96] -> @format.
+    ? @format == 3 [ :text["Ztable · rows and columns start at 1"] -> @prompt. ]
+    ? (@format == 4)+(@format == 5) [ :text["Zero cell grid"] -> @prompt. ]
+    ? (@format == 1)+(@format == 2) [ :msg[:text["Ztext · UTF-8 · lines: "]|"stringByAppendingString:"|:invoke["quantity"|:load64[@m+104]]] -> @prompt. ]
+    ? @format == 6 [ :text["Zero source · UTF-8"] -> @prompt. ]
+    ? @format == 7 [ :text["Ezero source · UTF-8"] -> @prompt. ]
+   ]
+  ]
+  ? @status == 200 [
+   ? @string [ :invoke["textView"|@string] -> @content. :msg[@string|"release"] -> @released. ] ~ [ 422 -> @status. ]
+  ]
+ ]
+]
+? @status != 200 [
+ :text["The file did not pass its format checks."] -> @message.
+ ? @status == 413 [ :text["The file exceeds the size this viewer can display."] -> @message. ]
+ ? @status == 415 [ :text["Preview is unavailable for this format. Use Export to save a copy."] -> @message. ]
+ :invoke["textView"|@message] -> @content. :text["File information"] -> @prompt.
+]
+? @vc == 0 [
+ :msg[:class["ZFDocument"]|"new"] -> @vc.
+ :msg[@vc|"setView:"|@content] -> @shown.
+]
+:msg[@vc|"setTitle:"|@name] -> @ok.
+:msg[:msg[@vc|"navigationItem"]|"setPrompt:"|@prompt] -> @ok.
+:invoke["record"|@vc|8|@data] -> @ok.
+:invoke["actions"|@vc|(@kind == 1)*(@status == 200)] -> @ok.
+:msg[:load64[:global[]+8]|"pushViewController:animated:"|@vc|1] -> @ok.
+:msg[@vc|"release"] -> @ok. :native["free"|@m] -> @ok. !exit[1].

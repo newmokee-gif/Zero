@@ -1,0 +1,65 @@
+:arg0[] => @mobile.
+0 => @pixInput. 0 => @pixSize. 0 => @pixOutput. 0 => @pixCapacity.
+0 => @pixMode. 0 => @pixStatus. 0 => @pixChannels.
+0 => @pixWidth. 0 => @pixHeight. 0 => @pixCount.
+0 => @pixOffset. 0 => @pixDecoded. 0 => @pixHash. 0 => @pixRun.
+0 => @pixRed. 0 => @pixGreen. 0 => @pixBlue. 0 => @pixAlpha.
+0 => @pixColor. 0 => @pixLength.
+# Decode either Zpix edition directly to top-down, straight RGBA8.
+# Width, height, row stride and length are published after full validation.
+:load64[@mobile] -> @pixInput. :load64[@mobile+8] -> @pixSize.
+:load64[@mobile+16] -> @pixOutput. :load64[@mobile+24] -> @pixCapacity.
+:load64[@mobile+48] -> @pixMode. 200 -> @pixStatus. 0 -> @pixLength.
+!store64[@mobile+32|0]. !store64[@mobile+88|0]. !store64[@mobile+96|0].
+!store64[@mobile+104|0]. !store64[@mobile+112|0]. !store64[@mobile+120|0].
+? @pixMode != 4 [ 400 -> @pixStatus. ]
+? @pixStatus == 200 [
+ ? @pixSize < 64 [ 422 -> @pixStatus. ] ~ [
+  0 -> @pixChannels.
+  ? :load64[@pixInput] == 0x313030305849505a [ 3 -> @pixChannels. ]
+  ? :load64[@pixInput] == 0x323030305849505a [ 4 -> @pixChannels. ]
+  ? @pixChannels == 0 [ 415 -> @pixStatus. ]
+ ]
+]
+? @pixStatus == 200 [
+ :load32[@pixInput+8] -> @pixWidth. :load32[@pixInput+12] -> @pixHeight.
+ ? (@pixWidth == 0)+(@pixWidth > 3840)+(@pixHeight == 0)+(@pixHeight > 2160) [ 422 -> @pixStatus. ]
+ @pixWidth*@pixHeight -> @pixCount.
+ ? (:load32[@pixInput+16] != @pixChannels)+(:load32[@pixInput+20] != @pixChannels-2) [ 422 -> @pixStatus. ]
+ ? (:load64[@pixInput+24] != @pixCount)+(:load64[@pixInput+32] != @pixSize-64)+(:load64[@pixInput+48] != @pixSize) [ 422 -> @pixStatus. ]
+ ? (:load32[@pixInput+44] != 0)+(:load64[@pixInput+56] != 0) [ 422 -> @pixStatus. ]
+ ? (@pixSize-64 > @pixCount*(@pixChannels+1))+(@pixSize == 64) [ 422 -> @pixStatus. ]
+]
+? @pixStatus == 200 [
+ ? @pixCount*4 > @pixCapacity [ 413 -> @pixStatus. ]
+]
+64 -> @pixOffset. 0 -> @pixDecoded. 2166136261 -> @pixHash.
+?? (@pixStatus == 200)*(@pixOffset < @pixSize) [
+ ? @pixSize-@pixOffset < @pixChannels+1 [ 422 -> @pixStatus. ] ~ [
+  :load8[@pixInput+@pixOffset] -> @pixRun.
+  ? (@pixRun == 0)+(@pixRun > @pixCount-@pixDecoded) [ 422 -> @pixStatus. ] ~ [
+   :load8[@pixInput+@pixOffset+1] -> @pixRed. :load8[@pixInput+@pixOffset+2] -> @pixGreen.
+   :load8[@pixInput+@pixOffset+3] -> @pixBlue. 255 -> @pixAlpha.
+   ? @pixChannels == 4 [ :load8[@pixInput+@pixOffset+4] -> @pixAlpha. ]
+   @pixRed+@pixGreen*256+@pixBlue*65536+@pixAlpha*16777216 -> @pixColor.
+   ?? @pixRun [
+    :bitand[:bitxor[@pixHash|@pixRed]*16777619|4294967295] -> @pixHash.
+    :bitand[:bitxor[@pixHash|@pixGreen]*16777619|4294967295] -> @pixHash.
+    :bitand[:bitxor[@pixHash|@pixBlue]*16777619|4294967295] -> @pixHash.
+    ? @pixChannels == 4 [ :bitand[:bitxor[@pixHash|@pixAlpha]*16777619|4294967295] -> @pixHash. ]
+    !store32[@pixOutput+@pixDecoded*4|@pixColor].
+    @pixDecoded+1 -> @pixDecoded. @pixRun-1 -> @pixRun.
+   ]
+   @pixOffset+@pixChannels+1 -> @pixOffset.
+  ]
+ ]
+]
+? @pixStatus == 200 [
+ ? (@pixCount != @pixDecoded)+(@pixHash != :load32[@pixInput+40]) [ 422 -> @pixStatus. ]
+]
+? @pixStatus == 200 [
+ @pixCount*4 -> @pixLength.
+ !store64[@mobile+104|@pixWidth]. !store64[@mobile+112|@pixHeight]. !store64[@mobile+120|@pixWidth*4].
+]
+!store64[@mobile+40|@pixStatus]. ? @pixStatus == 200 [ !store64[@mobile+32|@pixLength]. ]
+!exit[:load64[@mobile+40]].
