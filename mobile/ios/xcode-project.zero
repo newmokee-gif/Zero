@@ -1,15 +1,15 @@
 # Assemble an Apple signing project around the actual device executable.
 # The second entry point extracts a native bundle for simulator sealing.
-:reserve[32768] => @s. 0 => @raw. 0 => @archive. 0 => @size.
+:reserve[32800] => @s. 0 => @raw. 0 => @archive. 0 => @size.
 0 => @mode. 0 => @source. 0 => @dest. 0 => @templates. 0 => @error.
-0 => @text. 0 => @op. 0 => @platform. 0 => @scope. 0 => @limit.
+0 => @text. 0 => @op. 0 => @platform. 0 => @wantedHash. 0 => @limit.
 0 => @entry. 0 => @central. 0 => @record. 0 => @local. 0 => @body.
 0 => @name. 0 => @nlen. 0 => @bytes. 0 => @count. 0 => @index.
-0 => @i. 0 => @j. 0 => @k. 0 => @a. 0 => @b. 0 => @c. 0 => @d.
+0 => @i. 0 => @j. 0 => @k. 0 => @a. 0 => @b. 0 => @c. 0 => @continuations.
 0 => @found. 0 => @length. 0 => @table. 0 => @crc. 0 => @file.
 0 => @used. 0 => @got. 0 => @next. 0 => @idx. 0 => @work. 0 => @path.
 0 => @slots. 0 => @prefix. 0 => @cursor. 0 => @owned. 0 => @directory.
-0 => @src. 0 => @end. 0 => @value. 0 => @flag. 0 => @num.
+0 => @src. 0 => @end. 0 => @value. 0 => @flag. 0 => @digit.
 "Usage: zero-ios-project DEVICE_IPA XCODE_TEMPLATES NEW_PROJECT_ZIP | extract INPUT_IPA NEW_APP_DIRECTORY\n" -> @text.
 ? :argcount[] != 3 [ 64 -> @error. ]
 @s+4096 -> @table. @s+8192 -> @slots. @s+12288 -> @work. @s -> @path.
@@ -184,7 +184,7 @@
  11 -> @idx. ?? (@idx < 13)*(@error == 0) [
   @slots+@idx*64 -> @record.
 
-  @templates -> @prefix. :load64[@record+16] -> @name. 0 -> @i.
+  @templates -> @prefix. "Project.ztext" -> @name. ? @idx == 12 [ "Scheme.ztext" -> @name. ] 0 -> @i.
   ?? (@i < 3900)*(:load8[@prefix+@i] != 0) [ !store8[@path+@i|:load8[@prefix+@i]]. @i+1 -> @i. ]
   ? (@i == 0)+(@i == 3900) [ 64 -> @error. ] ~ [
    ? (:load8[@path+@i-1] != 47)*(:load8[@path+@i-1] != 92) [ !store8[@path+@i|47]. @i+1 -> @i. ]
@@ -193,12 +193,55 @@
 
   ? @error == 0 [
    :fileopen[@path|0] -> @file. ? @file == -1 [ 66 -> @error. "Cannot read Xcode project metadata.\n" -> @text. ] ~ [
-    :filesize[@file] -> @bytes. ? (@bytes == 0)+(@bytes > 14000) [ 65 -> @error. ] ~ [
-     @s+16384 -> @src. ? @idx == 12 [ @s+30720 -> @src. ? @bytes > 2048 [ 65 -> @error. ] ]
+    :filesize[@file] -> @bytes. ? (@bytes <= 32)+(@bytes > 14032) [ 65 -> @error. ] ~ [
+     @s+16384 -> @src. ? @idx == 12 [ @s+30720 -> @src. ? @bytes > 2080 [ 65 -> @error. ] ]
      0 -> @used. ?? (@used < @bytes)*(@error == 0) [
       :fileread[@file|@src+@used|@bytes-@used] -> @got. ? (@got == 0)+(@got > @bytes-@used) [ 74 -> @error. ] ~ [ @used+@got -> @used. ]
-     ] !store64[@record|@src]. !store64[@record+8|@bytes].
+     ]
+     ? @error == 0 [ ? (:filesize[@file] != @bytes)+(:fileread[@file|@s+4080|1] != 0) [ 74 -> @error. ] ]
     ] ? :fileclose[@file] != 0 [ 74 -> @error. ]
+    # Decode the two lowercase hex fields of the original Ztext header.
+    ? @error == 0 [
+     ? (:load64[@src] != 0x313030545845545a)+(:load64[@src+24] != 0x0a30303030303030) [ 65 -> @error. ]
+     0 -> @j. ?? (@j < 2)*(@error == 0) [
+      0 -> @value. 0 -> @i. ?? @i < 8 [
+       :load8[@src+8+@j*8+@i] -> @c. 0 -> @digit.
+       ? (@c >= 48)*(@c <= 57) [ @c-48 -> @digit. ] ~ [
+        ? (@c >= 97)*(@c <= 102) [ @c-87 -> @digit. ] ~ [ 65 -> @error. ]
+       ]
+       @value*16+@digit -> @value. @i+1 -> @i.
+      ]
+      ? @j == 0 [ @value -> @limit. ] ~ [ @value -> @wantedHash. ] @j+1 -> @j.
+     ]
+     ? @limit != @bytes-32 [ 65 -> @error. ]
+    ]
+    # Match the native text reader's scalar validation and FNV-1a checksum.
+    2166136261 -> @crc. 32 -> @i.
+    ?? (@i < @bytes)*(@error == 0) [
+     :load8[@src+@i] -> @c. 0 -> @continuations.
+     ? @c == 0 [ 65 -> @error. ]
+     ? @c >= 128 [
+      ? (@c >= 194)*(@c <= 223) [ 1 -> @continuations. ] ~ [
+       ? (@c >= 224)*(@c <= 239) [ 2 -> @continuations. ] ~ [
+        ? (@c >= 240)*(@c <= 244) [ 3 -> @continuations. ] ~ [ 65 -> @error. ]
+       ]
+      ]
+     ]
+     ? @continuations >= @bytes-@i [ 65 -> @error. ]
+     ? (@error == 0)*(@continuations != 0) [
+      :load8[@src+@i+1] -> @next.
+      ? ((@c == 224)*(@next < 160))+((@c == 237)*(@next > 159))+((@c == 240)*(@next < 144))+((@c == 244)*(@next > 143)) [ 65 -> @error. ]
+     ]
+     0 -> @j. ?? (@j <= @continuations)*(@error == 0) [
+      :load8[@src+@i+@j] -> @next.
+      ? @j [ ? (@next < 128)+(@next > 191) [ 65 -> @error. ] ]
+      :bitand[:bitxor[@crc|@next]*16777619|4294967295] -> @crc. @j+1 -> @j.
+     ]
+     @i+@continuations+1 -> @i.
+    ]
+    ? (@error == 0)*(@crc != @wantedHash) [ 65 -> @error. ]
+    ? @error == 65 [ "Invalid Xcode template Ztext.\n" -> @text. ]
+    ? @error == 0 [ !store64[@record|@src+32]. !store64[@record+8|@bytes-32]. ]
    ]
   ] @idx+1 -> @idx.
  ]
