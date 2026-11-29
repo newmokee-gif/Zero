@@ -1,4 +1,4 @@
-# Compare two Ztext editions and transplant one paragraph into a new copy.
+# Compare and retain two Ztext editions, or transplant a paragraph into a new copy.
 :reserve[128] => @docs. :reserve[64] => @cursors.
 :reserve[4096] => @tempPath. :reserve[4096] => @verifyBuffer.
 :reserve[64] => @digits.
@@ -14,17 +14,23 @@
 0 => @cells. 0 => @scalar. 0 => @cols. 0 => @wrap. 0 => @chunk.
 0 => @end. 0 => @position.
 0 => @output. 0 => @madeTemp. 0 => @taken. 0 => @total. 0 => @a. 0 => @z.
+0 => @pair. 0 => @pairSize.
+0 => @edition. 0 => @lines. 0 => @declaredLines.
 :argcount[] -> @argc.
-"Usage: zero-revisions show BASE.ztext OTHER.ztext | take BASE.ztext OTHER.ztext BASE_PAR OTHER_PAR NEW.ztext\n" -> @message.
-? (@argc == 3)+(@argc == 6) [
+"Usage: zero-revisions show BASE.ztext OTHER.ztext | keep BASE.ztext OTHER.ztext NEW.zpack | show PAIR.zpack | take BASE.ztext OTHER.ztext BASE_PAR OTHER_PAR NEW.ztext\n" -> @message.
+? @argc [
  :argument[1] -> @arg.
- ? (:load8[@arg] == 115)*(:load8[@arg+1] == 104) [
-  "show" -> @op. 1 -> @mode.
- ] ~ [ "take" -> @op. 2 -> @mode. ]
- 0 -> @i. ?? :load8[@op+@i]*(:load8[@arg+@i] == :load8[@op+@i]) [ @i+1 -> @i. ]
- ? :load8[@arg+@i] != :load8[@op+@i] [ 0 -> @mode. ]
+ ? @argc == 6 [ "take" -> @op. 2 -> @mode. ]
+ ? @argc == 4 [ "keep" -> @op. 3 -> @mode. ]
+ ? @argc == 3 [ "show" -> @op. 1 -> @mode. ]
+ ? @argc == 2 [ "show" -> @op. 4 -> @mode. ]
+ ? @mode [
+  0 -> @i. ?? :load8[@op+@i]*(:load8[@arg+@i] == :load8[@op+@i]) [ @i+1 -> @i. ]
+  ? :load8[@arg+@i] != :load8[@op+@i] [ 0 -> @mode. ]
+ ]
 ]
-? (@mode == 0)+((@mode == 1)*(@argc != 3))+((@mode == 2)*(@argc != 6)) [ 64 -> @error. ]
+? @mode == 0 [ 64 -> @error. ]
+? @mode == 3 [ :argument[4] -> @destination. ]
 ? (@mode == 2)*(@error == 0) [
  4 -> @part. ?? (@part <= 5)*(@error == 0) [
   :argument[@part] -> @arg. 0 -> @i. 0 -> @value.
@@ -42,7 +48,9 @@
 ]
 # A checked immutable snapshot and a paragraph index for each input.
 0 -> @side. ?? (@side < 2)*(@error == 0) [
- @docs+@side*64 -> @doc. :argument[2+@side] -> @source.
+ @docs+@side*64 -> @doc.
+ ? (@mode != 4)+(@side == 0) [
+ :argument[2+@side] -> @source.
 ? @error == 0 [
  :fileopen[@source|0] -> @handle.
  ? @handle == -1 [ "Cannot open the input.\n" -> @message. 66 -> @error. ]
@@ -50,7 +58,8 @@
 ? @error == 0 [
  :filesize[@handle] -> @size.
  ? @size == -1 [ "Cannot measure the input.\n" -> @message. 74 -> @error. ] ~ [
-  ? (@size < 32)+(@size > 1048608) [ "Invalid Ztext file size.\n" -> @message. 65 -> @error. ]
+  1048608 -> @end. ? @mode == 4 [ 2097856 -> @end. ]
+  ? (@size < 32)+(@size > @end) [ "Invalid Ztext file size.\n" -> @message. 65 -> @error. ]
  ]
 ]
 ? @error == 0 [
@@ -74,9 +83,47 @@
  :fileclose[@handle] -> @status. -1 -> @handle.
  ? (@status != 0)*(@error == 0) [ "Cannot close input.\n" -> @message. 74 -> @error. ]
 ]
+ ? (@error == 0)*(@mode == 4) [
+  @buffer -> @pair. @size -> @pairSize.
+  "Invalid translation pair header or index.\n" -> @message.
+  ? @pairSize < 704 [ 65 -> @error. ] ~ [
+   ? (:load64[@pair] != 0x3130304b4341505a)+(:load64[@pair+8] != 1)+(:load64[@pair+16] != 2)+(:load64[@pair+24] != 576)+(:load64[@pair+32] != @pairSize)+(:load64[@pair+48] != 0)+(:load64[@pair+56] != 0) [ 65 -> @error. ]
+   2166136261 -> @hash. 64 -> @i.
+   ?? @i < 640 [ :bitand[:bitxor[@hash|:load8[@pair+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i. ]
+   ? :load64[@pair+40] != @hash [ 65 -> @error. ]
+   640 -> @total.
+  ]
+ ]
+ ]
+ ? (@mode == 4)*(@error == 0) [
+  @pair+64+@side*288 -> @entry. "first.ztext" -> @arg. ? @side [ "second.ztext" -> @arg. ]
+  0 -> @i. ?? :load8[@arg+@i] [
+   ? :load8[@entry+@i] != :load8[@arg+@i] [ 65 -> @error. ] @i+1 -> @i.
+  ]
+  ?? @i < 256 [ ? :load8[@entry+@i] [ 65 -> @error. ] @i+1 -> @i. ]
+  :load64[@entry+264] -> @size.
+  ? (:load64[@entry+256] != @total)+(:load64[@entry+280] != 0)+(@size < 32)+(@size > 1048608)+(@size > @pairSize-@total) [ 65 -> @error. ]
+  ? @error == 0 [
+   @pair+@total -> @buffer. @buffer+32 -> @payload. @size-32 -> @length. @total+@size -> @total.
+   ? @side*(@total != @pairSize) [ 65 -> @error. ]
+   2166136261 -> @hash. 0 -> @i.
+   ?? @i < @size [ :bitand[:bitxor[@hash|:load8[@buffer+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i. ]
+   ? @hash != :load64[@entry+272] [ 65 -> @error. ]
+  ]
+ ]
 ? @error == 0 [
  "Invalid Ztext header, length or hexadecimal field.\n" -> @message.
- ? (:load64[@buffer] != 0x313030545845545a)+(:load64[@buffer+24] != 0x0a30303030303030) [ 65 -> @error. ]
+ 1 -> @edition. ? :load64[@buffer] == 0x323030545845545a [ 2 -> @edition. ] ~ [ ? :load64[@buffer] != 0x313030545845545a [ 65 -> @error. ] ]
+ ? :load8[@buffer+31] != 10 [ 65 -> @error. ]
+ 0 -> @declaredLines. 24 -> @i.
+ ?? @i < 31 [
+  :load8[@buffer+@i] -> @byte.
+  ? (@byte >= 48)*(@byte <= 57) [ @byte-48 -> @n. ] ~ [
+   ? (@byte >= 97)*(@byte <= 102) [ @byte-87 -> @n. ] ~ [ 65 -> @error. 0 -> @n. ]
+  ]
+  @declaredLines*16+@n -> @declaredLines. @i+1 -> @i.
+ ]
+ ? (@edition == 1)*@declaredLines [ 65 -> @error. ]
  0 -> @field.
  ?? (@field < 2)*(@error == 0) [
   0 -> @i. 0 -> @value.
@@ -94,7 +141,7 @@
 # Ztext requires a valid scalar sequence, no NUL and its declared payload hash.
 ? @error == 0 [
  "Invalid UTF-8 or NUL in the input.\n" -> @message.
- 2166136261 -> @hash. 0 -> @i.
+ 2166136261 -> @hash. 0 -> @i. 0 -> @lines. 0 -> @mark.
  ?? (@i < @length)*(@error == 0) [
   :load8[@payload+@i] -> @byte. 0 -> @extra.
   ? @byte == 0 [ 65 -> @error. ]
@@ -114,11 +161,14 @@
   ?? (@j <= @extra)*(@error == 0) [
    :load8[@payload+@i+@j] -> @next.
    ? @j [ ? (@next < 128)+(@next > 191) [ 65 -> @error. ] ]
-   :bitand[:bitxor[@hash|@next]*16777619|4294967295] -> @hash.
+   ? (@next == 13)+((@next == 10)*(@mark != 13)) [ @lines+1 -> @lines. ]
+   @next -> @mark. :bitand[:bitxor[@hash|@next]*16777619|4294967295] -> @hash.
    @j+1 -> @j.
   ]
   @i+@extra+1 -> @i.
  ]
+ ? @length*(@mark != 10)*(@mark != 13) [ @lines+1 -> @lines. ]
+ ? (@error == 0)*(@edition == 2)*(@declaredLines != @lines) [ "Ztext line count mismatch.\n" -> @message. 65 -> @error. ]
  ? (@error == 0)*(@hash != @declaredHash) [ "Ztext checksum mismatch.\n" -> @message. 65 -> @error. ]
 ]
 ? @error == 0 [
@@ -147,8 +197,9 @@
 ]
  @side+1 -> @side.
 ]
-? (@mode == 1)*(@error == 0) [
+? ((@mode == 1)+(@mode == 4))*(@error == 0) [
  "BASE                              | OTHER\n" -> @arg.
+ ? @mode == 4 [ "  FIRST                             | SECOND\n" -> @arg. ]
  0 -> @i. ?? :load8[@arg+@i] [ !put[:load8[@arg+@i]]. @i+1 -> @i. ]
  0 -> @row. ?? (@row < :load64[@docs+24])+(@row < :load64[@docs+88]) [
   !put[91]. @row+1 -> @value. 0 -> @i.
@@ -157,7 +208,7 @@
   0 -> @mark. ?? @i < 7 [
    :load32[@digits+@i*4] -> @k. 0 -> @j. ?? @value >= @k [ @value-@k -> @value. @j+1 -> @j. ]
    ? @j+@mark+(@i == 6) [ !put[48+@j]. 1 -> @mark. ] @i+1 -> @i.
-  ] !put[93]. !put[10].
+  ]
   0 -> @side. ?? @side < 2 [
    @docs+@side*64 -> @doc. @cursors+@side*16 -> @entry.
    0 -> @start. 0 -> @finish. ? @row < :load64[@doc+24] [
@@ -166,7 +217,48 @@
    ]
    !store64[@entry|@start]. !store64[@entry+8|@finish]. @side+1 -> @side.
   ]
+  ? @mode == 4 [
+   " | first only" -> @arg.
+   ? @row >= :load64[@docs+24] [ " | second only" -> @arg. ] ~ [ ? @row < :load64[@docs+88] [
+    :load64[@cursors] -> @left. :load64[@cursors+16] -> @right.
+    # Logical breaks compare equally across CR, LF and CRLF.
+    1 -> @mark. ?? (@left < :load64[@cursors+8])*(@right < :load64[@cursors+24])*@mark [
+     :load8[@left] -> @byte. :load8[@right] -> @next. @left+1 -> @left. @right+1 -> @right.
+     ? @byte == 13 [ 10 -> @byte. ? (@left < :load64[@cursors+8])*(:load8[@left] == 10) [ @left+1 -> @left. ] ]
+     ? @next == 13 [ 10 -> @next. ? (@right < :load64[@cursors+24])*(:load8[@right] == 10) [ @right+1 -> @right. ] ]
+     ? @byte != @next [ 0 -> @mark. ]
+    ]
+    " | changed" -> @arg. ? @mark*(@left == :load64[@cursors+8])*(@right == :load64[@cursors+24]) [ " | same" -> @arg. ]
+   ] ]
+   0 -> @i. ?? :load8[@arg+@i] [ !put[:load8[@arg+@i]]. @i+1 -> @i. ]
+  ]
+  !put[93]. !put[10].
+  1 -> @taken. 0 -> @i. ?? @i < 32 [ !store64[@cursors+32+@i|:load64[@cursors+@i]]. @i+8 -> @i. ]
+  ?? @taken [
+   # In a retained pair match whole logical lines before wrapping either side.
+   ? @mode == 4 [
+    0 -> @side. ?? @side < 2 [
+     @cursors+@side*16 -> @entry. :load64[@entry+32] -> @start. :load64[@entry+40] -> @end.
+     @start -> @finish. ? @finish < @end [
+      ?? (@finish < @end)*(:load8[@finish] != 10)*(:load8[@finish] != 13) [ @finish+1 -> @finish. ]
+     ]
+     !store64[@entry|@start]. !store64[@entry+8|@finish].
+     ? @finish < @end [
+      :load8[@finish] -> @byte. @finish+1 -> @finish.
+      ? (@byte == 13)*(@finish < @end)*(:load8[@finish] == 10) [ @finish+1 -> @finish. ]
+     ]
+     !store64[@entry+32|@finish]. @side+1 -> @side.
+    ]
+    :load64[@cursors] -> @left. :load64[@cursors+16] -> @right.
+    :load64[@cursors+8]-@left -> @n. :load64[@cursors+24]-@right -> @end.
+    33 -> @mark. ? @n == @end [
+     0 -> @i. ? @n [ ?? (@i < @n)*(:load8[@left+@i] == :load8[@right+@i]) [ @i+1 -> @i. ] ]
+     ? @i == @n [ 61 -> @mark. ]
+    ]
+    ? @n == 0 [ 62 -> @mark. ] ? @end == 0 [ 60 -> @mark. ]
+   ]
   ?? (:load64[@cursors] < :load64[@cursors+8])+(:load64[@cursors+16] < :load64[@cursors+24]) [
+   ? @mode == 4 [ !put[@mark]. !put[32]. 32 -> @mark. ]
    0 -> @side. ?? @side < 2 [
     @cursors+@side*16 -> @entry. :load64[@entry] -> @position. :load64[@entry+8] -> @end.
     0 -> @cols. 0 -> @wrap.
@@ -197,6 +289,10 @@
     ? @side == 0 [ ?? @cols < 33 [ !put[32]. @cols+1 -> @cols. ] !put[32]. !put[124]. !put[32]. ]
     @side+1 -> @side.
    ] !put[10].
+  ]
+   0 -> @taken. ? @mode == 4 [
+    (:load64[@cursors+32] < :load64[@cursors+40])+(:load64[@cursors+48] < :load64[@cursors+56]) -> @taken.
+   ]
   ] @row+1 -> @row.
  ]
 ]
@@ -216,24 +312,56 @@
  ? @output == 0 [ 71 -> @error. "Cannot allocate the merged document.\n" -> @message. ]
 ]
 ? (@mode == 2)*(@error == 0) [
- !store64[@output|0x313030545845545a]. !store64[@output+24|0x0a30303030303030].
+ # Preserve the edition of the base and recount the merged logical lines.
+ !store64[@output|:load64[:load64[@docs]-32]]. !store64[@output+24|0x0a30303030303030].
+ 0 -> @lines. 0 -> @mark.
  32 -> @total. 2166136261 -> @hash. 0 -> @part.
  ?? @part < 3 [
   :load64[@docs] -> @payload. 0 -> @i. @start -> @end.
   ? @part == 1 [ :load64[@docs+64] -> @payload. @a -> @i. @z -> @end. ]
   ? @part == 2 [ @finish -> @i. :load64[@docs+8] -> @end. ]
   ?? @i < @end [ :load8[@payload+@i] -> @byte. !store8[@output+@total|@byte].
+   ? (@byte == 13)+((@byte == 10)*(@mark != 13)) [ @lines+1 -> @lines. ] @byte -> @mark.
    :bitand[:bitxor[@hash|@byte]*16777619|4294967295] -> @hash. @total+1 -> @total. @i+1 -> @i. ]
   @part+1 -> @part.
  ]
- "0123456789abcdef" -> @arg. 0 -> @part.
+ "0123456789abcdef" -> @arg.
+ ? :load64[@output] == 0x323030545845545a [
+  ? @length*(@mark != 13)*(@mark != 10) [ @lines+1 -> @lines. ]
+  0 -> @i. ?? @i < 7 [ !store8[@output+24+@i|:load8[@arg+:bitand[:shr[@lines|(6-@i)*4]|15]]]. @i+1 -> @i. ]
+ ]
+ 0 -> @part.
  ?? @part < 2 [
   @length -> @value. ? @part [ @hash -> @value. ] 0 -> @i.
   ?? @i < 8 [ !store8[@output+8+@part*8+@i|:load8[@arg+:bitand[:shr[@value|(7-@i)*4]|15]]]. @i+1 -> @i. ]
   @part+1 -> @part.
  ]
 ]
-? @mode == 2 [
+# Store both validated native documents as exact Zpack members.
+? (@mode == 3)*(@error == 0) [
+ 704+:load64[@docs+8]+:load64[@docs+72] -> @size. :hostalloc[@size] -> @output.
+ ? @output == 0 [ 71 -> @error. "Cannot allocate translation pair.\n" -> @message. ] ~ [
+  0 -> @i. ?? @i < 640 [ !store64[@output+@i|0]. @i+8 -> @i. ]
+  !store64[@output|0x3130304b4341505a]. !store64[@output+8|1]. !store64[@output+16|2].
+  !store64[@output+24|576]. !store64[@output+32|@size]. 640 -> @total. 0 -> @side.
+  ?? @side < 2 [
+   @docs+@side*64 -> @doc. @output+64+@side*288 -> @entry.
+   "first.ztext" -> @arg. ? @side [ "second.ztext" -> @arg. ]
+   0 -> @i. ?? :load8[@arg+@i] [ !store8[@entry+@i|:load8[@arg+@i]]. @i+1 -> @i. ]
+   :load64[@doc]-32 -> @buffer. 32+:load64[@doc+8] -> @n. !store64[@entry+256|@total]. !store64[@entry+264|@n].
+   2166136261 -> @hash. 0 -> @i. ?? @i < @n [
+    :load8[@buffer+@i] -> @byte. !store8[@output+@total+@i|@byte].
+    :bitand[:bitxor[@hash|@byte]*16777619|4294967295] -> @hash. @i+1 -> @i.
+   ]
+   !store64[@entry+272|@hash]. @total+@n -> @total. @side+1 -> @side.
+  ]
+  2166136261 -> @hash. 64 -> @i. ?? @i < 640 [
+   :bitand[:bitxor[@hash|:load8[@output+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i.
+  ]
+  !store64[@output+40|@hash].
+ ]
+]
+? (@mode == 2)+(@mode == 3) [
 # Leave space for our temporary suffix and terminator.
 ? @error == 0 [
  "Choose an output path of 1 to 4086 UTF-8 bytes.\n" -> @message.
