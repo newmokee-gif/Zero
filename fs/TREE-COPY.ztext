@@ -1,0 +1,30 @@
+ZTEXT0010000106ec8514af00000000
+GUEST EXT4 TREE COPY
+File-panel backend contract
+
+The panel supplies two absolute Zero paths on independently discovered ext4 volumes. A selection such as A:|in|project is copied into B:|out as B:|out|project. The request leaves both panes and the terminal working directory in place. A source on the same physical disk is accepted only when the volume ranges are disjoint. The volume must already be attached to this Zero OS guest.
+
+A copy preserves names, directory structure and regular-file byte contents. Empty files, empty directories and identical basenames in different directories are supported. New regular files and directories receive the normal ext4 guest modes and ownership. The service copies primary data; timestamp preservation, ACLs, device files, hard-linked source files, symbolic links and special inode flags fall outside its profile.
+
+Both volumes must satisfy the existing guest ext4 checks. Writable destinations use a clean one-group filesystem with 4096-byte blocks, 128- or 256-byte inodes, a single-block parent and the supported feature masks. File data uses at most one initialized data block per file. The source subtree holds at most 24 entries including the selected directory. Each regular file is at most 4096 bytes, with at most 16384 bytes of file data in total. Each working directory has at most one 4096-byte directory block. A component uses 1 to 31 printable ASCII bytes, excluding spaces, slash, vertical bar, dot and dot-dot components. The resolved paths of source and destination descendants must fit eight components. Listings return at most 128 entries. A listing must fit in full.
+
+The complete source tree is checked and staged in guest RAM before a destination write. The driver verifies the destination parent, link count, directory slot, block and inode maps, space and the absence of a conflicting name. It marks and flushes the volume as unclean before placing the new directory and file images in unused storage. Every new data or directory block and every changed new-inode table block is flushed and reread in full. After the allocation metadata and the parent inode are durable, a single 512-byte sector makes the new directory entry visible. A final flush precedes restoring the normal clean filesystem status.
+
+A failure before starting the destination transaction leaves its bytes intact. Once writing has started, an interrupted copy can leave an unclean filesystem with reserved blocks or inodes. Use an external ext4 consistency check on an offline copy for recovery. The driver locks further writes to a failed destination for the current boot. On a fresh boot its normal mount checks reject a volume still marked unclean.
+
+ABI
+
+State 2700 consumes a request at S, the upper half of the foreground modal's 64 KiB workspace. S equals the network workspace base plus 196608. Amounts below are byte offsets for unsigned 64-bit fields. The caller owns the lower 32 KiB until the return state runs. The driver owns the upper 32 KiB. One foreground request runs at a time.
+
++0 operation. 1 lists a directory; 2 copies a named directory.
++8 pointer to the absolute source path, including the selected folder for a copy.
++16 pointer to the open destination directory path for a copy.
++24 caller's completion state.
++32 returned status. 0 success, 1 unsupported, 2 invalid filesystem state, 3 I/O error, 4 missing or stale selection, 5 occupied name, 6 capacity or depth limit, 7 invalid request, 8 file too large, 9 unclean filesystem. Recorded discovery errors can also pass through.
++40 returned row count. Rows are published only after a full listing.
++48 directories, +56 files and +64 bytes in the successful copy.
++72 expected source inode, or zero to resolve the supplied source name.
++80 listing row buffer within the caller's lower 32 KiB, +88 capacity in rows.
++96 nonzero once the first destination write has been submitted.
+
+A listing row occupies 64 bytes. It contains the inode at +0, ext4 entry type at +8, filename byte count at +16, and a NUL-terminated name at +24. Type 1 identifies a regular file and type 2 identifies a directory. Other types are unavailable for copying. On a failed request, row and result counts are zero.

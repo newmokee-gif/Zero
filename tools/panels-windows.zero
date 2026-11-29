@@ -1,0 +1,319 @@
+# Windows dual panels use pinned UTF-16 directory handles. Source enumeration,
+# transfer, verification and publication are implemented in Zero.
+0 => @m. 0 => @api. 0 => @nt. 0 => @kernel. 0 => @str. 0 => @name. 0 => @argc. 0 => @i. 0 => @j. 0 => @k. 0 => @n.
+0 => @r. 0 => @c. 0 => @h. 0 => @mode. 0 => @dir. 0 => @access. 0 => @share. 0 => @disposition. 0 => @flags.
+0 => @len. 0 => @p. 0 => @src. 0 => @dst. 0 => @err. 0 => @msg. 0 => @count.
+0 => @files. 0 => @folders. 0 => @bytes. 0 => @depth. 0 => @record. 0 => @parent. 0 => @frame. 0 => @list.
+0 => @state. 0 => @done. 0 => @a. 0 => @b. 0 => @left. 0 => @used. 0 => @kind. 0 => @level.
+0 => @pane. 0 => @side. 0 => @key. 0 => @row. 0 => @col. 0 => @screen. 0 => @input. 0 => @output. 0 => @orig.
+0 => @width. 0 => @height. 0 => @line. 0 => @text. 0 => @attr. 0 => @ok.
+? :argcount[]==1 [
+ :argument[1] -> @str. "--help" -> @msg. 0 -> @i.
+ ?? :load8[@msg+@i]*(:load8[@msg+@i]==:load8[@str+@i]) [ @i+1 -> @i. ]
+ ? (@i==6)*(:load8[@str+@i]==0) [
+  "Usage: zero-panels.exe A_ROOT B_ROOT\nOpen one directory in each pane.\nTab switches panes. Arrows select. Enter opens. Backspace goes up.\nF5 or C copies the selected folder to the other pane. Q exits.\nTo copy directly: zero-panels.exe A_ROOT B_ROOT FOLDER\nThe destination must have room and a free folder name.\n" -> @str.
+  0 -> @i. ?? :load8[@str+@i] [ @i+1 -> @i. ] :write[@str|@i] -> @r. !exit[0].
+ ]
+]
+? :host[]!=2 [ !exit[69]. ]
+:hostalloc[4194304] -> @m. ? @m==0 [ !exit[71]. ] @m+1024 -> @api.
+:hostlibrary["kernel32.dll"] -> @kernel. :hostlibrary["ntdll.dll"] -> @nt.
+"MultiByteToWideChar CreateFileW GetFileInformationByHandle GetFinalPathNameByHandleW CompareStringOrdinal CloseHandle ReadFile WriteFile FlushFileBuffers SetFilePointerEx GetStdHandle GetConsoleMode ReadConsoleInputW WriteConsoleOutputW GetConsoleScreenBufferInfo CreateConsoleScreenBuffer SetConsoleActiveScreenBuffer SetConsoleCursorInfo SetConsoleMode ReOpenFile NtCreateFile NtSetInformationFile NtQueryDirectoryFile" -> @str. 0 -> @i. 0 -> @j. ?? @j<23 [
+ 0 -> @k. ?? :load8[@str+@i]>32 [ !store8[@m+2048+@k|:load8[@str+@i]]. @i+1 -> @i. @k+1 -> @k. ]
+ !store8[@m+2048+@k|0]. @kernel -> @h. ? @j>=20 [ @nt -> @h. ]
+ :hostsymbol[@h|@m+2048] -> @r. ? @r==0 [ !exit[69]. ] !store64[@api+@j*8|@r]. @i+1 -> @i. @j+1 -> @j.
+]
+# Child service. Input fields: parent, single component, UTF-16 length,
+# operation. Output: checked handle, NT status, volume and file identity.
+# Mode 0/1 opens a source directory/file, 2/3 creates a new destination,
+# 4/5 opens an existing destination for identity-checked rollback.
+:fork[@m+256|@m+3900000|90000] -> @r.
+? @r==1 [
+ ?? 1 [
+  :load64[@m+512] -> @dir. :load64[@m+520] -> @name. :load64[@m+528] -> @len. :load64[@m+536] -> @mode.
+  0 -> @err. 0 -> @h. 0 -> @i. ?? @i<@len [ :load16[@name+2*@i] -> @c. ? (@c==0)+(@c==47)+(@c==58)+(@c==92) [ 1 -> @err. ] @i+1 -> @i. ]
+  ? (@len==0)+(@len>255)+((@len==1)*(:load16[@name]==46))+((@len==2)*(:load32[@name]==0x002e002e)) [ 1 -> @err. ]
+  ? @err==0 [
+   0x100081 -> @access. 1 -> @share. 1 -> @disposition. 0x200060 -> @flags.
+   ? (@mode==0)+(@mode==2)+(@mode==4) [ 0x200021 -> @flags. 0x1000a1 -> @access. ]
+   ? (@mode==2)+(@mode==3) [ 2 -> @disposition. 0x110183 -> @access. ? @mode==2 [ 0x1100e7 -> @access. ] ]
+   ? (@mode==4)+(@mode==5) [ @access+0x10000 -> @access. ]
+   !store16[@m+2048|2*@len]. !store16[@m+2050|2*@len+2]. !store64[@m+2056|@name].
+   !store64[@m+2080|48]. !store64[@m+2088|@dir]. !store64[@m+2096|@m+2048]. !store64[@m+2104|0x1040]. !store64[@m+2112|0]. !store64[@m+2120|0].
+   :hostcall12[:load64[@api+160]|@m+2144|@access|@m+2080|@m+2160|0|0|@share|@disposition|@flags|0|0|0] -> @r.
+   :bitand[@r|0xffffffff] -> @err. ? @err==0 [
+    :load64[@m+2144] -> @h. :hostcall12[:load64[@api+16]|@h|@m+2200|0|0|0|0|0|0|0|0|0|0] -> @r.
+    ? (@r==0)+(:bitand[:load32[@m+2200]|0x400]!=0) [ 1 -> @err. ]
+    # Verify the object resolved immediately beneath the supplied parent.
+    :hostcall12[:load64[@api+24]|@dir|@m+16384|4096|0|0|0|0|0|0|0|0|0] -> @a.
+    :hostcall12[:load64[@api+24]|@h|@m+24576|4096|0|0|0|0|0|0|0|0|0] -> @b.
+    ? (@a==0)+(@a>=4096)+(@b==0)+(@b>=4096) [ 1 -> @err. ] ~ [
+     ? :load16[@m+16384+2*(@a-1)]==92 [ @a-1 -> @a. ]
+     ? (@b!=@a+1+@len)+(:load16[@m+24576+2*@a]!=92) [ 1 -> @err. ] ~ [
+      ? :hostcall12[:load64[@api+32]|@m+16384|@a|@m+24576|@a|1|0|0|0|0|0|0|0]!=2 [ 1 -> @err. ]
+      ? :hostcall12[:load64[@api+32]|@name|@len|@m+24576+2*(@a+1)|@len|1|0|0|0|0|0|0|0]!=2 [ 1 -> @err. ]
+     ]
+    ]
+    ? @err [
+     ? @disposition==2 [ !store8[@m+2400|1]. :hostcall12[:load64[@api+168]|@h|@m+2160|@m+2400|1|13|0|0|0|0|0|0|0] -> @r. ]
+     :hostcall12[:load64[@api+40]|@h|0|0|0|0|0|0|0|0|0|0|0] -> @r. 0 -> @h.
+    ] ~ [
+     !store64[@m+560|:load32[@m+2228]]. !store64[@m+568|:load32[@m+2244]*0x100000000+:load32[@m+2248]].
+     !store64[@m+576|:load32[@m+2232]*0x100000000+:load32[@m+2236]]. !store64[@m+584|:load64[@m+2220]].
+    ]
+   ]
+  ] !store64[@m+544|@h]. !store64[@m+552|@err]. !switch[@m+256|@m+128].
+ ]
+]
+# Copy worker: arguments +600/608 are the panes' current directories, +616
+# is a selected UTF-16 component, +624 its length and +632 optional source ID.
+:fork[@m+768|@m+3750000|110000] -> @r.
+? @r==1 [
+ ?? 1 [
+  0 -> @err. 0 -> @used. 0 -> @depth. 0 -> @files. 0 -> @folders. 0 -> @bytes.
+  @m+1200000 -> @list. "Source folder is inaccessible or changed." -> @msg.
+  !store64[@m+512|:load64[@m+600]]. !store64[@m+520|:load64[@m+616]]. !store64[@m+528|:load64[@m+624]]. !store64[@m+536|0].
+  !switch[@m+128|@m+256]. :load64[@m+544] -> @src. !store64[@list+72|:load64[@m+584]].
+  ? (@src==0)+((:load64[@m+632]!=0)*(:load64[@m+568]!=:load64[@m+632])) [ 1 -> @err. ]
+  ? @err==0 [
+   :hostcall12[:load64[@api+24]|@src|@m+32768|4096|0|0|0|0|0|0|0|0|0] -> @a. :hostcall12[:load64[@api+24]|:load64[@m+608]|@m+40960|4096|0|0|0|0|0|0|0|0|0] -> @b.
+   ? (@a==0)+(@a>=4096)+(@b==0)+(@b>=4096) [ 1 -> @err. ] ~ [
+    ? @b>=@a [ ? :hostcall12[:load64[@api+32]|@m+32768|@a|@m+40960|@a|1|0|0|0|0|0|0|0]==2 [
+     ? (@a==@b)+(:load16[@m+40960+2*@a]==92) [ 1 -> @err. "Destination is inside the source folder." -> @msg. ]
+    ] ]
+   ]
+  ]
+  ? @err==0 [
+   ".zero-panel-copy-" -> @str. 0 -> @i. ?? @i<17 [ !store16[@m+8192+2*@i|:load8[@str+@i]]. @i+1 -> @i. ]
+   !store16[@m+8230|0]. 0 -> @j. 0 -> @dst.
+   ?? (@j<100)*(@dst==0)*(@err==0) [
+    @j -> @k. 0 -> @i. ?? @k>=10 [ @k-10 -> @k. @i+1 -> @i. ]
+    !store16[@m+8226|48+@i]. !store16[@m+8228|48+@k].
+    ? :hostcall12[:load64[@api+32]|@m+8192|19|:load64[@m+616]|:load64[@m+624]|1|0|0|0|0|0|0|0]!=2 [
+     !store64[@m+512|:load64[@m+608]]. !store64[@m+520|@m+8192]. !store64[@m+528|19]. !store64[@m+536|2]. !switch[@m+128|@m+256].
+     :load64[@m+544] -> @dst. ? (@dst==0)*(:load64[@m+552]!=0xc0000035) [ 1 -> @err. "Cannot create a staging folder on the destination." -> @msg. ]
+    ] @j+1 -> @j.
+   ]
+   ? @dst==0 [ 1 -> @err. ? @j>=100 [ "All 100 staging names are in use." -> @msg. ] ] ~ [
+    !store64[@list|1]. !store64[@list+8|@src]. !store64[@list+16|@dst]. !store64[@list+24|0].
+    !store64[@list+32|:load64[@m+560]]. !store64[@list+40|:load64[@m+568]]. !store64[@list+48|19].
+    0 -> @i. ?? @i<=19 [ !store16[@list+96+2*@i|:load16[@m+8192+2*@i]]. @i+1 -> @i. ]
+    !store64[@m+60000|@list]. !store64[@m+60008|1]. 1 -> @used. 1 -> @depth. 1 -> @folders.
+   ]
+  ]
+  ? (@used==0)*(@src!=0) [ :hostcall12[:load64[@api+40]|@src|0|0|0|0|0|0|0|0|0|0|0] -> @r. ]
+  ?? (@depth!=0)*(@err==0) [
+   @m+60000+(@depth-1)*16 -> @frame. :load64[@frame] -> @parent.
+   :hostcall12[:load64[@api+176]|:load64[@parent+8]|0|0|0|@m+2512|@m+65000|2048|1|1|0|:load64[@frame+8]|0] -> @r. :bitand[@r|0xffffffff] -> @r. !store64[@frame+8|0].
+   ? @r==0x80000006 [ @depth-1 -> @depth. ] ~ [
+    ? @r [ 1 -> @err. "Cannot enumerate the source folder." -> @msg. ] ~ [
+     :load32[@m+65060] -> @n. ? (@n==0)+(@n>510)+:bitand[@n|1]+(@n+64>:load64[@m+2520]) [ 1 -> @err. ] ~ [
+      :shr[@n|1] -> @len. @m+65064 -> @name.
+      ? ((@len!=1)+(:load16[@name]!=46))*((@len!=2)+(:load32[@name]!=0x002e002e)) [
+       2 -> @kind. ? :bitand[:load32[@m+65056]|16] [ 1 -> @kind. ]
+       ? :bitand[:load32[@m+65056]|0x440] [ 1 -> @err. "A link or device in the source was refused." -> @msg. ]
+       ? (@used>=1024)+((@kind==1)*(@depth>=32)) [ 1 -> @err. "This copy exceeds its entry or depth limit." -> @msg. ]
+       ? @err==0 [
+        @list+@used*640 -> @record. !store64[@record|@kind]. !store64[@record+8|0]. !store64[@record+16|0]. !store64[@record+24|@parent].
+        !store64[@record+48|@len]. 0 -> @i. ?? @i<@len [ !store16[@record+96+2*@i|:load16[@name+2*@i]]. @i+1 -> @i. ] !store16[@record+96+2*@len|0].
+        !store64[@m+512|:load64[@parent+8]]. !store64[@m+520|@record+96]. !store64[@m+528|@len]. !store64[@m+536|@kind-1]. !switch[@m+128|@m+256].
+        :load64[@m+544] -> @src. ? @src==0 [ 1 -> @err. "Source entry changed, is linked, or is inaccessible." -> @msg. ] ~ [
+         !store64[@record+8|@src]. !store64[@record+64|:load64[@m+576]]. !store64[@record+72|:load64[@m+584]].
+         !store64[@m+512|:load64[@parent+16]]. !store64[@m+536|@kind+1]. !switch[@m+128|@m+256].
+         :load64[@m+544] -> @dst. ? @dst==0 [ :hostcall12[:load64[@api+40]|@src|0|0|0|0|0|0|0|0|0|0|0] -> @r. 1 -> @err. "A destination entry could not be created." -> @msg. ] ~ [
+          !store64[@record+16|@dst]. !store64[@record+32|:load64[@m+560]]. !store64[@record+40|:load64[@m+568]]. @used+1 -> @used.
+          ? @kind==1 [
+           @m+60000+@depth*16 -> @frame. !store64[@frame|@record]. !store64[@frame+8|1]. @depth+1 -> @depth. @folders+1 -> @folders.
+          ] ~ [
+           0 -> @state. ?? (@state<2)*(@err==0) [
+            0 -> @count. 0 -> @done. ?? (@done==0)*(@err==0) [
+             :hostcall12[:load64[@api+48]|@src|@m+131072|65536|@m+2544|0|0|0|0|0|0|0|0] -> @r. :load32[@m+2544] -> @n.
+             ? (@r==0)+(@n>65536) [ 1 -> @err. ] ~ [ ? @n==0 [ 1 -> @done. ] ~ [
+              0 -> @i. ?? (@i<@n)*(@err==0) [
+               ? @state==0 [ :hostcall12[:load64[@api+56]|@dst|@m+131072+@i|@n-@i|@m+2552|0|0|0|0|0|0|0|0] -> @r. ] ~ [ :hostcall12[:load64[@api+48]|@dst|@m+196608+@i|@n-@i|@m+2552|0|0|0|0|0|0|0|0] -> @r. ]
+               :load32[@m+2552] -> @j. ? (@r==0)+(@j==0)+(@j>@n-@i) [ 1 -> @err. ] ~ [ @i+@j -> @i. ]
+              ]
+              ? @state [ 0 -> @i. ?? (@i+8<=@n)*(@err==0) [ ? :load64[@m+131072+@i]!=:load64[@m+196608+@i] [ 1 -> @err. ] @i+8 -> @i. ]
+               ?? (@i<@n)*(@err==0) [ ? :load8[@m+131072+@i]!=:load8[@m+196608+@i] [ 1 -> @err. ] @i+1 -> @i. ]
+              ] @count+@n -> @count.
+             ] ]
+            ]
+            ? @count!=:load64[@record+64] [ 1 -> @err. ]
+            ? (@state==1)*(@err==0) [ ? (:hostcall12[:load64[@api+48]|@dst|@m+196608|1|@m+2552|0|0|0|0|0|0|0|0]==0)+(:load32[@m+2552]!=0) [ 1 -> @err. ] ]
+            ? (@state==0)*(@err==0) [ ? :hostcall12[:load64[@api+64]|@dst|0|0|0|0|0|0|0|0|0|0|0]==0 [ 1 -> @err. ] ? :hostcall12[:load64[@api+72]|@src|0|0|0|0|0|0|0|0|0|0|0]==0 [ 1 -> @err. ] ? :hostcall12[:load64[@api+72]|@dst|0|0|0|0|0|0|0|0|0|0|0]==0 [ 1 -> @err. ] ]
+            @state+1 -> @state.
+           ]
+           ? @err [ "Could not write or verify a complete file." -> @msg. ] ~ [ @files+1 -> @files. @bytes+@count -> @bytes. ]
+          ]
+         ]
+        ]
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+  # Source read handles deny concurrent writes. Recheck source metadata on
+  # every entry. A changing directory invalidates the enumerated snapshot.
+  0 -> @i. ?? (@i<@used)*(@err==0) [
+   @list+@i*640 -> @record. :hostcall12[:load64[@api+16]|:load64[@record+8]|@m+3000|0|0|0|0|0|0|0|0|0|0] -> @r.
+   ? @r==0 [ 1 -> @err. ] ? :load64[@m+3020]!=:load64[@record+72] [ 1 -> @err. ]
+   @i+1 -> @i.
+  ]
+  ? @err==0 [
+   # Windows permits directory rename once descendant handles have closed.
+   @used -> @i. ?? @i>1 [ @i-1 -> @i. @list+@i*640 -> @record. :hostcall12[:load64[@api+40]|:load64[@record+16]|0|0|0|0|0|0|0|0|0|0|0] -> @r. !store64[@record+16|0]. ]
+   !store64[@m+9000|0]. !store64[@m+9008|:load64[@m+608]]. :load64[@m+624] -> @len. !store32[@m+9016|2*@len].
+   :load64[@m+616] -> @name. 0 -> @i. ?? @i<@len [ !store16[@m+9020+2*@i|:load16[@name+2*@i]]. @i+1 -> @i. ]
+   :hostcall12[:load64[@api+168]|:load64[@list+16]|@m+2512|@m+9000|20+2*@len|10|0|0|0|0|0|0|0] -> @r.
+   ? :bitand[@r|0xffffffff] [ 1 -> @err. "Destination occupied or publication refused. Nothing replaced." -> @msg. ] ~ [ "Copy verified and saved." -> @msg. ]
+  ]
+  # Restoring handles top-down allows rollback by exact object identity.
+  0 -> @ok. ? @err [ 1 -> @i. ?? @i<@used [
+   @list+@i*640 -> @record. ? :load64[@record+16]==0 [
+    :load64[@record+24] -> @parent.
+    ? :load64[@parent+16] [ !store64[@m+512|:load64[@parent+16]]. !store64[@m+520|@record+96]. !store64[@m+528|:load64[@record+48]]. !store64[@m+536|:load64[@record]+3].
+     !switch[@m+128|@m+256]. :load64[@m+544] -> @h.
+     ? (@h!=0)*(:load64[@m+560]==:load64[@record+32])*(:load64[@m+568]==:load64[@record+40]) [ !store64[@record+16|@h]. ] ~ [ ? @h [ :hostcall12[:load64[@api+40]|@h|0|0|0|0|0|0|0|0|0|0|0] -> @r. ] 1 -> @ok. ]
+    ] ~ [ 1 -> @ok. ]
+   ] @i+1 -> @i.
+  ] ]
+  ?? @used [ @used-1 -> @used. @list+@used*640 -> @record. :load64[@record+16] -> @h. ? @h [
+   ? @err [ !store8[@m+2656|1]. :hostcall12[:load64[@api+168]|@h|@m+2512|@m+2656|1|13|0|0|0|0|0|0|0] -> @r. ? :bitand[@r|0xffffffff] [ 1 -> @ok. ] ] :hostcall12[:load64[@api+40]|@h|0|0|0|0|0|0|0|0|0|0|0] -> @r.
+  ] :hostcall12[:load64[@api+40]|:load64[@record+8]|0|0|0|0|0|0|0|0|0|0|0] -> @r. ]
+  ? @ok [ "Copy stopped. Changed staging entries were kept." -> @msg. ]
+  !store64[@m+640|@err]. !store64[@m+648|@msg]. !store64[@m+656|@files]. !store64[@m+664|@folders]. !store64[@m+672|@bytes].
+  !switch[@m+768|@m+896].
+ ]
+]
+# Command form copies a selected folder between two explicitly assigned roots.
+:argcount[] -> @argc. ? (@argc!=2)*(@argc!=3) [ :write["Usage: zero-panels A_ROOT B_ROOT [FOLDER]\n"|42] -> @r. !exit[64]. ]
+0 -> @side. ?? @side<2 [
+ :argument[@side+1] -> @str. :hostcall12[:load64[@api+0]|65001|8|@str|-1|@m+32768|4096|0|0|0|0|0|0] -> @n. ? @n==0 [ !exit[64]. ]
+ :hostcall12[:load64[@api+8]|@m+32768|0x1000a1|7|0|3|0x02200000|0|0|0|0|0|0] -> @h. ? @h==-1 [ :write["Cannot open volume root.\n"|25] -> @r. !exit[66]. ]
+ :hostcall12[:load64[@api+16]|@h|@m+2500|0|0|0|0|0|0|0|0|0|0] -> @r. ? (@r==0)+(:bitand[:load32[@m+2500]|0x410]!=16) [ !exit[66]. ]
+ @m+400000+@side*320000 -> @pane. !store64[@pane+64|@h]. @side+1 -> @side.
+]
+? @argc==3 [
+ :argument[3] -> @str. :hostcall12[:load64[@api+0]|65001|8|@str|-1|@m+50000|256|0|0|0|0|0|0] -> @n. ? @n<=1 [ !exit[64]. ]
+ !store64[@m+600|:load64[@m+400064]]. !store64[@m+608|:load64[@m+720064]]. !store64[@m+616|@m+50000]. !store64[@m+624|@n-1]. !store64[@m+632|0].
+ !switch[@m+896|@m+768]. :load64[@m+648] -> @str. 0 -> @i. ?? :load8[@str+@i] [ @i+1 -> @i. ] :write[@str|@i] -> @r. !put[10]. !exit[:load64[@m+640]].
+]
+# List a pane through its pinned directory handle, retaining the identity
+# of every browsable directory beside its UTF-16 name.
+:fork[@m+300000|@m+3600000|90000] -> @r.
+? @r==1 [
+ ?? 1 [
+  :load64[@m+688] -> @pane. :load64[@pane+64+:load64[@pane+8]*8] -> @dir. 0 -> @count. 1 -> @ok. 1 -> @state. 0 -> @done.
+  :hostcall12[:load64[@api+152]|@dir|0x1000a1|7|0x02200000|0|0|0|0|0|0|0|0] -> @src. ? @src==-1 [ 0 -> @ok. ]
+  ?? (@done==0)*@ok [
+   :hostcall12[:load64[@api+176]|@src|0|0|0|@m+2512|@m+65000|2048|1|1|0|@state|0] -> @r. :bitand[@r|0xffffffff] -> @r. 0 -> @state.
+   ? @r==0x80000006 [ 1 -> @done. ] ~ [ ? @r [ 0 -> @ok. ] ~ [
+    :load32[@m+65060] -> @n. ? (@n==0)+(@n>510)+:bitand[@n|1]+(@n+64>:load64[@m+2520]) [ 0 -> @ok. ] ~ [
+     :shr[@n|1] -> @len. @m+65064 -> @name.
+     ? ((@len!=1)+(:load16[@name]!=46))*((@len!=2)+(:load32[@name]!=0x002e002e)) [
+      ? @count>=256 [ 0 -> @ok. ] ~ [
+       @pane+32768+@count*560 -> @record. !store64[@record+8|@len]. !store64[@record+16|0]. 0 -> @i.
+       ?? @i<@len [ !store16[@record+32+2*@i|:load16[@name+2*@i]]. @i+1 -> @i. ] !store16[@record+32+2*@len|0].
+       2 -> @kind. ? :bitand[:load32[@m+65056]|16] [ 1 -> @kind. ] ? :bitand[:load32[@m+65056]|0x440] [ 3 -> @kind. ]
+       ? @kind==1 [
+        !store64[@m+512|@dir]. !store64[@m+520|@record+32]. !store64[@m+528|@len]. !store64[@m+536|0]. !switch[@m+128|@m+256].
+        :load64[@m+544] -> @h. ? @h [ !store64[@record+16|:load64[@m+568]]. :hostcall12[:load64[@api+40]|@h|0|0|0|0|0|0|0|0|0|0|0] -> @r. ] ~ [ 3 -> @kind. ]
+       ] !store64[@record|@kind]. @count+1 -> @count.
+      ]
+     ]
+    ]
+   ] ]
+  ]
+  ? @src!=-1 [ :hostcall12[:load64[@api+40]|@src|0|0|0|0|0|0|0|0|0|0|0] -> @r. ] !store64[@pane+16|@count]. !store64[@pane+24|@ok]. ? :load64[@pane]>=@count [ !store64[@pane|0]. !store64[@pane+32|0]. ]
+  !switch[@m+300000|@m+300128].
+ ]
+]
+:hostcall12[:load64[@api+80]|-10|0|0|0|0|0|0|0|0|0|0|0] -> @input. :hostcall12[:load64[@api+80]|-11|0|0|0|0|0|0|0|0|0|0|0] -> @orig.
+? :hostcall12[:load64[@api+88]|@input|@m+2800|0|0|0|0|0|0|0|0|0|0]==0 [ :write["An interactive Windows console is required.\n"|44] -> @r. !exit[69]. ]
+:hostcall12[:load64[@api+120]|0xc0000000|3|0|1|0|0|0|0|0|0|0|0] -> @output. ? @output==-1 [ !exit[69]. ]
+? :hostcall12[:load64[@api+128]|@output|0|0|0|0|0|0|0|0|0|0|0]==0 [ !exit[69]. ]
+!store32[@m+2824|10]. !store32[@m+2828|0]. :hostcall12[:load64[@api+136]|@output|@m+2824|0|0|0|0|0|0|0|0|0|0] -> @r.
+:load32[@m+2800] -> @flags. :hostcall12[:load64[@api+144]|@input|:bitand[@flags|0xffffff38]+0x80|0|0|0|0|0|0|0|0|0|0] -> @r.
+0 -> @side. 0 -> @done. 0 -> @err. 0 -> @state.
+"Select a source folder. F5 copies it into the other pane." -> @msg.
+!store64[@m+688|@m+400000]. !switch[@m+300128|@m+300000]. !store64[@m+688|@m+720000]. !switch[@m+300128|@m+300000].
+?? @done==0 [
+ :hostcall12[:load64[@api+112]|@output|@m+2864|0|0|0|0|0|0|0|0|0|0] -> @r. ? @r==0 [ 1 -> @err. 1 -> @done. ] ~ [
+  :load16[@m+2878]-:load16[@m+2874]+1 -> @width. :load16[@m+2880]-:load16[@m+2876]+1 -> @height.
+  ? @width>110 [ 110 -> @width. ] ? @height>30 [ 30 -> @height. ]
+  ? (@width<50)+(@height<14) [ "Use a console of at least 50 columns by 14 rows." -> @msg. 1 -> @err. 1 -> @done. ] ~ [
+   @m+2100000 -> @screen. 0 -> @row. ?? @row<@height [
+    7 -> @attr. ? @row==0 [ 31 -> @attr. ] ? (@row==2)+(@row==3)+(@row==@height-1) [ 11 -> @attr. ] ? @row==@height-4 [ 14 -> @attr. ]
+    0 -> @col. ?? @col<@width [ !store32[@screen+4*(@row*@width+@col)|32+@attr*65536]. @col+1 -> @col. ] @row+1 -> @row.
+   ]
+   0 -> @row. "ZERO  /  FILES" -> @str. 0 -> @i. ?? :load8[@str+@i] [ !store16[@screen+4*(2+@i)|:load8[@str+@i]]. @i+1 -> @i. ]
+   0 -> @i. ?? @i<@width [ !store16[@screen+4*(@width+@i)|45]. !store16[@screen+4*((@height-5)*@width+@i)|45]. @i+1 -> @i. ]
+   :shr[@width|1] -> @left. 2 -> @row. ?? @row<@height-5 [ !store16[@screen+4*(@row*@width+@left-1)|124]. @row+1 -> @row. ]
+   0 -> @j. ?? @j<2 [
+    @m+400000+@j*320000 -> @pane. 2+@j*@left -> @col. @screen+4*(2*@width+@col) -> @line.
+    ? @j==@side [ !store16[@line|62]. ] !store16[@line+8|65+@j]. " DRIVE" -> @str. 0 -> @i. ?? :load8[@str+@i] [ !store16[@line+12+4*@i|:load8[@str+@i]]. @i+1 -> @i. ]
+    @m+70000 -> @text. !store16[@text|65+@j]. !store16[@text+2|58]. !store16[@text+4|124]. 3 -> @n. 0 -> @level.
+    ?? @level<:load64[@pane+8] [ ? @level [ !store16[@text+2*@n|124]. @n+1 -> @n. ] @pane+512+@level*512 -> @name.
+     0 -> @i. ?? :load16[@name+2*@i] [ !store16[@text+2*@n|:load16[@name+2*@i]]. @i+1 -> @i. @n+1 -> @n. ] @level+1 -> @level.
+    ]
+    @screen+4*(3*@width+@col) -> @line. 0 -> @i. ? @n>@left-4 [ !store16[@line|46]. !store16[@line+4|46]. !store16[@line+8|46]. @line+16 -> @line. @n-(@left-8) -> @i. ]
+    ?? @i<@n [ :load16[@text+2*@i] -> @c. ? @c<32 [ 63 -> @c. ] !store16[@line|@c]. @line+4 -> @line. @i+1 -> @i. ]
+    0 -> @row. ?? (@row<@height-10)*(@row+:load64[@pane+32]<:load64[@pane+16]) [
+     @row+:load64[@pane+32] -> @k. @pane+32768+@k*560 -> @record. @screen+4*((@row+5)*@width+@col) -> @line.
+     ? @k==:load64[@pane] [ !store16[@line|62]. ] 70 -> @c. ? :load64[@record]==1 [ 68 -> @c. ] ? :load64[@record]==3 [ 45 -> @c. ] !store16[@line+8|@c].
+     0 -> @i. ?? (@i<:load64[@record+8])*(@i<@left-8) [ :load16[@record+32+2*@i] -> @c. ? @c<32 [ 63 -> @c. ] !store16[@line+16+4*@i|@c]. @i+1 -> @i. ] @row+1 -> @row.
+    ]
+    ? :load64[@pane+16]==0 [ "(empty)" -> @str. 0 -> @i. ?? :load8[@str+@i] [ !store16[@screen+4*(5*@width+@col+@i)|:load8[@str+@i]]. @i+1 -> @i. ] ]
+    ? :load64[@pane+24]==0 [ "Listing incomplete" -> @str. 0 -> @i. ?? :load8[@str+@i] [ !store16[@screen+4*(4*@width+@col+@i)|:load8[@str+@i]]. @i+1 -> @i. ] ] @j+1 -> @j.
+   ]
+   0 -> @i. ?? (:load8[@msg+@i]!=0)*(@i<@width-3) [ !store16[@screen+4*((@height-4)*@width+2+@i)|:load8[@msg+@i]]. @i+1 -> @i. ]
+   ? @state [
+    @screen+4*((@height-3)*@width+2) -> @line. 0 -> @j. ?? @j<3 [
+     :load64[@m+656+8*@j] -> @n. 0 -> @i. ?? @i<20 [ !store8[@m+8000+@i|0]. @i+1 -> @i. ]
+     64 -> @i. ?? @i [ @i-1 -> @i. :bitand[:shr[@n|@i]|1] -> @c. 20 -> @k. ?? @k [ @k-1 -> @k. 2*:load8[@m+8000+@k]+@c -> @c. ? @c>=10 [ !store8[@m+8000+@k|@c-10]. 1 -> @c. ] ~ [ !store8[@m+8000+@k|@c]. 0 -> @c. ] ] ]
+     0 -> @i. ?? (@i<19)*(:load8[@m+8000+@i]==0) [ @i+1 -> @i. ] ?? @i<20 [ !store16[@line|48+:load8[@m+8000+@i]]. @line+4 -> @line. @i+1 -> @i. ]
+     " files   " -> @str. ? @j==1 [ " folders   " -> @str. ] ? @j==2 [ " bytes" -> @str. ] 0 -> @i. ?? :load8[@str+@i] [ !store16[@line|:load8[@str+@i]]. @line+4 -> @line. @i+1 -> @i. ] @j+1 -> @j.
+    ]
+   ]
+   "Tab pane  Up/Down select  Enter open  Back parent  C/F5 copy  R refresh  Q quit" -> @str.
+   ? @width<79 [ "Tab switch  Up/Down  Enter/Back  F5 copy  Q quit" -> @str. ] 0 -> @i. ?? (@i<@width)*(:load8[@str+@i]!=0) [ !store16[@screen+4*((@height-1)*@width+@i)|:load8[@str+@i]]. @i+1 -> @i. ]
+   !store16[@m+2900|:load16[@m+2874]]. !store16[@m+2902|:load16[@m+2876]]. !store16[@m+2904|:load16[@m+2874]+@width-1]. !store16[@m+2906|:load16[@m+2876]+@height-1].
+   ? :hostcall12[:load64[@api+104]|@output|@screen|@width+@height*65536|0|@m+2900|0|0|0|0|0|0|0]==0 [ 1 -> @err. 1 -> @done. ]
+  ]
+ ]
+ ? @done==0 [
+  0 -> @key. ?? (@key==0)*(@done==0) [
+   :hostcall12[:load64[@api+96]|@input|@m+2920|1|@m+2944|0|0|0|0|0|0|0|0] -> @r. ? (@r==0)+(:load32[@m+2944]!=1) [ 1 -> @done. ] ~ [
+    ? (:load16[@m+2920]==1)*(:load32[@m+2924]!=0) [ :load16[@m+2930] -> @key. ]
+    ? :load16[@m+2920]==4 [ 255 -> @key. ]
+   ]
+  ]
+  @m+400000+@side*320000 -> @pane. :load64[@pane+64+:load64[@pane+8]*8] -> @dir. @pane+32768+:load64[@pane]*560 -> @record. 0 -> @mode.
+  ? @key==81 [ 1 -> @done. ] ? @key==9 [ 1-@side -> @side. ]
+  ? (@key==38)*(:load64[@pane]>0) [ !store64[@pane|:load64[@pane]-1]. ]
+  ? (@key==40)*(:load64[@pane]+1<:load64[@pane+16]) [ !store64[@pane|:load64[@pane]+1]. ]
+  ? :load64[@pane]<:load64[@pane+32] [ !store64[@pane+32|:load64[@pane]]. ]
+  ? :load64[@pane]>=:load64[@pane+32]+@height-10 [ !store64[@pane+32|:load64[@pane]-(@height-11)]. ]
+  ? @key==13 [
+   ? (:load64[@pane+16]!=0)*(:load64[@pane+24]!=0)*(:load64[@record]==1)*(:load64[@pane+8]<31) [
+    !store64[@m+512|@dir]. !store64[@m+520|@record+32]. !store64[@m+528|:load64[@record+8]]. !store64[@m+536|0]. !switch[@m+128|@m+256]. :load64[@m+544] -> @h.
+    ? (@h!=0)*(:load64[@m+568]==:load64[@record+16]) [
+     :load64[@pane+8] -> @level. @pane+512+@level*512 -> @p. 0 -> @i. ?? @i<=:load64[@record+8] [ !store16[@p+2*@i|:load16[@record+32+2*@i]]. @i+1 -> @i. ]
+     !store64[@pane+8|@level+1]. !store64[@pane+64+8*(@level+1)|@h]. !store64[@pane|0]. !store64[@pane+32|0]. 1 -> @mode.
+    ] ~ [ ? @h [ :hostcall12[:load64[@api+40]|@h|0|0|0|0|0|0|0|0|0|0|0] -> @r. ] "Selected folder changed. Press R to refresh." -> @msg. 0 -> @state. ]
+   ]
+  ]
+  ? (@key==8)*(:load64[@pane+8]!=0) [ :hostcall12[:load64[@api+40]|@dir|0|0|0|0|0|0|0|0|0|0|0] -> @r. !store64[@pane+8|:load64[@pane+8]-1]. !store64[@pane|0]. !store64[@pane+32|0]. 1 -> @mode. ]
+  ? (@key==67)+(@key==116) [
+   0 -> @state. "Select a directory from a complete pane." -> @msg.
+   ? (:load64[@pane+16]!=0)*(:load64[@pane+24]!=0)*(:load64[@record]==1) [
+    @m+400000+(1-@side)*320000 -> @p. !store64[@m+600|@dir]. !store64[@m+608|:load64[@p+64+8*:load64[@p+8]]]. !store64[@m+616|@record+32]. !store64[@m+624|:load64[@record+8]]. !store64[@m+632|:load64[@record+16]].
+    !switch[@m+896|@m+768]. :load64[@m+648] -> @msg. ? :load64[@m+640]==0 [ 1 -> @state. ] 2 -> @mode.
+   ]
+  ] ? @key==82 [ 2 -> @mode. ]
+  ? @mode [ !store64[@m+688|@pane]. !switch[@m+300128|@m+300000]. ? @mode==2 [ !store64[@m+688|@m+400000+(1-@side)*320000]. !switch[@m+300128|@m+300000]. ] ]
+ ]
+]
+:hostcall12[:load64[@api+144]|@input|@flags|0|0|0|0|0|0|0|0|0|0] -> @r. :hostcall12[:load64[@api+128]|@orig|0|0|0|0|0|0|0|0|0|0|0] -> @r. :hostcall12[:load64[@api+40]|@output|0|0|0|0|0|0|0|0|0|0|0] -> @r.
+? @err [ 0 -> @i. ?? :load8[@msg+@i] [ @i+1 -> @i. ] :write[@msg|@i] -> @r. !put[10]. ] !exit[@err].

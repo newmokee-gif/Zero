@@ -1,0 +1,264 @@
+# Guest dual-pane backend. S is the modal's private upper 32 KiB. The lower
+# 32 KiB contain the requesting panes and output rows. The caller supplies
+# two full paths, never changing the working directory of either terminal.
+? @current==2700 [
+ :load64[@console+2400]+196608 -> @c5. !store64[@c5+32|0]. !store64[@c5+40|0]. !store64[@c5+48|0]. !store64[@c5+56|0]. !store64[@c5+64|0]. !store64[@c5+96|0].
+ !store64[@c5+104|:load64[@c5]]. !store64[@c5+112|:load64[@c5+8]]. !store64[@c5+120|0]. !store64[@c5+128|0]. 2702 -> @state.
+ ? (:load64[@c5]!=1)*(:load64[@c5]!=2) [ !store64[@c5+32|7]. 2729 -> @state. ]
+ ? :load64[@c5]==1 [
+  :load64[@c5+80] -> @pointer. :load64[@c5+88] -> @k.
+  ? (@pointer<@c5-32768)+(@pointer>=@c5)+(@k>128)+(@k==0)+(@pointer+@k*64>@c5) [ !store64[@c5+32|7]. 2729 -> @state. ]
+ ]
+]
+? @current==2702 [
+ :load64[@console+2400]+196608 -> @c5. :load64[@c5+112] -> @name. :load64[@c5+104] -> @c4.
+ 0 -> @valid. ? @name [ ? (:load8[@name]>=65)*(:load8[@name]<=90)*(:load16[@name+1]==0x7c3a) [ 1 -> @valid. ] ]
+ 0 -> @k. ? @valid [
+  :load8[@name]-65 -> @slot. ? @slot>=:load64[@memory+24704] [ 0 -> @valid. ]
+  @name+3 -> @name. ?? @valid*(:load8[@name]!=0) [
+   0 -> @i. ?? (@i<32)*(:load8[@name+@i]!=0)*(:load8[@name+@i]!=124) [
+    :load8[@name+@i] -> @character. ? (@character<33)+(@character>126)+(@character==47) [ 0 -> @valid. ] @i+1 -> @i.
+   ]
+   ? (@k>=8)+(@i==0)+(@i>31)+((@i==1)*(:load8[@name]==46))+((@i==2)*(:load16[@name]==0x2e2e)) [ 0 -> @valid. ] ~ [
+    !store64[@memory+26400+32*@k|@name]. !store64[@memory+26408+32*@k|@i]. @k+1 -> @k. @name+@i -> @name.
+    ? :load8[@name]==124 [ @name+1 -> @name. ? :load8[@name]==0 [ 0 -> @valid. ] ]
+   ]
+  ]
+ ]
+ ? @valid [
+  @memory+24832+@slot*24 -> @pointer. :load8[@pointer+16] -> @disk_select. :load64[@pointer] -> @c0. :load64[@pointer+8] -> @c1.
+  ? :load8[@pointer+17]!=1 [ 0 -> @valid. !store64[@c5+32|1]. ] ~ [ ? :load8[@pointer+18] [ 0 -> @valid. !store64[@c5+32|:load8[@pointer+18]]. ] ]
+  ? @c4==2 [
+   ? @k==0 [ 0 -> @valid. ] ~ [
+    @memory+26400+(@k-1)*32 -> @c2. :load64[@c2] -> @name. :load64[@c2+8] -> @j.
+    !store64[@c5+512|0]. !store64[@c5+528|2]. !store64[@c5+568|@j]. !store64[@c5+616|@k].
+    0 -> @i. ?? @i<@j [ !store8[@c5+576+@i|:load8[@name+@i]]. @i+1 -> @i. ] !store8[@c5+576+@j|0].
+    !store64[@c5+120|1]. !store64[@c5+144|@disk_select]. !store64[@c5+152|@c0]. !store64[@c5+160|@c1].
+   ]
+  ]
+  ? @c4==5 [
+   # A published descendant must still be reachable through an eight-component guest path.
+   0 -> @j. ?? @j<:load64[@c5+120] [
+    ? @k+1+:load64[@c5+512+@j*112+104]-:load64[@c5+616]>8 [ 0 -> @valid. !store64[@c5+32|6]. ] @j+1 -> @j.
+   ]
+   ? (@k>=8)+(:load8[@pointer+19]!=0)+((@disk_select==:load64[@c5+144])*(@c0<:load64[@c5+152]+:load64[@c5+160])*(:load64[@c5+152]<@c0+@c1)) [ 0 -> @valid. !store64[@c5+32|1]. ] ~ [
+    !store64[@memory+26400+32*@k|@c5+576]. !store64[@memory+26408+32*@k|:load64[@c5+568]]. @k+1 -> @k. !store64[@c5+168|@slot].
+   ]
+  ]
+  ? @valid [
+   !store64[@memory+24656|@c0]. !store64[@memory+24664|@c1]. !store64[@memory+24672|1]. !store64[@memory+26224|@k].
+   !store64[@memory+24576|0]. !store64[@memory+24648|2701]. !store64[@memory+24712|0].
+   ? @k [ !store64[@memory+24576|2]. !store64[@memory+24584|:load64[@memory+26400]]. !store64[@memory+24592|:load64[@memory+26408]]. ]
+   ? @c4==4 [ !store64[@memory+24648|2704]. !store64[@memory+24616|@c5+4096+:load64[@c5+64]]. !store64[@memory+24624|16385-:load64[@c5+64]]. ]
+   ? @c4==5 [ !store64[@memory+24576|6]. !store64[@memory+24648|2703]. ]
+   200 -> @state.
+  ]
+ ]
+ ? @valid==0 [ ? :load64[@c5+32]==0 [ !store64[@c5+32|7]. ] 2729 -> @state. ]
+]
+? @current==2701 [
+ :load64[@console+2400]+196608 -> @c5. :load64[@memory+24640] -> @status. :load64[@c5+104] -> @c4. 0 -> @done.
+ ? (@status==0)*(:load64[@memory+32200]!=1) [ 1 -> @status. ]
+ ? (@status==0)*(@c4!=1) [
+  @c5+512+:load64[@c5+128]*112 -> @c3. :load64[@memory+26240] -> @c2.
+  ? (@c4==2)*(:load64[@c5+72]!=0)*(:load64[@c5+72]!=@c2) [ 4 -> @status. ]
+  ? (@c4==3)*(:load64[@c3+8]!=@c2) [ 2 -> @status. ]
+  !store64[@c3+8|@c2]. !store64[@c3+96|:load64[@memory+26256]].
+ ]
+ 0 -> @i. ?? (@status==0)*(@i<4096) [
+  @memory+53248+@i -> @pointer. :load32[@pointer] -> @c0. :load8[@pointer+6] -> @c1. :load8[@pointer+7] -> @c2.
+  ? @c0*((@c1!=1)+(:load8[@pointer+8]!=46))*((@c1!=2)+(:load16[@pointer+8]!=0x2e2e)) [
+   ? (@c1==0)+(@c1>31) [ 1 -> @status. ]
+   0 -> @j. ?? (@j<@c1)*(@status==0) [ :load8[@pointer+8+@j] -> @character. ? (@character<33)+(@character>126)+(@character==124)+(@character==47) [ 1 -> @status. ] @j+1 -> @j. ]
+   ? @c4==1 [
+    :load64[@c5+80] -> @name. :load64[@c5+40] -> @k. ? @k>=:load64[@c5+88] [ 6 -> @status. ] ~ [
+     0 -> @j. ?? (@j<@k)*(@status==0) [
+      @name+@j*64 -> @text. ? :load64[@text+16]==@c1 [ 0 -> @ready. ?? (@ready<@c1)*(:load8[@text+24+@ready]==:load8[@pointer+8+@ready]) [ @ready+1 -> @ready. ] ? @ready==@c1 [ 2 -> @status. ] ] @j+1 -> @j.
+     ]
+     @name+@k*64 -> @text. !store64[@text|@c0]. !store64[@text+8|@c2]. !store64[@text+16|@c1]. @text+24 -> @text.
+     !store64[@c5+40|@k+1].
+    ]
+   ] ~ [
+    :load64[@c5+120] -> @k. ? (@k>=24)+((@c2!=1)*(@c2!=2)) [ 1 -> @status. ? @k>=24 [ 6 -> @status. ] ] ~ [
+     0 -> @j. ?? (@j<@k)*(@status==0) [
+      @c5+512+@j*112 -> @text. ? :load64[@text+8]==@c0 [ 2 -> @status. ]
+      ? (@j!=0)*(:load64[@text]==:load64[@c5+128])*(:load64[@text+56]==@c1) [
+       0 -> @ready. ?? (@ready<@c1)*(:load8[@text+64+@ready]==:load8[@pointer+8+@ready]) [ @ready+1 -> @ready. ] ? @ready==@c1 [ 2 -> @status. ]
+      ] @j+1 -> @j.
+     ]
+     @c5+512+@k*112 -> @text. !store64[@text|:load64[@c5+128]]. !store64[@text+8|@c0]. !store64[@text+16|@c2].
+     !store64[@text+40|0]. !store64[@text+56|@c1]. !store64[@text+96|0]. !store64[@text+104|:load64[@c5+512+:load64[@c5+128]*112+104]+1].
+     ? :load64[@text+104]>8 [ 6 -> @status. ] @text+64 -> @text. !store64[@c5+120|@k+1].
+    ]
+   ]
+   ? @status==0 [ 0 -> @j. ?? @j<@c1 [ !store8[@text+@j|:load8[@pointer+8+@j]]. @j+1 -> @j. ] !store8[@text+@j|0]. ]
+  ]
+  @i+:load16[@pointer+4] -> @i.
+ ]
+ ? @status [ !store64[@c5+32|@status]. 2729 -> @state. ] ~ [
+  ? @c4==1 [ 2729 -> @state. ] ~ [ !store64[@c5+48|:load64[@c5+48]+1]. 2705 -> @state. ]
+ ]
+]
+? @current==2704 [
+ :load64[@console+2400]+196608 -> @c5. @c5+512+:load64[@c5+128]*112 -> @pointer. :load64[@memory+24640] -> @status.
+ ? (@status==0)*(:load64[@memory+25656]!=:load64[@pointer+8]) [ 2 -> @status. ]
+ ? @status [ !store64[@c5+32|@status]. 2729 -> @state. ] ~ [
+  :load64[@memory+24632] -> @c0. !store64[@pointer+40|@c0]. !store64[@pointer+48|:load64[@c5+64]]. !store64[@pointer+96|:load64[@memory+25704]].
+  !store64[@c5+64|:load64[@c5+64]+@c0]. !store64[@c5+56|:load64[@c5+56]+1]. 2705 -> @state.
+ ]
+]
+? @current==2705 [
+ :load64[@console+2400]+196608 -> @c5. :load64[@c5+128] -> @k. 0 -> @status.
+ :load64[@c5+512+@k*112+96] -> @c0.
+ ? @c0 [ 0 -> @j. ?? @j<@k [ ? :load64[@c5+512+@j*112+96]==@c0 [ 2 -> @status. ] @j+1 -> @j. ] ]
+ ? @status [ !store64[@c5+32|@status]. 2729 -> @state. ] ~ [
+  @k+1 -> @k. !store64[@c5+128|@k].
+  ? @k<:load64[@c5+120] [
+   @c5+3270 -> @text. :load64[@c5+8] -> @name. 0 -> @i. ?? :load8[@name+@i] [ !store8[@text+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+   0 -> @j. ?? @k [ !store64[@c5+3584+@j*8|@k]. @j+1 -> @j. :load64[@c5+512+@k*112] -> @k. ]
+   ?? @j [ @j-1 -> @j. :load64[@c5+3584+@j*8] -> @k. @c5+512+@k*112 -> @pointer. !store8[@text+@i|124]. @i+1 -> @i. 0 -> @ready.
+    ?? @ready<:load64[@pointer+56] [ !store8[@text+@i|:load8[@pointer+64+@ready]]. @i+1 -> @i. @ready+1 -> @ready. ]
+   ] !store8[@text+@i|0]. !store64[@c5+112|@text]. !store64[@c5+104|3+(:load64[@c5+512+:load64[@c5+128]*112+16]==1)]. 2702 -> @state.
+  ] ~ [ !store64[@c5+104|5]. !store64[@c5+112|:load64[@c5+16]]. 2702 -> @state. ]
+ ]
+]
+? @current==2703 [
+ :load64[@console+2400]+196608 -> @c5. !store64[@c5+32|:load64[@memory+24640]].
+ ? (:load64[@c5+32]!=0)*(:load64[@c5+96]!=0) [ @memory+24832+:load64[@c5+168]*24 -> @pointer. !store8[@pointer+18|9]. !store8[@pointer+19|1]. ] 2729 -> @state.
+]
+? @current==2729 [
+ :load64[@console+2400]+196608 -> @c5. ? :load64[@c5+32] [ !store64[@c5+40|0]. !store64[@c5+48|0]. !store64[@c5+56|0]. !store64[@c5+64|0]. ]
+ :load64[@c5+24] -> @state.
+]
+# The ordinary ext4 allocation audit has checked all allocated inode maps.
+# Reserve the entire branch in RAM; its sole externally visible entry is
+# installed only after data, new inodes and allocation records are durable.
+? @current==261 [
+ :load64[@console+2400]+196608 -> @c5. 0 -> @status. 0 -> @c4. 0 -> @k.
+ ?? @k<:load64[@c5+120] [
+  @c5+512+112*@k -> @pointer. !store64[@pointer+32|0]. !store64[@pointer+96|1].
+  ? (:load64[@pointer+16]==2)+(:load64[@pointer+40]!=0) [ @c4+1 -> @c4. ] @k+1 -> @k.
+ ]
+ !store64[@c5+184|@c4].
+ ? :load16[@memory+36880]!=:load64[@memory+26288] [ 2 -> @status. ]
+ ? (:load32[@memory+33804]<@c4)+(:load32[@memory+33808]<:load64[@c5+120])+(:load16[@memory+36880]+:load64[@c5+48]>65535) [ 6 -> @status. ]
+ 0 -> @c4. ?? (@c4<2)*(@status==0) [
+  @memory+40960+@c4*4096 -> @c0. 2 -> @i. :load64[@memory+25600] -> @c2.
+  ? @c4 [ :load32[@memory+33876]-1 -> @i. :load64[@memory+25608] -> @c2. ]
+  0 -> @k. ?? (@k<:load64[@c5+120])*(@status==0) [
+   @c5+512+@k*112 -> @c3.
+   ? (@c4!=0)+(:load64[@c3+16]==2)+(:load64[@c3+40]!=0) [
+    0 -> @ready. ?? (@i<@c2)*(@ready==0) [
+     @c0+:shr[@i|3] -> @pointer. :shr[128|7-:bitand[@i|7]] -> @j.
+     ? :bitand[:load8[@pointer]|@j]==0 [
+      !store8[@pointer|:load8[@pointer]+@j]. !store64[@c3+32-8*@c4|@i+@c4]. 1 -> @ready.
+     ] @i+1 -> @i.
+    ] ? @ready==0 [ 2 -> @status. ]
+   ] @k+1 -> @k.
+  ] @c4+1 -> @c4.
+ ]
+ ? @status [ !store64[@memory+24640|@status]. 299 -> @state. ] ~ [
+  !store64[@c5+96|1]. !store64[@c5+176|0]. !store16[@memory+33850|0].
+  :load64[@memory+24656] -> @io_lba. @memory+32768 -> @io_buffer. 8 -> @io_count. 1 -> @io_write. 262 -> @io_return. 90 -> @state.
+ ]
+]
+? @current==262 [
+ ? @io_ok [ 0 -> @io_count. 2 -> @io_write. 263 -> @io_return. 90 -> @state. ] ~ [ 260 -> @state. ]
+]
+? @current==263 [
+ :load64[@console+2400]+196608 -> @c5. 260 -> @state.
+ ? @io_ok [
+  :load64[@c5+176] -> @k.
+  ? @k<:load64[@c5+120] [
+   @c5+512+112*@k -> @c3. 266 -> @state.
+   ? :load64[@c3+32] [
+    @memory+61440 -> @text. 0 -> @i. ?? @i<4096 [ !store64[@text+@i|0]. @i+8 -> @i. ]
+    ? :load64[@c3+16]==1 [
+     @c5+4096+:load64[@c3+48] -> @pointer. 0 -> @i. ?? @i<:load64[@c3+40] [ !store8[@text+@i|:load8[@pointer+@i]]. @i+1 -> @i. ]
+    ] ~ [
+     !store32[@text|:load64[@c3+24]]. !store32[@text+4|0x0201000c]. !store8[@text+8|46].
+     :load64[@memory+26240] -> @c0. ? @k [ :load64[@c5+512+:load64[@c3]*112+24] -> @c0. ]
+     !store32[@text+12|@c0]. !store32[@text+16|0x0202000c]. !store16[@text+20|0x2e2e].
+     12 -> @c0. 24 -> @c1. 2 -> @c2. 1 -> @j. ?? @j<:load64[@c5+120] [
+      @c5+512+112*@j -> @pointer. ? :load64[@pointer]==@k [
+       @c1 -> @c0. !store32[@text+@c0|:load64[@pointer+24]]. :load64[@pointer+56] -> @ready. :bitand[11+@ready|0xfffffffc] -> @done.
+       !store16[@text+@c0+4|@done]. !store8[@text+@c0+6|@ready]. !store8[@text+@c0+7|:load64[@pointer+16]]. 0 -> @i.
+       ?? @i<@ready [ !store8[@text+@c0+8+@i|:load8[@pointer+64+@i]]. @i+1 -> @i. ]
+       @c1+@done -> @c1. ? :load64[@pointer+16]==2 [ @c2+1 -> @c2. ]
+      ] @j+1 -> @j.
+     ] !store16[@text+@c0+4|4096-@c0]. !store64[@c3+96|@c2].
+    ]
+    :load64[@memory+24656]+:load64[@c3+32]*8 -> @io_lba. @text -> @io_buffer. 8 -> @io_count. 1 -> @io_write. 264 -> @io_return. 90 -> @state.
+   ]
+  ] ~ [
+   (:load64[@memory+26240]-1)*:load64[@memory+25616] -> @j. :load64[@memory+25640]+:shr[@j|12] -> @c2. !store64[@memory+25664|@c2].
+   :load64[@memory+24656]+@c2*8 -> @io_lba. @memory+57344 -> @io_buffer. 8 -> @io_count. 0 -> @io_write. 273 -> @io_return. 90 -> @state.
+  ]
+ ]
+]
+? @current==264 [
+ ? @io_ok [ 0 -> @io_count. 2 -> @io_write. 265 -> @io_return. 90 -> @state. ] ~ [ 260 -> @state. ]
+]
+? @current==265 [
+ ? @io_ok [
+  :load64[@console+2400]+196608 -> @c5. @c5+512+:load64[@c5+176]*112 -> @c3.
+  :load64[@memory+24656]+:load64[@c3+32]*8 -> @io_lba. @memory+57344 -> @io_buffer. 8 -> @io_count. 0 -> @io_write. 266 -> @io_return. 90 -> @state.
+ ] ~ [ 260 -> @state. ]
+]
+? @current==266 [
+ @io_ok -> @valid. :load64[@console+2400]+196608 -> @c5. @c5+512+:load64[@c5+176]*112 -> @c3.
+ ? :load64[@c3+32] [ 0 -> @i. ?? (@i<4096)*@valid [ ? :load64[@memory+57344+@i]!=:load64[@memory+61440+@i] [ 0 -> @valid. ] @i+8 -> @i. ] ]
+ ? @valid [
+  (:load64[@c3+24]-1)*:load64[@memory+25616] -> @c0. :load64[@memory+24656]+(:load64[@memory+25640]+:shr[@c0|12])*8 -> @io_lba.
+  @memory+57344 -> @io_buffer. 8 -> @io_count. 0 -> @io_write. 267 -> @io_return. 90 -> @state.
+ ] ~ [ 260 -> @state. ]
+]
+? @current==267 [
+ ? @io_ok [
+  :load64[@console+2400]+196608 -> @c5. @c5+512+:load64[@c5+176]*112 -> @c3. (:load64[@c3+24]-1)*:load64[@memory+25616] -> @c0.
+  @memory+57344+:bitand[@c0|4095] -> @pointer. 0 -> @i. ?? @i<:load64[@memory+25616] [ !store64[@pointer+@i|0]. @i+8 -> @i. ]
+  0x81a4 -> @c1. :load64[@c3+40] -> @c2. ? :load64[@c3+16]==2 [ 0x41ed -> @c1. 4096 -> @c2. ]
+  !store16[@pointer|@c1]. !store32[@pointer+4|@c2]. !store16[@pointer+26|:load64[@c3+96]]. !store32[@pointer+28|8*(:load64[@c3+32]!=0)].
+  :load32[@memory+33840] -> @c1. !store32[@pointer+8|@c1]. !store32[@pointer+12|@c1]. !store32[@pointer+16|@c1].
+  ? :load64[@memory+25616]==256 [ !store16[@pointer+128|32]. !store32[@pointer+144|@c1]. ]
+  ? :load32[@memory+33888]==66 [
+   !store32[@pointer+32|0x80000]. !store16[@pointer+40|0xf30a]. !store16[@pointer+44|4].
+   ? :load64[@c3+32] [ !store16[@pointer+42|1]. !store16[@pointer+56|1]. !store32[@pointer+60|:load64[@c3+32]]. ]
+  ] ~ [ !store32[@pointer+40|:load64[@c3+32]]. ]
+  :load64[@memory+24656]+(:load64[@memory+25640]+:shr[@c0|12])*8 -> @io_lba. @memory+57344 -> @io_buffer. 8 -> @io_count. 1 -> @io_write. 268 -> @io_return. 90 -> @state.
+ ] ~ [ 260 -> @state. ]
+]
+? @current==268 [
+ ? @io_ok [ 0 -> @io_count. 2 -> @io_write. 269 -> @io_return. 90 -> @state. ] ~ [ 260 -> @state. ]
+]
+? @current==269 [
+ ? @io_ok [
+  :load64[@console+2400]+196608 -> @c5. @c5+512+:load64[@c5+176]*112 -> @c3. (:load64[@c3+24]-1)*:load64[@memory+25616] -> @c0.
+  :load64[@memory+24656]+(:load64[@memory+25640]+:shr[@c0|12])*8 -> @io_lba. @memory+61440 -> @io_buffer. 8 -> @io_count. 0 -> @io_write. 272 -> @io_return. 90 -> @state.
+ ] ~ [ 260 -> @state. ]
+]
+? @current==272 [
+ @io_ok -> @valid. 0 -> @i. ?? (@i<4096)*@valid [ ? :load64[@memory+57344+@i]!=:load64[@memory+61440+@i] [ 0 -> @valid. ] @i+8 -> @i. ]
+ ? @valid [ :load64[@console+2400]+196608 -> @c5. !store64[@c5+176|:load64[@c5+176]+1]. 263 -> @state. ] ~ [ 260 -> @state. ]
+]
+? @current==273 [
+ ? @io_ok [
+  :load64[@console+2400]+196608 -> @c5. (:load64[@memory+26240]-1)*:load64[@memory+25616] -> @j.
+  @memory+57344+:bitand[@j|4095] -> @pointer. !store16[@pointer+26|:load64[@memory+26264]+1].
+  :load64[@c5+184] -> @c1. :load64[@c5+120] -> @c2.
+  !store32[@memory+33804|:load32[@memory+33804]-@c1]. !store32[@memory+33808|:load32[@memory+33808]-@c2].
+  !store16[@memory+36876|:load16[@memory+36876]-@c1]. !store16[@memory+36878|:load16[@memory+36878]-@c2].
+  !store16[@memory+36880|:load16[@memory+36880]+:load64[@c5+48]].
+  @memory+53248+:load64[@memory+25688] -> @pointer. :load16[@pointer+4] -> @c1. :load64[@memory+25696] -> @c2.
+  ? @c2 [ !store16[@pointer+4|@c2]. @pointer+@c2 -> @pointer. ]
+  !store32[@pointer|:load64[@c5+536]]. !store16[@pointer+4|@c1-@c2]. !store8[@pointer+6|:load64[@c5+568]]. !store8[@pointer+7|2].
+  0 -> @i. ?? @i<:load64[@c5+568] [ !store8[@pointer+8+@i|:load8[@c5+576+@i]]. @i+1 -> @i. ] 234 -> @state.
+ ] ~ [ 260 -> @state. ]
+]
+? @current==274 [
+ ? @io_ok [
+  :shr[:load64[@memory+25688]|9] -> @c0.
+  :load64[@memory+24656]+:load64[@memory+26256]*8+@c0 -> @io_lba. @memory+53248+512*@c0 -> @io_buffer.
+  1 -> @io_count. 1 -> @io_write. 239 -> @io_return. 90 -> @state.
+ ] ~ [ 260 -> @state. ]
+]

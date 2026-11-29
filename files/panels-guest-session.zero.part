@@ -1,0 +1,151 @@
+# Foreground two-pane file manager. The low 32 KiB of modal memory belong
+# to the UI. The backend has a separate descriptor in the upper 32 KiB.
+# A pane has a volume, relative path length, row count, cursor, top row,
+# status, and path at +64. The right pane has its own copy of every field.
+? @boot_information*(@current==20)*(:load32[@command]==0x656e6170)*(:load16[@command+4]==0x736c)*(:load8[@command+6]==0) [
+ 9 -> @state. "Panels requires a graphical workspace.\r\n" -> @message.
+ ? (:load64[@console+2400]!=0)*(:load64[@console+2048]!=0)*(:load64[@console]==2) [
+  2750 -> @state. 0 -> @message.
+ ]
+]
+? @boot_information*(@current==2750) [
+ :load64[@console+2400]+163840 -> @c5.
+ 0 -> @i. ?? @i<32768 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+ !store64[@c5+72|1]. @arguments -> @text. 0 -> @slot. 1 -> @valid.
+ ?? (@slot<2)*@valid [
+  @c5+512+@slot*512 -> @pointer. !store64[@pointer|@slot]. !store64[@pointer+40|1].
+  ?? :load8[@text]==32 [ @text+1 -> @text. ]
+  ? :load8[@text] [
+   :load8[@text] -> @character. ? (@character>=97)*(@character<=122) [ @character-32 -> @character. ]
+   ? (@character<65)+(@character>90)+(:load16[@text+1]!=0x7c3a) [ 0 -> @valid. ] ~ [
+    !store64[@pointer|@character-65]. @text+3 -> @text. 0 -> @i. 0 -> @j. 0 -> @k. 0 -> @done.
+    ?? @valid*(@done==0) [
+     :load8[@text+@i] -> @character.
+     ? (@character==124)+(@character<=32) [
+      @i-@j -> @name_length.
+      ? (@i!=0)+(@character==124) [
+       ? (@name_length==0)+(@name_length>31)+(@k>=8)+((@name_length==1)*(:load8[@text+@j]==46))+((@name_length==2)*(:load16[@text+@j]==0x2e2e)) [ 0 -> @valid. ]
+       @k+1 -> @k.
+      ]
+      ? @character<=32 [ 1 -> @done. ] ~ [ @i+1 -> @j. ]
+     ] ~ [
+      (@character>=33)*(@character<=126)*(@character!=47) -> @valid.
+     ]
+     ? @valid*(@done==0) [
+      ? @i<255 [ !store8[@pointer+64+@i|@character]. @i+1 -> @i. ] ~ [ 0 -> @valid. ]
+     ]
+    ]
+    !store8[@pointer+64+@i|0]. !store64[@pointer+8|@i]. @text+@i -> @text.
+   ]
+  ] @slot+1 -> @slot.
+ ]
+ ?? :load8[@text]==32 [ @text+1 -> @text. ] ? :load8[@text] [ 0 -> @valid. ]
+ 9 -> @state. "Use panels [A:|FOLDER [B:|FOLDER]].\r\n" -> @message.
+ ? @valid [
+  !store64[@c5+24|0]. !store64[@c5+32|0]. !store64[@c5+8|"Reading the two directories."].
+  0 -> @message. 2751 -> @state.
+ ]
+]
+# Read the current path for initial listings and destination refresh.
+? @boot_information*(@current==2751) [
+ :load64[@console+2400]+163840 -> @c5. @c5+512+:load64[@c5+24]*512 -> @pointer. @c5+1536 -> @name.
+ !store8[@name|65+:load64[@pointer]]. !store16[@name+1|0x7c3a].
+ 0 -> @i. ?? @i<=:load64[@pointer+8] [ !store8[@name+3+@i|:load8[@pointer+64+@i]]. @i+1 -> @i. ] 2752 -> @state.
+]
+# M+1536 holds the proposed path. Read into temporary rows, so failed
+# navigation cannot exchange or erase either panel's previously shown list.
+? @boot_information*(@current==2752) [
+ :load64[@console+2400]+163840 -> @c5. @c5+32768 -> @c4.
+ !store64[@c4|1]. !store64[@c4+8|@c5+1536]. !store64[@c4+16|0]. !store64[@c4+24|2753].
+ !store64[@c4+72|0]. !store64[@c4+80|@c5+20480]. !store64[@c4+88|128]. 0 -> @message. 2700 -> @state.
+]
+? @boot_information*(@current==2753) [
+ :load64[@console+2400]+163840 -> @c5. @c5+32768 -> @c4. :load64[@c5+24] -> @slot.
+ @c5+512+@slot*512 -> @pointer. :load64[@c4+32] -> @status. :load64[@c4+40] -> @k.
+ ? (@status==0)*(@k>128) [ 6 -> @status. ]
+ ? @status==0 [
+  @c5+1536 -> @text. !store64[@pointer|:load8[@text]-65]. 0 -> @i.
+  ?? :load8[@text+3+@i] [ !store8[@pointer+64+@i|:load8[@text+3+@i]]. @i+1 -> @i. ]
+  !store8[@pointer+64+@i|0]. !store64[@pointer+8|@i]. !store64[@pointer+16|@k].
+  !store64[@pointer+24|@k!=0]. !store64[@pointer+32|0]. !store64[@pointer+40|0].
+  @c5+4096+@slot*8192 -> @c0. 0 -> @i. ?? @i<@k*64 [ !store64[@c0+@i|:load64[@c5+20480+@i]]. @i+8 -> @i. ]
+  ? :load64[@c5+32]==3 [
+   0 -> @i. ?? @i<@k [
+    @c0+@i*64 -> @c1. :load64[@c1+16]==:load64[@c5+2816] -> @equal. 0 -> @j.
+    ?? @equal*(@j<:load64[@c1+16]) [ ? :load8[@c1+24+@j]!=:load8[@c5+2824+@j] [ 0 -> @equal. ] @j+1 -> @j. ]
+    ? @equal [ !store64[@pointer+24|@i+1]. ? @i+1>:load64[@c5+72] [ !store64[@pointer+32|@i+1-:load64[@c5+72]]. ] ] @i+1 -> @i.
+   ]
+  ]
+ ] ~ [
+  ? :load64[@c5+32]!=2 [ !store64[@pointer+40|@status]. !store64[@pointer+16|0]. !store64[@pointer+24|0]. !store64[@pointer+32|0]. ]
+ ]
+ 0 -> @message. 10 -> @state. :load64[@c5+32] -> @operation.
+ ? @operation==0 [
+  !store64[@c5+24|1]. !store64[@c5+32|1]. 2751 -> @state.
+ ]
+ ? @operation==1 [
+  !store64[@console+2424|:load64[@console+2064]]. !store64[@console+2448|0]. !store64[@console+2416|11].
+  !store64[@c5+8|"Select a folder. F5 copies it to the opposite pane."].
+  ? :load64[@c5+552]+:load64[@c5+1064] [ !store64[@c5+8|"One or both paths are unavailable. Choose another disk with A-Z."]. ]
+  "Two panels opened. Tab switches; Enter opens; F5 copies; Esc closes.\r\n" -> @message.
+ ]
+ ? @operation==2 [
+  !store64[@c5+8|"Directory opened."]. "Panel directory opened.\r\n" -> @message.
+  ? @status [ !store64[@c5+8|"Could not open this directory. The pane kept its path."].
+   "Panel directory refused.\r\n" -> @message. ]
+ ]
+ ? @operation==3 [
+  !store64[@c5+8|@c5+3200]. @c5+3712 -> @message. 0 -> @j.
+  ?? @j<:load64[@c5+104] [ !store8[@message+@j|:load8[@c5+3200+@j]]. @j+1 -> @j. ] !store32[@message+@j|0x0a0d].
+  ? @status [
+   !store64[@c5+8|"Copied and verified on disk. The destination list could not be refreshed."].
+   "Folder copied and verified. Destination refresh failed.\r\n" -> @message.
+  ]
+ ]
+ !store64[@console+2088|:load64[@console+2088]+1].
+]
+? @boot_information*(@current==10)*(:load64[@console+2416]==11) [
+ :load64[@console+2400]+163840 -> @c5. :load64[@console+2448] -> @character. !store64[@console+2448|0].
+ ? @character==0 [ :load64[@c5+16] -> @character. ] !store64[@c5+16|0].
+ ? @character [
+  !store64[@console+2088|:load64[@console+2088]+1].
+  :load64[@c5] -> @slot. @c5+512+@slot*512 -> @pointer. :load64[@pointer+24] -> @i.
+  ? @character==27 [ !store64[@console+2416|0]. !store64[@console+2424|0]. 9 -> @state. ]
+  ? @character==9 [ !store64[@c5|1-@slot]. !store64[@c5+8|"Switched pane."]. "Switched pane.\r\n" -> @message. ]
+  ? (@character==256)+(@character==257)+(@character==261) [
+   ? (@character==256)*(@i>1) [ @i-1 -> @i. ]
+   ? (@character==257)*(@i<:load64[@pointer+16]) [ @i+1 -> @i. ]
+   ? @character==261 [ :load64[@pointer+16] -> @i. ] !store64[@pointer+24|@i].
+   ? @i [
+    :load64[@pointer+32] -> @j. ? @i<=@j [ @i-1 -> @j. ]
+    ? @i>@j+:load64[@c5+72] [ @i-:load64[@c5+72] -> @j. ] !store64[@pointer+32|@j].
+   ]
+  ]
+  ? (@character>=97)*(@character<=122) [ @character-32 -> @character. ]
+  ? ((@character>=65)*(@character<=90))+(@character==8)+(@character==260)+(@character==10)+(@character==13) [
+   @c5+1536 -> @name. !store8[@name|65+:load64[@pointer]]. !store16[@name+1|0x7c3a]. 0 -> @j.
+   ?? @j<=:load64[@pointer+8] [ !store8[@name+3+@j|:load8[@pointer+64+@j]]. @j+1 -> @j. ]
+   1 -> @valid. ? (@character>=65)*(@character<=90) [ !store8[@name|@character]. !store8[@name+3|0]. ]
+   ? @character==260 [ !store8[@name+3|0]. ]
+   ? @character==8 [
+    :load64[@pointer+8] -> @j. ?? (@j>0)*(:load8[@name+2+@j]!=124) [ @j-1 -> @j. ]
+    ? @j [ @j-1 -> @j. ] !store8[@name+3+@j|0].
+   ]
+   ? (@character==10)+(@character==13) [
+    0 -> @valid. ? (@i>0)*(@i<=:load64[@pointer+16])*(:load64[@pointer+40]==0) [
+     @c5+4096+@slot*8192+(@i-1)*64 -> @c1.
+     :load64[@pointer+8] -> @j. :load64[@c1+16] -> @k.
+     ? (:load64[@c1+8]==2)*(@k>0)*(@k<=31)*(@j+(@j!=0)+@k<=255) [
+      ? @j [ !store8[@name+3+@j|124]. @j+1 -> @j. ]
+      0 -> @c0. ?? @c0<@k [ !store8[@name+3+@j+@c0|:load8[@c1+24+@c0]]. @c0+1 -> @c0. ]
+      !store8[@name+3+@j+@k|0]. 1 -> @valid.
+     ]
+    ]
+   ]
+   ? @valid [ !store64[@c5+24|@slot]. !store64[@c5+32|2]. 2752 -> @state. ] ~ [
+    !store64[@c5+8|"Select a supported directory to open."]. "Select a supported directory.\r\n" -> @message.
+   ]
+  ]
+  ? @character==311 [ 2754 -> @state. ]
+ ]
+]

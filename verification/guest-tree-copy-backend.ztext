@@ -1,0 +1,49 @@
+ZTEXT001000017038fc733610000000
+GUEST EXT4 COPY VERIFICATION
+Canonical states and reproducible fault injection for idea 43
+
+The test adapter drives the same fs/ext4.zero and fs/tree-copy.zero.part compiled into the guest kernel. Its only replacement is the VM's synchronous ATA service. It maps disk reads, writes and flushes onto two independent, ordinary image files using Zero primitives. It clears driver scratch variables on every return as the real service does. The production filesystem and panel implementations contain no synthetic I/O hook.
+
+Build in a fresh directory with the project's stdin-to-ELF Zero compiler. The command lines below assume the source tree is the working directory; place each new output in an empty test directory if required.
+
+cat verification/tree-copy-adapter-head.zero.part fs/ext4.zero fs/tree-copy.zero.part verification/tree-copy-adapter-tail.zero.part > tree-check-input.zero
+zero --host < tree-check-input.zero > guest-tree-check
+zero --host < verification/tree-copy-fixture.zero > zero-tree-fixture
+chmod u+x guest-tree-check zero-tree-fixture
+./zero-tree-fixture tree-layout
+
+The fixture generator creates only a new directory. It writes an original binary test pattern, an empty file, an empty directory, two files sharing a basename, two differently placed directories named project, and guard files on both sides. Create fresh 16 MiB test images with an independent ext4 formatter.
+
+mke2fs -q -F -t ext4 -b 4096 -I 256 -N 512 -m 0 -O none,extent,filetype -d tree-layout/A source.ext4 4096
+mke2fs -q -F -t ext4 -b 4096 -I 256 -N 512 -m 0 -O none,extent,filetype -d tree-layout/B destination-clean.ext4 4096
+cp destination-clean.ext4 destination-test.ext4
+./guest-tree-check 1 'A:|in' 'B:|out' 3<source.ext4 4<>destination-test.ext4
+./guest-tree-check 2 'A:|in|project' 'B:|out' 3<source.ext4 4<>destination-test.ext4
+e2fsck -fn destination-test.ext4
+
+FD 3 is the read-only source. FD 4 is the writable, disposable receiver. The adapter checks that both files are regular, nonempty, sector-sized and distinct. The listing above returned neighbor and project. The copy returned 4 directories, 6 files and 572 bytes, including a 511-byte pattern containing NUL and non-ASCII bytes. The observed request counts were 167 reads, 49 write-or-flush requests, and 224 individual 512-byte writes or flushes. Start every fault test with a fresh destination copied from destination-clean.ext4.
+
+Add two numbers after the destination path to inject a failure in the indicated class. Each ordinal starts at 1. Mode 1 fails the Nth read. Mode 2 fails the Nth write request or flush. Mode 3 stops at the Nth 512-byte write or flush and keeps sectors already written in that request. For example:
+
+./guest-tree-check 2 'A:|in|project' 'B:|out' 3 200 3<source.ext4 4<>destination-test.ext4
+
+The application returns the filesystem status and prints counters and a transaction-started flag. On a cold adapter open, listing B:|out rejects an unclean volume with status 9. Independently inspect attached names with debugfs rdump, compare the relative path, size and bytes of every file, record source SHA-256, and run e2fsck -fn on each remaining clean image. A dirty image can contain unreachable allocated objects requiring recovery.
+
+Fault coverage on the canonical tree
+
+Mode 1, 167 positions. All 167 returned an I/O error. The 137 failures before writing preserved the entire receiver image byte for byte. For the 30 subsequent read failures, the original destination tree remained visible.
+
+Mode 2, 49 positions. The complete old tree remained visible in 46 runs. The complete new tree was visible in 3 runs after the single sector publishing its directory entry had been written. The old/new split includes failures of the final flush.
+
+Mode 3, 224 positions. The complete old tree remained visible in 214 runs and the complete new tree in 10. All 440 injected runs preserved the source checksum and the contents of unrelated files. Every clean resulting filesystem passed an independent five-pass e2fsck. Every still-dirty one refused a fresh Zero open. These injected failures model deterministic read failures, write stops at sector boundaries and flush errors. Physical device write tearing inside a sector and actual loss of power were outside that model.
+
+The positive fixture, one-file source and exactly four 4096-byte files plus an empty file were accepted. An occupied directory, occupied file, 4097-byte file, 16385-byte total, excessive entry count, insufficient free inodes and a symlink all returned errors before writes. Two different files named shared were preserved. A selected inode replaced before opening was rejected. A target four components deep accepted a subtree with its final leaf exactly at component eight. A target five or seven components deep rejected the same subtree with status 6 and an identical receiver hash.
+
+An independent guest test used PS/2 F5 in QEMU on BIOS x86, BIOS x86-64, UEFI x86 and UEFI x86-64. The operator closed the VM and reopened the copied nested file and empty directory from disk. Separate QEMU block-device tests returned EIO at destination LBA 384 during staged data (UEFI x86) and at LBA 328 during the sole directory publish write (BIOS x86-64). In each test the original destination tree was visible after a cold start, the unclean disk was restricted, and the source guard remained readable. Positive guest runs also crossed the supported extent and classic direct-pointer formats.
+
+SHA-256 for the standalone Zero checks
+Compiler e7813eea02759d7dd119818a6fe8d0859a253dfcca936bab55d7193ddb1e13c1
+Adapter ELF 94a859734fc00f33e850d13a0fb42bd7ad45c1aac1425636a513271c86b8e933
+Fixture generator ELF 77aeb97d3e8400ee569a7de4a90568b5ddd290ff6ee9b18715119faeb9436963
+Tree backend aa7312adf011655930d0c8b0eb9be842386a5c43c50179f24c3a88ed3b56909e
+Common ext4 driver dc758c9e819f5ce2743aa07e6b9f4688a40fccfd255127af7522f6a92ce88cc0

@@ -1,0 +1,70 @@
+# F5 dispatch. Keep the selected inode and basename so the driver can check
+# the listing is current and the destination can select the verified copy.
+? @boot_information*(@current==2754) [
+ :load64[@console+2400]+163840 -> @c5. :load64[@c5] -> @slot.
+ @c5+512+@slot*512 -> @pointer. @c5+512+(1-@slot)*512 -> @temporary.
+ :load64[@pointer+24] -> @i. 0 -> @valid. 10 -> @state.
+ "Select a folder to copy.\r\n" -> @message. !store64[@c5+8|"Select a folder to copy."].
+ ? :load64[@pointer+40]+:load64[@temporary+40] [
+  "Both directories must be available.\r\n" -> @message. !store64[@c5+8|"Both directories must be available."].
+ ] ~ [
+  ? (@i>0)*(@i<=:load64[@pointer+16]) [
+   @c5+4096+@slot*8192+(@i-1)*64 -> @c1. :load64[@c1+16] -> @k.
+   ? (:load64[@c1+8]==2)*(@k>0)*(@k<=31) [
+    :load64[@pointer+8] -> @j.
+    ? @j+(@j!=0)+@k<=255 [
+     !store64[@c5+2816|@k]. 0 -> @i. ?? @i<@k [ !store8[@c5+2824+@i|:load8[@c1+24+@i]]. @i+1 -> @i. ]
+     !store8[@c5+2824+@k|0]. @c5+1856 -> @name.
+     !store8[@name|65+:load64[@pointer]]. !store16[@name+1|0x7c3a].
+     0 -> @i. ?? @i<@j [ !store8[@name+3+@i|:load8[@pointer+64+@i]]. @i+1 -> @i. ]
+     ? @j [ !store8[@name+3+@j|124]. @j+1 -> @j. ]
+     0 -> @i. ?? @i<=@k [ !store8[@name+3+@j+@i|:load8[@c5+2824+@i]]. @i+1 -> @i. ]
+     @c5+2176 -> @name. !store8[@name|65+:load64[@temporary]]. !store16[@name+1|0x7c3a].
+     0 -> @i. ?? @i<=:load64[@temporary+8] [ !store8[@name+3+@i|:load8[@temporary+64+@i]]. @i+1 -> @i. ]
+     @c5+32768 -> @c4. !store64[@c4|2]. !store64[@c4+8|@c5+1856]. !store64[@c4+16|@c5+2176].
+     !store64[@c4+24|2755]. !store64[@c4+72|:load64[@c1]]. !store64[@c4+80|0]. !store64[@c4+88|0]. !store64[@c4+96|0].
+     1 -> @valid.
+    ] ~ [ "Source path is too long.\r\n" -> @message. !store64[@c5+8|"Source path is too long."]. ]
+   ]
+  ]
+ ]
+ ? @valid [ !store64[@c5+8|"Copying and verifying the selected folder."]. "Copying folder.\r\n" -> @message. 2700 -> @state. ]
+ !store64[@console+2088|:load64[@console+2088]+1].
+]
+? @boot_information*(@current==2755) [
+ :load64[@console+2400]+163840 -> @c5. @c5+32768 -> @c4. :load64[@c4+32] -> @status. 10 -> @state.
+ ? @status [
+  "Copy refused." -> @text.
+  ? @status==1 [ "Unsupported volume, entry or disk format." -> @text. ]
+  ? @status==2 [ "Copy refused: invalid filesystem data." -> @text. ]
+  ? @status==3 [ "Copy refused: disk I/O failed." -> @text. ]
+  ? @status==4 [ "Copy refused: the selected path changed or is missing." -> @text. ]
+  ? @status==5 [ "Destination conflict. The existing entry was preserved." -> @text. ]
+  ? @status==6 [ "Copy refused: insufficient space or folder limit exceeded." -> @text. ]
+  ? @status==7 [ "Copy refused: invalid path or overlapping folders." -> @text. ]
+  ? @status==8 [ "Copy refused: a source file exceeds the 4096-byte limit." -> @text. ]
+  ? @status==9 [ "Copy refused: the destination volume requires a filesystem check." -> @text. ]
+  ? :load64[@c4+96] [ "Copy failed during writes. Check the destination volume." -> @text. ]
+  0 -> @i. ?? :load8[@text+@i] [ !store8[@c5+3200+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+  !store32[@c5+3200+@i|0x0a0d]. @c5+3200 -> @message. !store64[@c5+8|@text].
+ ] ~ [
+  !store64[@c5+80|:load64[@c4+48]]. !store64[@c5+88|:load64[@c4+56]]. !store64[@c5+96|:load64[@c4+64]].
+  "Folder copied and verified. " -> @text. 0 -> @i.
+  ?? :load8[@text+@i] [ !store8[@c5+3200+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+  0 -> @slot. ?? @slot<3 [
+   # Double the decimal digits from the most significant binary bit.
+   @c5+3584 -> @pointer. 0 -> @j. ?? @j<20 [ !store8[@pointer+@j|0]. @j+1 -> @j. ]
+   :load64[@c5+80+@slot*8] -> @c3. 0 -> @k. ?? @k<64 [
+    :bitand[:shr[@c3|63-@k]|1] -> @c0. 0 -> @j.
+    ?? @j<20 [ :load8[@pointer+@j]*2+@c0 -> @c1. @c1>=10 -> @c0. !store8[@pointer+@j|@c1-@c0*10]. @j+1 -> @j. ] @k+1 -> @k.
+   ]
+   19 -> @j. ?? (@j>0)*(:load8[@pointer+@j]==0) [ @j-1 -> @j. ] @j+1 -> @j.
+   ?? @j [ @j-1 -> @j. !store8[@c5+3200+@i|48+:load8[@pointer+@j]]. @i+1 -> @i. ]
+   " folders, " -> @text. ? @slot==1 [ " files, " -> @text. ] ? @slot==2 [ " bytes." -> @text. ]
+   0 -> @j. ?? :load8[@text+@j] [ !store8[@c5+3200+@i|:load8[@text+@j]]. @j+1 -> @j. @i+1 -> @i. ]
+   @slot+1 -> @slot.
+  ]
+  !store8[@c5+3200+@i|0]. !store64[@c5+104|@i]. !store64[@c5+24|1-:load64[@c5]]. !store64[@c5+32|3]. 2751 -> @state.
+ ]
+ !store64[@console+2088|:load64[@console+2088]+1].
+]

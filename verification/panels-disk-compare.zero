@@ -1,0 +1,222 @@
+# Read-only acceptance check for the bounded guest two-panel copy profile.
+# Compare subtrees from two detached ext4 image files. Paths use | between
+# components; the letters label the inputs just as they do in the guest.
+0 => @arena. 0 => @seenblock. 0 => @rows. 0 => @counts.
+0 => @side. 0 => @image. 0 => @bytes. 0 => @fd. 0 => @got. 0 => @used.
+0 => @path. 0 => @offset. 0 => @component. 0 => @length. 0 => @levels.
+0 => @blocks. 0 => @inodes. 0 => @stride. 0 => @table. 0 => @tablesize.
+0 => @blockmap. 0 => @inodemap. 0 => @flags. 0 => @sb. 0 => @desc.
+0 => @queue. 0 => @count. 0 => @index. 0 => @row. 0 => @peer. 0 => @child.
+0 => @ino. 0 => @parent. 0 => @node. 0 => @kind. 0 => @size. 0 => @block.
+0 => @data. 0 => @pos. 0 => @entry. 0 => @record. 0 => @name. 0 => @n.
+0 => @typ. 0 => @ref. 0 => @dot. 0 => @up. 0 => @found. 0 => @prefix.
+0 => @i. 0 => @j. 0 => @k. 0 => @ch. 0 => @left. 0 => @right.
+0 => @message. 0 => @witness. 0 => @rc.
+? :argcount[] != 4 [
+ "Usage: panels-disk-compare A_IMAGE A:|folder B_IMAGE B:|copy\n" -> @message. 64 -> @rc.
+]
+:hostalloc[164096] -> @arena. ? @arena == 0 [ !exit[71]. ]
+@arena -> @counts. @arena+128 -> @rows.
+?? (@side < 2)*(@rc == 0) [
+ :fileopen[:argument[1+@side*2]|0] -> @fd.
+ ? @fd == -1 [ "Cannot open a disk image.\n" -> @message. 66 -> @rc. ] ~ [
+  :filesize[@fd] -> @bytes.
+  ? (@bytes < 131072)+(@bytes > 134217728)+(:bitand[@bytes|4095] != 0) [
+   "Unsupported image size.\n" -> @message. 65 -> @rc.
+  ] ~ [
+   :hostalloc[@bytes] -> @image. ? @image == 0 [ !exit[71]. ]
+   0 -> @used.
+   ?? (@used < @bytes)*(@rc == 0) [
+    @bytes-@used -> @n. ? @n > 65536 [ 65536 -> @n. ]
+    :fileread[@fd|@image+@used|@n] -> @got.
+    ? (@got == 0)+(@got > @n) [ 74 -> @rc. ] ~ [ @used+@got -> @used. ]
+   ]
+   ? :filesize[@fd] != @bytes [ 74 -> @rc. ]
+  ]
+  ? :fileclose[@fd] != 0 [ 74 -> @rc. ]
+  ? @rc == 74 [ "Incomplete image read.\n" -> @message. ]
+ ]
+ ? @rc == 0 [
+  @image+1024 -> @sb. @image+4096 -> @desc.
+  :load32[@sb+4] -> @blocks. :load32[@sb] -> @inodes. :load16[@sb+88] -> @stride.
+  :load32[@sb+96] -> @flags. :load32[@desc] -> @blockmap.
+  :load32[@desc+4] -> @inodemap. :load32[@desc+8] -> @table.
+  :shr[@inodes*@stride+4095|12] -> @tablesize.
+  ? (:load16[@sb+56] != 0xef53)+(:load16[@sb+58] != 1)+(:load32[@sb+76] != 1) [ 65 -> @rc. ]
+  ? (:load32[@sb+20] != 0)+(:load64[@sb+24] != 0x200000002)+(:load32[@sb+92] != 0) [ 65 -> @rc. ]
+  ? ((@flags != 2)*(@flags != 66))+(:load32[@sb+100] > 3)+((@stride != 128)*(@stride != 256)) [ 65 -> @rc. ]
+  ? (@blocks < 32)+(@blocks > 32768)+(@blocks*4096 > @bytes)+(@inodes < 16)+(@inodes > 32768) [ 65 -> @rc. ]
+  ? (:load32[@sb+32] < @blocks)+(:load32[@sb+32] > 32768)+(:load32[@sb+40] != @inodes) [ 65 -> @rc. ]
+  ? (@blockmap < 2)+(@blockmap >= @blocks)+(@inodemap < 2)+(@inodemap >= @blocks)+(@blockmap == @inodemap) [ 65 -> @rc. ]
+  ? (@table < 2)+(@table+@tablesize > @blocks) [ 65 -> @rc. ]
+  ? ((@blockmap >= @table)*(@blockmap < @table+@tablesize))+((@inodemap >= @table)*(@inodemap < @table+@tablesize)) [ 65 -> @rc. ]
+  "Unsupported or inconsistent ext4 disk.\n" -> @message.
+ ]
+ ? @rc == 0 [
+  :argument[2+@side*2] -> @path.
+  ? :load8[@path] != 65+@side [ 64 -> @rc. ] ~ [
+   ? :load8[@path+1] != 58 [ 64 -> @rc. ] ~ [ ? :load8[@path+2] != 124 [ 64 -> @rc. ] ]
+  ]
+  "Use A:| and B:| paths for the two disk images.\n" -> @message.
+ ]
+ # Each 320-byte queue row holds inode, parent, kind, relative name length,
+ # data address, size and depth, followed by a NUL-terminated 255-byte path.
+ :hostalloc[32768] -> @seenblock. ? @seenblock == 0 [ !exit[71]. ]
+ @rows+@side*81920 -> @queue. 1 -> @count. 0 -> @index. 0 -> @levels. 3 -> @offset.
+ !store64[@queue|2]. !store64[@queue+8|2]. !store64[@queue+16|2].
+ ?? (@index < @count)*(@rc == 0) [
+  @queue+@index*320 -> @row. :load64[@row] -> @ino. :load64[@row+8] -> @parent.
+  :load64[@row+16] -> @kind. 0 -> @length. 0 -> @found.
+  ? :load8[@path+@offset] [
+   @path+@offset -> @component.
+   ?? (:load8[@component+@length] != 0)*(:load8[@component+@length] != 124)*(@length < 32) [ @length+1 -> @length. ]
+   @levels+1 -> @levels.
+   ? (@length == 0)+(@length > 31)+(@levels > 8) [ 64 -> @rc. ]
+   ? (@length == 1)*(:load8[@component] == 46) [ 64 -> @rc. ]
+   ? (@length == 2)*(:load16[@component] == 11822) [ 64 -> @rc. ]
+   0 -> @i. ?? @i < @length [
+    :load8[@component+@i] -> @ch. ? (@ch < 33)+(@ch > 126)+(@ch == 47) [ 64 -> @rc. ]
+    @i+1 -> @i.
+   ]
+   ? @rc != 0 [ "Invalid directory path.\n" -> @message. ]
+  ]
+  ? @rc == 0 [
+   "Invalid inode in disk image.\n" -> @message.
+   ? (@ino == 0)+(@ino > @inodes) [ 65 -> @rc. ] ~ [
+    ? :bitand[:shr[:load8[@image+@inodemap*4096+:shr[@ino-1|3]]|:bitand[@ino-1|7]]|1] == 0 [ 65 -> @rc. ]
+   ]
+  ]
+  ? @rc == 0 [
+   @image+@table*4096+(@ino-1)*@stride -> @node.
+   ? (@kind == 1)*((:bitand[:load16[@node]|0xf000] != 0x8000)+(:load16[@node+26] != 1)) [ 65 -> @rc. ]
+   ? (@kind == 2)*((:bitand[:load16[@node]|0xf000] != 0x4000)+(:load16[@node+26] < 2)) [ 65 -> @rc. ]
+   :load32[@node+4] -> @size. 0 -> @block. 0 -> @data.
+   ? (@size > 4096)+(:load32[@node+108] != 0)+((@kind == 2)*(@size != 4096)) [ 65 -> @rc. ]
+   ? (:load32[@node+32] != 0)*(:load32[@node+32] != 0x80000) [ 65 -> @rc. ]
+   ? @size == 0 [
+    ? :load32[@node+28] != 0 [ 65 -> @rc. ]
+   ] ~ [
+    ? :load32[@node+28] != 8 [ 65 -> @rc. ]
+    ? :load32[@node+32] == 0x80000 [
+     ? (@flags != 66)+(:load16[@node+40] != 0xf30a)+(:load16[@node+42] != 1)+(:load16[@node+46] != 0) [ 65 -> @rc. ]
+     ? (:load32[@node+52] != 0)+(:load16[@node+56] != 1)+(:load16[@node+58] != 0) [ 65 -> @rc. ]
+     :load32[@node+60] -> @block.
+    ] ~ [
+     :load32[@node+40] -> @block. 1 -> @j.
+     ?? @j < 15 [ ? :load32[@node+40+@j*4] != 0 [ 65 -> @rc. ] @j+1 -> @j. ]
+    ]
+    ? (@block < 2)+(@block >= @blocks)+(@block == @blockmap)+(@block == @inodemap)+((@block >= @table)*(@block < @table+@tablesize)) [
+     65 -> @rc.
+    ] ~ [
+     ? :bitand[:shr[:load8[@image+@blockmap*4096+:shr[@block|3]]|:bitand[@block|7]]|1] == 0 [ 65 -> @rc. ]
+     ? @length == 0 [
+      ? :load8[@seenblock+@block] [ 65 -> @rc. ]
+      !store8[@seenblock+@block|1].
+     ]
+     @image+@block*4096 -> @data.
+    ]
+   ]
+   !store64[@row+32|@data]. !store64[@row+40|@size].
+  ]
+  ? (@kind == 2)*(@rc == 0) [
+   "Invalid or unsupported directory.\n" -> @message.
+   0 -> @pos. 0 -> @dot. 0 -> @up.
+   ?? (@pos < 4096)*(@rc == 0) [
+    ? @pos+8 > 4096 [ 65 -> @rc. ] ~ [
+     @data+@pos -> @entry. @entry+8 -> @name. :load16[@entry+4] -> @record.
+     :load8[@entry+6] -> @n. :load8[@entry+7] -> @typ. :load32[@entry] -> @ref.
+     ? (@record < 8)+(:bitand[@record|3] != 0)+(@pos+@record > 4096)+(@n+8 > @record) [ 65 -> @rc. ]
+     ? @ref*(@rc == 0) [
+      ? (@ref > @inodes)+(@n == 0) [ 65 -> @rc. ]
+      ? @rc == 0 [
+      ? (@n == 1)*(:load8[@name] == 46) [
+       @dot+1 -> @dot. ? (@ref != @ino)+(@typ != 2) [ 65 -> @rc. ]
+      ] ~ [ ? (@n == 2)*(:load16[@name] == 11822) [
+       @up+1 -> @up. ? (@ref != @parent)+(@typ != 2) [ 65 -> @rc. ]
+      ] ~ [
+       ? @length [
+        ? @n == @length [
+         0 -> @i. 1 -> @k. ?? @i < @length [
+          ? :load8[@name+@i] != :load8[@component+@i] [ 0 -> @k. ] @i+1 -> @i.
+         ]
+         ? @k [ ? (@found != 0)+(@typ != 2) [ 65 -> @rc. ] @ref -> @found. ]
+        ]
+       ] ~ [
+        ? (@typ != 1)*(@typ != 2) [ 65 -> @rc. ]
+        :load64[@row+24] -> @prefix. ? @prefix [ @prefix+1 -> @prefix. ]
+        ? (@n > 31)+(@prefix+@n > 255)+(@count >= 256)+(:load64[@row+48] >= 8) [ 65 -> @rc. ]
+        0 -> @j. ?? (@j < @n)*(@rc == 0) [
+         :load8[@name+@j] -> @ch.
+         ? (@ch < 33)+(@ch > 126)+(@ch == 47)+(@ch == 124) [ 65 -> @rc. ]
+         @j+1 -> @j.
+        ]
+        ? @rc == 0 [
+         @queue+@count*320 -> @child.
+         !store64[@child|@ref]. !store64[@child+8|@ino]. !store64[@child+16|@typ].
+         !store64[@child+24|@prefix+@n]. !store64[@child+48|:load64[@row+48]+1].
+         0 -> @j. ?? @j < :load64[@row+24] [ !store8[@child+56+@j|:load8[@row+56+@j]]. @j+1 -> @j. ]
+         ? @prefix [ !store8[@child+55+@prefix|124]. ]
+         0 -> @j. ?? @j < @n [ !store8[@child+56+@prefix+@j|:load8[@name+@j]]. @j+1 -> @j. ]
+         !store8[@child+56+@prefix+@n|0].
+         0 -> @j. ?? (@j < @count)*(@rc == 0) [
+          @queue+@j*320 -> @peer.
+          ? :load64[@peer] == @ref [ 65 -> @rc. ]
+          ? (:load64[@peer+8] == @ino)*(:load64[@peer+24] == @prefix+@n) [
+           0 -> @k. ?? (@k < @prefix+@n)*(:load8[@peer+56+@k] == :load8[@child+56+@k]) [ @k+1 -> @k. ]
+           ? @k == @prefix+@n [ 65 -> @rc. ]
+          ]
+          @j+1 -> @j.
+         ]
+         @count+1 -> @count.
+        ]
+       ]
+      ] ]
+      ]
+     ]
+     @pos+@record -> @pos.
+    ]
+   ]
+   ? (@dot != 1)+(@up != 1) [ 65 -> @rc. ]
+  ]
+  ? @length*(@rc == 0) [
+   ? @found == 0 [ 66 -> @rc. "Directory path was not found.\n" -> @message. ] ~ [
+    !store64[@row|@found]. !store64[@row+8|@ino]. @offset+@length -> @offset.
+    ? :load8[@path+@offset] == 124 [
+     @offset+1 -> @offset. ? :load8[@path+@offset] == 0 [ 64 -> @rc. "Invalid trailing path separator.\n" -> @message. ]
+    ]
+   ]
+  ] ~ [ @index+1 -> @index. ]
+ ]
+ !store64[@counts+@side*8|@count]. @side+1 -> @side.
+]
+? @rc == 0 [
+ # Compare the relative path sets independently of physical enumeration order.
+ 0 -> @i.
+ ?? (@i < :load64[@counts])*(@rc == 0) [
+  @rows+@i*320 -> @left. 0 -> @found. 0 -> @j.
+  ?? (@j < :load64[@counts+8])*(@found == 0) [
+   @rows+81920+@j*320 -> @right.
+   ? :load64[@left+24] == :load64[@right+24] [
+    0 -> @k. ?? (@k < :load64[@left+24])*(:load8[@left+56+@k] == :load8[@right+56+@k]) [ @k+1 -> @k. ]
+    ? @k == :load64[@left+24] [ 1 -> @found. ]
+   ]
+   @j+1 -> @j.
+  ]
+  ? @found == 0 [ 1 -> @rc. "Missing target entry: " -> @message. ] ~ [
+   ? (:load64[@left+16] != :load64[@right+16])+(:load64[@left+40] != :load64[@right+40]) [ 1 -> @rc. "Different kind or size: " -> @message. ]
+   ? (@rc == 0)*(:load64[@left+16] == 1) [
+    :load64[@left+32] -> @data. :load64[@right+32] -> @peer. 0 -> @k.
+    ?? @k < :load64[@left+40] [
+     ? :load8[@data+@k] != :load8[@peer+@k] [ 1 -> @rc. "Different contents: " -> @message. :load64[@left+40] -> @k. ]
+     @k+1 -> @k.
+    ]
+   ]
+  ]
+  ? @rc [ @left+56 -> @witness. ] @i+1 -> @i.
+ ]
+ ? (@rc == 0)*(:load64[@counts] != :load64[@counts+8]) [ 1 -> @rc. "Extra entries in target directory.\n" -> @message. ]
+ ? @rc == 0 [ "Compared all names, directory types and file bytes: both trees match.\n" -> @message. ]
+]
+0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+? @witness [ 0 -> @i. ?? :load8[@witness+@i] [ !put[:load8[@witness+@i]]. @i+1 -> @i. ] !put[10]. ]
+!exit[@rc].

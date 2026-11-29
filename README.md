@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.8
+
+**Copy a folder between two disks.** In the guest terminal enter `panels A:|in B:|out`. Select a directory and press `F5`. Both panels keep their paths, the destination selects the verified copy, and an existing destination is preserved. The writable guest profile supports a tree of 24 entries, files up to 4 KiB and up to 16 KiB of file data per copy. [Guest controls and supported disks](files/PANELS.ztext)
+
+The Linux and Windows kits include `zero-panels`. Start it with the two host directories to display, use Tab to switch between panes and F5 to copy. [Linux guide](tools/panels.ztext) · [Windows guide](tools/panels-windows.ztext)
+
+[Download the ISO, native kits and source](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.8) · [Guest and host checks](verification/zero-0.44.8.ztext)
+
 ## Zero OS 0.44.7
 
 **Attach several files to a note.** In the guest, type `shelf B:|note-coast.ztext` and add files from up to three folders. Press Enter on an empty path field to attach the group. On Linux or Windows, press S in Zero Notes, drag files from the file manager and press Enter. Reopen the note to see the saved paths and snapshot contents. [Guest controls](notes/guest/FILE-SHELF.ztext) · [Desktop controls](notes/canvas/FILE-SHELF.ztext)
