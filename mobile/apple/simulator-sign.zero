@@ -9,11 +9,16 @@
 0 => @sigOff. 0 => @sig. 0 => @cd. 0 => @cdSize. 0 => @sigSize.
 0 => @signedSize. 0 => @count. 0 => @hashOff. 0 => @field. 0 => @fields.
 0 => @dest. 0 => @label. 0 => @tmp. 0 => @ptr. 0 => @amount. 0 => @err.
+0 => @resourceMode. 0 => @resourceDir. 0 => @baseLen. 0 => @alpha.
+0 => @phase. 0 => @stage. 0 => @resourceName. 0 => @resourceBytes.
 ? (:argcount[] < 3)+(:argcount[] > 5) [
- "Usage: zero-apple-adhoc BUNDLE-ID UNSIGNED-SIMULATOR NEW-EXECUTABLE [Info.plist [CodeResources]]\n" -> @label.
+ "Usage: zero-apple-adhoc BUNDLE-ID UNSIGNED-SIMULATOR NEW-EXECUTABLE [Info.plist [CodeResources]]\n       zero-apple-adhoc --resources APP_DIRECTORY NEW_CodeResources\n" -> @label.
  0 -> @i. ?? :load8[@label+@i] [ !put[:load8[@label+@i]]. @i+1 -> @i. ] !exit[64].
 ]
 :argument[1] -> @id. :argument[3] -> @dest.
+"--resources" -> @label. 0 -> @i.
+?? :load8[@label+@i]*(:load8[@label+@i]==:load8[@id+@i]) [ @i+1 -> @i. ]
+? :load8[@label+@i]==:load8[@id+@i] [ ? :argcount[]!=3 [ !exit[64]. ] 1 -> @resourceMode. ]
 ?? :load8[@id+@idlen] [
  :load8[@id+@idlen] -> @v.
  ? ((@v == 45)+(@v == 46)+((@v >= 65)*(@v <= 90))+((@v >= 97)*(@v <= 122))+((@v >= 48)*(@v <= 57))) == 0 [ !exit[64]. ]
@@ -179,6 +184,67 @@
   !switch[@zm+224|@zm+128].
  ]
 ]
+? @resourceMode [
+ # Modern bundle resource envelope. The eight entries are exactly the resources
+ # installed by mobile/ios/pack.zero, ordered by their UTF-8 path. Read from
+ # the completed bundle so changes to packed samples and artwork are reflected.
+ :argument[2] -> @resourceDir. 0 -> @baseLen.
+ ?? :load8[@resourceDir+@baseLen] [
+  ? @baseLen >= 4095 [ !exit[64]. ] !store8[@tmp+@baseLen|:load8[@resourceDir+@baseLen]]. @baseLen+1 -> @baseLen.
+ ] ? @baseLen==0 [ !exit[64]. ]
+ ? (:load8[@tmp+@baseLen-1]!=47)*(:load8[@tmp+@baseLen-1]!=92) [
+  ? @baseLen>=4095 [ !exit[64]. ] !store8[@tmp+@baseLen|47]. @baseLen+1 -> @baseLen.
+ ]
+ !store64[@fields|"AppIcon60x60@2x.png"]. !store64[@fields+8|"AppIcon60x60@3x.png"].
+ !store64[@fields+16|"Desk.ztable"]. !store64[@fields+24|"Field.ztext"]. !store64[@fields+32|"Grid.zcells"].
+ !store64[@fields+40|"Harbor.zerofs"]. !store64[@fields+48|"Kit.zpack"]. !store64[@fields+56|"Tide.zpix"].
+ "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/" -> @alpha. !store64[@zm+16|1].
+ 0 -> @signedSize. 0 -> @phase.
+ ?? @phase < 10 [
+  ? @phase==0 [
+   "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\">\n<plist version=\"1.0\"><dict>\n<key>files2</key><dict>\n" -> @label.
+  ] ~ [ ? @phase==9 [
+   "</dict>\n<key>rules2</key><dict>\n<key>^.*</key><true/>\n<key>^Info\\.plist$</key><dict><key>omit</key><true/><key>weight</key><real>20</real></dict>\n<key>^PkgInfo$</key><dict><key>omit</key><true/><key>weight</key><real>20</real></dict>\n</dict>\n</dict></plist>\n" -> @label.
+  ] ~ [
+   :load64[@fields+(@phase-1)*8] -> @resourceName. 0 -> @i.
+   ?? :load8[@resourceName+@i] [
+    ? @baseLen+@i>=4095 [ !exit[64]. ]
+    !store8[@tmp+@baseLen+@i|:load8[@resourceName+@i]]. @i+1 -> @i.
+   ] !store8[@tmp+@baseLen+@i|0].
+   :fileopen[@tmp|0] -> @fd. ? @fd==-1 [ !exit[66]. ]
+   :filesize[@fd] -> @amount. ? @amount>67108864 [ !exit[65]. ]
+   :hostalloc[@amount+1] -> @resourceBytes. ? @resourceBytes==0 [ !exit[71]. ]
+   0 -> @done. ?? @done<@amount [
+    :fileread[@fd|@resourceBytes+@done|@amount-@done] -> @got.
+    ? (@got==0)+(@got>@amount-@done) [ !exit[74]. ] @done+@got -> @done.
+   ]
+   ? (:fileread[@fd|@resourceBytes+@amount|1]!=0)+(:filesize[@fd]!=@amount) [ !exit[74]. ]
+   ? :fileclose[@fd]!=0 [ !exit[74]. ]
+   !store64[@zm|@resourceBytes]. !store64[@zm+8|@amount]. !switch[@zm+128|@zm+224].
+   ? :load64[@zm+24]!=0 [ !exit[65]. ] :hostfree[@resourceBytes|@amount+1] -> @got.
+   0 -> @stage. ?? @stage < 3 [
+    ? @stage==0 [ "<key>" -> @label. ] ? @stage==1 [ @resourceName -> @label. ]
+    ? @stage==2 [ "</key><dict><key>hash2</key><data>" -> @label. ]
+    0 -> @i. ?? :load8[@label+@i] [
+     !store8[@image+@signedSize|:load8[@label+@i]]. @signedSize+1 -> @signedSize. @i+1 -> @i.
+    ] @stage+1 -> @stage.
+   ]
+   # Ten full 24-bit groups and the trailing 16-bit group padded with '='.
+   0 -> @j. ?? @j<32 [
+    :load8[@zm+48+@j]*65536+:load8[@zm+49+@j]*256 -> @v.
+    ? @j+2<32 [ @v+:load8[@zm+50+@j] -> @v. ]
+    0 -> @i. ?? @i<4 [
+     :load8[@alpha+:bitand[:shr[@v|18-@i*6]|63]] -> @got.
+     ? (@i==3)*(@j+2>=32) [ 61 -> @got. ] !store8[@image+@signedSize|@got].
+     @signedSize+1 -> @signedSize. @i+1 -> @i.
+    ] @j+3 -> @j.
+   ] "</data></dict>\n" -> @label.
+  ] ]
+  0 -> @i. ?? :load8[@label+@i] [
+   !store8[@image+@signedSize|:load8[@label+@i]]. @signedSize+1 -> @signedSize. @i+1 -> @i.
+  ] @phase+1 -> @phase.
+ ]
+] ~ [
 :fileopen[:argument[2]|0] -> @fd. ? @fd == -1 [ !exit[66]. ]
 :filesize[@fd] -> @size. ? (@size < 0x208000)+(@size > 0x260000) [ !exit[65]. ]
 0 -> @done. ?? @done < @size [
@@ -267,6 +333,7 @@
   0 -> @i. ?? @i < 32 [ !store8[@label+@i|:load8[@zm+48+@i]]. @i+1 -> @i. ]
  ] @slot+1 -> @slot.
 ]
+]
 0 -> @i. ?? :load8[@dest+@i] [
  ? @i >= 4088 [ !exit[64]. ] !store8[@tmp+@i|:load8[@dest+@i]]. @i+1 -> @i.
 ] ? @i == 0 [ !exit[64]. ]
@@ -278,7 +345,7 @@
  :filewrite[@fd|@image+@done|@sigOff+@signedSize-@done] -> @got.
  ? (@got == 0)+(@got > @sigOff+@signedSize-@done) [ 74 -> @err. ] ~ [ @done+@got -> @done. ]
 ]
-? (:host[] == 1)*(@err == 0) [ ? :hostsyscall[91|@fd|448|0|0|0|0] != 0 [ 74 -> @err. ] ]
+? (:host[] == 1)*(@err == 0)*(@resourceMode==0) [ ? :hostsyscall[91|@fd|448|0|0|0|0] != 0 [ 74 -> @err. ] ]
 ? :filesync[@fd] != 0 [ 74 -> @err. ] ? :fileclose[@fd] != 0 [ 74 -> @err. ]
 ? @err == 0 [ ? :filemove[@tmp|@dest] != 0 [ 73 -> @err. ] ]
 ? @err [ :filedelete[@tmp] -> @got. ] !exit[@err].
