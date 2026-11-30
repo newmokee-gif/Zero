@@ -1,0 +1,162 @@
+# Changes to the immediate entries of one pinned Linux directory.
+# The ring preserves the order of first notification across rename pairing.
+:hostalloc[327680] => @m. ? @m==0 [ !exit[71]. ]
+@m => @poll. @m+256 => @proc. @m+512 => @how. @m+1024 => @powers.
+@m+2048 => @line. @m+8192 => @buf. @m+16384 => @queue.
+0 => @arg. 0 => @word. 0 => @i. 0 => @j. 0 => @n. 0 => @ch. 0 => @val.
+0 => @take. 0 => @digit. 0 => @power. 0 => @number. 0 => @limit. 0 => @err.
+0 => @in. 0 => @wd. 0 => @dir. 0 => @rc. 0 => @size. 0 => @at.
+0 => @message. 0 => @output. 0 => @out. 0 => @sent. 0 => @remain.
+0 => @head. 0 => @used. 0 => @row. 0 => @cell. 0 => @tail. 0 => @action.
+0 => @mask. 0 => @cookie. 0 => @folder. 0 => @length. 0 => @name. 0 => @hit.
+0 => @idx. 0 => @wait. 0 => @side. 0 => @parts. 0 => @done.
+0 => @kind.
+? :host[]!=1 [ !exit[69]. ]
+1 -> @power. 0 -> @i. ?? @i<20 [ !store64[@powers+@i*8|@power]. @power*10 -> @power. @i+1 -> @i. ]
+? :argcount[]==1 [
+ :argument[1] -> @arg. "--help" -> @word. 0 -> @i.
+ ?? :load8[@word+@i]*(:load8[@word+@i]==:load8[@arg+@i]) [ @i+1 -> @i. ]
+ ? (@i==6)*(:load8[@arg+@i]==0) [
+  "zero-watch changes DIRECTORY [COUNT]\nWatch direct entry creation, rename, moves and deletion. COUNT is optional (1..1000000).\n" -> @message.
+  0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[0].
+ ]
+]
+? (:argcount[]<2)+(:argcount[]>3) [ 64 -> @err. ] ~ [
+ :argument[1] -> @arg. "changes" -> @word. 0 -> @i.
+ ?? :load8[@word+@i]*(:load8[@word+@i]==:load8[@arg+@i]) [ @i+1 -> @i. ]
+ ? (@i!=7)+(:load8[@arg+@i]!=0) [ 64 -> @err. ]
+ ? :argcount[]==3 [
+  :argument[3] -> @arg. 0 -> @i.
+  ?? (:load8[@arg+@i]!=0)*(@err==0) [
+   :load8[@arg+@i] -> @ch. ? (@ch<48)+(@ch>57)+(@i>=7) [ 64 -> @err. ] ~ [ @limit*10+@ch-48 -> @limit. ]
+   @i+1 -> @i.
+  ]
+  ? (@limit==0)+(@limit>1000000) [ 64 -> @err. ]
+ ]
+]
+? @err==0 [
+ # Open through a nonsymlink path, then subscribe to that same inode through
+ # our own descriptor rather than looking up the user-supplied path again.
+ !store64[@how|0x2b0000]. !store64[@how+16|6].
+ :hostsyscall[437|-100|:argument[2]|@how|24|0|0] -> @dir.
+ ? @dir>0x7fffffff [ 66 -> @err. ] ~ [
+  "/proc/self/fd/" -> @word. 0 -> @n. ?? :load8[@word+@n] [ !store8[@proc+@n|:load8[@word+@n]]. @n+1 -> @n. ]
+  @dir -> @val. 10 -> @i. 0 -> @take.
+  ?? @i [ @i-1 -> @i. :load64[@powers+8*@i] -> @power. 0 -> @digit.
+   ?? @val>=@power [ @val-@power -> @val. @digit+1 -> @digit. ]
+   ? @digit+@take+(@i==0) [ !store8[@proc+@n|48+@digit]. @n+1 -> @n. 1 -> @take. ]
+  ] !store8[@proc+@n|0].
+  :hostsyscall[294|0x80800|0|0|0|0|0] -> @in.
+  ? @in>0x7fffffff [ 69 -> @err. ] ~ [
+   :hostsyscall[254|@in|@proc|0x1002fc0|0|0|0] -> @wd. ? @wd>0x7fffffff [ 69 -> @err. ]
+  ] :hostsyscall[3|@dir|0|0|0|0|0] -> @rc.
+ ]
+]
+? @err==0 [
+ !store32[@poll|@in]. !store16[@poll+4|1]. "Watching changes.\n" -> @output. 18 -> @out.
+]
+# No timer assigns a solo moved-from until an entire input quiet period. A
+# matching cookie may be in the next read with unrelated events in between.
+?? (@err==0)*(@done==0) [
+ ? @out [
+  0 -> @sent. ?? (@sent<@out)*(@err==0) [
+   :hostsyscall[1|1|@output+@sent|@out-@sent|0|0|0] -> @rc.
+   ? @rc!=-4 [ ? (@rc==0)+(@rc>@out-@sent) [ 74 -> @err. ] ~ [ @sent+@rc -> @sent. ] ]
+  ] 0 -> @out.
+ ]
+ ? (@limit!=0)*(@number==@limit) [ 1 -> @done. ]
+ ? (@err==0)*(@done==0) [
+  @queue+@head*544 -> @row. 0 -> @action. ? @used [ :load64[@row] -> @action. ]
+  ? @action*(@action!=4) [
+   ? @number==18446744073709551615 [ 75 -> @err. "Sequence overflow; rescan the directory.\n" -> @message. ] ~ [
+    @number+1 -> @number. @number -> @val. 20 -> @i. 0 -> @n.
+    ?? @i [ @i-1 -> @i. :load64[@powers+8*@i] -> @power. 0 -> @digit.
+     ?? @val>=@power [ @val-@power -> @val. @digit+1 -> @digit. ]
+     ? @digit+@n+(@i==0) [ !store8[@line+@n|48+@digit]. @n+1 -> @n. ]
+    ]
+    ". create  " -> @word. ? @action==2 [ ". delete  " -> @word. ]
+    ? @action==3 [ ". moved-in  " -> @word. ] ? @action==5 [ ". rename  " -> @word. ] ? @action==6 [ ". moved-out  " -> @word. ]
+    0 -> @j. ?? :load8[@word+@j] [ !store8[@line+@n|:load8[@word+@j]]. @n+1 -> @n. @j+1 -> @j. ]
+    1 -> @parts. ? @action==5 [ 2 -> @parts. ] 0 -> @side.
+    ?? @side<@parts [
+     ? @side [ !store32[@line+@n|0x203e2d20]. @n+4 -> @n. ]
+     @row+32+256*@side -> @name. :load64[@row+16+8*@side] -> @length. 0 -> @j.
+     ?? @j<@length [
+      :load8[@name+@j] -> @ch.
+      ? ((@ch>=65)*(@ch<=90))+((@ch>=97)*(@ch<=122))+((@ch>=48)*(@ch<=57))+(@ch==45)+(@ch==46)+(@ch==95) [
+       !store8[@line+@n|@ch]. @n+1 -> @n.
+      ] ~ [
+       !store16[@line+@n|0x785c]. "0123456789ABCDEF" -> @word.
+       !store8[@line+@n+2|:load8[@word+:shr[@ch|4]]]. !store8[@line+@n+3|:load8[@word+:bitand[@ch|15]]]. @n+4 -> @n.
+      ] @j+1 -> @j.
+     ]
+     ? :load32[@row+12] [ !store8[@line+@n|124]. @n+1 -> @n. ] @side+1 -> @side.
+    ]
+    !store8[@line+@n|10]. @n+1 -> @out. @line -> @output.
+    :bitand[@head+1|511] -> @head. @used-1 -> @used.
+   ]
+  ] ~ [
+   -1 -> @wait. ? @used [ 250 -> @wait. ] !store16[@poll+6|0].
+   :hostsyscall[7|@poll|1|@wait|0|0|0] -> @rc.
+   ? @rc==0 [
+    0 -> @idx. ?? @idx<@used [
+     @queue+:bitand[@head+@idx|511]*544 -> @cell.
+     ? :load64[@cell]==4 [ !store64[@cell|6]. ] @idx+1 -> @idx.
+    ]
+   ] ~ [ ? @rc!=-4 [
+    ? (@rc!=1)+(:bitand[:load16[@poll+6]|1]==0) [ 74 -> @err. ] ~ [
+     :hostsyscall[0|@in|@buf|8192|0|0|0] -> @size. 0 -> @at.
+     ? (@size==-4)+(@size==-11) [ 0 -> @size. ] ~ [ ? (@size==0)+(@size>8192) [ 74 -> @err. ] ]
+     ?? (@at<@size)*(@err==0) [
+      ? @size-@at<16 [ 74 -> @err. ] ~ [
+       :load32[@buf+@at+4] -> @mask. :load32[@buf+@at+8] -> @cookie. :load32[@buf+@at+12] -> @remain.
+       ? :bitand[@mask|0x4000] [ 75 -> @err. "Kernel queue overflow; events were lost. Stop and rescan the directory.\n" -> @message. ] ~ [
+        ? (:load32[@buf+@at]!=@wd)+:bitand[@mask|0xac00] [ 75 -> @err. "Watch ended; rescan the directory before restarting.\n" -> @message. ] ~ [
+         ? (@remain==0)+(@remain>256)+(@remain>@size-@at-16) [ 74 -> @err. ]
+        ]
+       ]
+       ? @err==0 [
+        @buf+@at+16 -> @name. 0 -> @length. ?? (@length<@remain)*(:load8[@name+@length]!=0) [ @length+1 -> @length. ]
+        ? (@length==0)+(@length>=@remain) [ 74 -> @err. ]
+       ]
+       ? @err==0 [
+        :bitand[@mask|0x3c0] -> @kind. :bitand[@mask|0x40000000] -> @folder. 0 -> @hit.
+        ? @kind==64 [ 4 -> @action. ] ~ [ ? @kind==128 [ 3 -> @action. ] ~ [
+         ? @kind==256 [ 1 -> @action. ] ~ [ ? @kind==512 [ 2 -> @action. ] ~ [ 74 -> @err. ] ]
+        ] ]
+        ? (@action==3)+(@action==4) [
+         ? @cookie==0 [ 74 -> @err. ]
+         0 -> @idx. ?? (@idx<@used)*(@err==0) [
+          @queue+:bitand[@head+@idx|511]*544 -> @cell.
+          ? (:load64[@cell]==4)*(:load32[@cell+8]==@cookie) [
+           ? (@action==4)+(@hit!=0)+(:load32[@cell+12]!=@folder) [ 75 -> @err. "Ambiguous move cookie; rescan the directory.\n" -> @message. ] ~ [ @cell -> @hit. ]
+          ] @idx+1 -> @idx.
+         ]
+        ]
+        ? @err==0 [
+         ? @hit [
+          !store64[@hit|5]. !store64[@hit+24|@length]. 0 -> @j.
+          ?? @j<@length [ !store8[@hit+288+@j|:load8[@name+@j]]. @j+1 -> @j. ]
+         ] ~ [
+          ? @used==512 [ 75 -> @err. "Pending queue overflow; events could not stay in order. Stop and rescan the directory.\n" -> @message. ] ~ [
+           @queue+:bitand[@head+@used|511]*544 -> @tail. !store64[@tail|@action]. !store32[@tail+8|@cookie]. !store32[@tail+12|@folder].
+           !store64[@tail+16|@length]. !store64[@tail+24|0]. 0 -> @j.
+           ?? @j<@length [ !store8[@tail+32+@j|:load8[@name+@j]]. @j+1 -> @j. ] @used+1 -> @used.
+          ]
+         ]
+        ]
+       ] @at+16+@remain -> @at.
+      ]
+     ]
+    ]
+   ] ]
+  ]
+ ]
+]
+? @err [
+ ? @err==64 [ "Usage: zero-watch changes DIRECTORY [COUNT]; use 1..1000000 for COUNT.\n" -> @message. ]
+ ? @err==66 [ "Cannot open the selected directory without following a symbolic link.\n" -> @message. ]
+ ? @err==69 [ "The directory watch could not be installed.\n" -> @message. ]
+ ? @err==74 [ "Directory watch I/O failed.\n" -> @message. ]
+ 0 -> @n. ?? :load8[@message+@n] [ @n+1 -> @n. ] :hostsyscall[1|2|@message|@n|0|0|0] -> @rc.
+] !exit[@err].

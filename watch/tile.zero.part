@@ -1,0 +1,58 @@
+# The unfocused terminal shows a live view of its unread directory events.
+# Compose the entire grid before the renderer yields. Reading this view never
+# consumes a notification or overwrites the terminal's byte ring or edit line.
+? (@io_ok==0)*(@sector_index!=@disk_select)*(:load64[@pointer+976]!=0) [
+ :load64[@pointer+976] -> @c0.
+ ? :load64[@c0]==@pointer [
+  0 -> @overflow. 0 -> @i.
+  ?? @i<@text_length*@line_length [ !store8[@console+3072+@i|32]. @i+1 -> @i. ]
+  "Directory changes" -> @message.
+  ? :load64[@c0+24] [ "Overflow: rescan and restart watch" -> @message. ]
+  0 -> @i. ?? (@i<@line_length)*(:load8[@message+@i]!=0) [
+   !store8[@console+3072+@i|:load8[@message+@i]]. @i+1 -> @i.
+  ]
+  ? (@text_length>1)*(@line_length>=3) [
+   :load64[@c0+72] -> @message.
+   ? @message [
+    0 -> @i. ?? (@i<@line_length)*(:load8[@message+@i]!=0) [
+     !store8[@console+3072+@line_length+@i|:load8[@message+@i]]. @i+1 -> @i.
+    ]
+    ? :load8[@message+@i] [ !store8[@console+3071+2*@line_length|62]. ]
+   ] ~ [
+    !store8[@console+3072+@line_length|:load64[@c0+8]]. !store16[@console+3073+@line_length|0x7c3a].
+   ]
+  ]
+  ? (:load64[@c0+16]==0)*(@text_length>2) [
+   "Waiting for changes" -> @message. 0 -> @i.
+   ?? (@i<@line_length)*(:load8[@message+@i]!=0) [
+    !store8[@console+3072+2*@line_length+@i|:load8[@message+@i]]. @i+1 -> @i.
+   ]
+  ]
+  0 -> @c1.
+  ?? (@c1<:load64[@c0+16])*(@c1<8)*(@c1+2<@text_length) [
+   @c0+80+@c1*80 -> @c2. :load8[@c2+6] -> @c4. @console+3072+(@c1+2)*@line_length -> @temporary.
+   0 -> @i. ?? (@i<5)*(:load8[@c2+@i]==48) [ @i+1 -> @i. ]
+   0 -> @c5. ?? (@i<6)*(@c5<@line_length) [
+    !store8[@temporary+@c5|:load8[@c2+@i]]. @c5+1 -> @c5. @i+1 -> @i.
+   ]
+   0 -> @c3. 2 -> @k. ? @c4==2 [ 4 -> @k. ]
+   ?? @c3<@k [
+    ? @c3==0 [
+     " Created " -> @message.
+     ? @c4==2 [ " Renamed " -> @message. ]
+     ? @c4==3 [ " Moved out " -> @message. ]
+     ? @c4==4 [ " Moved in " -> @message. ]
+    ]
+    ? @c3==1 [ @c2+8 -> @message. ? @c4==4 [ @c2+40 -> @message. ] ]
+    ? @c3==2 [ " -> " -> @message. ]
+    ? @c3==3 [ @c2+40 -> @message. ]
+    0 -> @j. ?? (:load8[@message+@j]!=0)*(@c5<@line_length) [
+     !store8[@temporary+@c5|:load8[@message+@j]]. @j+1 -> @j. @c5+1 -> @c5.
+    ]
+    ? (:load8[@message+@j]!=0)*(@line_length>0) [ !store8[@temporary+@line_length-1|62]. ]
+    @c3+1 -> @c3.
+   ]
+   @c1+1 -> @c1.
+  ]
+ ]
+]

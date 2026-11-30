@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.12
+
+**Watch a folder change in a second terminal.** In the first terminal enter `watch changes B:|`. Press F4 to reach the second terminal, enter `GO B:|`, then create a new file and rename it on an ext4 test disk. The first tile shows both operations in order while you work. Switch back with F3 and enter `watch changes next` for the full names. You can subscribe to a nested ext4 directory by giving its path. [Guest guide](watch/GUEST.ztext)
+
+On Linux or Windows, run `zero-watch changes DIRECTORY 2`. Create a file and rename it in that directory from another process. The program prints the two event rows, then exits. [Native guide](tools/watch.ztext)
+
+[Download 0.44.12](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.12) · [Verification](verification/zero-0.44.12.ztext)
+
 ## Zero OS 0.44.11
 
 **Find a line across documents and open it in Zero Studio.** With the guest programs installed on disk B, enter `GO B:|` and `search text tidepool depth 1`. The two sample logs contain the word on different lines. Each result shows its full path, line number and an excerpt. Type `search open NUMBER` with the number next to `ridge-log.ztext` to put the cursor on line 12. On a writable volume, F6 saves supported files at its root in the original Zero Text edition. [Guest commands and storage limits](search/GUEST.ztext)

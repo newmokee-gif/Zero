@@ -113,7 +113,7 @@
     !store64[@memory+24688|@i]. !store64[@c5+72|0]. 0 -> @valid.
    ]
    ? @valid [
-    # Frames for ext4 reads use the same checked directory descent as create dir.
+    # Frames for ext4 file operations use the same checked directory descent as create dir.
     # Existing flat requests keep the 31-byte profile and their original names.
     0 -> @k. @name -> @file. 0 -> @done.
     ?? @valid*(@done == 0) [
@@ -132,7 +132,14 @@
      ? @valid [
       @memory+26400+@k*32 -> @c0. !store64[@c0|@file]. !store64[@c0+8|@name_length]. @k+1 -> @k.
       @file+@name_length -> @file.
-      ? :load8[@file] [ ? (@operation != 1)+(@temporary != 1) [ 0 -> @valid. ] @file+1 -> @file. ] ~ [ 1 -> @done. ]
+      ? :load8[@file] [
+       ? (@operation>4)+(@temporary!=1) [ 0 -> @valid. ]
+       # The recycle directory cannot be reached through an ordinary writer.
+       ? (@operation>=2)*(@k==1)*(@name_length==11) [
+        0 -> @j. ?? (@j<11)*(:load8[@name+@j]==:load8[".zero-trash"+@j]) [ @j+1 -> @j. ] ? @j==11 [ 0 -> @valid. ]
+       ]
+       @file+1 -> @file.
+      ] ~ [ 1 -> @done. ]
      ]
     ]
     !store64[@memory+26224|@k]. :load64[@memory+26408] -> @name_length.
@@ -216,10 +223,17 @@
   :load64[@memory+24640] -> @status. !store64[@c5+72|@status].
   :load64[@c5+96] -> @pointer.
   ? (@status == 2)+(@status == 3)+(@status == 9) [ !store8[@pointer+19|1]. ]
-  ? (@operation == 4)*(@status == 5) [ !store64[@c5+72|0]. ]
+  ? (@operation == 4)*(@status == 5) [
+   # Touch accepts a pre-existing leaf, never a regular file blocking its parent.
+   ? (:load64[@c5+104]!=1)+(:load64[@memory+26232]+1>=:load64[@memory+26224]) [ !store64[@c5+72|0]. ]
+  ]
   ? :load64[@c5+176] [
    ? @status == 4 [
     !store64[@c5+176|0]. !store64[@c5+72|0]. !store64[@memory+24576|4].
+    # Restart the complete lookup after an exclusive writer's read probe.
+    ? (:load64[@c5+104]==1)*(:load64[@memory+26224]>1) [
+     !store64[@memory+24584|:load64[@memory+26400]]. !store64[@memory+24592|:load64[@memory+26408]].
+    ]
     !store64[@memory+24640|255]. :load64[@c5+104]*100+100 -> @state.
    ] ~ [ ? @status == 0 [ !store64[@c5+72|5]. ] ]
   ] ~ [ !store64[@c5+144|:load64[@memory+24632]]. ]

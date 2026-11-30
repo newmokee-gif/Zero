@@ -1,0 +1,57 @@
+# Run the native observer in a separate process. Mutate two real directories
+# only after the observer reports that the kernel subscription is installed.
+? (:host[]!=1)+(:argcount[]!=2) [ !exit[64]. ]
+:argument[1] => @app. :argument[2] => @area. ? :load8[@app]!=47 [ !exit[64]. ]
+? :hostsyscall[83|@area|448|0|0|0|0]!=0 [ !exit[73]. ]
+? :hostsyscall[80|@area|0|0|0|0|0]!=0 [ !exit[74]. ]
+? :hostsyscall[83|"watched"|448|0|0|0|0]!=0 [ !exit[74]. ]
+? :hostsyscall[83|"other"|448|0|0|0|0]!=0 [ !exit[74]. ]
+:reserve[2048] => @m. @m+64 => @pipe. @m+96 => @poll. @m+128 => @wait.
+@m+256 => @wire. 0 => @pid. 0 => @pipeRead. 0 => @pipeWrite. 0 => @fd.
+0 => @rc. 0 => @err. 0 => @i. 0 => @used. 0 => @n. 0 => @phase.
+0 => @line. 0 => @size. 0 => @from. 0 => @to.
+? :hostsyscall[293|@pipe|0x80000|0|0|0|0]!=0 [ !exit[74]. ]
+:load32[@pipe] -> @pipeRead. :load32[@pipe+4] -> @pipeWrite.
+!store64[@m|@app]. !store64[@m+8|"changes"]. !store64[@m+16|"watched"]. !store64[@m+24|"2"]. !store64[@m+32|0].
+:hostsyscall[57|0|0|0|0|0|0] -> @pid. ? @pid>0x7fffffff [ !exit[74]. ]
+? @pid==0 [
+ ? :hostsyscall[33|@pipeWrite|1|0|0|0|0]!=1 [ !exit[74]. ]
+ :hostsyscall[59|@app|@m|0|0|0|0] -> @rc. !exit[127].
+]
+:hostsyscall[3|@pipeWrite|0|0|0|0|0] -> @rc. !store32[@poll|@pipeRead]. !store16[@poll+4|1].
+?? (@phase<2)*(@err==0) [
+ "Watching changes.\n" -> @line. ? @phase [ "1. create  coast.zero\n2. rename  coast.zero -> harbor.zero\n" -> @line. ]
+ 0 -> @size. ?? :load8[@line+@size] [ @size+1 -> @size. ] 0 -> @used.
+ ?? (@used<@size)*(@err==0) [
+  :hostsyscall[7|@poll|1|10000|0|0|0] -> @rc. ? @rc!=-4 [
+   ? @rc!=1 [ 1 -> @err. ] ~ [
+    :hostsyscall[0|@pipeRead|@wire+@used|@size-@used|0|0|0] -> @n.
+    ? @n!=-4 [ ? (@n==0)+(@n>@size-@used) [ 1 -> @err. ] ~ [ @used+@n -> @used. ] ]
+   ]
+  ]
+ ]
+ 0 -> @i. ?? (@i<@size)*(@err==0) [ ? :load8[@wire+@i]!=:load8[@line+@i] [ 1 -> @err. ] @i+1 -> @i. ]
+ ? (@phase==0)*(@err==0) [
+  0 -> @i. ?? (@i<2)*(@err==0) [
+   "other/coast.zero" -> @from. "other/harbor.zero" -> @to.
+   ? @i [ "watched/coast.zero" -> @from. "watched/harbor.zero" -> @to. ]
+   :hostsyscall[257|-100|@from|0xa00c1|384|0|0] -> @fd.
+   ? @fd>0x7fffffff [ 74 -> @err. ] ~ [
+    ? :hostsyscall[1|@fd|"original"|8|0|0|0]!=8 [ 74 -> @err. ]
+    :hostsyscall[3|@fd|0|0|0|0|0] -> @rc.
+    ? :hostsyscall[316|-100|@from|-100|@to|1|0]!=0 [ 74 -> @err. ]
+   ] @i+1 -> @i.
+  ]
+ ] @phase+1 -> @phase.
+]
+? @err==0 [
+ :hostsyscall[7|@poll|1|10000|0|0|0] -> @rc.
+ ? @rc!=1 [ 1 -> @err. ] ~ [ ? :hostsyscall[0|@pipeRead|@wire|1|0|0|0]!=0 [ 1 -> @err. ] ]
+]
+? @err [ :hostsyscall[62|@pid|15|0|0|0|0] -> @rc. ]
+-4 -> @rc. ?? @rc==-4 [ :hostsyscall[61|@pid|@wait|0|0|0|0] -> @rc. ]
+? (@rc!=@pid)+(:load32[@wait]!=0) [ 1 -> @err. ]
+? @err [ "FAIL. Missing, additional or out-of-order directory event.\n" -> @line. ] ~ [
+ "PASS. Create then rename, one-based order, both names and sibling directory isolation.\n" -> @line.
+]
+0 -> @i. ?? :load8[@line+@i] [ !put[:load8[@line+@i]]. @i+1 -> @i. ] !exit[@err].

@@ -1,0 +1,60 @@
+# Two-terminal directory-watch fixture. Create a new isolated folder, emit
+# file changes from a second native process, then verify original bytes.
+0 => @command. 0 => @mode. 0 => @op. 0 => @i. 0 => @j. 0 => @item.
+0 => @directory. 0 => @path. 0 => @payload. 0 => @handle. 0 => @count.
+0 => @offset. 0 => @n. 0 => @status. 0 => @writing.
+:reserve[64] => @buffer.
+? :argcount[]!=2 [ !exit[64]. ]
+:argument[1] -> @command. :argument[2] -> @directory. 0 -> @i.
+?? @i<3 [
+ "prepare" -> @op. ? @i==1 [ "change" -> @op. ] ? @i==2 [ "check" -> @op. ]
+ 0 -> @j. ?? :load8[@op+@j]*(:load8[@op+@j]==:load8[@command+@j]) [ @j+1 -> @j. ]
+ ? (:load8[@op+@j]==0)*(:load8[@command+@j]==0) [ @i+1 -> @mode. ] @i+1 -> @i.
+]
+? @mode==0 [ !exit[64]. ]
+? @mode==1 [ ? :makedir[@directory]!=0 [ !exit[73]. ] ]
+? :go[@directory]!=0 [ !exit[66]. ]
+? @mode==1 [
+ ? :makedir["watched"]!=0 [ !exit[73]. ] ? :makedir["other"]!=0 [ !exit[73]. ]
+ ? :makedir["watched/nested"]!=0 [ !exit[73]. ]
+]
+# Always read the marker before changing an existing directory. The sibling
+# and nested files generate no direct-child notifications in the watched folder.
+0 -> @item. ?? (@item<4)*(@status==0) [
+ "fixture-id" -> @path. "Zero directory watch fixture." -> @payload. 0 -> @writing.
+ ? @mode==1 [ 1 -> @writing. ]
+ ? @item==1 [ "other/guard.zero" -> @path. "sibling" -> @payload. ]
+ ? @item==2 [ "watched/nested/guard.zero" -> @path. "nested" -> @payload. ]
+ ? @item==3 [ "watched/coast.zero" -> @path. "Original shore file." -> @payload.
+  ? @mode==3 [ "watched/harbor.zero" -> @path. ]
+ ]
+ ? (@mode==2)*(@item!=0) [ 1 -> @writing. ]
+ 0 -> @count. ?? :load8[@payload+@count] [ @count+1 -> @count. ]
+ :fileopen[@path|@writing] -> @handle. ? @handle==-1 [ 66 -> @status. ] ~ [
+  0 -> @offset. ?? (@offset<@count)*(@status==0) [
+   ? @writing [ :filewrite[@handle|@payload+@offset|@count-@offset] -> @n. ] ~ [
+    :fileread[@handle|@buffer+@offset|@count-@offset] -> @n.
+   ]
+   ? (@n==0)+(@n>@count-@offset) [ 74 -> @status. ] ~ [ @offset+@n -> @offset. ]
+  ]
+  ? @writing [ ? :filesync[@handle]!=0 [ 74 -> @status. ] ] ~ [
+   ? (:filesize[@handle]!=@count)+(:fileread[@handle|@buffer+63|1]!=0) [ 65 -> @status. ]
+   0 -> @i. ?? @i<@count [ ? :load8[@buffer+@i]!=:load8[@payload+@i] [ 65 -> @status. ] @i+1 -> @i. ]
+  ]
+  ? :fileclose[@handle]!=0 [ 74 -> @status. ]
+ ]
+ @item+1 -> @item. ? @mode==1 [ 4 -> @item. ]
+]
+? (@status==0)*(@mode==2) [
+ ? :filemove["watched/coast.zero"|"watched/harbor.zero"]!=0 [ 73 -> @status. ]
+]
+? (@status==0)*(@mode==3) [
+ :fileopen["watched/coast.zero"|0] -> @handle. ? @handle!=-1 [ :fileclose[@handle] -> @n. 65 -> @status. ]
+]
+? @status==0 [
+ "Ready. Observe the watched folder.\n" -> @op.
+ ? @mode==2 [ "Created coast.zero and renamed it to harbor.zero.\n" -> @op. ]
+ ? @mode==3 [ "PASS. The renamed file, sibling and nested files have their original contents.\n" -> @op. ]
+ 0 -> @i. ?? :load8[@op+@i] [ !put[:load8[@op+@i]]. @i+1 -> @i. ]
+]
+!exit[@status].

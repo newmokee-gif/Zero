@@ -1,0 +1,151 @@
+# Watch direct child names on Windows. The initial overlapped read is queued
+# before the readiness line. The kernel buffers subsequent names on the handle.
+:reserve[81920] => @space.
+0 => @library. 0 => @directory. 0 => @signal. 0 => @symbols. 0 => @api.
+0 => @index. 0 => @length. 0 => @offset. 0 => @limit. 0 => @count. 0 => @status.
+0 => @code. 0 => @part. 0 => @first. 0 => @total. 0 => @next. 0 => @action.
+0 => @span. 0 => @position. 0 => @number. 0 => @digit. 0 => @label.
+0 => @cursor. 0 => @oldLength. 0 => @utf8. 0 => @wide. 0 => @shown.
+? :host[]!=2 [ !exit[69]. ]
+? (:argcount[]<2)+(:argcount[]>3) [ "Usage: zero-watch changes DIRECTORY [1..1000000 events]\n" -> @label. 64 -> @status. ]
+? :argcount[]==1 [
+ :argument[1] -> @part.
+ ? (:load32[@part]==0x65682d2d)*(:load16[@part+4]==0x706c)*(:load8[@part+6]==0) [
+  "Usage: zero-watch changes DIRECTORY [1..1000000 events]\nWatch direct child names until the event count or Ctrl+C.\n" -> @label. 0 -> @index.
+  ?? :load8[@label+@index] [ !put[:load8[@label+@index]]. @index+1 -> @index. ] !exit[0].
+ ]
+]
+? :argcount[]>=2 [
+ :argument[1] -> @part.
+ ? (:load32[@part]!=0x6e616863)+(:load16[@part+4]!=0x6567)+(:load16[@part+6]!=115) [
+  "Use zero-watch changes DIRECTORY [COUNT].\n" -> @label. 64 -> @status.
+ ]
+]
+? :argcount[]==3 [
+ :argument[3] -> @part. 0 -> @index.
+ ?? :load8[@part+@index]*(@index<7) [
+  :load8[@part+@index] -> @code.
+  ? (@code<48)+(@code>57) [ 64 -> @status. ] ~ [ @limit*10+@code-48 -> @limit. ]
+  @index+1 -> @index.
+ ]
+ ? (@limit==0)+(@limit>1000000)+(:load8[@part+@index]!=0) [ 64 -> @status. ]
+ ? @status [ "Event count must be 1 through 1000000.\n" -> @label. ]
+]
+? @status==0 [
+ :hostlibrary["kernel32.dll"] -> @library.
+ "MultiByteToWideChar CreateFileW CreateEventW ReadDirectoryChangesW GetLastError GetOverlappedResult WideCharToMultiByte CloseHandle GetFileInformationByHandle" -> @symbols.
+ 0 -> @position. 0 -> @index. ?? @index<9 [
+  0 -> @length. ?? :load8[@symbols+@position]>32 [
+   !store8[@space+512+@length|:load8[@symbols+@position]]. @length+1 -> @length. @position+1 -> @position.
+  ]
+  !store8[@space+512+@length|0].
+  :hostsymbol[@library|@space+512] -> @api. ? @api==0 [ !exit[69]. ]
+  !store64[@space+@index*8|@api]. @position+1 -> @position. @index+1 -> @index.
+ ]
+ :argument[2] -> @part. 0 -> @index.
+ ?? (:load8[@part+@index]!=0)*(@index<8191) [
+  :load8[@part+@index] -> @code. ? @code==124 [ 92 -> @code. ]
+  !store8[@space+65536+@index|@code]. @index+1 -> @index.
+ ]
+ ? :load8[@part+@index] [ !exit[64]. ]
+ !store8[@space+65536+@index|0].
+ :hostcall12[:load64[@space]|65001|8|@space+65536|-1|@space+1024|4096|0|0|0|0|0|0] -> @length.
+ ? @length<2 [ "Invalid directory path.\n" -> @label. 64 -> @status. ] ~ [
+  # LIST_DIRECTORY, shared read/write/delete, existing directory, overlapped.
+  :hostcall12[:load64[@space+8]|@space+1024|1|7|0|3|0x42000000|0|0|0|0|0|0] -> @directory.
+  ? @directory==-1 [ "Cannot open the requested directory.\n" -> @label. 66 -> @status. 0 -> @directory. ] ~ [
+   :hostcall12[:load64[@space+64]|@directory|@space+768|0|0|0|0|0|0|0|0|0|0] -> @code.
+   ? (@code==0)+(:bitand[:load32[@space+768]|16]==0) [ "A directory is required.\n" -> @label. 66 -> @status. ]
+  ]
+ ]
+]
+? @status==0 [
+ :hostcall12[:load64[@space+16]|0|0|0|0|0|0|0|0|0|0|0|0] -> @signal.
+ ? @signal==0 [ "Cannot allocate a watch event.\n" -> @label. 74 -> @status. ]
+]
+# Table of unsigned decimal places. Repeated subtraction emits at most
+# nine digits at each place without using a division instruction.
+1 -> @number. 0 -> @digit.
+?? @digit<20 [ !store64[@space+256+@digit*8|@number]. @digit+1 -> @digit. @number*10 -> @number. ]
+1 -> @first.
+?? (@status==0)*((@limit==0)+(@count<@limit)) [
+ !store64[@space+128|0]. !store64[@space+136|0]. !store64[@space+144|0].
+ !store64[@space+152|@signal]. !store32[@space+160|0].
+ :hostcall12[:load64[@space+24]|@directory|@space+12288|32768|0|3|0|@space+128|0|0|0|0|0] -> @code.
+ ? @code==0 [
+  :hostcall12[:load64[@space+32]|0|0|0|0|0|0|0|0|0|0|0|0] -> @code.
+  ? @code!=997 [
+   "Cannot start directory notification.\n" -> @label. 74 -> @status.
+   ? @code==1022 [ "Change history incomplete. Read the directory again.\n" -> @label. 75 -> @status. ]
+  ]
+ ]
+ ? @first*(@status==0) [
+  "Watching directory changes.\n" -> @label. 0 -> @index.
+  ?? :load8[@label+@index] [ !put[:load8[@label+@index]]. @index+1 -> @index. ] 0 -> @label. 0 -> @first.
+ ]
+ ? @status==0 [
+  :hostcall12[:load64[@space+40]|@directory|@space+128|@space+160|1|0|0|0|0|0|0|0|0] -> @code.
+  :load32[@space+160] -> @total.
+  ? @code==0 [
+   :hostcall12[:load64[@space+32]|0|0|0|0|0|0|0|0|0|0|0|0] -> @code.
+   "Watch interrupted. Reopen and compare the directory.\n" -> @label. 74 -> @status.
+   ? @code==1022 [ "Change history incomplete. Read the directory again.\n" -> @label. 75 -> @status. ]
+  ]
+  ? (@status==0)*(@total==0) [ "Change history incomplete. Read the directory again.\n" -> @label. 75 -> @status. ]
+ ]
+ 0 -> @offset. 0 -> @oldLength.
+ ?? (@offset<@total)*(@status==0)*((@limit==0)+(@count<@limit)) [
+  @space+12288+@offset -> @part. @total-@offset -> @span.
+  ? @span<12 [ 65 -> @status. ] ~ [
+   :load32[@part] -> @next. :load32[@part+4] -> @action. :load32[@part+8] -> @length.
+   ? @next [
+    # NextEntryOffset counts bytes. Some providers pack the next record
+    # immediately after an odd-length UTF-16 name. Both headers and names
+    # must fit, with whole UTF-16 code units at the record boundary.
+    ? (@next<12)+(@next+12>@span)+:bitand[@next|1] [ 65 -> @status. ] @next -> @span.
+   ]
+   ? (@length<2)+:bitand[@length|1]+(@length+12>@span)+(@length>2048)+(@action<1)+(@action>5) [ 65 -> @status. ]
+  ]
+  ? @status==0 [
+   @part+12 -> @wide.
+   :hostcall12[:load64[@space+48]|65001|128|@wide|:shr[@length|1]|@space+51200|4096|0|0|0|0|0|0] -> @utf8.
+   ? @utf8==0 [ 65 -> @status. ] ~ [
+    # A rename pair has consecutive FROM and TO records in the same packet.
+    # A one-sided event retains its own label. Never infer a pair across loss.
+    0 -> @shown.
+    ? (@action==4)*(@next!=0)*(@offset+@next+12<=@total) [
+     ? :load32[@part+@next+4]==5 [
+      @utf8 -> @oldLength. 0 -> @index. ?? @index<@utf8 [ !store8[@space+56320+@index|:load8[@space+51200+@index]]. @index+1 -> @index. ] 1 -> @shown.
+     ]
+    ]
+    ? @shown==0 [
+     @count+1 -> @count. @count -> @number. 0 -> @digit.
+     ?? (@digit<19)*(:load64[@space+264+@digit*8]<=@number) [ @digit+1 -> @digit. ]
+     @digit+1 -> @digit. ?? @digit [
+      @digit-1 -> @digit. :load64[@space+256+@digit*8] -> @cursor. 48 -> @index.
+      ?? @number>=@cursor [ @number-@cursor -> @number. @index+1 -> @index. ] !put[@index].
+     ]
+     ". " -> @label.
+     ? @action==1 [ ". Added " -> @label. ] ? @action==2 [ ". Removed " -> @label. ]
+     ? @action==3 [ ". Changed " -> @label. ] ? @action==4 [ ". Renamed from " -> @label. ]
+     ? @action==5 [ ". Renamed to " -> @label. ? @oldLength [ ". Renamed " -> @label. ] ]
+     0 -> @index. ?? :load8[@label+@index] [ !put[:load8[@label+@index]]. @index+1 -> @index. ]
+     ? @oldLength [ 0 -> @index. ?? @index<@oldLength [ :load8[@space+56320+@index] -> @code.
+      ? (@code<32)+(@code==127) [
+       !put[92]. !put[120]. !put[:load8["0123456789abcdef"+:shr[@code|4]]]. !put[:load8["0123456789abcdef"+:bitand[@code|15]]].
+      ] ~ [ !put[@code]. ] @index+1 -> @index. ] !put[32]. !put[45]. !put[62]. !put[32]. 0 -> @oldLength. ]
+     0 -> @index. ?? @index<@utf8 [ :load8[@space+51200+@index] -> @code.
+      ? (@code<32)+(@code==127) [
+       !put[92]. !put[120]. !put[:load8["0123456789abcdef"+:shr[@code|4]]]. !put[:load8["0123456789abcdef"+:bitand[@code|15]]].
+      ] ~ [ !put[@code]. ] @index+1 -> @index. ] !put[10]. 0 -> @label.
+    ]
+   ]
+   ? @next [ @offset+@next -> @offset. ] ~ [ @total -> @offset. ]
+  ]
+ ]
+ ? @status==65 [ "Incomplete or invalid change record. Read the directory again.\n" -> @label. ]
+]
+? @signal [ :hostcall12[:load64[@space+56]|@signal|0|0|0|0|0|0|0|0|0|0|0] -> @code. ]
+? @directory [ :hostcall12[:load64[@space+56]|@directory|0|0|0|0|0|0|0|0|0|0|0] -> @code. ]
+? @label [ 0 -> @index. ?? :load8[@label+@index] [ !put[:load8[@label+@index]]. @index+1 -> @index. ] ]
+!exit[@status].
