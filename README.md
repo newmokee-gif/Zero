@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.16
+
+**Find an item and see its photograph and drawer.** On Zero OS, type `items B:|ru.zitems` with the example program disk attached. Enter `кабель` in the search field and press Enter. The card shows the cable and its label `Ящик Б-12`. To save your own photographed items on a writable ext4 volume, use `items new` and `items add`. Both commands create a new file and check what was written. [Guest examples](items/guest/GUIDE.ztext)
+
+On Linux and Windows, `zero-items show` opens full-size source catalogues. `zero-items-compact` prepares a compact guest edition, and `zero-item-view` displays an exported card. Zero Notes also handles repeated picture drops from one file manager window. [Desktop examples](items/GUIDE.ztext) · [Compact books](items/COMPACT.ztext)
+
+[Download 0.44.16](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.16) · [Verification](verification/zero-0.44.16.ztext)
+
 ## Zero OS 0.44.15
 
 **Choose a contact and a delivery address.** In the guest terminal, type `help contacts` to create a contact card. Use `contacts find north` to list matching people and their two addresses. With a local mailbox link active, `contacts pick 1 2 Meet at noon` saves a pending note addressed to the first person's second address. Open it with `mail out`. [Guest guide](contacts/GUEST.ztext)

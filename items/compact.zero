@@ -1,0 +1,210 @@
+0 => @argc. 0 => @literal. 0 => @i. 0 => @book. 0 => @output.
+0 => @packed. 0 => @io. 0 => @file. 0 => @length. 0 => @j.
+0 => @status. 0 => @records. 0 => @hash. 0 => @dest. 0 => @firstrow.
+0 => @lastrow. 0 => @index. 0 => @count. 0 => @byte. 0 => @cursor.
+0 => @headerbytes. 0 => @ptr. 0 => @alen. 0 => @blen. 0 => @size.
+0 => @kept. 0 => @pixelbudget. 0 => @mobilelen. 0 => @name. 0 => @drawer.
+0 => @photo. 0 => @width. 0 => @height. 0 => @pixels. 0 => @payload.
+0 => @checksum. 0 => @position. 0 => @run. 0 => @red. 0 => @green.
+0 => @blue. 0 => @raster. 0 => @limit. 0 => @entry. 0 => @thumb.
+0 => @scale. 0 => @tw. 0 => @th. 0 => @ty. 0 => @top.
+0 => @bottom. 0 => @tx. 0 => @left. 0 => @right. 0 => @sumred.
+0 => @sumgreen. 0 => @sumblue. 0 => @y. 0 => @x. 0 => @color.
+0 => @previous. 0 => @step. 0 => @remainder. 0 => @divisor.
+# Zero Items compact exporter. Input, unused output and optional 1-based first/last record.
+:argcount[] -> @argc.
+? (@argc<2)+(@argc>4) [
+ "zero-items-compact BOOK NEW_BOOK [FIRST [LAST]]\n" -> @literal. 0 -> @i.
+ ?? :load8[@literal+@i] [ !put[:load8[@literal+@i]]. @i+1 -> @i. ] !exit[64].
+]
+:hostalloc[33554432] -> @book. ? @book==0 [ !exit[71]. ]
+@book+8388608 -> @output. @output+24883328 -> @packed. @packed+4096 -> @io.
+ :fileopen[:argument[1]|0] -> @file. ? @file==-1 [ !exit[66]. ] :filesize[@file] -> @length.
+ ? (@length<32)+(@length>8388608) [ !exit[65]. ]
+ 0 -> @i. ?? @i<@length [ :fileread[@file|@book+@i|@length-@i] -> @j. ? (@j==0)+(@j>@length-@i) [ !exit[74]. ] @i+@j -> @i. ]
+ :fileread[@file|@io|1] -> @status. ? @status [ !exit[74]. ] :fileclose[@file] -> @status. ? @status [ !exit[74]. ]
+ "ZITEMS01" -> @literal. ? (:load64[@book]!=:load64[@literal])+(:load64[@book+8]!=@length)+(:load64[@book+24]!=0)+(:load32[@book+20]==0)+(:load32[@book+20]>64) [ !exit[65]. ]
+ :load32[@book+20] -> @records. 2166136261 -> @hash. 32 -> @i.
+ ?? @i<@length [ :bitand[:bitxor[@hash|:load8[@book+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i. ]
+ ? @hash!=:load32[@book+16] [ !exit[65]. ]
+# Compact editions use the guest reader's 4096-byte book and 96 by 64 image limits.
+:argument[2] -> @dest. 1 -> @firstrow. @records -> @lastrow.
+ 3 -> @index. ?? @index<=@argc [
+  :argument[@index] -> @literal. 0 -> @count. 0 -> @i.
+  ?? :load8[@literal+@i] [
+   :load8[@literal+@i] -> @byte. ? (@byte<48)+(@byte>57)+(@count>64) [ !exit[64]. ]
+   @count*10+@byte-48 -> @count. @i+1 -> @i.
+  ]
+  ? (@count<1)+(@count>@records) [ !exit[64]. ]
+  ? @index==3 [ @count -> @firstrow. ] @count -> @lastrow. @index+1 -> @index.
+ ]
+ ? @firstrow>@lastrow [ !exit[64]. ]
+ # Reserve names, record headers and picture headers before dividing the pixel budget.
+ 32 -> @cursor. 32 -> @headerbytes. 1 -> @index.
+ ?? @index<=@records [
+  ? @cursor+16>@length [ !exit[65]. ]
+  @book+@cursor -> @ptr. :load32[@ptr] -> @alen. :load32[@ptr+4] -> @blen. :load32[@ptr+8] -> @size.
+  ? (@alen>128)+(@blen>128)+(@size>1048576)+(@cursor+16+@alen+@blen+@size>@length) [ !exit[65]. ]
+  ? (@index>=@firstrow)*(@index<=@lastrow) [
+   # Guest label buffers hold 42 UTF-8 bytes. The record pass validates each scalar.
+   ? (@alen>42)+(@blen>42) [ !exit[65]. ]
+   @headerbytes+80+@alen+@blen -> @headerbytes.
+  ]
+  @cursor+16+@alen+@blen+@size -> @cursor. @index+1 -> @index.
+ ]
+ @lastrow-@firstrow+1 -> @kept.
+ ? @headerbytes+4*@kept>4096 [ !exit[65]. ]
+ 4096-@headerbytes -> @remainder. 4*@kept -> @divisor. 0 -> @pixelbudget.
+ ?? @remainder>=@divisor [ @remainder-@divisor -> @remainder. @pixelbudget+1 -> @pixelbudget. ] 32 -> @mobilelen.
+
+32 -> @cursor. 0 -> @index.
+?? @index<@records [
+ ? @cursor+16>@length [ !exit[65]. ]
+ @book+@cursor -> @ptr. :load32[@ptr] -> @alen. :load32[@ptr+4] -> @blen. :load32[@ptr+8] -> @size.
+ ? (:load32[@ptr+12]!=0)+(@alen==0)+(@alen>128)+(@blen==0)+(@blen>128)+(@size<64)+(@size>1048576)+(@cursor+16+@alen+@blen+@size>@length) [ !exit[65]. ]
+ @ptr+16 -> @name. @name+@alen -> @drawer. @drawer+@blen -> @photo. 0 -> @status.
+# Memory-only ZPIX0001 decoder, shared by the native picture command.
+# Caller supplies a validated buffer size, source pointer and zero error status.
+# The output buffer holds the largest supported RGB raster.
+# Input and output memory ranges must be disjoint; the caller owns both ranges.
+# Success: @status = 0; @width/@height/@pixels are valid, RGB at @output+64.
+# Failure: @status = 65; no decoded bytes may be consumed.
+# Verify every field and every record before any destination is opened.
+? @status == 0 [
+ "Invalid ZPIX0001 header, dimensions, reserved fields or exact length.\n" -> @literal.
+ ? (@size < 68)+(@size > 33554432) [ 65 -> @status. ]
+ ? @status == 0 [
+  "ZPIX0001" -> @literal. 0 -> @i. ?? @i < 8 [ ? :load8[@photo+@i] != :load8[@literal+@i] [ 65 -> @status. ] @i+1 -> @i. ]
+  :load32[@photo+8] -> @width. :load32[@photo+12] -> @height.
+  ? (@width == 0)+(@height == 0)+(@width > 3840)+(@height > 2160) [ 65 -> @status. ]
+  ? (:load32[@photo+16] != 3)+(:load32[@photo+20] != 1)+(:load32[@photo+44] != 0)+(:load64[@photo+56] != 0) [ 65 -> @status. ]
+  # Explicit upper words keep bounded header semantics on 32-bit Zero targets.
+  ? (:load32[@photo+28] != 0)+(:load32[@photo+36] != 0)+(:load32[@photo+52] != 0)+(:load32[@photo+60] != 0) [ 65 -> @status. ]
+  @width*@height -> @pixels. :load64[@photo+32] -> @payload. :load32[@photo+40] -> @checksum.
+  ? (:load64[@photo+24] != @pixels)+(:load64[@photo+48] != @size)+(@payload != @size-64)+(:bitand[@payload|3] != 0) [ 65 -> @status. ]
+ ]
+ ? @status == 0 [
+  "Invalid ZPIX0001 run length, decoded length or RGB checksum.\n" -> @literal.
+  64 -> @position. 0 -> @count. 2166136261 -> @hash.
+  ?? (@position < @size)*(@status == 0) [
+   :load8[@photo+@position] -> @run.
+   ? (@run == 0)+(@run > @pixels-@count) [ 65 -> @status. ]
+   ? @status == 0 [
+    :load8[@photo+@position+1] -> @red. :load8[@photo+@position+2] -> @green. :load8[@photo+@position+3] -> @blue.
+    0 -> @i.
+    ?? @i < @run [
+     @output+64+(@count+@i)*3 -> @raster.
+     !store8[@raster|@red]. !store8[@raster+1|@green]. !store8[@raster+2|@blue].
+     :bitand[:bitxor[@hash|@red]*16777619|4294967295] -> @hash.
+     :bitand[:bitxor[@hash|@green]*16777619|4294967295] -> @hash.
+     :bitand[:bitxor[@hash|@blue]*16777619|4294967295] -> @hash.
+     @i+1 -> @i.
+    ]
+    @count+@run -> @count. @position+4 -> @position.
+   ]
+  ]
+  ? (@count != @pixels)+(@hash != @checksum) [ 65 -> @status. ]
+ ]
+]
+ ? @status [ !exit[65]. ]
+ # Validate all labels, including records outside the export range.
+ 0 -> @i. ?? @i<2 [
+  @name -> @ptr. @alen -> @limit. ? @i [ @drawer -> @ptr. @blen -> @limit. ]
+  0 -> @j. 0 -> @count. ?? @j<@limit [
+   :load8[@ptr+@j] -> @red. @j+1 -> @j.
+   ? (@red==208)+(@red==209) [
+    ? @j>=@limit [ !exit[65]. ] :load8[@ptr+@j] -> @green. @j+1 -> @j.
+    ? (@green<128)+(@green>191) [ !exit[65]. ] (@red-192)*64+@green-128 -> @red.
+    ? (@red!=1025)*(@red!=1105)*((@red<1040)+(@red>1103)) [ !exit[65]. ]
+   ] ~ [ ? (@red<32)+(@red>126) [ !exit[65]. ] ]
+   @count+1 -> @count. ? @count>42 [ !exit[65]. ]
+  ] @i+1 -> @i.
+ ]
+ ? (@index+1>=@firstrow)*(@index+1<=@lastrow) [
+  @packed+@mobilelen -> @entry. !store32[@entry|@alen]. !store32[@entry+4|@blen]. !store32[@entry+12|0].
+  0 -> @i. ?? @i<@alen+@blen [ !store8[@entry+16+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+  @entry+16+@alen+@blen -> @thumb. @width -> @scale. ? @height>@width [ @height -> @scale. ]
+  ? @scale>96 [ 96 -> @scale. ]
+  0 -> @status. ?? @status==0 [
+   ? @width>=@height [ @scale -> @tw.
+   (@tw*@height)+:shr[@width|1] -> @remainder. @width -> @divisor. 0 -> @th.
+   ?? @remainder>=@divisor [ @remainder-@divisor -> @remainder. @th+1 -> @th. ] ] ~ [
+    @scale -> @th.
+    (@th*@width)+:shr[@height|1] -> @remainder. @height -> @divisor. 0 -> @tw.
+    ?? @remainder>=@divisor [ @remainder-@divisor -> @remainder. @tw+1 -> @tw. ]
+   ]
+   ? @tw==0 [ 1 -> @tw. ] ? @th==0 [ 1 -> @th. ]
+   (@tw<=96)*(@th<=64)*(@tw*@th<=@pixelbudget) -> @status.
+   ? @status==0 [ @scale-1 -> @scale. ]
+  ]
+  # Average each source rectangle. Both dimensions only shrink, so every cell contains pixels.
+  64 -> @payload. 0 -> @run. 2166136261 -> @hash. 0 -> @ty.
+  ?? @ty<@th [
+   @ty*@height -> @remainder. @th -> @divisor. 0 -> @top.
+   ?? @remainder>=@divisor [ @remainder-@divisor -> @remainder. @top+1 -> @top.
+   ]
+   (@ty+1)*@height -> @remainder. @th -> @divisor. 0 -> @bottom.
+   ?? @remainder>=@divisor [ @remainder-@divisor -> @remainder. @bottom+1 -> @bottom. ] 0 -> @tx.
+   ?? @tx<@tw [
+    @tx*@width -> @remainder. @tw -> @divisor. 0 -> @left.
+    ?? @remainder>=@divisor [ @remainder-@divisor -> @remainder. @left+1 -> @left.
+    ]
+    (@tx+1)*@width -> @remainder. @tw -> @divisor. 0 -> @right.
+    ?? @remainder>=@divisor [ @remainder-@divisor -> @remainder. @right+1 -> @right. ]
+    0 -> @sumred. 0 -> @sumgreen. 0 -> @sumblue. @top -> @y.
+    ?? @y<@bottom [
+     @output+64+((@y*@width+@left)*3) -> @ptr. @left -> @x.
+     ?? @x<@right [
+      @sumred+:load8[@ptr] -> @sumred. @sumgreen+:load8[@ptr+1] -> @sumgreen.
+      @sumblue+:load8[@ptr+2] -> @sumblue. @ptr+3 -> @ptr. @x+1 -> @x.
+     ] @y+1 -> @y.
+    ]
+    (@right-@left)*(@bottom-@top) -> @count.
+    @sumred -> @remainder. @count -> @divisor. 0 -> @red.
+    ?? @remainder>=@divisor [ @remainder-@divisor -> @remainder. @red+1 -> @red.
+    ]
+    @sumgreen -> @remainder. @count -> @divisor. 0 -> @green.
+    ?? @remainder>=@divisor [ @remainder-@divisor -> @remainder. @green+1 -> @green.
+    ]
+    @sumblue -> @remainder. @count -> @divisor. 0 -> @blue.
+    ?? @remainder>=@divisor [ @remainder-@divisor -> @remainder. @blue+1 -> @blue. ]
+    @red*65536+@green*256+@blue -> @color.
+    ? (@run==0)+(@run==255)+(@color!=@previous) [
+     @thumb+@payload -> @raster. @payload+4 -> @payload. 0 -> @run. @color -> @previous.
+     !store8[@raster+1|@red]. !store8[@raster+2|@green]. !store8[@raster+3|@blue].
+    ]
+    @run+1 -> @run. !store8[@raster|@run].
+    :bitand[:bitxor[@hash|@red]*16777619|4294967295] -> @hash.
+    :bitand[:bitxor[@hash|@green]*16777619|4294967295] -> @hash.
+    :bitand[:bitxor[@hash|@blue]*16777619|4294967295] -> @hash.
+    @tx+1 -> @tx.
+   ] @ty+1 -> @ty.
+  ]
+  "ZPIX0001" -> @literal. !store64[@thumb|:load64[@literal]]. !store32[@thumb+8|@tw]. !store32[@thumb+12|@th].
+  !store32[@thumb+16|3]. !store32[@thumb+20|1]. !store64[@thumb+24|@tw*@th]. !store64[@thumb+32|@payload-64].
+  !store32[@thumb+40|@hash]. !store32[@thumb+44|0]. !store64[@thumb+48|@payload]. !store64[@thumb+56|0].
+  !store32[@entry+8|@payload]. @mobilelen+16+@alen+@blen+@payload -> @mobilelen.
+ ]
+ @cursor+16+@alen+@blen+@size -> @cursor. @index+1 -> @index.
+]
+? @cursor!=@length [ !exit[65]. ]
+ ? @mobilelen>4096 [ !exit[65]. ]
+ "ZITEMS01" -> @literal. !store64[@packed|:load64[@literal]]. !store64[@packed+8|@mobilelen].
+ !store32[@packed+20|@kept]. !store64[@packed+24|0]. 2166136261 -> @hash. 32 -> @i.
+ ?? @i<@mobilelen [ :bitand[:bitxor[@hash|:load8[@packed+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i. ]
+ !store32[@packed+16|@hash]. @packed -> @ptr. @mobilelen -> @size.
+
+# Publish a completed sibling without replacing a previous compact edition.
+0 -> @i. ?? (@i<4000)*(:load8[@dest+@i]!=0) [ !store8[@io+@i|:load8[@dest+@i]]. @i+1 -> @i. ]
+? (@i==0)+(@i>=4000) [ !exit[64]. ] @i -> @position. ".zi-pending-" -> @literal. 0 -> @j.
+?? :load8[@literal+@j] [ !store8[@io+@i+@j|:load8[@literal+@j]]. @j+1 -> @j. ] @i+@j -> @position.
+0 -> @step. -1 -> @file. ?? (@step<64)*(@file==-1) [
+ "0123456789abcdef" -> @literal. !store8[@io+@position|:load8[@literal+:shr[@step|4]]]. !store8[@io+@position+1|:load8[@literal+:bitand[@step|15]]]. !store8[@io+@position+2|0].
+ :fileopen[@io|1] -> @file. @step+1 -> @step.
+]
+? @file==-1 [ !exit[73]. ] 0 -> @i. 0 -> @status. ?? (@i<@size)*(@status==0) [
+ :filewrite[@file|@ptr+@i|@size-@i] -> @j. ? (@j==0)+(@j>@size-@i) [ 74 -> @status. ] ~ [ @i+@j -> @i. ] ]
+:fileclose[@file] -> @byte. ? @byte [ 74 -> @status. ]
+? @status==0 [ :filemove[@io|@dest] -> @byte. ? @byte [ 73 -> @status. ] ]
+? @status [ :filedelete[@io] -> @byte. !exit[@status]. ]
+!exit[0].

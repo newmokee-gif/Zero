@@ -1,7 +1,7 @@
 # Guest Zpix thumbnail viewer. State 810 receives an already-read binary file.
 # The active modal owns network_base+163840..229375. Offset 32 holds the exact
 # length, offset 32768 the input, offset 8192 the unpublished RGB raster.
-? @boot_information*(@current == 810) [
+? @boot_information*((@current == 810)+(@current==3552)) [
  9 -> @state. "Picture viewer needs an active graphical display.\r\n" -> @message.
  :load64[@console+2400] -> @c5.
  ? (@c5 != 0)*(:load64[@console+2048] != 0)*(:load64[@console] == 2)*(:load64[@console+264] == 1) [
@@ -47,6 +47,7 @@
      ]
     ]
     ? @valid*(@j == @c3)*(@checksum == :load32[@text+40]) [
+     !store64[@c5+1400|@current==3552].
      !store64[@c5|@c1]. !store64[@c5+8|@c2].
      # Start each opened picture with independent corner, middle and far-corner centers.
      !store64[@c5+40|0]. !store64[@c5+48|0].
@@ -56,6 +57,9 @@
      !store64[@console+2424|:load64[@console+2064]]. !store64[@console+2448|0].
      !store64[@console+2416|4]. !store64[@console+2088|:load64[@console+2088]+1].
      0 -> @line_length. 0 -> @overflow. 10 -> @state. "Zpix picture opened. Esc closes.\r\n" -> @message.
+     ? @current==3552 [ "Item card opened. F finds; Esc closes.\r\n" -> @message.
+      ? :load64[@c5+1776] [ "Item card opened. Type a search. Tab switches layout; Enter finds; Esc cancels.\r\n" -> @message. ]
+     ]
     ]
    ]
   ]
@@ -65,6 +69,68 @@
  :load64[@console+2448] -> @character. !store64[@console+2448|0].
  :load64[@console+2400]+163840 -> @c5.
  0 -> @ready.
+ # Item search uses the real terminal input stream. Hardware PS/2 reports keys
+ # in the US layout; translate their positions only while the RU field is active.
+ ? :load64[@c5+1400]*(:load64[@c5+40]==0)*(@character!=0) [
+  ? :load64[@c5+1776] [
+   :load64[@c5+1792] -> @i. :load64[@c5+1800] -> @j. 1 -> @ready.
+   ? @character==27 [ !store64[@c5+1776|0]. !store64[@c5+1880|0]. ] ~ [
+    ? @character==9 [ !store64[@c5+1784|:load64[@c5+1784]==0]. !store64[@c5+1880|0]. !store64[@c5+1888|0]. ] ~ [
+     ? @character==8 [ !store64[@c5+1880|0]. !store64[@c5+1888|0]. ? @i [ @i-1 -> @i. @j-1 -> @j. ? :load8[@c5+1824+@i]>=128 [ @j-1 -> @j. ] !store8[@c5+1824+@i|0]. ] ] ~ [
+      ? @character==10 [
+       ? :load64[@c5+1880] [ !store64[@c5+1888|2]. ]
+       ? @i*(:load64[@c5+1880]==0)*(:load64[@c5+1888]==0) [
+        # Dispatch the same shell command with the entered UTF-8 instead of
+        # opening a second search path. Its ordinary ext4 read handles updates.
+        "items " -> @pointer. 0 -> @k. ?? @k<6 [ !store8[@line+@k|:load8[@pointer+@k]]. @k+1 -> @k. ]
+        !store8[@line+6|65+:load64[@c5+1760]]. !store8[@line+7|58]. !store8[@line+8|124].
+        0 -> @k. ?? @k<:load64[@c5+1768] [ !store8[@line+9+@k|:load8[@c5+1200+@k]]. @k+1 -> @k. ]
+        @k+9 -> @line_length. !store8[@line+@line_length|32]. @line_length+1 -> @line_length. 0 -> @k.
+        ?? @k<@i [ :load8[@c5+1824+@k] -> @c0.
+         ? @c0<128 [ !store8[@line+@line_length|@c0]. @line_length+1 -> @line_length. ] ~ [
+ ? @c0==160 [ 1025 -> @c0. ] ~ [ ? @c0==193 [ 1105 -> @c0. ] ~ [
+  ? @c0>=161 [ @c0-161+1072 -> @c0. ] ~ [ @c0-128+1040 -> @c0. ]
+ ] ]
+ !store8[@line+@line_length|192+:shr[@c0|6]]. !store8[@line+@line_length+1|128+:bitand[@c0|63]]. @line_length+2 -> @line_length.
+] @k+1 -> @k.
+        ] !store8[@line+@line_length|0]. 0 -> @overflow. !store64[@c5+1776|0].
+        !store64[@console+2416|0]. !store64[@console+2424|0]. 20 -> @state.
+       ]
+      ] ~ [
+       0 -> @status. 0 -> @c0.
+       ? (@character>=32)*(@character<=126) [
+        @character -> @c0. ? :load64[@c5+1880] [ !store64[@c5+1888|2]. ] !store64[@c5+1880|0].
+        ? :load64[@c5+1784] [ "qwertyuiop[]asdfghjkl;'zxcvbnm,.`" -> @pointer. 0 -> @c1. ?? (:load8[@pointer+@c1]!=0)*(:load8[@pointer+@c1]!=@c0) [ @c1+1 -> @c1. ]
+ ? :load8[@pointer+@c1] [ "JWTKFNDYZHV[U\\CAPQOLEG^`XRMIS]B_a" -> @pointer. :load8[@pointer+@c1]-65+161 -> @c0. ] ~ [
+  "QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~" -> @pointer. 0 -> @c1. ?? (:load8[@pointer+@c1]!=0)*(:load8[@pointer+@c1]!=@c0) [ @c1+1 -> @c1. ]
+  ? :load8[@pointer+@c1] [ "JWTKFNDYZHV[U\\CAPQOLEG^`XRMIS]B_a" -> @pointer. :load8[@pointer+@c1]-65+128 -> @c0. ]
+ ] ]
+        1 -> @status.
+       ] ~ [
+        # Serial consoles may send UTF-8 directly while this field has focus.
+        ? (@character==208)+(@character==209) [ ? :load64[@c5+1880] [ !store64[@c5+1888|2]. ] !store64[@c5+1880|@character]. ] ~ [
+         ? (:load64[@c5+1880]!=0)*(@character>=128)*(@character<=191) [
+          (:load64[@c5+1880]-192)*64+@character-128 -> @c0.
+          ? (@c0>=1040)*(@c0<=1071) [ @c0-1040+128 -> @c0. 1 -> @status. ] ~ [
+           ? (@c0>=1072)*(@c0<=1103) [ @c0-1072+161 -> @c0. 1 -> @status. ] ~ [
+            ? @c0==1025 [ 160 -> @c0. 1 -> @status. ] ? @c0==1105 [ 193 -> @c0. 1 -> @status. ]
+           ]
+          ]
+         ] ? (@character>=128)*(@character<=255)*(@status==0) [ !store64[@c5+1888|2]. ] !store64[@c5+1880|0].
+        ]
+       ]
+       ? @status*(:load64[@c5+1888]==0) [ 1+(@c0>=128) -> @c1.
+        ? @j+@c1<=42 [ !store8[@c5+1824+@i|@c0]. @i+1 -> @i. !store8[@c5+1824+@i|0]. @j+@c1 -> @j. ] ~ [ !store64[@c5+1888|1]. ]
+       ]
+      ]
+     ]
+    ]
+   ] !store64[@c5+1792|@i]. !store64[@c5+1800|@j]. 0 -> @character.
+  ] ~ [ ? (@character==102)+(@character==70) [
+   !store64[@c5+1776|1]. !store64[@c5+1784|1]. !store64[@c5+1792|0]. !store64[@c5+1800|0].
+   !store8[@c5+1824|0]. !store64[@c5+1880|0]. 1 -> @ready. 0 -> @character.
+  ] ]
+ ]
  ? @character == 3 [
   :load64[:load64[@console+2400]+840] -> @c0. "Clipboard unavailable.\r\n" -> @message.
   ? @c0 [

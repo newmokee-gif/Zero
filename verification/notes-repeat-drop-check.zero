@@ -1,0 +1,54 @@
+# Check the original Zpix, its embedded bytes, attachment position and FNV.
+# Arguments are ATTACHMENT ORIGINAL_ZPIX CLIENT_X CLIENT_Y.
+0 => @mem. 0 => @arg. 0 => @point. 0 => @i. 0 => @digit. 0 => @coord.
+0 => @fd. 0 => @source. 0 => @size. 0 => @offset. 0 => @chunk. 0 => @used.
+0 => @current. 0 => @buf. 0 => @side. 0 => @n. 0 => @hash.
+0 => @value. 0 => @message.
+? :argcount[]!=4 [ !exit[64]. ]
+:hostalloc[8248] -> @mem. ? @mem==0 [ !exit[71]. ]
+3 -> @point.
+?? @point<=4 [
+ :argument[@point] -> @arg. 0 -> @i. 0 -> @coord.
+ ?? :load8[@arg+@i] [
+  :load8[@arg+@i] -> @digit. ? (@i>=4)+(@digit<48)+(@digit>57) [ !exit[64]. ]
+  @coord*10+@digit-48 -> @coord. @i+1 -> @i.
+ ]
+ ? @i==0 [ !exit[64]. ]
+ ? @point==3 [ ? (@coord<40)+(@coord>=1240) [ !exit[64]. ] !store32[@mem+32|@coord-40]. ]
+ ~ [ ? (@coord<148)+(@coord>=740) [ !exit[64]. ] !store32[@mem+36|@coord-148]. ]
+ @point+1 -> @point.
+]
+:fileopen[:argument[1]|0] -> @fd. :fileopen[:argument[2]|0] -> @source.
+? (@fd==-1)+(@source==-1) [ !exit[66]. ]
+:filesize[@source] -> @size.
+? (@size<68)+(@size>41472064)+(:filesize[@fd]!=32+@size) [ !exit[65]. ]
+0 -> @used. ?? @used<32 [
+ :fileread[@fd|@mem+@used|32-@used] -> @n. ? (@n==0)+(@n>32-@used) [ !exit[74]. ] @used+@n -> @used.
+]
+? (:load64[@mem]!=0x313030305454415a)+(:load64[@mem+8]!=:load64[@mem+32])+(:load32[@mem+16]!=@size)+(:load64[@mem+24]!=0) [ !exit[65]. ]
+2166136261 -> @hash. 8 -> @i. ?? @i<20 [
+ :bitand[:bitxor[@hash|:load8[@mem+@i]]*16777619|0xffffffff] -> @hash. @i+1 -> @i.
+]
+0 -> @offset. ?? @offset<@size [
+ @size-@offset -> @chunk. ? @chunk>4096 [ 4096 -> @chunk. ]
+ 0 -> @side. ?? @side<2 [
+  @fd -> @current. ? @side==1 [ @source -> @current. ]
+  @mem+48+4096*@side -> @buf. 0 -> @used.
+  ?? @used<@chunk [
+   :fileread[@current|@buf+@used|@chunk-@used] -> @n.
+   ? (@n==0)+(@n>@chunk-@used) [ !exit[74]. ] @used+@n -> @used.
+  ]
+  @side+1 -> @side.
+ ]
+ ? (@offset==0)*(:load64[@mem+48]!=0x313030305849505a) [ !exit[65]. ]
+ 0 -> @i. ?? @i<@chunk [
+  :load8[@mem+48+@i] -> @value. ? @value!=:load8[@mem+4144+@i] [ !exit[65]. ]
+  :bitand[:bitxor[@hash|@value]*16777619|0xffffffff] -> @hash. @i+1 -> @i.
+ ]
+ @offset+@chunk -> @offset.
+]
+? (:fileread[@fd|@mem+48|1]!=0)+(:fileread[@source|@mem+48|1]!=0)+(:fileclose[@fd]!=0)+(:fileclose[@source]!=0) [ !exit[74]. ]
+? @hash!=:load32[@mem+20] [ !exit[65]. ]
+"PASS attachment point, checksum and every original picture byte match.\n" -> @message.
+0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+!exit[0].

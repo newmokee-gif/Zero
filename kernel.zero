@@ -752,6 +752,27 @@
       ? @ready == 2 [ "ZPIX" -> @message. ]
       ? @ready == 3 [ "V COMPARE POINTER   ESC CLOSE" -> @message. ]
       ? @ready == 4 [ "PICTURE VIEWER" -> @message. ]
+      ? :load64[:load64[@console+2400]+165240] [
+       ? @ready==0 [ "ZERO / ITEMS" -> @message. ]
+       ? @ready==2 [ "EXT4  F FIND" -> @message. ]
+       ? @ready==3 [ :load64[@console+2400]+165312 -> @message. ]
+       ? @ready==4 [ :load64[@console+2400]+165264 -> @message. ]
+       ? :load64[:load64[@console+2400]+165616] [
+        ? @ready==0 [ "ZERO / ITEMS SEARCH" -> @message. ]
+        ? @ready==2 [ "RUSSIAN" -> @message. ? :load64[:load64[@console+2400]+165624]==0 [ "ENGLISH" -> @message. ] ]
+        ? @ready==4 [ :load64[@console+2400]+165664 -> @message. ? :load8[@message]==0 [ "Type an item name" -> @message. ] ]
+        ? @ready==3 [ "TAB SWITCH LAYOUT   ENTER FIND   BACKSPACE DELETE   ESC CANCEL" -> @message.
+         ? :load64[:load64[@console+2400]+165728]==1 [ "42-BYTE LIMIT   BACKSPACE TO EDIT" -> @message. ]
+         ? :load64[:load64[@console+2400]+165728]==2 [ "INVALID INPUT   BACKSPACE TO EDIT" -> @message. ]
+        ]
+       ]
+
+      ]
+      ? :load64[:load64[@console+2400]+165240]*(@ready==4) [
+       # Right align the complete label, including a 42-character ASCII name.
+       0 -> @c0. ?? (:load8[@message+@c0]!=0)*(@c0<42) [ @c0+1 -> @c0. ]
+       @wanted-16-@c0*8 -> @io_lba.
+      ]
       ? :load64[:load64[@console+2400]+163880] [
        ? @ready==3 [ "1 2 3 SELECT   ARROWS MOVE CROP   V OR ESC BACK" -> @message. ]
        ? @ready==4 [ "POINTER CONTRAST" -> @message. ]
@@ -799,7 +820,9 @@
        ? :load64[@console + 2088] != @current [ 1 -> @valid. ]
        ? @valid == 0 [
         :shr[@j | 1] -> @c0. ? @k == 2 [ :shr[@c0 | 1] -> @c0. ]
-        :load8[@font + (@character - 32) * 7 + @c0] - 48 -> @c1.
+        ? (@character>=128)*(@character<=193)*(@io_ok==4) [
+         ">AAOAAAO@@NAANNAANAANO@@@@@@6::::OAO@@N@@OEE>4>EE>A161A>AACEIAA:4ACEIAABDHDBA799999AAKEEAAAAAAOAAA>AAAAA>OAAAAAANAAN@@@>A@@@A>O444444AAA?1A>4>EEE>4AA:4:AABBBBBO1AAA?111EEEEEEOEEEEEO1H88>99>AAAMEEM@@@NAAN>A1?1A>BEEMEEB?AA?59A:0O@N@O00>1?A?3<@NAA>00NANAN00O@@@@006::OA00>AO@?00EE>EE00>161>00ACEIA:4ACEIA00ABLBA007999A00AKEAA00AAOAA00>AAA>00OAAAA00NAAN@00?@@@?00O444400AA?1>44>EE>400A:4:A00BBBO100AA?1100EEEEO00EEEO100H8>9>00AAMEM00@@NAN00>171>00BEMEB00?A?59:0>AO@?" -> @c1. :load8[@c1+(@character-128)*7+@c0]-48 -> @c1.
+        ] ~ [ :load8[@font + (@character - 32) * 7 + @c0] - 48 -> @c1. ]
         0 -> @c2.
         ?? @c2 < 5 * @k [
          @c2 -> @c3. ? @k == 2 [ :shr[@c3 | 1] -> @c3. ]
@@ -3870,7 +3893,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.44.15 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.44.16 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -11677,7 +11700,7 @@
 # Guest Zpix thumbnail viewer. State 810 receives an already-read binary file.
 # The active modal owns network_base+163840..229375. Offset 32 holds the exact
 # length, offset 32768 the input, offset 8192 the unpublished RGB raster.
-? @boot_information*(@current == 810) [
+? @boot_information*((@current == 810)+(@current==3552)) [
  9 -> @state. "Picture viewer needs an active graphical display.\r\n" -> @message.
  :load64[@console+2400] -> @c5.
  ? (@c5 != 0)*(:load64[@console+2048] != 0)*(:load64[@console] == 2)*(:load64[@console+264] == 1) [
@@ -11723,6 +11746,7 @@
      ]
     ]
     ? @valid*(@j == @c3)*(@checksum == :load32[@text+40]) [
+     !store64[@c5+1400|@current==3552].
      !store64[@c5|@c1]. !store64[@c5+8|@c2].
      # Start each opened picture with independent corner, middle and far-corner centers.
      !store64[@c5+40|0]. !store64[@c5+48|0].
@@ -11732,6 +11756,9 @@
      !store64[@console+2424|:load64[@console+2064]]. !store64[@console+2448|0].
      !store64[@console+2416|4]. !store64[@console+2088|:load64[@console+2088]+1].
      0 -> @line_length. 0 -> @overflow. 10 -> @state. "Zpix picture opened. Esc closes.\r\n" -> @message.
+     ? @current==3552 [ "Item card opened. F finds; Esc closes.\r\n" -> @message.
+      ? :load64[@c5+1776] [ "Item card opened. Type a search. Tab switches layout; Enter finds; Esc cancels.\r\n" -> @message. ]
+     ]
     ]
    ]
   ]
@@ -11741,6 +11768,68 @@
  :load64[@console+2448] -> @character. !store64[@console+2448|0].
  :load64[@console+2400]+163840 -> @c5.
  0 -> @ready.
+ # Item search uses the real terminal input stream. Hardware PS/2 reports keys
+ # in the US layout; translate their positions only while the RU field is active.
+ ? :load64[@c5+1400]*(:load64[@c5+40]==0)*(@character!=0) [
+  ? :load64[@c5+1776] [
+   :load64[@c5+1792] -> @i. :load64[@c5+1800] -> @j. 1 -> @ready.
+   ? @character==27 [ !store64[@c5+1776|0]. !store64[@c5+1880|0]. ] ~ [
+    ? @character==9 [ !store64[@c5+1784|:load64[@c5+1784]==0]. !store64[@c5+1880|0]. !store64[@c5+1888|0]. ] ~ [
+     ? @character==8 [ !store64[@c5+1880|0]. !store64[@c5+1888|0]. ? @i [ @i-1 -> @i. @j-1 -> @j. ? :load8[@c5+1824+@i]>=128 [ @j-1 -> @j. ] !store8[@c5+1824+@i|0]. ] ] ~ [
+      ? @character==10 [
+       ? :load64[@c5+1880] [ !store64[@c5+1888|2]. ]
+       ? @i*(:load64[@c5+1880]==0)*(:load64[@c5+1888]==0) [
+        # Dispatch the same shell command with the entered UTF-8 instead of
+        # opening a second search path. Its ordinary ext4 read handles updates.
+        "items " -> @pointer. 0 -> @k. ?? @k<6 [ !store8[@line+@k|:load8[@pointer+@k]]. @k+1 -> @k. ]
+        !store8[@line+6|65+:load64[@c5+1760]]. !store8[@line+7|58]. !store8[@line+8|124].
+        0 -> @k. ?? @k<:load64[@c5+1768] [ !store8[@line+9+@k|:load8[@c5+1200+@k]]. @k+1 -> @k. ]
+        @k+9 -> @line_length. !store8[@line+@line_length|32]. @line_length+1 -> @line_length. 0 -> @k.
+        ?? @k<@i [ :load8[@c5+1824+@k] -> @c0.
+         ? @c0<128 [ !store8[@line+@line_length|@c0]. @line_length+1 -> @line_length. ] ~ [
+ ? @c0==160 [ 1025 -> @c0. ] ~ [ ? @c0==193 [ 1105 -> @c0. ] ~ [
+  ? @c0>=161 [ @c0-161+1072 -> @c0. ] ~ [ @c0-128+1040 -> @c0. ]
+ ] ]
+ !store8[@line+@line_length|192+:shr[@c0|6]]. !store8[@line+@line_length+1|128+:bitand[@c0|63]]. @line_length+2 -> @line_length.
+] @k+1 -> @k.
+        ] !store8[@line+@line_length|0]. 0 -> @overflow. !store64[@c5+1776|0].
+        !store64[@console+2416|0]. !store64[@console+2424|0]. 20 -> @state.
+       ]
+      ] ~ [
+       0 -> @status. 0 -> @c0.
+       ? (@character>=32)*(@character<=126) [
+        @character -> @c0. ? :load64[@c5+1880] [ !store64[@c5+1888|2]. ] !store64[@c5+1880|0].
+        ? :load64[@c5+1784] [ "qwertyuiop[]asdfghjkl;'zxcvbnm,.`" -> @pointer. 0 -> @c1. ?? (:load8[@pointer+@c1]!=0)*(:load8[@pointer+@c1]!=@c0) [ @c1+1 -> @c1. ]
+ ? :load8[@pointer+@c1] [ "JWTKFNDYZHV[U\\CAPQOLEG^`XRMIS]B_a" -> @pointer. :load8[@pointer+@c1]-65+161 -> @c0. ] ~ [
+  "QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~" -> @pointer. 0 -> @c1. ?? (:load8[@pointer+@c1]!=0)*(:load8[@pointer+@c1]!=@c0) [ @c1+1 -> @c1. ]
+  ? :load8[@pointer+@c1] [ "JWTKFNDYZHV[U\\CAPQOLEG^`XRMIS]B_a" -> @pointer. :load8[@pointer+@c1]-65+128 -> @c0. ]
+ ] ]
+        1 -> @status.
+       ] ~ [
+        # Serial consoles may send UTF-8 directly while this field has focus.
+        ? (@character==208)+(@character==209) [ ? :load64[@c5+1880] [ !store64[@c5+1888|2]. ] !store64[@c5+1880|@character]. ] ~ [
+         ? (:load64[@c5+1880]!=0)*(@character>=128)*(@character<=191) [
+          (:load64[@c5+1880]-192)*64+@character-128 -> @c0.
+          ? (@c0>=1040)*(@c0<=1071) [ @c0-1040+128 -> @c0. 1 -> @status. ] ~ [
+           ? (@c0>=1072)*(@c0<=1103) [ @c0-1072+161 -> @c0. 1 -> @status. ] ~ [
+            ? @c0==1025 [ 160 -> @c0. 1 -> @status. ] ? @c0==1105 [ 193 -> @c0. 1 -> @status. ]
+           ]
+          ]
+         ] ? (@character>=128)*(@character<=255)*(@status==0) [ !store64[@c5+1888|2]. ] !store64[@c5+1880|0].
+        ]
+       ]
+       ? @status*(:load64[@c5+1888]==0) [ 1+(@c0>=128) -> @c1.
+        ? @j+@c1<=42 [ !store8[@c5+1824+@i|@c0]. @i+1 -> @i. !store8[@c5+1824+@i|0]. @j+@c1 -> @j. ] ~ [ !store64[@c5+1888|1]. ]
+       ]
+      ]
+     ]
+    ]
+   ] !store64[@c5+1792|@i]. !store64[@c5+1800|@j]. 0 -> @character.
+  ] ~ [ ? (@character==102)+(@character==70) [
+   !store64[@c5+1776|1]. !store64[@c5+1784|1]. !store64[@c5+1792|0]. !store64[@c5+1800|0].
+   !store8[@c5+1824|0]. !store64[@c5+1880|0]. 1 -> @ready. 0 -> @character.
+  ] ]
+ ]
  ? @character == 3 [
   :load64[:load64[@console+2400]+840] -> @c0. "Clipboard unavailable.\r\n" -> @message.
   ? @c0 [
@@ -13697,6 +13786,308 @@
  ? :load64[@memory + 24640] [ !store64[@memory + 24632| 0]. ]
  ? :load64[@memory + 24640] == 3 [ !store64[@memory + 24680| 0]. ]
  :load64[@memory + 24648] -> @state.
+]
+# Compact stored-items visitor. Root file names and bounded pictures use the
+# ordinary read-only ext4 binary service. Its modal arena belongs to one window.
+? @boot_information*(@current==20)*(:load32[@command]==0x6d657469)*(:load16[@command+4]==115) [
+ 9 -> @state. "Use items V:|BOOK.zitems [WORD or record number]. Open without a word to type a search.\r\n" -> @message.
+ ? (:load64[@console+2400]!=0)*(:load64[@console+2048]!=0)*(:load64[@console]==2)*(:load64[@console+2416]==0) [
+  :load64[@console+2400]+163840 -> @c5. @arguments -> @name. :load8[@name] -> @slot.
+  ? (@slot>=97)*(@slot<=122) [ @slot-32 -> @slot. ]
+  ? (@slot>=65)*(@slot<=90)*(:load16[@name+1]==0x7c3a) [
+   @slot-65 -> @slot. @name+3 -> @name. 0 -> @i. 1 -> @valid.
+   ?? (:load8[@name+@i]>32)*(@i<32) [
+    :load8[@name+@i] -> @character. ? (@character>126)+(@character==124)+(@character==47) [ 0 -> @valid. ]
+    !store8[@c5+1200+@i|@character]. @i+1 -> @i.
+   ]
+   ? (@i<8)+(@i>31)+((:load8[@name+@i]!=32)*(:load8[@name+@i]!=0)) [ 0 -> @valid. ]
+   ? @valid [ ? (:load32[@c5+1200+@i-7]!=0x74697a2e)+(:load16[@c5+1200+@i-3]!=0x6d65)+(:load8[@c5+1200+@i-1]!=115) [ 0 -> @valid. ] ]
+   @i -> @name_length. ? @valid [
+    # Keep the book name and drive across the modal text-entry session.
+    !store64[@c5+1760|@slot]. !store64[@c5+1768|@i]. !store64[@c5+1776|0].
+    ? :load8[@name+@i]==0 [
+     # Show the first verified record as a backdrop for an editable search.
+     !store64[@c5+1776|1]. !store64[@c5+1784|1]. !store64[@c5+1792|0].
+     !store64[@c5+1800|0]. !store8[@c5+1824|0]. !store64[@c5+1880|0]. !store64[@c5+1888|0].
+     !store8[@c5+1280|49]. !store8[@c5+1281|0]. 1 -> @j.
+    ] ~ [
+     @name+@i+1 -> @name. 0 -> @k.
+     ?? (:load8[@name+@k]!=0)*(@k<43) [ @k+1 -> @k. ]
+     ? (@k==0)+(@k>42) [ 0 -> @valid. ]
+     0 -> @i. 0 -> @j. ?? @valid*(@i<@k) [
+      @name -> @temporary. :load8[@temporary+@i] -> @character. @i+1 -> @i.
+ ? (@character>=128) [
+  ? ((@character!=208)*(@character!=209))+(@i>=@k) [ 0 -> @valid. ] ~ [
+   :load8[@temporary+@i] -> @temporary. @i+1 -> @i.
+   ? (@temporary<128)+(@temporary>191) [ 0 -> @valid. ] ~ [
+    (@character-192)*64+@temporary-128 -> @character.
+    ? @character==1025 [ 160 -> @character. ] ~ [ ? @character==1105 [ 193 -> @character. ] ~ [
+     ? (@character>=1040)*(@character<=1071) [ @character-1040+128 -> @character. ] ~ [
+      ? (@character>=1072)*(@character<=1103) [ @character-1072+161 -> @character. ] ~ [ 0 -> @valid. ]
+     ]
+    ] ]
+   ]
+  ]
+ ] ~ [ ? (@character<32)+(@character>126) [ 0 -> @valid. ] ]
+      ? (@character>=65)*(@character<=90) [ @character+32 -> @character. ] ? @character>=161 [ @character-33 -> @character. ]
+      ? @valid [ !store8[@c5+1280+@j|@character]. @j+1 -> @j. ]
+     ] !store8[@c5+1280+@j|0].
+    ]
+   ]
+   ? @valid [
+    1 -> @equal. 0 -> @temporary. 0 -> @i. ?? @i<@j [
+     :load8[@c5+1280+@i] -> @character. ? (@character<48)+(@character>57) [ 0 -> @equal. ]
+     ? @equal [ ? @temporary>64 [ 65 -> @temporary. ] ~ [ @temporary*10+@character-48 -> @temporary. ] ] @i+1 -> @i.
+    ]
+    !store64[@c5+1360|@equal]. !store64[@c5+1368|@temporary]. !store64[@c5+1376|@j].
+    ? @equal*((@temporary==0)+(@temporary>64)) [ 0 -> @valid. "Items record number must be 1..64.\r\n" -> @message. ]
+   ]
+   ? @valid [
+    "Items requires an attached ext4 volume.\r\n" -> @message.
+    ? @slot<:load64[@memory+24704] [
+     @memory+24832+24*@slot -> @pointer.
+     ? :load8[@pointer+17]==1 [
+      !store64[@memory+24696|@slot]. :load8[@pointer+16] -> @disk_select.
+      !store64[@memory+24656|:load64[@pointer]]. !store64[@memory+24664|:load64[@pointer+8]]. !store64[@memory+24672|1]. !store64[@memory+24680|0].
+      !store8[@c5+1200+@name_length|0]. !store64[@memory+24584|@c5+1200]. !store64[@memory+24592|@name_length].
+      !store64[@memory+24712|0]. !store64[@memory+26224|1]. !store64[@memory+26400|@c5+1200]. !store64[@memory+26408|@name_length].
+      !store64[@memory+24600|0]. !store64[@memory+24608|0]. !store64[@memory+24616|@c5+32768]. !store64[@memory+24624|4097].
+      !store64[@memory+24576|2]. !store64[@memory+24648|768]. !store64[@console+3056|3550]. 200 -> @state. 0 -> @message.
+     ]
+    ]
+   ]
+  ]
+ ]
+]
+? @boot_information*(@current==299)*(:load64[@console+3056]==3550) [ 3551 -> @state. ]
+? @boot_information*((@current==3551)+(@current==3563)+(@current==3566)) [
+ !store64[@console+3056|0]. :load64[@console+2400]+163840 -> @c5. @c5+32768 -> @text.
+ :load64[@memory+24632] -> @text_length.
+ 9 -> @state. "Cannot read items book. Guest cards use ext4 and at most 4096 bytes.\r\n" -> @message.
+ ? :load64[@memory+24640]==0 [
+  "Invalid stored-items book.\r\n" -> @message. 0 -> @valid.
+  ? (@text_length>=48)*(@text_length<=4096) [
+   (:load32[@text]==0x4554495a)*(:load32[@text+4]==0x3130534d)*(:load32[@text+8]==@text_length)*(:load32[@text+12]==0)*(:load32[@text+24]==0)*(:load32[@text+28]==0)*(:load32[@text+20]>=1)*(:load32[@text+20]<=64) -> @valid.
+   32 -> @i. 2166136261 -> @checksum. ?? @valid*(@i<@text_length) [ :bitand[:bitxor[@checksum|:load8[@text+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i. ]
+   ? @checksum!=:load32[@text+16] [ 0 -> @valid. ]
+  ]
+  32 -> @c0. 0 -> @c1. !store64[@c5+1384|0].
+  ?? @valid*(@c1<:load32[@text+20]) [
+   ? @c0+16>@text_length [ 0 -> @valid. ] ~ [
+    @text+@c0 -> @pointer. :load32[@pointer] -> @c2. :load32[@pointer+4] -> @c3. :load32[@pointer+8] -> @c4.
+    ? (@c2<1)+(@c2>42)+(@c3<1)+(@c3>42)+(@c4<68)+(@c4>4096)+(:load32[@pointer+12]!=0)+(@c0+16+@c2+@c3+@c4>@text_length) [ 0 -> @valid. ]
+   ]
+   ? @valid [
+    # Decode the name and drawer separately; no pair may cross a field boundary.
+    0 -> @ready. ?? (@ready<2)*@valid [
+     @pointer+16 -> @name. @c2 -> @status. @c5+2048 -> @wanted.
+     ? @ready [ @pointer+16+@c2 -> @name. @c3 -> @status. @c5+2112 -> @wanted. ]
+     0 -> @i. 0 -> @j. ?? (@i<@status)*@valid [
+      @name -> @temporary. :load8[@temporary+@i] -> @character. @i+1 -> @i.
+ ? (@character>=128) [
+  ? ((@character!=208)*(@character!=209))+(@i>=@status) [ 0 -> @valid. ] ~ [
+   :load8[@temporary+@i] -> @temporary. @i+1 -> @i.
+   ? (@temporary<128)+(@temporary>191) [ 0 -> @valid. ] ~ [
+    (@character-192)*64+@temporary-128 -> @character.
+    ? @character==1025 [ 160 -> @character. ] ~ [ ? @character==1105 [ 193 -> @character. ] ~ [
+     ? (@character>=1040)*(@character<=1071) [ @character-1040+128 -> @character. ] ~ [
+      ? (@character>=1072)*(@character<=1103) [ @character-1072+161 -> @character. ] ~ [ 0 -> @valid. ]
+     ]
+    ] ]
+   ]
+  ]
+ ] ~ [ ? (@character<32)+(@character>126) [ 0 -> @valid. ] ]
+      ? @valid [ !store8[@wanted+@j|@character]. @j+1 -> @j. ]
+     ] !store8[@wanted+@j|0]. ? @ready==0 [ !store64[@c5+2184|@j]. ]
+     @ready+1 -> @ready.
+    ]
+    ? @valid==0 [ "Item labels support printable ASCII and Russian letters in UTF-8.\r\n" -> @message. ]
+    ? @valid [
+    # Validate every embedded RGB photo before choosing or displaying any record.
+    # Leave the whole-catalogue cursor untouched. Signed and wide values are
+    # rejected before all size arithmetic, including on the IA32 guest.
+    @pointer+16+@c2+@c3 -> @name. :load32[@name+8] -> @temporary. :load32[@name+12] -> @status.
+    ? (:load32[@name]!=0x5849505a)+(:load32[@name+4]!=0x31303030)+(@temporary<1)+(@temporary>96)+(@status<1)+(@status>64) [ 0 -> @valid. ]
+    ? @valid [
+     @temporary*@status -> @status.
+     ? (:load32[@name+16]!=3)+(:load32[@name+20]!=1)+(:load32[@name+24]!=@status)+(:load32[@name+28]!=0)+(:load32[@name+32]!=@c4-64)+(:load32[@name+36]!=0)+(:load32[@name+44]!=0)+(:load32[@name+48]!=@c4)+(:load32[@name+52]!=0)+(:load32[@name+56]!=0)+(:load32[@name+60]!=0)+(:bitand[@c4|3]!=0) [ 0 -> @valid. ]
+    ]
+    0 -> @done. 64 -> @i. 2166136261 -> @checksum.
+    ?? @valid*(@i<@c4) [
+     :load8[@name+@i] -> @ready. ? (@ready==0)+(@ready>@status-@done) [ 0 -> @valid. ] ~ [
+      @done+@ready -> @done. ?? @ready [
+       :bitand[:bitxor[@checksum|:load8[@name+@i+1]]*16777619|0xffffffff] -> @checksum.
+       :bitand[:bitxor[@checksum|:load8[@name+@i+2]]*16777619|0xffffffff] -> @checksum.
+       :bitand[:bitxor[@checksum|:load8[@name+@i+3]]*16777619|0xffffffff] -> @checksum. @ready-1 -> @ready.
+      ] @i+4 -> @i.
+     ]
+    ]
+    ? (@done!=@status)+(@checksum!=:load32[@name+40]) [ 0 -> @valid. ]
+    ? @valid==0 [ "Invalid item thumbnail or unsupported guest dimensions.\r\n" -> @message. ]
+    ]
+    0 -> @equal. ? @current==3551 [ ? :load64[@c5+1360] [ @c1+1==:load64[@c5+1368] -> @equal. ] ~ [
+     0 -> @i. ?? (@i+:load64[@c5+1376]<=:load64[@c5+2184])*(@equal==0) [ 1 -> @equal. 0 -> @j.
+      ?? (@j<:load64[@c5+1376])*@equal [ :load8[@c5+2048+@i+@j] -> @character. ? (@character>=65)*(@character<=90) [ @character+32 -> @character. ] ? @character>=161 [ @character-33 -> @character. ]
+       ? @character!=:load8[@c5+1280+@j] [ 0 -> @equal. ] @j+1 -> @j. ] @i+1 -> @i.
+     ]
+    ]
+    ]
+    ? @equal*(:load64[@c5+1384]==0) [
+     !store64[@c5+1384|@pointer+16+@c2+@c3]. !store64[@c5+1392|@c4].
+     0 -> @i. ?? :load8[@c5+2048+@i] [ !store8[@c5+1424+@i|:load8[@c5+2048+@i]]. @i+1 -> @i. ] !store8[@c5+1424+@i|0].
+     0 -> @i. ?? :load8[@c5+2112+@i] [ !store8[@c5+1472+@i|:load8[@c5+2112+@i]]. @i+1 -> @i. ] !store8[@c5+1472+@i|0].
+    ]
+    @c0+16+@c2+@c3+@c4 -> @c0. @c1+1 -> @c1.
+   ]
+  ]
+  ? @c0!=@text_length [ 0 -> @valid. ]
+  ? @valid*(@current==3563) [
+   !store64[@c5+50024|@text_length]. !store64[@c5+50032|:load32[@text+20]]. !store64[@c5+50016|2]. 3561 -> @state. 0 -> @message.
+  ]
+  ? @valid*(@current==3566) [ !store64[@c5+50016|3]. 3561 -> @state. 0 -> @message. ]
+  ? @valid*(@current==3551) [ "No matching item in this book.\r\n" -> @message.
+   :load64[@c5+1384] -> @pointer. ? @pointer [
+    :load64[@c5+1392] -> @k. 0 -> @i. ?? @i<@k [ !store8[@text+@i|:load8[@pointer+@i]]. @i+1 -> @i. ]
+    !store64[@c5+32|@k]. 3552 -> @state. 0 -> @message.
+   ]
+  ]
+ ]
+]
+# Native compact items writer. The ordinary ext4 transaction creates a new
+# inode exclusively; the input book and photo are always opened for reading.
+# Modal+32768 is the candidate (4097 bytes), +37888 the source photo, +43008
+# the independent post-commit read. The small command frame begins at +50000.
+? @boot_information*(@current==20) [
+ ? ((:load32[@command]==0x706c6568)*(:load8[@command+4]==0)*(:load32[@arguments]==0x6d657469)*(:load16[@arguments+4]==115))+((:load32[@command]==0x6d657469)*(:load16[@command+4]==115)*(:load8[@arguments]==0)) [
+  9 -> @state. "items V:|BOOK.zitems [WORD or NUMBER]\r\nitems new V:|OUT.zitems PHOTO.zpix NAME | DRAWER\r\nitems add V:|BOOK.zitems OUT.zitems PHOTO.zpix NAME | DRAWER\r\nUse compact RGB Zpix in the same ext4 root. All outputs must be new.\r\n" -> @message.
+ ]
+]
+? @boot_information*(@current==20)*(:load32[@command]==0x6d657469)*(:load16[@command+4]==115) [
+ ? (:load32[@arguments]==0x2077656e)+(:load32[@arguments]==0x20646461)+(:load32[@arguments]==0x0077656e)+(:load32[@arguments]==0x00646461) [
+  9 -> @state. "Use items new V:|OUT.zitems PHOTO.zpix NAME | DRAWER or items add V:|BOOK.zitems OUT.zitems PHOTO.zpix NAME | DRAWER.\r\n" -> @message.
+  ? (:load64[@console+2400]!=0)*(:load64[@console+2048]!=0)*(:load64[@console]==2)*(:load64[@console+2416]==0)*(:load8[@arguments+3]==32) [
+   :load64[@console+2400]+163840 -> @c5. @arguments+4 -> @name. 1 -> @valid. 0 -> @slot.
+   # Path slots 0 old, 1 new, 2 photo. Following bare names share the first volume.
+   0 -> @c0. ? :load8[@arguments]==110 [ 1 -> @c0. ] !store64[@c5+50008|@c0].
+   ?? (@c0<3)*@valid [
+    ?? :load8[@name]==32 [ @name+1 -> @name. ]
+    ? (:load8[@name+1]==58)*(:load8[@name]!=0) [
+     :load8[@name] -> @character. ? (@character>=97)*(@character<=122) [ @character-32 -> @character. ]
+     ? (@character<65)+(@character>90)+(:load8[@name+2]!=124) [ 0 -> @valid. ] ~ [
+      ? @c0==:load64[@c5+50008] [ @character-65 -> @slot. ] ~ [ ? @character!=65+@slot [ 0 -> @valid. ] ] @name+3 -> @name.
+     ]
+    ] ~ [ ? @c0==:load64[@c5+50008] [ 0 -> @valid. ] ]
+    @c5+50064+@c0*40 -> @pointer. 0 -> @i. ?? (:load8[@name+@i]>32)*(@i<32) [
+     :load8[@name+@i] -> @character. ? (@character>126)+(@character==124)+(@character==47)+(@character==92)+(@character==58) [ 0 -> @valid. ]
+     !store8[@pointer+@i|@character]. @i+1 -> @i.
+    ]
+    ? (@i==0)+(@i>31)+(:load8[@name+@i]!=32) [ 0 -> @valid. ]
+    ? @valid [
+     ? @c0<2 [ ? @i<8 [ 0 -> @valid. ] ~ [
+      ? (:load32[@pointer+@i-7]!=0x74697a2e)+(:load16[@pointer+@i-3]!=0x6d65)+(:load8[@pointer+@i-1]!=115) [ 0 -> @valid. ] ]
+     ] ~ [ ? @i<6 [ 0 -> @valid. ] ~ [ ? (:load32[@pointer+@i-5]!=0x69707a2e)+(:load8[@pointer+@i-1]!=120) [ 0 -> @valid. ] ] ]
+    ]
+    !store8[@pointer+@i|0]. !store64[@c5+50304+@c0*8|@i]. @name+@i -> @name. @c0+1 -> @c0.
+   ]
+   # Preserve interior spaces and raw UTF-8; the common record validator checks the complete captions.
+   0 -> @c0. ?? (@c0<2)*@valid [
+    ?? :load8[@name]==32 [ @name+1 -> @name. ] 0 -> @i. @c5+50200+@c0*48 -> @pointer.
+    ?? (:load8[@name+@i]!=0)*(:load8[@name+@i]!=124)*(@i<48) [
+     :load8[@name+@i] -> @character. ? (@character<32)+(@character==127) [ 0 -> @valid. ] !store8[@pointer+@i|@character]. @i+1 -> @i.
+    ]
+    @name+@i -> @name. ? @c0==0 [ ? :load8[@name]!=124 [ 0 -> @valid. ] ~ [ @name+1 -> @name. ] ] ~ [ ? :load8[@name]!=0 [ 0 -> @valid. ] ]
+    ?? @i*(:load8[@pointer+@i-1]==32) [ @i-1 -> @i. ]
+    # ru: accepts the positions of a physical Russian keyboard; raw: quotes a literal prefix.
+    # Translate a field in scratch, then replace it only after its final size is known.
+    @c5+50200+@c0*48 -> @pointer.
+    ? (@i>=4)*(:load32[@pointer]==0x3a776172) [
+     4 -> @k. ?? @k<@i [ !store8[@pointer+@k-4|:load8[@pointer+@k]]. @k+1 -> @k. ] @i-4 -> @i.
+    ] ~ [ ? (@i>=3)*(:load16[@pointer]==0x7572)*(:load8[@pointer+2]==58) [
+     @i -> @c3. 3 -> @k. 0 -> @j.
+     ?? (@k<@c3)*@valid [
+      :load8[@pointer+@k] -> @character.
+      ? (@character<32)+(@character>126) [ 0 -> @valid. ] ~ [
+       "qwertyuiop[]asdfghjkl;'zxcvbnm,.`" -> @c2. 0 -> @c1. ?? (:load8[@c2+@c1]!=0)*(:load8[@c2+@c1]!=@character) [ @c1+1 -> @c1. ]
+ ? :load8[@c2+@c1] [ "JWTKFNDYZHV[U\\CAPQOLEG^`XRMIS]B_a" -> @c2. :load8[@c2+@c1]-65+161 -> @character. ] ~ [
+  "QWERTYUIOP{}ASDFGHJKL:\"ZXCVBNM<>~" -> @c2. 0 -> @c1. ?? (:load8[@c2+@c1]!=0)*(:load8[@c2+@c1]!=@character) [ @c1+1 -> @c1. ]
+  ? :load8[@c2+@c1] [ "JWTKFNDYZHV[U\\CAPQOLEG^`XRMIS]B_a" -> @c2. :load8[@c2+@c1]-65+128 -> @character. ]
+ ]
+       ? @j+1+(@character>=128)>42 [ 0 -> @valid. ] ~ [
+        ? @character<128 [ !store8[@c5+50400+@j|@character]. @j+1 -> @j. ] ~ [
+ ? @character==160 [ 1025 -> @character. ] ~ [ ? @character==193 [ 1105 -> @character. ] ~ [
+  ? @character>=161 [ @character-161+1072 -> @character. ] ~ [ @character-128+1040 -> @character. ]
+ ] ]
+ !store8[@c5+50400+@j|192+:shr[@character|6]]. !store8[@c5+50400+@j+1|128+:bitand[@character|63]]. @j+2 -> @j.
+]
+       ]
+      ] @k+1 -> @k.
+     ]
+     ? @valid [ 0 -> @k. ?? @k<@j [ !store8[@pointer+@k|:load8[@c5+50400+@k]]. @k+1 -> @k. ] @j -> @i. ]
+    ] ]
+    ? (@i==0)+(@i>42) [ 0 -> @valid. ]
+    !store64[@c5+50328+@c0*8|@i].
+    @c0+1 -> @c0.
+   ]
+   ? @valid [ "Items writing needs an attached writable ext4 volume.\r\n" -> @message.
+    ? @slot<:load64[@memory+24704] [
+     @memory+24832+24*@slot -> @pointer. ? (:load8[@pointer+17]==1)*(:load8[@pointer+19]==0) [
+      !store64[@c5+50000|@slot]. !store64[@c5+50024|32]. !store64[@c5+50032|0].
+      !store64[@c5+50016|1+:load64[@c5+50008]]. 3561 -> @state. 0 -> @message.
+     ]
+    ]
+   ]
+  ]
+ ]
+]
+? @boot_information*(@current==3561) [
+ :load64[@console+2400]+163840 -> @c5. :load64[@c5+50000] -> @slot. @memory+24832+24*@slot -> @pointer.
+ :load64[@c5+50016] -> @operation. 1 -> @c0. ? @operation==1 [ 0 -> @c0. ] ? @operation==2 [ 2 -> @c0. ]
+ !store64[@memory+24696|@slot]. :load8[@pointer+16] -> @disk_select. !store64[@memory+24656|:load64[@pointer]]. !store64[@memory+24664|:load64[@pointer+8]].
+ !store64[@memory+24672|1]. !store64[@memory+24680|0]. !store64[@memory+24712|0]. !store64[@memory+26224|1].
+ @c5+50064+@c0*40 -> @name. :load64[@c5+50304+@c0*8] -> @name_length.
+ !store64[@memory+24584|@name]. !store64[@memory+24592|@name_length]. !store64[@memory+26400|@name]. !store64[@memory+26408|@name_length].
+ !store64[@memory+24600|0]. !store64[@memory+24608|0]. !store64[@memory+24624|4097]. !store64[@memory+24616|@c5+32768].
+ !store64[@memory+24576|2]. !store64[@memory+24648|768].
+ ? @operation==2 [ !store64[@memory+24616|@c5+37888]. ]
+ ? @operation==3 [
+  !store64[@memory+24576|4]. !store64[@memory+24648|767]. !store64[@memory+24600|@c5+32768]. !store64[@memory+24608|:load64[@c5+50024]].
+ ]
+ ? @operation==4 [ !store64[@memory+24616|@c5+43008]. ]
+ !store64[@console+3056|3561]. 200 -> @state. 0 -> @message.
+]
+? @boot_information*(@current==299)*(:load64[@console+3056]==3561) [ 3562 -> @state. ]
+? @boot_information*(@current==3562) [
+ :load64[@console+2400]+163840 -> @c5. !store64[@console+3056|0]. :load64[@c5+50016] -> @operation. :load64[@memory+24640] -> @status.
+ 9 -> @state. "Cannot read an item input file (guest compact limit 4096 bytes).\r\n" -> @message.
+ ? @operation==3 [ "Item book creation failed. Check the destination before retrying.\r\n" -> @message.
+  ? @status==6 [ "No room for another item book or directory entry. Existing files were preserved.\r\n" -> @message. ]
+  ? @status==5 [ "Destination already exists. The original book was preserved.\r\n" -> @message. ]
+ ]
+ ? @operation==4 [ "Item write could not be verified. Reopen the destination to check it.\r\n" -> @message. ]
+ ? @status==0 [
+  ? @operation==1 [ 3563 -> @state. 0 -> @message. ]
+  ? @operation==2 [ 3565 -> @state. 0 -> @message. ]
+  ? @operation==3 [ !store64[@c5+50016|4]. 3561 -> @state. 0 -> @message. ]
+  ? @operation==4 [
+   :load64[@c5+50024] -> @k. @k==:load64[@memory+24632] -> @valid. 0 -> @i. ?? (@i<@k)*@valid [
+    ? :load8[@c5+32768+@i]!=:load8[@c5+43008+@i] [ 0 -> @valid. ] @i+1 -> @i.
+   ] ? @valid [ "Item book saved and verified.\r\n" -> @message. ]
+  ]
+ ]
+]
+? @boot_information*(@current==3565) [
+ :load64[@console+2400]+163840 -> @c5. @c5+32768 -> @text. :load64[@c5+50024] -> @c0. :load64[@c5+50032] -> @c1.
+ :load64[@c5+50328] -> @c2. :load64[@c5+50336] -> @c3. :load64[@memory+24632] -> @c4.
+ 9 -> @state. "Guest item book exceeds 4096 bytes or 64 records.\r\n" -> @message.
+ ? (@c1<64)*(@c0+16+@c2+@c3+@c4<=4096) [
+  @text+@c0 -> @pointer. !store32[@pointer|@c2]. !store32[@pointer+4|@c3]. !store32[@pointer+8|@c4]. !store32[@pointer+12|0].
+  0 -> @i. ?? @i<@c2 [ !store8[@pointer+16+@i|:load8[@c5+50200+@i]]. @i+1 -> @i. ]
+  0 -> @i. ?? @i<@c3 [ !store8[@pointer+16+@c2+@i|:load8[@c5+50248+@i]]. @i+1 -> @i. ]
+  0 -> @i. ?? @i<@c4 [ !store8[@pointer+16+@c2+@c3+@i|:load8[@c5+37888+@i]]. @i+1 -> @i. ]
+  @c0+16+@c2+@c3+@c4 -> @k. !store32[@text|0x4554495a]. !store32[@text+4|0x3130534d]. !store64[@text+8|@k]. !store32[@text+20|@c1+1]. !store64[@text+24|0].
+  32 -> @i. 2166136261 -> @checksum. ?? @i<@k [ :bitand[:bitxor[@checksum|:load8[@text+@i]]*16777619|0xffffffff] -> @checksum. @i+1 -> @i. ]
+  !store32[@text+16|@checksum]. !store64[@c5+50024|@k]. !store64[@memory+24632|@k]. 3566 -> @state. 0 -> @message.
+ ]
 ]
 # Guest dual-pane backend. S is the modal's private upper 32 KiB. The lower
 # 32 KiB contain the requesting panes and output rows. The caller supplies
