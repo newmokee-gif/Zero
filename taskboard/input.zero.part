@@ -1,0 +1,45 @@
+? (@key==1004)+(@key==1006) [ 0 -> @running. ]
+? (@drag!=-1)*(:load64[@board+8]==0) [ -1 -> @drag. 1 -> @dirty. ]
+? @event [
+ 0 -> @hover. ? (@mousey>=143)*(@mousey<756) [
+  ? (@mousex>=45)*(@mousex<617) [ 1 -> @hover. ]
+  ? (@mousex>=663)*(@mousex<1235) [ 2 -> @hover. ]
+ ]
+ ? @event==2 [
+  -1 -> @drag. 0 -> @rank. 0 -> @card. ?? @card<@cardcount [
+   ? :load64[(@board+2304)+24*@card]==@hover [
+    155+@rank*94 -> @b. ? (@mousey>=@b)*(@mousey<@b+80) [ @card -> @drag. @rank -> @selected. !store64[@board+8|1]. 1 -> @dirty. ] @rank+1 -> @rank.
+   ] @card+1 -> @card.
+  ]
+ ]
+ ? (@event==3)*(@drag!=-1) [ 1 -> @dirty. ]
+ ? @event==4 [
+  ? (@drag!=-1)*(@hover!=0) [
+   0 -> @insert. ?? (@insert<@cardcount)*(@mousey>=195+@insert*94) [ @insert+1 -> @insert. ]
+   ? (:load64[(@board+2304)+24*@drag]==@hover)*(@selected<@insert) [ @insert-1 -> @insert. ]
+   0 -> @rank. 0 -> @card. ?? @card<@cardcount [ ? (@card!=@drag)*(:load64[(@board+2304)+24*@card]==@hover) [ @rank+1 -> @rank. ] @card+1 -> @card. ]
+   ? @insert>@rank [ @rank -> @insert. ]
+   ? (:load64[(@board+2304)+24*@drag]!=@hover)+(@selected!=@insert) [
+    0 -> @index. 1 -> @column.
+    ?? @column<=2 [
+     0 -> @rank. 0 -> @card. 0 -> @have. ?? @card<=@cardcount [
+      ? (@column==@hover)*(@rank==@insert)*(@have==0) [
+       (@board+2304)+24*@drag -> @record. !store64[(@board+14336)+24*@index|@hover]. !store64[(@board+14336)+24*@index+8|:load64[@record+8]]. !store64[(@board+14336)+24*@index+16|:load64[@record+16]]. @index+1 -> @index. 1 -> @have.
+      ]
+      ? (@card<@cardcount)*(@card!=@drag)*(:load64[(@board+2304)+24*@card]==@column) [
+       (@board+2304)+24*@card -> @record. !store64[(@board+14336)+24*@index|@column]. !store64[(@board+14336)+24*@index+8|:load64[@record+8]]. !store64[(@board+14336)+24*@index+16|:load64[@record+16]]. @index+1 -> @index. @rank+1 -> @rank.
+      ] @card+1 -> @card.
+     ] @column+1 -> @column.
+    ]
+    # Encode locally and publish an exclusive successor after full sync and
+    # readback. A competing editor that won this revision retains its bytes.
+    !store64[(@board+12288)|:load64["ZTASKB01"]]. !store8[(@board+12288)+8|10]. 9 -> @outLen. 0 -> @card.
+    ?? @card<@cardcount [
+     (@board+14336)+24*@card -> @record. !store8[(@board+12288)+@outLen|48+:load64[@record]]. !store8[(@board+12288)+@outLen+1|10]. @outLen+2 -> @outLen.
+     1 -> @line. ?? @line<=2 [
+      :load64[@record+8*@line] -> @address. 0 -> @i. ?? :load8[@address+@i] [ !store8[(@board+12288)+@outLen|:load8[@address+@i]]. @i+1 -> @i. @outLen+1 -> @outLen. ] !store8[(@board+12288)+@outLen|10]. @outLen+1 -> @outLen. @line+1 -> @line.
+     ] @card+1 -> @card.
+    ]
+    @serial -> @valid. ? @valid==0 [ "Board revision limit reached." -> @status. ]
+    ? @valid [
+     0 -> @i. ?? :load8[@board+4096+@i] [ !store8[@board+27000+@i|:load8[@board+4096+@i]]. @i+1 -> @i. ] !store8[@board+27000+@i|0].

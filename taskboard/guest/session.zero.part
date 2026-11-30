@@ -1,0 +1,179 @@
+# Foreground task board. The shared modal's 64 KiB belong exclusively to the
+# active graphical application. A 480-byte record per revision retains its exact
+# bytes; revisions 0..39 fit below the painter, 40..99 above it. Board files and revisions use the checked ext4
+# single-file service; the caller never opens an existing file for writing.
+? @boot_information*(@current==20)*(:load64[@command]==:load64["taskboar"])*(:load16[@command+8]==100) [
+ 9 -> @state. "Use the graphical terminal and taskboard [new] PATH.ztboard on writable ext4.\r\n" -> @message.
+ ? (:load64[@console+2400]!=0)*(:load64[@console+2048]!=0)*(:load64[@console]==2) [
+  :load64[@console+2400]+163840 -> @c5. @arguments -> @name. 0 -> @done.
+  ? :load32[@name]==:load32["new "] [ @name+4 -> @name. 1 -> @done. ]
+  0 -> @j. ?? @j<8192 [ !store64[@c5+@j|0]. @j+8 -> @j. ]
+  :load64[@memory+24688] -> @slot. 1 -> @valid. 0 -> @equal.
+  ? (:load8[@name]!=0)*(:load8[@name+1]==58) [
+   :load8[@name] -> @character. ? (@character>=97)*(@character<=122) [ @character-32 -> @character. ]
+   ? (@character<65)+(@character>90)+(:load8[@name+2]!=124) [ 0 -> @valid. ] ~ [
+    @character-65 -> @slot. @name+3 -> @name. 1 -> @equal.
+   ]
+  ] ~ [ ? :load8[@name]==124 [ @name+1 -> @name. 1 -> @equal. ] ]
+  ? @valid [
+   "Selected task board volume is unavailable. Type disks.\r\n" -> @message.
+   ? @slot>=:load64[@memory+24704] [ 0 -> @valid. ] ~ [
+    @memory+24832+24*@slot -> @pointer.
+    ? :load8[@pointer+17]!=1 [ 0 -> @valid. "Task boards need a writable ext4 volume. Type disks to choose one.\r\n" -> @message. ]
+    ? (:load8[@pointer+17]==1)*(:load8[@pointer+19]!=0) [ 0 -> @valid. "This ext4 volume is read-only or unavailable for verified writes.\r\n" -> @message. ]
+   ]
+  ]
+  ? @valid [
+   "Use taskboard [new] PATH.ztboard on writable ext4 (up to 8 components, basename 9..28 bytes).\r\n" -> @message.
+   # Keep the chosen directory frames in this modal. Each later operation
+   # walks the same checked path without changing either terminal session's CWD.
+   @c5+6144 -> @text. 3 -> @j. !store8[@text|65+@slot]. !store16[@text+1|0x7c3a].
+   ? @equal==0 [
+    :load64[@memory+24824]+8 -> @pointer. ? :load64[@console+2112] [ :load64[:load64[@console+2112]+936] -> @pointer. ]
+    ? @pointer [ ? :load8[@pointer]==65+@slot [ ?? (:load8[@pointer+@j]!=0)*(@j<258) [ !store8[@text+@j|:load8[@pointer+@j]]. @j+1 -> @j. ] ] ]
+    ?? (:load16[@name]==0x7c2e)+((:load16[@name]==0x2e2e)*(:load8[@name+2]==124)) [
+     ? :load16[@name]==0x7c2e [ @name+2 -> @name. ] ~ [
+      ?? (@j>3)*(:load8[@text+@j-1]!=124) [ @j-1 -> @j. ] ? @j>3 [ @j-1 -> @j. ] @name+3 -> @name.
+     ]
+    ]
+   ]
+   ? @j>3 [ !store8[@text+@j|124]. @j+1 -> @j. ]
+   0 -> @i. ?? (:load8[@name+@i]!=0)*(@j<259) [ !store8[@text+@j|:load8[@name+@i]]. @j+1 -> @j. @i+1 -> @i. ]
+   ? (:load8[@name+@i]!=0)+(@j>258) [ 0 -> @valid. ] !store8[@text+@j|0].
+   0 -> @k. @text+3 -> @pointer. 0 -> @ready.
+   ?? @valid*(@ready==0) [
+    0 -> @i. ?? (:load8[@pointer+@i]!=0)*(:load8[@pointer+@i]!=124)*(@i<32) [
+     :load8[@pointer+@i] -> @character. ? (@character<33)+(@character>126)+(@character==47) [ 0 -> @valid. ] @i+1 -> @i.
+    ]
+    ? (@i==0)+(@i>31)+(@k>=8)+((@i==1)*(:load8[@pointer]==46))+((@i==2)*(:load16[@pointer]==0x2e2e)) [ 0 -> @valid. ]
+    ? (@k==0)*(@i==11) [ 0 -> @j. ?? (@j<11)*(:load8[@pointer+@j]==:load8[".zero-trash"+@j]) [ @j+1 -> @j. ] ? @j==11 [ 0 -> @valid. ] ]
+    ? @valid [
+     !store64[@c5+6656+16*@k|@pointer]. !store64[@c5+6664+16*@k|@i]. @k+1 -> @k.
+     ? :load8[@pointer+@i]==124 [ @pointer+@i+1 -> @pointer. ] ~ [ 1 -> @ready. ]
+    ]
+   ]
+   ? @valid [ ? (@i<9)+(@i>28) [ 0 -> @valid. ] ~ [ ? :load64[@pointer+@i-8]!=:load64[".ztboard"] [ 0 -> @valid. ] ] ]
+  ]
+  ? @valid [
+   !store64[@c5+64|@slot]. !store64[@c5+488|@k]. !store64[@c5+72|@i]. 0 -> @j. ?? @j<@i [ !store8[@c5+128+@j|:load8[@pointer+@j]]. @j+1 -> @j. ]
+   !store64[@c5+88|1]. !store64[@c5+8|"Drag a card between Today and Done. Esc closes."].
+   ? @done [
+    # A checked directory scan protects all numbered neighbors before creating the base.
+    !store64[@c5+80|1]. !store64[@c5+88|4]. "ZTASKB01\n1\nCheck the proof\nCompare the two printed editions.\n1\nBind the booklet\nUse the blue thread for the spine.\n1\nPack the samples\nKeep the paper sleeves together.\n2\nChoose the paper\nWarm ivory, 120 gsm.\n" -> @text.
+    0 -> @j. ?? :load8[@text+@j] [ !store8[@c5+5120+@j|:load8[@text+@j]]. @j+1 -> @j. ] !store64[@c5+96|@j].
+   ] 3030 -> @state. 0 -> @message.
+  ]
+ ]
+]
+? @boot_information*(@current==3030) [
+ :load64[@console+2400]+163840 -> @c5. :load64[@c5+64] -> @slot. @memory+24832+24*@slot -> @pointer.
+ :load64[@c5+72] -> @k. 0 -> @i. ?? @i<@k [ !store8[@c5+192+@i|:load8[@c5+128+@i]]. @i+1 -> @i. ]
+ :load64[@c5+80] -> @j. ? :load64[@c5+88]==7 [ :load64[@c5+520] -> @j. ] ? @j [ 48 -> @i. ?? @j>=10 [ @j-10 -> @j. @i+1 -> @i. ]
+  !store8[@c5+192+@k|46]. !store8[@c5+193+@k|@i]. !store8[@c5+194+@k|48+@j]. @k+3 -> @k.
+ ] !store8[@c5+192+@k|0].
+ !store64[@memory+24696|@slot]. :load8[@pointer+16] -> @disk_select.
+ !store64[@memory+24656|:load64[@pointer]]. !store64[@memory+24664|:load64[@pointer+8]]. !store64[@memory+24672|1]. !store64[@memory+24680|0].
+ !store64[@memory+24584|@c5+192]. !store64[@memory+24592|@k]. !store64[@memory+24712|0]. !store64[@memory+26224|:load64[@c5+488]].
+ 0 -> @i. ?? @i+1<:load64[@c5+488] [
+  !store64[@memory+26400+@i*32|:load64[@c5+6656+16*@i]]. !store64[@memory+26408+@i*32|:load64[@c5+6664+16*@i]]. @i+1 -> @i.
+ ]
+ !store64[@memory+26400+@i*32|@c5+192]. !store64[@memory+26408+@i*32|@k].
+ !store64[@memory+24584|:load64[@memory+26400]]. !store64[@memory+24592|:load64[@memory+26408]].
+ !store64[@memory+24600|0]. !store64[@memory+24608|0]. !store64[@memory+24616|@c5+1024]. !store64[@memory+24624|1025].
+ !store64[@memory+24576|2]. !store64[@memory+24648|768]. !store64[@console+3056|3030]. 200 -> @state. 0 -> @message.
+ ? (:load64[@c5+88]==2)+(:load64[@c5+88]==5) [
+  !store64[@memory+24576|4]. !store64[@memory+24648|767]. !store64[@memory+24600|@c5+5120]. !store64[@memory+24608|:load64[@c5+96]].
+  ? :load8[@pointer+19] [ 3031 -> @state. !store64[@memory+24640|9]. ]
+ ]
+]
+? @boot_information*(@current==299)*(:load64[@console+3056]==3030) [ 3031 -> @state. ]
+? @boot_information*(@current==3031) [
+ !store64[@console+3056|0]. :load64[@console+2400]+163840 -> @c5. :load64[@memory+24640] -> @status. :load64[@c5+88] -> @operation.
+ @memory+24832+24*:load64[@c5+64] -> @pointer. ? (@status==2)+(@status==3)+(@status==9) [ !store8[@pointer+18|@status]. !store8[@pointer+19|1]. ]
+ ? @operation==1 [
+  9 -> @state. "Cannot open this board or a committed revision.\r\n" -> @message.
+  ? @status==15 [ "Invalid board revision chain. Files kept.\r\n" -> @message. ]
+  ? @status==16 [ "This ext4 directory is outside the writable task board profile.\r\n" -> @message. ]
+  ? @status==0 [
+   :load64[@memory+24632] -> @text_length. @c5+1024 -> @text. (@text_length>=9)*(@text_length<=465)*(:load64[@text]==:load64["ZTASKB01"])*(:load8[@text+8]==10) -> @valid.
+   ? @valid [
+    # Store the exact bytes before decoding modifies LF delimiters.
+    :load64[@c5+80] -> @j. @c5+8192+@j*480 -> @pointer. ? @j>=40 [ @c5+32768+(@j-40)*480 -> @pointer. ]
+    !store64[@pointer|@text_length]. 0 -> @i. ?? @i<@text_length [ !store8[@pointer+8+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+    !store64[@c5+496|:load64[@memory+33896]]. !store64[@c5+504|:load64[@memory+33904]]. !store64[@c5+512|:load64[@memory+26240]].
+   ]
+   9 -> @i. 0 -> @slot. ?? (@i<@text_length)*@valid [
+    ? (@slot>=6)+(@i+2>@text_length)+(:load8[@text+@i]<49)+(:load8[@text+@i]>50)+(:load8[@text+@i+1]!=10) [ 0 -> @valid. ] ~ [
+     @c5+2048+24*@slot -> @pointer. !store64[@pointer|:load8[@text+@i]-48]. @i+2 -> @i. 1 -> @k.
+     ?? (@k<=2)*@valid [ !store64[@pointer+8*@k|@c5+3072+@i]. 0 -> @j.
+      ?? (@i<@text_length)*(:load8[@text+@i]!=10)*@valid [ :load8[@text+@i] -> @character.
+       ? (@character<32)+(@character>126) [ 0 -> @valid. ] @i+1 -> @i. @j+1 -> @j. ]
+      ? (@i>=@text_length)+(@j>40)+((@k==1)*((@j==0)+(@j>32))) [ 0 -> @valid. ] ~ [ !store8[@text+@i|0]. @i+1 -> @i. ] @k+1 -> @k.
+     ] @slot+1 -> @slot.
+    ]
+   ]
+   "Invalid board snapshot. Files kept.\r\n" -> @message.
+   ? @valid*(@slot>0) [
+    !store64[@c5|@slot]. 0 -> @i. ?? @i<24*@slot [ !store64[@c5+256+@i|:load64[@c5+2048+@i]]. @i+8 -> @i. ]
+    0 -> @i. ?? @i<@text_length [ !store8[@c5+3072+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+    0 -> @message. ? :load64[@c5+80]<99 [ !store64[@c5+80|:load64[@c5+80]+1]. 3030 -> @state. ] ~ [ !store64[@c5+104|1]. 3032 -> @state. ]
+   ]
+  ]
+  ? (@status==4)*(:load64[@c5+80]>0)*(:load64[@memory+26232]+1==:load64[@c5+488])*(:load64[@c5+496]==:load64[@memory+33896])*(:load64[@c5+504]==:load64[@memory+33904])*(:load64[@c5+512]==:load64[@memory+26240]) [ 3032 -> @state. 0 -> @message. ]
+ ]
+ ? (@operation==2)+(@operation==3) [
+  10 -> @state. 0 -> @message.
+  ? @status==0 [
+   ? @operation==2 [ !store64[@c5+88|3]. 3030 -> @state. ] ~ [
+    :load64[@c5+96] -> @k. @k==:load64[@memory+24632] -> @valid. 0 -> @i.
+    ?? (@i<@k)*@valid [ ? :load8[@c5+1024+@i]!=:load8[@c5+5120+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+    ? @valid [
+     0 -> @i. ?? @i<24*:load64[@c5] [ !store64[@c5+256+@i|:load64[@c5+2048+@i]]. @i+8 -> @i. ]
+     :load64[@c5+80] -> @j. @c5+8192+@j*480 -> @pointer. ? @j>=40 [ @c5+32768+(@j-40)*480 -> @pointer. ]
+     !store64[@pointer|@k]. 0 -> @i. ?? @i<@k [ !store8[@pointer+8+@i|:load8[@c5+1024+@i]]. @i+1 -> @i. ]
+     ? @j<99 [ !store64[@c5+80|@j+1]. ] ~ [ !store64[@c5+104|1]. ]
+     !store64[@c5+8|"Saved to disk."]. "Task board saved.\r\n" -> @message. !store64[@c5+88|0].
+    ] ~ [ 2 -> @status. ]
+   ]
+  ]
+  ? @status [ !store64[@c5+88|0]. !store64[@c5+104|1]. !store64[@c5+8|"Cannot publish this revision. Reopen the board."]. "Task board save refused. Reopen the board.\r\n" -> @message.
+   ? (@status==2)+(@status==3)+(@status==9)+(@operation==3) [
+    !store64[@c5+8|"Save unconfirmed. Check the disk and reopen the board."]. "Task board save could not be confirmed. Check the disk and reopen the board.\r\n" -> @message.
+   ]
+  ]
+  !store64[@console+2088|:load64[@console+2088]+1].
+ ]
+ ? @operation==7 [
+  # Reread the same volume, directory and every snapshot before publication.
+  # A replaced earlier revision would otherwise prevent the next cold open.
+  :load64[@c5+520] -> @j. @c5+8192+@j*480 -> @pointer. ? @j>=40 [ @c5+32768+(@j-40)*480 -> @pointer. ]
+  :load64[@pointer] -> @k. (@status==0)*(@k==:load64[@memory+24632])*(@k<=465)*(:load64[@c5+496]==:load64[@memory+33896])*(:load64[@c5+504]==:load64[@memory+33904])*(:load64[@c5+512]==:load64[@memory+26240]) -> @valid.
+  0 -> @i. ?? @valid*(@i<@k) [ ? :load8[@pointer+8+@i]!=:load8[@c5+1024+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+  ? @valid [
+   ? @j+1<:load64[@c5+80] [ !store64[@c5+520|@j+1]. ] ~ [ !store64[@c5+88|2]. ]
+   3030 -> @state. 0 -> @message.
+  ] ~ [
+   !store64[@c5+88|0]. !store64[@c5+104|1]. !store64[@c5+8|"The saved board changed or cannot be read. Reopen it."].
+   !store64[@console+2088|:load64[@console+2088]+1]. 10 -> @state. "Task board changed or became unreadable. Reopen the board.\r\n" -> @message.
+  ]
+ ]
+ ? @operation==4 [
+  9 -> @state. "Cannot create board. An earlier revision exists or the volume cannot be read.\r\n" -> @message.
+  ? (@status==4)*(:load64[@memory+26232]+1==:load64[@c5+488]) [ !store64[@c5+80|0]. !store64[@c5+88|5]. 3030 -> @state. 0 -> @message. ]
+ ]
+ ? @operation==5 [
+  9 -> @state. "Cannot create board. Check the name and writable disk.\r\n" -> @message.
+  ? @status==0 [ !store64[@c5+88|6]. 3030 -> @state. 0 -> @message. ]
+ ]
+ ? @operation==6 [
+  9 -> @state. "Cannot verify the new board. Reopen it before making changes.\r\n" -> @message.
+  :load64[@c5+96] -> @k. (@status==0)*(@k==:load64[@memory+24632]) -> @valid. 0 -> @i.
+  ?? @valid*(@i<@k) [ ? :load8[@c5+1024+@i]!=:load8[@c5+5120+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+  ? @valid [ !store64[@c5+88|1]. 3030 -> @state. 0 -> @message. ]
+ ]
+]
+? @boot_information*(@current==3032) [
+ :load64[@console+2400]+163840 -> @c5. !store64[@c5+88|0]. ? :load64[@c5+104] [ !store64[@c5+8|"Revision 99 is read-only. Open another board to continue."]. ] !store64[@console+2424|:load64[@console+2064]]. !store64[@console+2448|0]. !store64[@console+2416|12]. !store64[@console+2088|:load64[@console+2088]+1].
+ 10 -> @state. "Task board opened. Drag a card; Esc closes.\r\n" -> @message.
+ ? :load64[@c5+104] [ "Task board opened. Revision 99 is read-only; Esc closes.\r\n" -> @message. ]
+]

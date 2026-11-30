@@ -1,0 +1,55 @@
+# Check the two documented moves from a four-card 3/1 workshop board.
+# The original titles and notes are the reference, including all spaces.
+:hostalloc[4096] => @arena. 0 => @phase. 0 => @fd. 0 => @size. 0 => @used.
+0 => @chunk. 0 => @data. 0 => @pos. 0 => @start. 0 => @card. 0 => @field.
+0 => @source. 0 => @col. 0 => @row. 0 => @offset. 0 => @i. 0 => @ch.
+0 => @rc. 0 => @order.
+"Both changes preserve all titles and notes in the expected order.\n" => @message.
+? :argcount[]!=3 [ 64 -> @rc. "Usage: taskboard-check BASE MOVED REORDERED\n" -> @message. ]
+? @arena==0 [ !exit[71]. ]
+1 -> @phase.
+?? (@phase<=3)*(@rc==0) [
+ :fileopen[:argument[@phase]|0] -> @fd.
+ ? @fd==-1 [ 66 -> @rc. "Cannot open a board snapshot.\n" -> @message. ] ~ [
+  @arena -> @data. ? @phase>1 [ @arena+1024 -> @data. ]
+  :filesize[@fd] -> @size. ? (@size<9)+(@size>1024) [ 65 -> @rc. ]
+  0 -> @used. ?? (@used<@size)*(@rc==0) [
+   :fileread[@fd|@data+@used|@size-@used] -> @chunk.
+   ? (@chunk==0)+(@chunk>@size-@used) [ 65 -> @rc. ] ~ [ @used+@chunk -> @used. ]
+  ]
+  ? :filesize[@fd]!=@size [ 65 -> @rc. ] ? :fileclose[@fd]!=0 [ 65 -> @rc. ]
+  ? (:load64[@data]!=:load64["ZTASKB01"])+(:load8[@data+8]!=10) [ 65 -> @rc. ]
+  9 -> @pos. 0 -> @card.
+  ?? (@card<4)*(@rc==0) [
+   @card -> @source. 1 -> @col. ? @card==3 [ 2 -> @col. ]
+   ? @phase>1 [
+    "0231" -> @order. ? @phase==3 [ "2031" -> @order. ]
+    :load8[@order+@card]-48 -> @source.
+    ? @card>=2 [ 2 -> @col. ]
+   ]
+   ? (@pos+2>@size)+(:load8[@data+@pos]!=48+@col)+(:load8[@data+@pos+1]!=10) [ 65 -> @rc. ]
+   @pos+2 -> @pos. @pos -> @start. 0 -> @field.
+   ?? (@field<2)*(@rc==0) [
+    @pos -> @offset.
+    ?? (@pos<@size)*(:load8[@data+@pos]!=10)*(@rc==0) [
+     :load8[@data+@pos] -> @ch. ? (@ch<32)+(@ch>126) [ 65 -> @rc. ] @pos+1 -> @pos.
+    ]
+    ? (@pos>=@size)+(@pos-@offset>40)+((@field==0)*((@pos==@offset)+(@pos-@offset>32))) [ 65 -> @rc. ]
+    @pos+1 -> @pos. @field+1 -> @field.
+   ]
+   ? @rc==0 [
+    @arena+2048+16*@source -> @row.
+    ? @phase==1 [ !store64[@row|@data+@start]. !store64[@row+8|@pos-@start]. ] ~ [
+     ? :load64[@row+8]!=@pos-@start [ 65 -> @rc. ]
+     0 -> @i. ?? (@i<@pos-@start)*(@rc==0) [
+      ? :load8[:load64[@row]+@i]!=:load8[@data+@start+@i] [ 65 -> @rc. ] @i+1 -> @i.
+     ]
+    ]
+   ] @card+1 -> @card.
+  ]
+  ? @pos!=@size [ 65 -> @rc. ]
+  ? @rc [ "Invalid snapshot, different card content, or unexpected ordering.\n" -> @message. ]
+ ] @phase+1 -> @phase.
+]
+0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+ !exit[@rc].

@@ -1,0 +1,39 @@
+!store8[@board+4096+@pathlen|0]. 100 -> @firstMissing. 0 -> @k.
+?? (@k<=99)*(@failed==0) [
+ ? @k [
+  !store8[@board+4096+@pathlen|46]. @k -> @a. 48 -> @b. ?? @a>=10 [ @a-10 -> @a. @b+1 -> @b. ]
+  !store8[@board+4096+@pathlen+1|@b]. !store8[@board+4096+@pathlen+2|48+@a]. !store8[@board+4096+@pathlen+3|0].
+ ]
+ 2 -> @valid.
+ ? @platform==1 [
+  :hostsyscall[262|-100|@board+4096|@board+23000|256|0|0] -> @a.
+  ? @a==-2 [ 0 -> @valid. ]
+  ? @a==0 [ ? :bitand[:load32[@board+23024]|61440]==32768 [ 1 -> @valid. ] ]
+ ] ~ [
+  :hostcall12[:load64[@board+26100]|65001|8|@board+4096|-1|@board+23400|1024|0|0|0|0|0|0] -> @n.
+  ? @n [
+   :hostcall12[:load64[@board+26108]|@board+23400|0|0|0|0|0|0|0|0|0|0|0] -> @a.
+   ? :bitand[@a|4294967295]==4294967295 [
+    :hostcall12[:load64[@board+26116]|0|0|0|0|0|0|0|0|0|0|0|0] -> @b.
+    ? (@b==2)+(@b==3) [ 0 -> @valid. ]
+   ] ~ [ ? :bitand[@a|1104]==0 [ 1 -> @valid. ] ]
+  ]
+ ]
+ ? (@valid==0)*(@firstMissing==100) [ @k -> @firstMissing. ]
+ ? (@valid==2)+((@valid==1)*(@firstMissing<@k)) [ 1 -> @failed. "Invalid board revision chain. Files kept." -> @status. ]
+ ? (@valid==1)*(@runMode==2) [ 1 -> @failed. "Board already exists. Files kept." -> @status. ]
+ # A previously opened board must still reopen through exactly this history.
+ ? (@savedSize!=0)*(@valid==1)*(@k<@revision)*(@failed==0) [
+  @board+32768+1040*@k -> @address. :load64[@address] -> @index.
+  :fileopen[@board+4096|0] -> @fd. ? @fd==-1 [ 1 -> @failed. ] ~ [
+   ? :filesize[@fd]!=@index [ 1 -> @failed. ] 0 -> @j.
+   ?? (@failed==0)*(@j<@index) [
+    :fileread[@fd|@board+16000+@j|@index-@j] -> @n.
+    ? (@n==0)+(@n>@index-@j) [ 1 -> @failed. ] ~ [ @j+@n -> @j. ]
+   ]
+   ? (:fileread[@fd|@board+17200|1]!=0)+(:fileclose[@fd]!=0) [ 1 -> @failed. ]
+   0 -> @i. ?? (@failed==0)*(@i<@index) [ ? :load8[@board+16000+@i]!=:load8[@address+8+@i] [ 1 -> @failed. ] @i+1 -> @i. ]
+  ]
+ ]
+ @k+1 -> @k.
+]

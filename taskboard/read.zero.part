@@ -1,0 +1,56 @@
+ ? @valid [ "Board created." -> @address. 0 -> @i. ?? :load8[@address+@i] [ !put[:load8[@address+@i]]. @i+1 -> @i. ] !put[10]. !exit[0]. ] 1 -> @failed.
+]
+0 -> @revision. 1 -> @have.
+? (@failed==0)*(@firstMissing==0) [ 1 -> @failed. "Cannot open this board." -> @status. ]
+?? @have*(@failed==0) [
+ ? @revision==@firstMissing [ 1 -> @serial. 0 -> @have. ] ~ [
+ :fileopen[(@board+4096)|0] -> @fd.
+ ? @fd==-1 [ 1 -> @failed. "Cannot read this board revision." -> @status. ] ~ [
+  :filesize[@fd] -> @index. 1 -> @valid. ? (@index<9)+(@index>1024) [ 0 -> @valid. ]
+  0 -> @pos. ?? @valid*(@pos<@index) [ :fileread[@fd|(@board+1024)+@pos|@index-@pos] -> @n. ? (@n==0)+(@n>@index-@pos) [ 0 -> @valid. ] ~ [ @pos+@n -> @pos. ] ]
+  ? (:fileread[@fd|(@board+1024)+1025|1]!=0)+(:fileclose[@fd]!=0) [ 0 -> @valid. ]
+  ? (:load64[(@board+1024)]!=:load64["ZTASKB01"])+(:load8[(@board+1024)+8]!=10) [ 0 -> @valid. ]
+  ? @valid [
+   # Keep the exact history for the lifetime of this open board.
+   @board+32768+1040*@revision -> @address. !store64[@address|@index].
+   0 -> @i. ?? @i<@index [ !store8[@address+8+@i|:load8[@board+1024+@i]]. @i+1 -> @i. ]
+   @index -> @savedSize. 0 -> @i. ?? @i<@index [ !store8[@board+20000+@i|:load8[@board+1024+@i]]. @i+1 -> @i. ]
+   0 -> @i. ?? :load8[@board+4096+@i] [ !store8[@board+21200+@i|:load8[@board+4096+@i]]. @i+1 -> @i. ] !store8[@board+21200+@i|0].
+  ]
+  9 -> @pos. 0 -> @cardcount.
+  ?? @valid*(@pos<@index) [
+   (@board+2304)+@cardcount*24 -> @record.
+   ? (@cardcount>=6)+(@pos+2>@index)+(:load8[(@board+1024)+@pos]<49)+(:load8[(@board+1024)+@pos]>50)+(:load8[(@board+1024)+@pos+1]!=10) [ 0 -> @valid. ] ~ [
+    !store64[@record|:load8[(@board+1024)+@pos]-48]. @pos+2 -> @pos. 1 -> @line.
+    ?? (@line<=2)*@valid [
+     !store64[@record+8*@line|(@board+1024)+@pos]. 0 -> @j.
+     ?? (@pos<@index)*(:load8[(@board+1024)+@pos]!=10)*@valid [
+      :load8[(@board+1024)+@pos] -> @c. ? (@c<32)+(@c>126) [ 0 -> @valid. ] @j+1 -> @j. @pos+1 -> @pos.
+     ]
+     ? (@pos>=@index)+(@j>40)+((@line==1)*((@j==0)+(@j>32))) [ 0 -> @valid. ] ~ [ !store8[(@board+1024)+@pos|0]. @pos+1 -> @pos. ]
+     @line+1 -> @line.
+    ] @cardcount+1 -> @cardcount.
+   ]
+  ]
+  ? (@valid==0)+(@cardcount==0) [ "Invalid board snapshot. Files kept." -> @status. 1 -> @failed. 0 -> @have. ] ~ [
+   ? @revision==99 [ 0 -> @have. ] ~ [
+    @revision+1 -> @revision. !store8[(@board+4096)+@pathlen|46]. @revision -> @a. 48 -> @b. ?? @a>=10 [ @a-10 -> @a. @b+1 -> @b. ]
+    !store8[(@board+4096)+@pathlen+1|@b]. !store8[(@board+4096)+@pathlen+2|48+@a]. !store8[(@board+4096)+@pathlen+3|0].
+   ]
+  ]
+ ]
+]
+]
+? @failed [ 0 -> @i. ?? :load8[@status+@i] [ !put[:load8[@status+@i]]. @i+1 -> @i. ] !put[10]. !exit[65]. ]
+# Print the exact same resident rows used for drawing and hit-testing.
+? @runMode [
+ 1 -> @column. ?? @column<=2 [
+  "Today" -> @address. ? @column==2 [ "Done" -> @address. ]
+  0 -> @i. ?? :load8[@address+@i] [ !put[:load8[@address+@i]]. @i+1 -> @i. ] !put[10].
+  0 -> @card. 0 -> @rank. ?? @card<@cardcount [ (@board+2304)+@card*24 -> @record.
+   ? :load64[@record]==@column [ @rank+1 -> @rank. !put[48+@rank]. !put[32].
+    1 -> @line. ?? @line<=2 [ :load64[@record+8*@line] -> @address. 0 -> @i. ?? :load8[@address+@i] [ !put[:load8[@address+@i]]. @i+1 -> @i. ] ? @line==1 [ !put[32]. !put[124]. !put[32]. ] @line+1 -> @line. ] !put[10].
+   ] @card+1 -> @card.
+  ] @column+1 -> @column.
+ ] !exit[0].
+]

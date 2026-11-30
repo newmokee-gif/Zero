@@ -1,0 +1,31 @@
+? @valid [
+ 0 -> @i. ?? :load8[(@board+4096)+@i] [ !store8[(@board+8192)+@i|:load8[(@board+4096)+@i]]. @i+1 -> @i. ]
+ !store32[(@board+8192)+@i|0x706d742e]. !store8[(@board+8192)+@i+5|0]. 1 -> @k. -1 -> @fd.
+ ?? (@k<=8)*(@fd==-1) [ !store8[(@board+8192)+@i+4|48+@k]. :fileopen[(@board+8192)|1] -> @fd. @k+1 -> @k. ]
+ ? @fd==-1 [ 0 -> @valid. "Cannot allocate a new board revision." -> @status. ] ~ [
+  "Save failed. The previous board is available." -> @status.
+  0 -> @j. ?? (@j<@outLen)*@valid [ :filewrite[@fd|(@board+12288)+@j|@outLen-@j] -> @n. ? (@n==0)+(@n>@outLen-@j) [ 0 -> @valid. ] ~ [ @j+@n -> @j. ] ]
+  ? (:filesync[@fd]!=0)+(:fileclose[@fd]!=0) [ 0 -> @valid. ]
+  ? @valid [ :fileopen[(@board+8192)|0] -> @fd. ? @fd==-1 [ 0 -> @valid. ] ~ [
+   0 -> @j. ?? (@j<@outLen)*@valid [ :fileread[@fd|@board+16000+@j|@outLen-@j] -> @n. ? (@n==0)+(@n>@outLen-@j) [ 0 -> @valid. ] ~ [ @j+@n -> @j. ] ]
+   ? (:fileread[@fd|@board+17200|1]!=0)+(:fileclose[@fd]!=0) [ 0 -> @valid. ]
+   0 -> @i. ?? (@i<@outLen)*@valid [ ? :load8[@board+16000+@i]!=:load8[(@board+12288)+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+  ] ]
+  # Verify the exact displayed snapshot, including the note bytes. Other
+  # windows publish numbered successors with a no-replace move below.
+  ? @valid*(@savedSize!=0) [
+   :fileopen[@board+21200|0] -> @fd. ? @fd==-1 [ 0 -> @valid. ] ~ [
+    ? :filesize[@fd]!=@savedSize [ 0 -> @valid. ] 0 -> @j.
+    ?? @valid*(@j<@savedSize) [
+     :fileread[@fd|@board+16000+@j|@savedSize-@j] -> @n.
+     ? (@n==0)+(@n>@savedSize-@j) [ 0 -> @valid. ] ~ [ @j+@n -> @j. ]
+    ]
+    ? (:fileread[@fd|@board+17200|1]!=0)+(:fileclose[@fd]!=0) [ 0 -> @valid. ]
+    0 -> @i. ?? @valid*(@i<@savedSize) [ ? :load8[@board+16000+@i]!=:load8[@board+20000+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+   ]
+   ? @valid==0 [ "Cannot publish. Reopen to load the latest board." -> @status. ]
+  ]
+  ? @valid [ ? :filemove[(@board+8192)|(@board+4096)]!=0 [ 0 -> @valid. "Cannot publish. Reopen to load the latest board." -> @status. ] ]
+  ? @valid==0 [ :filedelete[(@board+8192)] -> @a. ]
+ ]
+]

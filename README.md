@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.14
+
+**Move a task and keep its note.** Enter `taskboard new B:|work.ztboard` in the graphical guest terminal on a writable ext4 volume. Drag **Bind the booklet** from **Today** below **Choose the paper** in **Done**. Press Escape, then open `taskboard B:|work.ztboard` to see the saved order. [Guest guide](taskboard/guest/GUIDE.ztext)
+
+On Linux and Windows, run `zero-taskboard --new work.ztboard` followed by `zero-taskboard work.ztboard`. Use `zero-taskboard --show work.ztboard` to print both columns with their notes. To transfer a board, copy its base file and its numbered revisions together. [Native guide](taskboard/GUIDE.ztext)
+
+[Download 0.44.14](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.14) · [Verification](verification/zero-0.44.14.ztext)
+
 ## Zero OS 0.44.13
 
 **Run three labelled timers.** On a supported PC with a 64-bit HPET, open a guest terminal and enter `timers start tea 3`, `timers start notes 5` and `timers start bread 8`, then `timers pause notes`. The other timers keep counting. Use `timers status` to see which have elapsed, and `timers resume notes` to continue from its remaining time. [Guest guide](apps/timers/GUEST.ztext)
