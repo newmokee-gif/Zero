@@ -1,0 +1,173 @@
+# A contact book, a search result and a selected recipient are separate editions.
+caption :: value | maximum [
+    (size(value) == 0) + (size(value) > maximum) => when [ 0 => return ]
+    0 => visible
+    scalars(value) => each cp [
+        (cp < 32) + ((cp >= 127) * (cp <= 159)) + (cp == 1564) + (cp == 8206) + (cp == 8207) + ((cp >= 8232) * (cp <= 8238)) + ((cp >= 8294) * (cp <= 8303)) => when [ 0 => return ]
+        (cp == 32) + (cp == 160) + (cp == 5760) + ((cp >= 8192) * (cp <= 8205)) + (cp == 8239) + (cp == 8287) + (cp == 8288) + (cp == 12288) + (cp == 65279) => spacing
+        spacing == 0 => when [ 1 => visible ]
+    ]
+    visible => return
+]
+
+mailboxID :: value [
+    (size(value) == 0) + (size(value) > 31) => when [ 0 => return ]
+    scalars(value) => each cp [
+        (cp == 45) + (cp == 95) + ((cp >= 48) * (cp <= 57)) + ((cp >= 65) * (cp <= 90)) + ((cp >= 97) * (cp <= 122)) => allowed
+        allowed == 0 => when [ 0 => return ]
+    ]
+    1 => return
+]
+
+cardOK :: card [
+    (card[2] == card[4]) + (card[3] == card[5]) => when [ 0 => return ]
+    (caption(card[1] | 48) * caption(card[2] | 24) * caption(card[4] | 24) * mailboxID(card[3]) * mailboxID(card[5])) => return
+]
+
+loadCards :: filename | header [
+    readfile(filename) => contents
+    # Sixteen complete five-line cards with maximum-length fields fit 2622 scalars.
+    size(contents) > 2622 => when [ [] => return ]
+    lines(contents) => raw
+    size(raw) => n
+    (n < 2) + (n > 82) => when [ [] => return ]
+    (raw[1] != header) + (raw[n] != empty) => when [ [] => return ]
+    join(raw | "\n") != contents => when [ [] => return ]
+    [] => cards
+    2 => i
+    16 => repeat [ i < n => when [
+        i + 4 >= n => when [ [] => return ]
+        [raw[i] | raw[i + 1] | raw[i + 2] | raw[i + 3] | raw[i + 4]] => card
+        cardOK(card) == 0 => when [ [] => return ]
+        cards + [card] => cards
+        i + 5 => i
+    ] ]
+    (size(cards) == 0) * (header == "ZCONTACTPICK1") => when [ [] => return ]
+    [cards] => return
+]
+
+storeCards :: filename | header | cards [
+    [header] => raw
+    cards => each card [ raw + card => raw ]
+    writefile(filename | join(raw | "\n") + "\n") => return
+]
+
+asciiFold :: cp [
+    (cp >= 65) * (cp <= 90) => when [ cp + 32 => return ]
+    cp => return
+]
+
+includes :: name | query [
+    scalars(name) => textUnits
+    size(query) > size(textUnits) => when [ 0 => return ]
+    1 => startAt
+    (size(textUnits) - size(query) + 1) => repeat [
+        1 => index
+        1 => equal
+        query => each cp [
+            asciiFold(textUnits[startAt + index - 1]) != asciiFold(cp) => when [ 0 => equal ]
+            index + 1 => index
+        ]
+        equal => when [ 1 => return ]
+        startAt + 1 => startAt
+    ]
+    0 => return
+]
+
+display :: cards [
+    size(cards) == 0 => when [ "Contact book is empty." => show ]
+    1 => i
+    cards => each card [
+        (empty + i + ". " + card[1]) => show
+        ("   1. " + card[2] + "  " + card[3]) => show
+        ("   2. " + card[4] + "  " + card[5]) => show
+        i + 1 => i
+    ]
+]
+
+usage :: [
+    "zero-contacts new BOOK" => show
+    "zero-contacts add BOOK NEW_BOOK NAME LABEL1 ID1 LABEL2 ID2" => show
+    "zero-contacts list BOOK" => show
+    "zero-contacts find BOOK NAME_PART NEW_RESULTS" => show
+    "zero-contacts pick RESULTS PERSON ADDRESS NEW_RECIPIENT" => show
+    "Use zero-outbox enqueue-from OUT_NOTE FROM RECIPIENT_FILE ID TEXT for local mail." => show
+]
+
+choose :: args [
+    fileexists(args[2]) == 0 => when [ "Cannot open this contact result." => show
+        66 => return ]
+    loadCards(args[2] | "ZCONTACTPICK1") => result
+    size(result) == 0 => when [ "Invalid search result." => show
+        65 => return ]
+    result[1] => cards
+    decimal32(args[3] | 0) => person
+    decimal32(args[4] | 0) => address
+    (person == 0) + (person > size(cards)) => when [ "Choose a listed person number, starting at 1." => show
+        65 => return ]
+    (address < 1) + (address > 2) => when [ "Choose address 1 or 2." => show
+        65 => return ]
+    cards[person] => card
+    card[address * 2 + 1] => recipient
+    fileexists(args[5]) => when [ "Choose a new recipient file. Existing data was kept." => show
+        73 => return ]
+    writefile(args[5] | "ZTO1\n" + recipient + "\n") => amount
+    ("Selected " + card[1] + " / " + card[address * 2] + " / " + recipient) => show
+    "Recipient ready for zero-outbox enqueue-from." => show
+    0 => return
+]
+
+runContacts :: args [
+    size(args) => n
+    n == 0 => when [ usage() => shown
+        64 => return ]
+    args[1] => action
+    (n == 1) * ((action == "--help") + (action == "help")) => when [ usage() => shown
+        0 => return ]
+    (n == 2) * (action == "new") => when [
+        fileexists(args[2]) => when [ "Choose a new book name." => show
+            73 => return ]
+        storeCards(args[2] | "ZCONTACTS1" | []) => made
+        "Contact book created." => show
+        0 => return
+    ]
+    (n == 5) * (action == "pick") => when [ choose(args) => return ]
+    ((action == "list") * (n == 2)) + ((action == "find") * (n == 4)) + ((action == "add") * (n == 8)) => when [
+        fileexists(args[2]) == 0 => when [ "Cannot open this contact book." => show
+            66 => return ]
+        loadCards(args[2] | "ZCONTACTS1") => result
+        size(result) == 0 => when [ "Invalid contact book." => show
+            65 => return ]
+        result[1] => cards
+        action == "list" => when [ display(cards) => shown
+            0 => return ]
+        action == "find" => when [
+            caption(args[3] | 48) == 0 => when [ "Enter part of a name (1 to 48 characters)." => show
+                65 => return ]
+            scalars(args[3]) => query
+            [] => matches
+            cards => each card [ includes(card[1] | query) => when [ matches + [card] => matches ] ]
+            size(matches) == 0 => when [ "No matching contacts." => show
+                1 => return ]
+            fileexists(args[4]) => when [ "Choose a new result file." => show
+                73 => return ]
+            storeCards(args[4] | "ZCONTACTPICK1" | matches) => made
+            display(matches) => shown
+            0 => return
+        ]
+        size(cards) >= 16 => when [ "This book holds 16 contacts." => show
+            65 => return ]
+        [args[4] | args[5] | args[6] | args[7] | args[8]] => card
+        cardOK(card) == 0 => when [ "Use a name and two distinct named mailbox addresses." => show
+            65 => return ]
+        fileexists(args[3]) => when [ "Choose a new book name." => show
+            73 => return ]
+        storeCards(args[3] | "ZCONTACTS1" | cards + [card]) => made
+        "Contact added." => show
+        0 => return
+    ]
+    usage() => shown
+    64 => return
+]
+
+runContacts(arguments()) => exit()

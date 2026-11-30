@@ -109,14 +109,14 @@
   ] ~ [
    :filesize[@handle] -> @size. @size -> @capacity.
    ? @kind==0 [ ? @capacity>22 [ 22 -> @capacity. ] ]
-   ? @kind*((@size==0)+(@size>128)) [ 65 -> @error. "Invalid Zero target map: " -> @message. @path -> @detail. ]
+   ? @kind*((@size==0)+(@size>256)) [ 65 -> @error. "Invalid Zero target map: " -> @message. @path -> @detail. ]
    @work+512 -> @buffer. 0 -> @count.
    ?? (@count<@capacity)*(@error==0) [
     :fileread[@handle|@buffer+@count|@capacity-@count] -> @n.
     ? (@n==0)+(@n>@capacity-@count) [ 74 -> @error. "Cannot read build metadata: " -> @message. @path -> @detail. ] ~ [ @count+@n -> @count. ]
    ]
    ? @kind*(@error==0) [
-    ? (:fileread[@handle|@buffer+128|1]!=0)+(:filesize[@handle]!=@size) [ 74 -> @error. "Build metadata changed during reading: " -> @message. @path -> @detail. ]
+    ? (:fileread[@handle|@buffer+256|1]!=0)+(:filesize[@handle]!=@size) [ 74 -> @error. "Build metadata changed during reading: " -> @message. @path -> @detail. ]
    ]
    :fileclose[@handle] -> @status. -1 -> @handle.
    ? (@status!=0)*(@error==0) [ 74 -> @error. "Cannot close build metadata: " -> @message. @path -> @detail. ]
@@ -127,7 +127,7 @@
      !store8[@cache+488|@i==22].
     ] ~ [
      0 -> @i. 0 -> @hit. 0 -> @j.
-     ?? @j<9 [
+     ?? @j<10 [
       "ZTEXT0010000001ae26ed9e10000000\nZero build targets 1\nbase\n" -> @flag. ? @j [ "ZTEXT001000000221275bd490000000\nZero build targets 1\nbase\nbooklet\n" -> @flag. ]
       ? @j==2 [ "ZTEXT0010000002f78d9e1250000000\nZero build targets 1\nbase\nbooklet\nnotes-canvas\n" -> @flag. ]
       ? @j==3 [ "ZTEXT00100000036236d32b80000000\nZero build targets 1\nbase\nbooklet\nnotes-canvas\npanels\n" -> @flag. ]
@@ -136,8 +136,9 @@
       ? @j==6 [ "ZTEXT0010000004a9c2af8d50000000\nZero build targets 1\nbase\nbooklet\nnotes-canvas\npanels\ntrash\nhistory\nwatch\n" -> @flag. ]
       ? @j==7 [ "ZTEXT00100000051f74170fb0000000\nZero build targets 1\nbase\nbooklet\nnotes-canvas\npanels\ntrash\nhistory\nwatch\ntimers\n" -> @flag. ]
       ? @j==8 [ "ZTEXT0010000005b44a4fb800000000\nZero build targets 1\nbase\nbooklet\nnotes-canvas\npanels\ntrash\nhistory\nwatch\ntimers\ntaskboard\n" -> @flag. ]
+      ? @j==9 [ "ZTEXT001000000643b2bf2d50000000\nZero build targets 1\nbase\nbooklet\nnotes-canvas\npanels\ntrash\nhistory\nwatch\ntimers\ntaskboard\ncontacts\n" -> @flag. ]
       0 -> @i. ?? (@i<@count)*(:load8[@flag+@i]!=0)*(:load8[@flag+@i]==:load8[@buffer+@i]) [ @i+1 -> @i. ]
-      ? (@i==@count)*(:load8[@flag+@i]==0) [ 1 -> @hit. !store64[@cache+480|140+@j*2]. ]
+      ? (@i==@count)*(:load8[@flag+@i]==0) [ 1 -> @hit. !store64[@cache+480|140+@j*2]. ? @j==9 [ !store64[@cache+480|162]. ] ]
       @j+1 -> @j.
      ]
      ? @hit==0 [ 65 -> @error. "Invalid Zero target map: " -> @message. @path -> @detail. ]
@@ -453,6 +454,20 @@
  ? @step == 153 [ "tools/timers.zero" -> @file. "--windows" -> @target. "zero-timers.exe" -> @name. ]
  ? @step == 154 [ "tools/taskboard.zero" -> @file. "zero-taskboard" -> @name. 1 -> @executable. ]
  ? @step == 155 [ "tools/taskboard.zero" -> @file. "--windows" -> @target. "zero-taskboard.exe" -> @name. ]
+ # Compile the Ezero program with the same three stages as the installed CLI.
+ # Keep bytecode and its generated initializer outside the compiler's scratch.
+ ? @step == 156 [
+  "contacts/contacts.ezero" -> @file. "contact bytecode" -> @name. 0 -> @publish.
+  @work+19034112 -> @code. 65536 -> @capacity. @work+127926272 -> @output. 70000 -> @limit.
+ ]
+ ? @step == 157 [
+  "contact initializer" -> @name. 0 -> @publish.
+  @work+19193856 -> @code. @work+128000000 -> @output. 196608 -> @limit.
+ ]
+ ? @step == 158 [ "zero-contacts" -> @name. 1 -> @executable. ]
+ ? @step == 159 [ "zero-contacts.exe" -> @name. "--windows" -> @target. ]
+ ? @step == 160 [ "mailbox/outbox.zero" -> @file. "zero-outbox" -> @name. 1 -> @executable. ]
+ ? @step == 161 [ "mailbox/outbox.zero" -> @file. "zero-outbox.exe" -> @name. "--windows" -> @target. ]
  ? ((@step == 9)+(@step == 10))*(@kernelpath != 0) [ @kernelpath -> @file. ]
 
  # The checker is a portable ZEROAPP1 program, compiled from this source at
@@ -625,6 +640,29 @@
   ]
   @name -> @detail.
  ]
+ # The guest bundle and the native Ezero CLI use the same prefix and runtime.
+ # Lengths are from the exact project files that were read by this build.
+ ? @step==20 [ !store32[@cache+496|@sourcebytes]. ]
+ ? @step==21 [ !store32[@cache+500|@sourcebytes]. ]
+ ? @step==157 [ @work+127926272 -> @input. :load32[@cache+504] -> @inputbytes. ]
+ ? (@step==158)+(@step==159) [
+  :load32[@cache+496]+:load32[@cache+508]+:load32[@cache+500] -> @inputbytes.
+  ? @inputbytes>262144 [ 65 -> @error. "Generated Ezero source exceeds its limit." -> @message. ] ~ [
+   @source -> @copyto. 0 -> @kind.
+   ?? @kind<3 [
+    @work+19832832 -> @copyfrom. :load32[@cache+496] -> @copybytes.
+    ? @kind==1 [ @work+128000000 -> @copyfrom. :load32[@cache+508] -> @copybytes. ]
+    ? @kind==2 [ @work+19836928 -> @copyfrom. :load32[@cache+500] -> @copybytes. ]
+    0 -> @i. ?? @i<@copybytes [ !store8[@copyto+@i|:load8[@copyfrom+@i]]. @i+1 -> @i. ]
+    @copyto+@copybytes -> @copyto. @kind+1 -> @kind.
+   ] @source -> @input.
+  ]
+ ]
+ # Frontend and packer take only argv[0]; the native Zero compiler also
+ # receives the target flag. Reuse compares the actual argument count.
+ 1 -> @n. ? (@step<20)+((@step>=25)*(@step<10002)) [ 2 -> @n. ]
+ ? (@step==156)+(@step==157) [ 1 -> @n. ]
+ !store8[@cache+489|@n].
  # The source data and runnable generator are the actual bytes passed to the
  # next call. Compare them in addition to target, bounds and argument count.
  ? (((@step > 0)*(@step < 20))+((@step >= 22)*(@step < 10002)))*(@step != 9999)*((@oldState != 0)+(@newState != 0))*(@error == 0) [
@@ -634,13 +672,14 @@
   !store64[@cache+80|@flag].
   @file -> @option. ? @step == 22 [ "guest compiler bundle" -> @option. ]
   ? @step == 23 [ "FAT16 payloads" -> @option. ] ? @step == 24 [ "optical payloads" -> @option. ]
+  ? (@step>=156)*(@step<=159) [ "contacts/contacts.ezero" -> @option. ]
   !store64[@cache+88|@option].
   "no prior stage" -> @message. 0 -> @detail.
   ? @oldState [
    @oldState+@cursor -> @record. :load64[@record] -> @cursor.
    ? @cursor [
     1 -> @hit. "target or build options changed" -> @message.
-    ? (:load64[@record+32] != @limit)+(:load64[@record+40] != @minimum)+(:load64[@record+48] != (1+(((@step < 20)+((@step >= 25)*(@step < 10002))) != 0))) [ 0 -> @hit. ]
+    ? (:load64[@record+32] != @limit)+(:load64[@record+40] != @minimum)+(:load64[@record+48] != :load8[@cache+489]) [ 0 -> @hit. ]
     0 -> @i. ?? :load8[@target+@i]*(@i < 15) [
      ? :load8[@target+@i] != :load8[@record+56+@i] [ 0 -> @hit. ] @i+1 -> @i.
     ] ? (:load8[@record+56+@i] != 0)+(:load8[@target+@i] != 0) [ 0 -> @hit. ]
@@ -692,20 +731,23 @@
   !store64[@context+168|@work+1048576]. !store64[@context+176|6291456].
   !store64[@context+16|@input]. !store64[@context+24|@inputbytes].
   !store64[@context+40|@output]. !store64[@context+48|@limit].
-  !store64[@context+64|1]. !store64[@context+72|"zero-build"].
-  ? (@step < 20)+((@step >= 25)*(@step < 10002)) [ !store64[@context+64|2]. !store64[@context+80|@target]. ]
+  !store64[@context+64|:load8[@cache+489]]. !store64[@context+72|"zero-build"].
+  ? :load8[@cache+489]==2 [ !store64[@context+80|@target]. ]
   :call[@code+64|@context|0|0|0|0] -> @status.
   :load64[@context+56] -> @outputbytes.
   ? (@status != 0)+(:load64[@context+88] != 0)+(:load64[@context+32] > @inputbytes)+(@outputbytes < @minimum)+(@outputbytes > @limit) [
    "Own compiler or image builder rejected input, or exceeded its bound: " -> @message. 65 -> @error.
   ]
  ]
- ? ((@step <= 2)+((@step >= 11)*(@step <= 13))+(@step == 10001)+(@step == 9999))*(@error == 0) [
+ ? @step==156 [ !store32[@cache+504|@outputbytes]. ]
+ ? @step==157 [ !store32[@cache+508|@outputbytes]. ]
+ ? ((@step <= 2)+((@step >= 11)*(@step <= 13))+((:load64[@cache+480]==162)*((@step==15)+(@step==16)))+(@step == 10001)+(@step == 9999))*(@error == 0) [
   ? (@outputbytes <= 64)+(:load64[@output] != 0x315050414f52455a)+(:load64[@output+8] != 64)+(:load64[@output+16] != @outputbytes)+(:load64[@output+24] != 64)+(:load64[@output+32] != 4198400)+(:load64[@output+40] != 1)+(:load64[@output+48] != 0)+(:load64[@output+56] != 0) [
    "Invalid own application image; execution refused.\n" -> @message. 0 -> @detail. 65 -> @error.
   ]
   ? @error == 0 [
-   ? :hostprotect[@output|1048576|1] != 0 [ "Cannot protect own application code.\n" -> @message. 0 -> @detail. 71 -> @error. ]
+   1048576 -> @n. ? (@step==15)+(@step==16) [ @outputbytes -> @n. ]
+   ? :hostprotect[@output|@n|1] != 0 [ "Cannot protect own application code.\n" -> @message. 0 -> @detail. 71 -> @error. ]
   ]
  ]
  ? (@step == 1)*(@error == 0) [ @outputbytes -> @stagebytes. ]
@@ -799,7 +841,7 @@
   @cursor+:bitand[:load64[@code+16]+4095|-4096]+:bitand[@inputbytes+4095|-4096]+@outputbytes -> @n.
   ? @n > 134217728 [ "Incremental state exceeds 128 MiB.\n" -> @message. 0 -> @detail. 65 -> @error. ] ~ [
    !store64[@record|@cursor]. !store64[@record+8|:load64[@code+16]]. !store64[@record+16|@inputbytes]. !store64[@record+24|@outputbytes].
-   !store64[@record+32|@limit]. !store64[@record+40|@minimum]. !store64[@record+48|(1+(((@step < 20)+((@step >= 25)*(@step < 10002))) != 0))].
+   !store64[@record+32|@limit]. !store64[@record+40|@minimum]. !store64[@record+48|:load8[@cache+489]].
    0 -> @i. ?? :load8[@target+@i]*(@i < 15) [ !store8[@record+56+@i|:load8[@target+@i]]. @i+1 -> @i. ]
    ? :load8[@target+@i] [ "Build target cannot fit state descriptor.\n" -> @message. 65 -> @error. 0 -> @detail. ] ~ [
     !store64[@cache+24|@n]. @newState+@cursor -> @copyto. @code -> @copyfrom. :load64[@code+16] -> @copybytes. 0 -> @i. ?? @i+8 <= @copybytes [ !store64[@copyto+@i|:load64[@copyfrom+@i]]. @i+8 -> @i. ]

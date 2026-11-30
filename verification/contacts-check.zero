@@ -1,0 +1,73 @@
+# Verify that a selected address from a frozen search reached a saved Zero Outbox note.
+# Arguments: RESULT.zpick PERSON ADDRESS RECIPIENT.zto NOTE.znote
+:hostalloc[12288] => @mem.
+0 => @arg. 0 => @person. 0 => @choice. 0 => @path.
+0 => @phase. 0 => @buf. 0 => @size. 0 => @cap. 0 => @fd.
+0 => @used. 0 => @got. 0 => @end. 0 => @i. 0 => @ch.
+0 => @field. 0 => @row. 0 => @start. 0 => @len. 0 => @limit.
+0 => @selected. 0 => @selectedSize. 0 => @prefix. 0 => @hash.
+0 => @fromLen. 0 => @toLen. 0 => @bodyLen. 0 => @text.
+? @mem==0 [ !exit[71]. ]
+? :argcount[]!=5 [ !exit[64]. ]
+:argument[2] -> @arg.
+? (:load8[@arg]<49)+(:load8[@arg]>57) [ !exit[64]. ]
+:load8[@arg]-48 -> @person. 1 -> @i.
+?? (:load8[@arg+@i]>=48)*(:load8[@arg+@i]<=57)*(@i<2) [
+ @person*10+:load8[@arg+@i]-48 -> @person. @i+1 -> @i.
+]
+? (:load8[@arg+@i]!=0)+(@person>16) [ !exit[64]. ]
+:argument[3] -> @arg.
+? (:load8[@arg]<49)+(:load8[@arg]>50) [ !exit[64]. ] ? :load8[@arg+1]!=0 [ !exit[64]. ]
+:load8[@arg]-48 -> @choice.
+1 -> @phase. ?? @phase<=3 [
+ :argument[1] -> @path. @mem -> @buf. 8192 -> @cap.
+ ? @phase==2 [ :argument[4] -> @path. @mem+8208 -> @buf. 37 -> @cap. ]
+ ? @phase==3 [ :argument[5] -> @path. @mem+8320 -> @buf. 1118 -> @cap. ]
+ :fileopen[@path|0] -> @fd. ? @fd==-1 [ !exit[66]. ]
+ :filesize[@fd] -> @size. ? (@size==0)+(@size>@cap) [ :fileclose[@fd] -> @got. !exit[65]. ]
+ 0 -> @used. ?? @used<@size [
+  :fileread[@fd|@buf+@used|@size-@used] -> @got.
+  ? (@got==0)+(@got>@size-@used) [ :fileclose[@fd] -> @got. !exit[74]. ] @used+@got -> @used.
+ ]
+ :fileread[@fd|@mem+10000|1] -> @end. ? (:filesize[@fd]!=@size)+(:fileclose[@fd]!=0)+(@end!=0) [ !exit[74]. ]
+ ? @phase==1 [
+  "ZCONTACTPICK1\n" -> @prefix. 0 -> @i. ?? :load8[@prefix+@i] [
+   ? (@i>=@size)+(:load8[@prefix+@i]!=:load8[@buf+@i]) [ !exit[65]. ] @i+1 -> @i.
+  ]
+  0 -> @row. ?? @i<@size [
+   @row+1 -> @row. ? @row>16 [ !exit[65]. ] 1 -> @field.
+   ?? @field<=5 [
+    @i -> @start. 192 -> @limit. ? (@field==2)+(@field==4) [ 96 -> @limit. ] ? (@field==3)+(@field==5) [ 31 -> @limit. ]
+    ?? (@i<@size)*(:load8[@buf+@i]!=10) [
+     :load8[@buf+@i] -> @ch. ? (@ch<32)+(@ch==127) [ !exit[65]. ]
+     ? (@field==3)+(@field==5) [
+      ? (((@ch>=65)*(@ch<=90))+((@ch>=97)*(@ch<=122))+((@ch>=48)*(@ch<=57))+(@ch==95)+(@ch==45))==0 [ !exit[65]. ]
+     ] @i+1 -> @i.
+    ]
+    @i-@start -> @len. ? (@i>=@size)+(@len==0)+(@len>@limit) [ !exit[65]. ]
+    ? (@row==@person)*(@field==1+2*@choice) [ @buf+@start -> @selected. @len -> @selectedSize. ]
+    @i+1 -> @i. @field+1 -> @field.
+   ]
+  ] ? @selectedSize==0 [ !exit[65]. ]
+ ]
+ ? @phase==2 [
+  ? (@size!=6+@selectedSize)+(:load32[@buf]!=:load32["ZTO1"])+(:load8[@buf+4]!=10)+(:load8[@buf+@size-1]!=10) [ !exit[65]. ]
+  0 -> @i. ?? @i<@selectedSize [
+   ? :load8[@buf+5+@i]!=:load8[@selected+@i] [ !exit[65]. ] @i+1 -> @i.
+  ]
+ ]
+ ? @phase==3 [
+  ? (@size<32)+(:load64[@buf]!=:load64["ZNOTE001"])+(:load32[@buf+28]!=0) [ !exit[65]. ]
+  :load32[@buf+12] -> @fromLen. :load32[@buf+16] -> @toLen. :load32[@buf+20] -> @bodyLen.
+  ? (:load32[@buf+8]==0)+(:load32[@buf+8]>2147483647)+(@fromLen==0)+(@fromLen>31)+(@toLen!=@selectedSize)+(@bodyLen==0)+(@bodyLen>1024)+(@size!=32+@fromLen+@toLen+@bodyLen) [ !exit[65]. ]
+  2166136261 -> @hash. 8 -> @i. ?? @i<@size [
+   ? (@i<24)+(@i>=32) [ :bitand[:bitxor[@hash|:load8[@buf+@i]]*16777619|0xffffffff] -> @hash. ] @i+1 -> @i.
+  ]
+  ? :load32[@buf+24]!=@hash [ !exit[65]. ]
+  0 -> @i. ?? @i<@toLen [
+   ? :load8[@buf+32+@fromLen+@i]!=:load8[@selected+@i] [ !exit[65]. ] @i+1 -> @i.
+  ]
+ ] @phase+1 -> @phase.
+]
+"PASS selected address matches the recipient file and the saved note\n" -> @text.
+0 -> @i. ?? :load8[@text+@i] [ !put[:load8[@text+@i]]. @i+1 -> @i. ]

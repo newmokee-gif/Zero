@@ -1,0 +1,48 @@
+# Import a single native Zero Contacts search result from B into ZeroFS.
+macOK :: value [
+    size(value) != 12 => when [ 0 => return ]
+    scalars(value) => codes
+    0 => nonzero
+    codes => each cp [
+        ((cp >= 48) * (cp <= 57)) + ((cp >= 97) * (cp <= 102)) => hex
+        hex == 0 => when [ 0 => return ]
+        cp != 48 => when [ 1 => nonzero ]
+    ]
+    codes[2] => low
+    (low == 48) + (low == 50) + (low == 52) + (low == 54) + (low == 56) + (low == 97) + (low == 99) + (low == 101) => unicast
+    nonzero * unicast => return
+]
+
+captionOK :: field | bound [
+    (size(field) == 0) + (size(field) > bound) => when [ 0 => return ]
+    0 => visible
+    scalars(field) => each cp [
+        (cp < 32) + (cp > 126) + (cp == 124) => when [ 0 => return ]
+        cp != 32 => when [ 1 => visible ]
+    ]
+    visible => return
+]
+
+importCard :: [
+    fileexists(B:|person.pick) == 0 => when [ "Place one contact result at B:|person.pick." => show
+        0 => return ]
+    readfile(B:|person.pick) => data
+    lines(data) => fields
+    size(fields) != 7 => when [ "Choose exactly one complete contact." => show
+        0 => return ]
+    (fields[1] != "ZCONTACTPICK1") + (fields[7] != empty) => when [ "Invalid contact result." => show
+        0 => return ]
+    (captionOK(fields[2] | 48) * captionOK(fields[3] | 24) * captionOK(fields[5] | 24)) == 0 => when [ "Use printable guest names and labels." => show
+        0 => return ]
+    (fields[3] == fields[5]) + (fields[4] == fields[6]) + (macOK(fields[4]) == 0) + (macOK(fields[6]) == 0) => when [ "Choose two distinct unicast MAC addresses." => show
+        0 => return ]
+    fileexists("A:|ct-import") => when [ "A:|ct-import already exists." => show
+        0 => return ]
+    writefile("A:|ct-import" | "ZC1|" + fields[4] + "|" + fields[6] + "|" + fields[2]) => stored
+    ("Imported " + fields[2] + " as ct-import.") => show
+    ("1 " + fields[3] + "  " + fields[4]) => show
+    ("2 " + fields[5] + "  " + fields[6]) => show
+    1 => return
+]
+
+importCard() => imported

@@ -8,6 +8,16 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.15
+
+**Choose a contact and a delivery address.** In the guest terminal, type `help contacts` to create a contact card. Use `contacts find north` to list matching people and their two addresses. With a local mailbox link active, `contacts pick 1 2 Meet at noon` saves a pending note addressed to the first person's second address. Open it with `mail out`. [Guest guide](contacts/GUEST.ztext)
+
+On Linux and Windows, `zero-contacts` creates contact books and searches Unicode names. Choose a person and address from the saved result, then pass the recipient file to `zero-outbox enqueue-from`. [Desktop examples](contacts/GUIDE.ztext)
+
+Ezero now provides `scalars(text)` to read Unicode code points and `73 => exit()` to end a program with a status code. Existing variables and functions named `exit` retain their meaning. [Unicode scalars](ezero/SCALARS.ztext) · [Exit status](ezero/EXIT.ztext)
+
+[Download 0.44.15](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.15) · [Verification](verification/zero-0.44.15.ztext)
+
 ## Zero OS 0.44.14
 
 **Move a task and keep its note.** Enter `taskboard new B:|work.ztboard` in the graphical guest terminal on a writable ext4 volume. Drag **Bind the booklet** from **Today** below **Choose the paper** in **Done**. Press Escape, then open `taskboard B:|work.ztboard` to see the saved order. [Guest guide](taskboard/guest/GUIDE.ztext)

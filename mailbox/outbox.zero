@@ -1,0 +1,264 @@
+# Persistent short-note records. All final files are immutable, including acknowledgments.
+:reserve[36000] => @arena. 0 => @mode. 0 => @name. 0 => @arg. 0 => @i. 0 => @j.
+0 => @length. 0 => @error. 0 => @fd. 0 => @count. 0 => @got. 0 => @result.
+0 => @path. 0 => @input. 0 => @output. 0 => @marker. 0 => @scratch.
+0 => @record. 0 => @saved. 0 => @size. 0 => @savedSize. 0 => @phase. 0 => @id.
+0 => @fromSize. 0 => @toSize. 0 => @textSize. 0 => @field. 0 => @start. 0 => @n.
+0 => @byte. 0 => @scalar. 0 => @minimum. 0 => @extra. 0 => @hash. 0 => @magic.
+0 => @from. 0 => @to. 0 => @body. 0 => @msg. 0 => @diff. 0 => @attempt.
+0 => @dir. 0 => @leaf. 0 => @parent. 0 => @collision. 0 => @public.
+0 => @winWide. 0 => @winAttr. 0 => @winErr. 0 => @winFull. 0 => @winOpen. 0 => @winNtOpen. 0 => @winNtSet. 0 => @winPid.
+0 => @library. 0 => @work. 0 => @markerPresent.
+0 => @hex. 0 => @present. 0 => @place. 0 => @digit. 0 => @printed.
+@arena -> @record. @arena+1536 -> @saved. @arena+3072 -> @scratch.
+@arena+4608 -> @marker. @arena+12288 -> @work. "0123456789abcdef" -> @hex.
+? :argcount[]==1 [ :argument[1] -> @arg. ? (:load32[@arg]==:load32["--he"])*(:load16[@arg+4]==:load16["lp"])*(:load8[@arg+6]==0) [ 7 -> @mode. ] ]
+? :argcount[] >= 1 [
+ :argument[1] -> @arg. 1 -> @i. ?? @i <= 6 [
+  "enqueue" -> @name. ? @i == 2 [ "read" -> @name. ] ? @i == 3 [ "status" -> @name. ]
+  ? @i == 4 [ "confirm" -> @name. ] ? @i == 5 [ "apply" -> @name. ] ? @i == 6 [ "enqueue-from" -> @name. ]
+  0 -> @j. ?? :load8[@name+@j]*(:load8[@arg+@j] == :load8[@name+@j]) [ @j+1 -> @j. ]
+  ? (:load8[@name+@j] == 0)*(:load8[@arg+@j] == 0) [ @i -> @mode. ] @i+1 -> @i.
+ ]
+]
+? (@mode == 7)+(@mode == 0)+(((@mode == 1)+(@mode == 6))*(:argcount[] != 6))+(((@mode == 2)+(@mode == 3))*(:argcount[] != 2))+((@mode == 4)*(:argcount[] != 4))+((@mode == 5)*(:argcount[] != 3)) [
+ 64 -> @error. "zero-outbox enqueue OUT_NOTE FROM TO ID TEXT\nzero-outbox enqueue-from OUT_NOTE FROM RECIPIENT_FILE ID TEXT\nzero-outbox read NOTE\nzero-outbox status OUT_NOTE\nzero-outbox confirm IN_NOTE MY_NAME NEW_ACK\nzero-outbox apply OUT_NOTE RECEIVED_ACK\n" -> @msg.
+ ? @mode==7 [ 0 -> @i. ?? :load8[@msg+@i] [ !put[:load8[@msg+@i]]. @i+1 -> @i. ] !exit[0]. ]
+] ~ [
+ :argument[2] -> @path. 0 -> @length. ?? (@length < 3960)*(:load8[@path+@length] != 0) [ !store8[@marker+@length|:load8[@path+@length]]. @length+1 -> @length. ]
+ ? (@length == 0)+(@length >= 3960) [ 64 -> @error. ] ~ [
+  ".zack" -> @name. 0 -> @i. ?? @i <= 5 [ !store8[@marker+@length+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+ ]
+]
+? (@error==0)*(:host[]==2) [
+ :hostlibrary["kernel32.dll"] -> @library.
+ ? @library [
+  :hostsymbol[@library|"MultiByteToWideChar"] -> @winWide. :hostsymbol[@library|"GetFileAttributesW"] -> @winAttr.
+  :hostsymbol[@library|"GetLastError"] -> @winErr. :hostsymbol[@library|"GetFullPathNameW"] -> @winFull.
+  :hostsymbol[@library|"CreateFileW"] -> @winOpen. :hostsymbol[@library|"GetCurrentProcessId"] -> @winPid.
+ ] :hostlibrary["ntdll.dll"] -> @library. ? @library [
+  :hostsymbol[@library|"NtCreateFile"] -> @winNtOpen. :hostsymbol[@library|"NtSetInformationFile"] -> @winNtSet.
+ ]
+ ? (@winWide==0)+(@winAttr==0)+(@winErr==0)+(@winOpen==0)+(@winFull==0)+(@winPid==0)+(@winNtOpen==0)+(@winNtSet==0) [ 74 -> @error. ]
+]
+? (@error==0)*((@mode==1)+(@mode==3)+(@mode==6)) [
+ # A directory, dangling link or inaccessible receipt is never an absent receipt.
+ ? :host[]==1 [
+  :hostsyscall[262|-100|@marker|@work|256|0|0] -> @result.
+  ? @result==0 [ 1 -> @markerPresent. ? :bitand[:load32[@work+24]|0xf000]!=0x8000 [ 73 -> @error. ] ] ~ [ ? @result!=-2 [ 74 -> @error. ] ]
+ ] ~ [
+  :hostcall12[@winWide|65001|8|@marker|-1|@work|4096|0|0|0|0|0|0] -> @result.
+  ? @result==0 [ 64 -> @error. ] ~ [
+   :bitand[:hostcall12[@winAttr|@work|0|0|0|0|0|0|0|0|0|0|0]|0xffffffff] -> @result.
+   ? @result==0xffffffff [ :hostcall12[@winErr|0|0|0|0|0|0|0|0|0|0|0|0] -> @result. ? (@result!=2)*(@result!=3) [ 74 -> @error. ] ] ~ [
+    1 -> @markerPresent. ? :bitand[@result|0x450] [ 73 -> @error. ]
+   ]
+  ]
+ ]
+]
+? (@mode == 1)*(@error == 0) [ :argument[4] -> @to. ]
+? (@mode == 6)*(@error == 0) [
+ # ZTO1 LF, a single mailbox ID, then LF and EOF. Consume one snapshot from
+ # the open handle. The ordinary note validator checks the ID alphabet.
+ :fileopen[:argument[4]|0] -> @fd.
+ ? @fd == -1 [ 66 -> @error. ] ~ [
+  :filesize[@fd] -> @size. ? (@size < 7)+(@size > 37) [ 65 -> @error. ]
+  0 -> @n. ?? (@n < @size)*(@error == 0) [
+   :fileread[@fd|@scratch+@n|@size-@n] -> @got.
+   ? (@got == 0)+(@got > @size-@n) [ 74 -> @error. ] ~ [ @n+@got -> @n. ]
+  ]
+  ? @error == 0 [
+   ? (:fileread[@fd|@scratch+64|1] != 0)+(:filesize[@fd] != @size) [ 74 -> @error. ] ~ [
+    ? (:load32[@scratch] != 0x314f545a)+(:load8[@scratch+4] != 10)+(:load8[@scratch+@size-1] != 10) [ 65 -> @error. ]
+    5 -> @i. ?? (@i < @size-1)*(@error == 0) [
+     ? :load8[@scratch+@i] == 0 [ 65 -> @error. ] @i+1 -> @i.
+    ]
+    !store8[@scratch+@size-1|0]. @scratch+5 -> @to.
+   ]
+  ]
+  ? :fileclose[@fd] != 0 [ 74 -> @error. ]
+ ]
+ 1 -> @mode.
+]
+? (@mode == 1)*(@error == 0) [
+ :argument[3] -> @from. :argument[5] -> @arg. :argument[6] -> @body.
+ 0 -> @i. ?? (@i < 10)*(:load8[@arg+@i] >= 48)*(:load8[@arg+@i] <= 57) [ @id*10+:load8[@arg+@i]-48 -> @id. @i+1 -> @i. ]
+ ? (:load8[@arg] == 48)+(:load8[@arg+@i] != 0)+(@id == 0)+(@id > 2147483647) [ 64 -> @error. ]
+ 32 -> @n. 1 -> @field. ?? (@field <= 3)*(@error == 0) [
+  @from -> @arg. 31 -> @count. ? @field == 2 [ @to -> @arg. ] ? @field == 3 [ @body -> @arg. 1024 -> @count. ]
+  0 -> @i. ?? (@i < @count)*(:load8[@arg+@i] != 0) [ !store8[@record+@n|:load8[@arg+@i]]. @n+1 -> @n. @i+1 -> @i. ]
+  ? (@i == 0)+(:load8[@arg+@i] != 0) [ 64 -> @error. ]
+  ? @field == 1 [ @i -> @fromSize. ] ? @field == 2 [ @i -> @toSize. ] ? @field == 3 [ @i -> @textSize. ] @field+1 -> @field.
+ ]
+ !store64[@record|0x31303045544f4e5a]. !store32[@record+8|@id]. !store32[@record+12|@fromSize]. !store32[@record+16|@toSize]. !store32[@record+20|@textSize]. !store64[@record+24|0].
+ @n -> @size. @path -> @output.
+ # Never resurrect a removed note underneath an older acknowledgment at the same path.
+ ? @markerPresent [ :fileopen[@path|0] -> @fd. ? @fd==-1 [ 73 -> @error. ] ~ [ ? :fileclose[@fd]!=0 [ 74 -> @error. ] ] ]
+]
+# Validate the complete note every time. A second input in status/apply must be the exact receipt for that note.
+1 -> @phase. ?? (@phase <= 2)*(@error == 0) [
+ 0 -> @input. 0 -> @present. ? (@phase == 1)*(@mode != 1) [ @path -> @input. ]
+ ? @phase == 2 [ ? (@mode == 3)+((@mode == 1)*@markerPresent) [ @marker -> @input. ] ? @mode == 5 [ :argument[3] -> @input. ] ]
+ ? @input [
+  :fileopen[@input|0] -> @fd. ? @fd == -1 [ ? (@phase == 2)*(@mode == 3)*(@markerPresent==0) [ "Pending\n" -> @msg. ] ~ [ 66 -> @error. ] ] ~ [
+   1 -> @present. :filesize[@fd] -> @size. ? (@size < 32)+(@size > 1118) [ 65 -> @error. ]
+   0 -> @n. ?? (@n < @size)*(@error == 0) [ :fileread[@fd|@record+@n|@size-@n] -> @got. ? (@got == 0)+(@got > @size-@n) [ 74 -> @error. ] ~ [ @n+@got -> @n. ] ]
+   ? @error == 0 [ ? (:fileread[@fd|@scratch|1] != 0)+(:filesize[@fd] != @size) [ 74 -> @error. ] ]
+   ? :fileclose[@fd] != 0 [ 74 -> @error. ]
+  ]
+ ]
+ ? (((@mode == 1)*(@phase == 1))+@present)*(@error == 0) [
+  0x31303045544f4e5a -> @magic. ? @phase == 2 [ 0x313030304b43415a -> @magic. ]
+  :load32[@record+8] -> @id. :load32[@record+12] -> @fromSize. :load32[@record+16] -> @toSize. :load32[@record+20] -> @textSize.
+  ? (:load64[@record] != @magic)+(:load32[@record+28] != 0)+(@id == 0)+(@id > 2147483647)+(@fromSize == 0)+(@fromSize > 31)+(@toSize == 0)+(@toSize > 31)+(@textSize == 0)+(@textSize > 1024)+(@size != 32+@fromSize+@toSize+@textSize) [ 65 -> @error. ]
+  @record+32 -> @from. @from+@fromSize -> @to. @to+@toSize -> @body.
+  0 -> @i. ?? (@i < @fromSize+@toSize)*(@error == 0) [
+   :load8[@from+@i] -> @byte. ? (((@byte >= 65)*(@byte <= 90))+((@byte >= 97)*(@byte <= 122))+((@byte >= 48)*(@byte <= 57))+(@byte == 45)+(@byte == 95)) == 0 [ 65 -> @error. ] @i+1 -> @i.
+  ]
+  0 -> @i. ?? (@i < @textSize)*(@error == 0) [
+   :load8[@body+@i] -> @byte. @byte -> @scalar. 0 -> @extra. 0 -> @minimum. @i+1 -> @i.
+   ? @byte >= 128 [
+    ? (@byte >= 194)*(@byte <= 223) [ 1 -> @extra. 128 -> @minimum. @byte-192 -> @scalar. ] ~ [
+     ? (@byte >= 224)*(@byte <= 239) [ 2 -> @extra. 2048 -> @minimum. @byte-224 -> @scalar. ] ~ [
+      ? (@byte >= 240)*(@byte <= 244) [ 3 -> @extra. 65536 -> @minimum. @byte-240 -> @scalar. ] ~ [ 65 -> @error. ]
+     ]
+    ]
+   ]
+   ?? @extra*(@error == 0) [ ? @i >= @textSize [ 65 -> @error. ] ~ [
+    :load8[@body+@i] -> @byte. ? (@byte < 128)+(@byte > 191) [ 65 -> @error. ] ~ [ @scalar*64+@byte-128 -> @scalar. @i+1 -> @i. ]
+   ] @extra-1 -> @extra. ]
+   ? (@scalar < @minimum)+(@scalar < 32)+((@scalar >= 127)*(@scalar <= 159))+((@scalar >= 55296)*(@scalar <= 57343))+(@scalar > 1114111)+(@scalar==0x2028)+(@scalar==0x2029)+((@scalar>=0x202a)*(@scalar<=0x202e))+((@scalar>=0x2066)*(@scalar<=0x2069)) [ 65 -> @error. ]
+  ]
+  ? @error == 0 [
+   2166136261 -> @hash. 8 -> @i. ?? @i < @size [ ? (@i < 24)+(@i >= 32) [ :bitand[:bitxor[@hash|:load8[@record+@i]]*16777619|0xffffffff] -> @hash. ] @i+1 -> @i. ]
+   ? (@mode == 1)*(@phase == 1) [ !store32[@record+24|@hash]. ] ~ [ ? :load32[@record+24] != @hash [ 65 -> @error. ] ]
+  ]
+  ? (@phase == 1)*(@error == 0) [
+   @size -> @savedSize. 0 -> @i. ?? @i < @size [ !store8[@saved+@i|:load8[@record+@i]]. @i+1 -> @i. ]
+   ? @mode == 2 [
+    0 -> @i. ?? @i < @fromSize [ !put[:load8[@from+@i]]. @i+1 -> @i. ] !put[32]. !put[62]. !put[32].
+    0 -> @i. ?? @i < @toSize [ !put[:load8[@to+@i]]. @i+1 -> @i. ] !put[32]. !put[35].
+    1000000000 -> @place. 0 -> @printed. @id -> @n. ?? @place [ 0 -> @digit. ?? @n >= @place [ @n-@place -> @n. @digit+1 -> @digit. ] ? @digit+@printed+(@place == 1) [ !put[48+@digit]. 1 -> @printed. ]
+     0 -> @j. 1 -> @start. ?? @start < @place [ @start -> @j. @start*10 -> @start. ] @j -> @place.
+    ] !put[10]. 0 -> @i. ?? @i < @textSize [ !put[:load8[@body+@i]]. @i+1 -> @i. ] !put[10].
+   ]
+   ? @mode == 4 [
+    :argument[3] -> @arg. 0 -> @i. ?? (@i < @toSize)*(:load8[@arg+@i] == :load8[@to+@i]) [ @i+1 -> @i. ]
+    ? (@i != @toSize)+(:load8[@arg+@i] != 0) [ 65 -> @error. ] ~ [ !store64[@record|0x313030304b43415a]. :argument[4] -> @output. ]
+   ]
+  ]
+  ? (@phase == 2)*(@error == 0) [
+   0 -> @diff. ? @size != @savedSize [ 1 -> @diff. ]
+   8 -> @i. ?? (@i < @size)*(@diff == 0) [ ? :load8[@saved+@i] != :load8[@record+@i] [ 1 -> @diff. ] @i+1 -> @i. ]
+   ? @diff [ 65 -> @error. ] ~ [ ? @mode == 3 [ "Acknowledged\n" -> @msg. ] ? @mode == 5 [ @marker -> @output. ] ]
+  ]
+ ]
+ @phase+1 -> @phase.
+]
+# A previous acknowledgment must describe exactly the same immutable note.
+? (@mode==1)*@markerPresent*(@error==0) [
+ @savedSize -> @size. 0 -> @i. ?? @i<@size [ !store8[@record+@i|:load8[@saved+@i]]. @i+1 -> @i. ]
+]
+# Publish the exact open, flushed object under a new name. The Linux inode
+# has no temporary name. On Windows all rename and cleanup calls use its handle.
+? @output*(@error==0) [
+ 0 -> @result. -1 -> @dir. -1 -> @fd. 0 -> @collision. 0 -> @public.
+ ? :host[]==1 [
+  0 -> @i. 0 -> @start. ?? (@i<4095)*(:load8[@output+@i]!=0) [
+   ? :load8[@output+@i]==47 [ @i+1 -> @start. ] @i+1 -> @i.
+  ] ? (@i==0)+(@i>=4095)+(@i==@start) [ 64 -> @error. ]
+  @output+@start -> @leaf. "." -> @parent.
+  ? @start [ @work -> @parent. 0 -> @j. ?? @j<@start [ !store8[@parent+@j|:load8[@output+@j]]. @j+1 -> @j. ] !store8[@parent+@j|0]. ]
+  ? @error==0 [
+   :hostsyscall[257|-100|@parent|0x90000|0|0|0] -> @dir.
+   ? @dir>0x7fffffff [ -1 -> @dir. 73 -> @error. ] ~ [
+    :hostsyscall[257|@dir|"."|0x490002|384|0|0] -> @fd. ? @fd>0x7fffffff [ -1 -> @fd. 73 -> @error. ]
+   ]
+  ]
+ ] ~ [
+  # Canonicalize the requested DOS path and pin its parent directory.
+  0 -> @i. ?? (@i<4095)*(:load8[@output+@i]!=0) [ ? (:load8[@output+@i]==58)*(@i!=1) [ 64 -> @error. ] @i+1 -> @i. ]
+  ? (@i==0)+(@i>=4095)+(:load8[@output+@i-1]==46)+(:load8[@output+@i-1]==32) [ 64 -> @error. ]
+  ? @error==0 [
+   :hostcall12[@winWide|65001|8|@output|-1|@work|4096|0|0|0|0|0|0] -> @result.
+   ? @result==0 [ 64 -> @error. ] ~ [
+    :hostcall12[@winFull|@work|4096|@work+8192|@work+17200|0|0|0|0|0|0|0|0] -> @result.
+    :load64[@work+17200] -> @leaf. ? (@result==0)+(@result>=4096)+(@leaf<=@work+8192) [ 64 -> @error. ]
+   ]
+  ]
+  ? @error==0 [
+   0 -> @n. ?? (@n<256)*(:load16[@leaf+2*@n]!=0) [ @n+1 -> @n. ]
+   ? (@n==0)+(@n>255) [ 64 -> @error. ] ~ [
+    !store32[@work+18016|2*@n]. 0 -> @i. ?? @i<@n [ !store16[@work+18020+2*@i|:load16[@leaf+2*@i]]. @i+1 -> @i. ]
+    !store16[@leaf|0]. :hostcall12[@winOpen|@work+8192|0x100081|7|0|3|0x02000000|0|0|0|0|0|0] -> @dir.
+    ? @dir==-1 [ 73 -> @error. ]
+   ]
+  ]
+  ? @error==0 [
+   # FILE_CREATE, zero sharing, DELETE access. The temporary entry can be
+   # removed by this handle even after a rename attempt fails.
+   :hostcall12[@winPid|0|0|0|0|0|0|0|0|0|0|0|0] -> @id.
+   !store64[@work+17008|@work+17100]. !store16[@work+17000|52]. !store16[@work+17002|54].
+   !store64[@work+17032|48]. !store64[@work+17040|@dir]. !store64[@work+17048|@work+17000]. !store64[@work+17056|64].
+   ".zoutbox-" -> @name. 0 -> @i. ?? @i<9 [ !store16[@work+17100+2*@i|:load8[@name+@i]]. @i+1 -> @i. ]
+   0 -> @attempt. ?? (@attempt<256)*(@fd==-1)*(@error==0) [
+    @id*256+@attempt -> @n. 0 -> @i. ?? @i<17 [ !store16[@work+17118+2*@i|:load8[@hex+:bitand[@n|15]]]. :shr[@n|4] -> @n. @i+1 -> @i. ]
+    :bitand[:hostcall12[@winNtOpen|@work+17080|0x110103|@work+17032|@work+17216|0|128|0|2|0x200060|0|0|0]|0xffffffff] -> @result.
+    ? @result==0 [ :load64[@work+17080] -> @fd. ] ~ [ ? @result!=0xc0000035 [ 73 -> @error. ] ] @attempt+1 -> @attempt.
+   ] ? @fd==-1 [ 73 -> @error. ]
+  ]
+ ]
+ ? @error==0 [
+  0 -> @n. ?? (@n<@size)*(@error==0) [ :filewrite[@fd|@record+@n|@size-@n] -> @got.
+   ? (@got==0)+(@got>@size-@n) [ 74 -> @error. ] ~ [ @n+@got -> @n. ]
+  ]
+  ? :filesync[@fd]!=0 [ 74 -> @error. ]
+ ]
+ ? @error==0 [
+  ? :host[]==1 [
+   :hostsyscall[265|@fd|""|@dir|@leaf|4096|0] -> @result.
+   ? (@result==-1)+(@result==-2) [
+    # An unprivileged caller may need the procfs name of its pinned fd.
+    @work+20600 -> @name. !store8[@name|0]. @fd -> @n.
+    ?? (@n>0)+(@name==@work+20600) [
+     :shr[@n*0xcccccccd|35] -> @j. @name-1 -> @name. !store8[@name|48+@n-@j*10]. @j -> @n.
+    ] @name-14 -> @name. 0 -> @i. ?? @i<14 [ !store8[@name+@i|:load8["/proc/self/fd/"+@i]]. @i+1 -> @i. ]
+    :hostsyscall[265|-100|@name|@dir|@leaf|1024|0] -> @result.
+   ]
+   ? @result==-17 [ 1 -> @collision. ] ~ [ ? @result [ 73 -> @error. ] ~ [ 1 -> @public. ? :filesync[@dir]!=0 [ 74 -> @error. ] ] ]
+  ] ~ [
+   !store64[@work+18000|0]. !store64[@work+18008|@dir].
+   :bitand[:hostcall12[@winNtSet|@fd|@work+17216|@work+18000|20+:load32[@work+18016]|10|0|0|0|0|0|0|0]|0xffffffff] -> @result.
+   ? @result==0 [ 1 -> @public. ] ~ [ ? @result==0xc0000035 [ 1 -> @collision. ] ~ [ 73 -> @error. ] ]
+  ]
+ ]
+ ? @fd!=-1 [
+  ? (:host[]==2)*(@public==0) [
+   !store8[@work+17300|1]. :bitand[:hostcall12[@winNtSet|@fd|@work+17216|@work+17300|1|13|0|0|0|0|0|0|0]|0xffffffff] -> @result.
+   ? @result [ 74 -> @error. ]
+  ]
+  ? :fileclose[@fd]!=0 [ 74 -> @error. ]
+ ]
+ ? @dir!=-1 [ ? :fileclose[@dir]!=0 [ 74 -> @error. ] ]
+ ? @collision*(@error==0) [
+  # An exact existing ordinary record makes repeat delivery idempotent.
+  :fileopen[@output|0] -> @fd. ? @fd==-1 [ 73 -> @error. ] ~ [
+   ? :filesize[@fd]!=@size [ 73 -> @error. ]
+   0 -> @n. ?? (@n<@size)*(@error==0) [ :fileread[@fd|@scratch+@n|@size-@n] -> @got.
+    ? (@got==0)+(@got>@size-@n) [ 74 -> @error. ] ~ [ @n+@got -> @n. ]
+   ]
+   ? @error==0 [ 0 -> @i. ?? (@i<@size)*(@error==0) [ ? :load8[@record+@i]!=:load8[@scratch+@i] [ 73 -> @error. ] @i+1 -> @i. ]
+    ? (:fileread[@fd|@scratch|1]!=0)+(:filesize[@fd]!=@size) [ 74 -> @error. ]
+   ] ? :fileclose[@fd]!=0 [ 74 -> @error. ]
+  ]
+ ]
+ ? @error==0 [ "Note stored\n" -> @msg. ? @mode==4 [ "Receipt ready\n" -> @msg. ] ? @mode==5 [ "Acknowledged\n" -> @msg. ] ]
+]
+? @error [
+ ? (@error==64)*(@msg==0) [ "Invalid arguments. Run zero-outbox --help.\n" -> @msg. ]
+ ? @error==65 [ "Invalid note, receipt, mailbox ID or message text.\n" -> @msg. ]
+ ? @error==66 [ "Input file is unavailable.\n" -> @msg. ]
+ ? @error==73 [ "Cannot publish here: a name is occupied or this directory cannot accept the record.\n" -> @msg. ]
+ ? @error==74 [ "I/O failed. Check the files before retrying.\n" -> @msg. ]
+]
+? @msg [ 0 -> @i. ?? :load8[@msg+@i] [ !put[:load8[@msg+@i]]. @i+1 -> @i. ] ] !exit[@error].
