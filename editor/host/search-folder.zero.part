@@ -1,0 +1,108 @@
+# Discover the direct regular documents in one explicitly selected folder.
+# Input order in list mode stays unchanged; folder mode sorts checked paths.
+!store64[@e+929000|0]. !store64[@e+929008|0].
+? :argcount[]>=1 [
+ :argument[1] -> @d. "search-folder" -> @a. 0 -> @i. ?? (@i<13)*(:load8[@d+@i]==:load8[@a+@i]) [ @i+1 -> @i. ]
+ ? (@i==13)*(:load8[@d+13]==0) [
+  !store64[@e+929000|1]. 0 -> @failed.
+  ? :argcount[]!=3 [ 64 -> @failed. "Usage: zero-studio search-folder TEXT FOLDER" -> @status. ]
+  ? @failed==0 [
+   :argument[3] -> @d. 0 -> @j. ?? (:load8[@d+@j]!=0)*(@j<501) [
+    :load8[@d+@j] -> @c. ? (@c<32)+(@c>126) [ 65 -> @failed. ] !store16[@e+944000+@j*2|@c]. @j+1 -> @j.
+   ]
+   ? (@j==0)+(@j>497)+@failed [ 65 -> @failed. "Folder path must contain 1 to 497 printable ASCII bytes." -> @status. ]
+   !store64[@e+929016|@j]. !store16[@e+944000+@j*2|0].
+  ]
+  ? (@failed==0)*(@platform==1) [
+   :hostsyscall[257|-100|:argument[3]|0xb0000|0|0|0] -> @sock.
+   ? @sock>2147483647 [ 66 -> @failed. "Cannot open a regular folder." -> @status. ]
+  ]
+  ? (@failed==0)*(@platform==2) [
+   :hostlibrary["kernel32.dll"] -> @gc.
+   :hostsymbol[@gc|"FindFirstFileW"] -> @a. !store64[@e+929056|@a].
+   :hostsymbol[@gc|"FindNextFileW"] -> @b. !store64[@e+929064|@b].
+   :hostsymbol[@gc|"FindClose"] -> @c. !store64[@e+929072|@c].
+   :hostsymbol[@gc|"GetFileAttributesW"] -> @d. :hostsymbol[@gc|"GetLastError"] -> @x. !store64[@e+929080|@x].
+   ? (@a==0)+(@b==0)+(@c==0)+(@d==0)+(@x==0) [ 69 -> @failed. "Windows directory functions unavailable." -> @status. ] ~ [
+    :hostcall12[@d|@e+944000|0|0|0|0|0|0|0|0|0|0|0] -> @k.
+    ? (:bitand[@k|0x410]!=16)+(:bitand[@k|0xffffffff]==0xffffffff) [ 66 -> @failed. "Cannot open a regular folder." -> @status. ] ~ [
+     :load64[@e+929016] -> @j. ? (:load16[@e+944000+@j*2-2]!=47)*(:load16[@e+944000+@j*2-2]!=92) [ !store16[@e+944000+@j*2|92]. @j+1 -> @j. ]
+     !store32[@e+944000+@j*2|42].
+     :hostcall12[:load64[@e+929056]|@e+944000|@e+946000|0|0|0|0|0|0|0|0|0|0] -> @sock.
+     ? @sock==-1 [
+      :hostcall12[:load64[@e+929080]|0|0|0|0|0|0|0|0|0|0|0|0] -> @k.
+      ? @k!=2 [ 74 -> @failed. "Cannot scan the selected folder." -> @status. ]
+     ]
+    ]
+   ]
+  ]
+  0 -> @row. 0 -> @col. 0 -> @base. 1 -> @render. ? (@platform==2)*(@sock==-1) [ 0 -> @render. ]
+  ?? (@failed==0)*@render [
+   0 -> @n. 0 -> @k. @e+947000 -> @d.
+   ? @platform==1 [
+    ? @col==@row [ :hostsyscall[217|@sock|@e+949000|8192|0|0|0] -> @row. 0 -> @col.
+     ? @row>8192 [ 74 -> @failed. ] ? @row==0 [ 0 -> @render. ]
+    ]
+    ? @render*(@failed==0) [
+     @e+949000+@col -> @x. :load16[@x+16] -> @j.
+     ? (@j<20)+(@j>@row-@col) [ 74 -> @failed. ] ~ [
+      ?? (@n<@j-19)*(@n<256)*(:load8[@x+19+@n]!=0) [ !store8[@d+@n|:load8[@x+19+@n]]. @n+1 -> @n. ]
+      ? (@n>=@j-19)+(@n>=256) [ 74 -> @failed. ] ~ [
+       !store8[@d+@n|0]. :load8[@x+18] -> @k. ? (@k==8)+(@k==0) [
+        ? :hostsyscall[262|@sock|@d|@e+946000|256|0|0]!=0 [ 74 -> @failed. 0 -> @k. ] ~ [ :bitand[:load32[@e+946024]|0xf000]==0x8000 -> @k. ]
+       ] ~ [ 0 -> @k. ]
+      ]
+      @col+@j -> @col.
+     ]
+    ]
+   ] ~ [
+    ? @base [
+     :hostcall12[:load64[@e+929064]|@sock|@e+946000|0|0|0|0|0|0|0|0|0|0] -> @j.
+     ? @j==0 [
+      :hostcall12[:load64[@e+929080]|0|0|0|0|0|0|0|0|0|0|0|0] -> @j. 0 -> @render. ? @j!=18 [ 74 -> @failed. ]
+     ]
+    ]
+    ? @render [ :bitand[:load32[@e+946000]|0x450]==0 -> @k.
+     ?? (@n<260)*(:load16[@e+946044+@n*2]!=0) [ :load16[@e+946044+@n*2] -> @c. ? @c>126 [ 127 -> @c. ] !store8[@d+@n|@c]. @n+1 -> @n. ] !store8[@d+@n|0].
+    ]
+   ]
+   ? @render [
+    @base+1 -> @base. ? @base>4096 [ 65 -> @failed. "Folder scan exceeds 4096 directory entries." -> @status. ]
+   ]
+   ? (@failed==0)*@k [
+    0 -> @j. @n -> @i. ?? (@i>0)*(@j==0) [ @i-1 -> @i. ? :load8[@d+@i]==46 [ @i+1 -> @j. ] ]
+    0 -> @k. ? @j [ @n-@j -> @c. ? (@c==4)+(@c==5) [
+     0 -> @y. ?? @y<@c [ :load8[@d+@j+@y] -> @x. ? (@x>=65)*(@x<=90) [ @x+32 -> @x. ]
+      !store8[@e+947300+@y|@x]. @y+1 -> @y.
+     ]
+     ? (@c==4)*(:load32[@e+947300]==0x6f72657a) [ 1 -> @k. ]
+     ? (@c==5)*(((:load32[@e+947300]==0x72657a65)*(:load8[@e+947304]==111))+((:load32[@e+947300]==0x7865747a)*(:load8[@e+947304]==116))) [ 1 -> @k. ]
+    ] ]
+    ? @k [
+     0 -> @i. ?? @i<@n [ :load8[@d+@i] -> @c. ? (@c<32)+(@c>126) [ 65 -> @failed. "Folder contains a document path outside Studio's printable ASCII profile." -> @status. ] @i+1 -> @i. ]
+     :load64[@e+929016] -> @j. :argument[3] -> @x. 0 -> @k.
+     ? :load8[@x+@j-1]!=47 [ 1 -> @k. ? (@platform==2)*(:load8[@x+@j-1]==92) [ 0 -> @k. ] ]
+     ? @j+@k+@n>500 [ 65 -> @failed. "A document path exceeds 500 bytes." -> @status. ]
+     ? :load64[@e+929008]>=8 [ 65 -> @failed. "Folder contains over eight documents. Pass the requested files to search." -> @status. ]
+     ? @failed==0 [
+      @e+960000+:load64[@e+929008]*512 -> @y. 0 -> @i. ?? @i<@j [ !store8[@y+@i|:load8[@x+@i]]. @i+1 -> @i. ]
+      ? @k [ !store8[@y+@i|47]. @i+1 -> @i. ]
+      0 -> @j. ?? @j<@n [ !store8[@y+@i|:load8[@d+@j]]. @i+1 -> @i. @j+1 -> @j. ] !store8[@y+@i|0].
+      !store64[@e+929008|:load64[@e+929008]+1].
+     ]
+    ]
+   ]
+  ]
+  ? @failed==74 [ "Cannot read a stable folder listing." -> @status. ]
+  ? @platform==1 [ ? @sock<=2147483647 [ :hostsyscall[3|@sock|0|0|0|0|0] -> @i. ] ] ~ [
+   ? (@sock!=-1)*(:load64[@e+929072]!=0) [ :hostcall12[:load64[@e+929072]|@sock|0|0|0|0|0|0|0|0|0|0|0] -> @i. ]
+  ] -1 -> @sock. 0 -> @gc.
+  ? @failed [ 0 -> @i. ?? :load8[@status+@i] [ !put[:load8[@status+@i]]. @i+1 -> @i. ] !put[10]. !exit[@failed]. ]
+  0 -> @i. ?? @i<:load64[@e+929008] [ @i+1 -> @j. ?? @j<:load64[@e+929008] [
+   @e+960000+@i*512 -> @x. @e+960000+@j*512 -> @y. 0 -> @k.
+   ?? (:load8[@x+@k]!=0)*(:load8[@x+@k]==:load8[@y+@k]) [ @k+1 -> @k. ]
+   ? :load8[@x+@k]>:load8[@y+@k] [ 0 -> @k. ?? @k<512 [ :load64[@x+@k] -> @d. !store64[@x+@k|:load64[@y+@k]]. !store64[@y+@k|@d]. @k+8 -> @k. ] ]
+   @j+1 -> @j.
+  ] @i+1 -> @i. ]
+ ]
+]

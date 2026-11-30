@@ -1,37 +1,6 @@
-# Open commits only a complete, stable-size, closed and validated source.
-# Raw baseline: e+524288, at most65535 bytes; size400, valid408.
-# Save scratch: same-path416, owned-temporary424; header offsets are private.
-# Same-path save compares raw bytes before writing and again before publication.
-# This narrows, but does not eliminate, the final compare/rename race.
-# A different destination uses own NOREPLACE filemove; existing targets stay.
-# Windows same-path publication uses own strict UTF-8 decoding into bounded
-# UTF-16 buffers600000/602048 and MoveFileExW, matching own fileopen semantics.
-? @phase == 1 [
- 0 -> @n. 0 -> @a. -1 -> @fd.
- ? (@plen == 0) + (@plen > 500) [ "Open path must contain 1 to 500 bytes; document unchanged." -> @status. 1 -> @a. ]
- ? @a == 0 [
-  :fileopen[@prompt | 0] -> @fd.
-  ? @fd == -1 [ "Cannot open this file; the current document is unchanged." -> @status. 1 -> @a. ]
+  ? :load64[@e+937064] [ 1 -> @a. "Invalid Ztext header, encoded length, checksum, logical lines or UTF-8." -> @status. ? :load64[@e+937064]==2 [ "Ztext exceeds the 65535-byte editor view." -> @status. ] ]
  ]
- ? @a == 0 [
-  :filesize[@fd] -> @b.
-  ? @b == -1 [ "Cannot obtain input size; document unchanged." -> @status. 1 -> @a. ] ~ [
-   ? @b > 65535 [ "File exceeds the 65535-byte editor limit." -> @status. 1 -> @a. ]
-  ]
- ]
- ?? (@n < @b) * (@a == 0) [
-  :fileread[@fd | @e + 196608 + @n | @b - @n] -> @c.
-  ? (@c == 0) + (@c > @b - @n) [ "Cannot finish reading; document unchanged." -> @status. 1 -> @a. ] ~ [ @n + @c -> @n. ]
- ]
- ? @a == 0 [
-  ? (:fileread[@fd | @e + 262143 | 1] != 0) + (:filesize[@fd] != @b) [
-   "Input changed while opening; document unchanged." -> @status. 1 -> @a.
-  ]
- ]
- ? @fd != -1 [
-  ? :fileclose[@fd] != 0 [ "Cannot close input; document unchanged." -> @status. 1 -> @a. ] -1 -> @fd.
- ]
- ? @a == 0 [
+ ? (@a == 0)*(:load64[@e+937024]==0) [
   0 -> @i. ?? @i < @n [
    :load8[@e + 196608 + @i] -> @c.
    ? ((@c < 32) * (@c != 9) * (@c != 10) * (@c != 13)) + (@c > 126) [ 1 -> @a. "This version edits ASCII source only; file unchanged." -> @status. ]
@@ -89,8 +58,25 @@
  ]
 ]
  ]
+ # Compare the selected file with the exact source bytes that produced the result.
+ ? :load64[@e+930000]==2 [
+  ? @a==0 [
+   @e+931024+:load64[@e+930024]*32 -> @x. :load64[@x] -> @y.
+   :load64[@e+930008]+@y*65536 -> @d. 0 -> @i.
+   ? @n!=:load64[@e+930096+@y*8] [ 1 -> @a. ]
+   ?? (@i<@n)*(@a==0) [ ? :load8[@e+196608+@i]!=:load8[@d+@i] [ 1 -> @a. ] @i+1 -> @i. ]
+   ? @a [ "Selected file changed. Restart the search to refresh its results." -> @status. ]
+  ]
+  ? @a [ !store64[@e+930000|1]. ]
+ ]
  ? @a == 0 [
   0 -> @i. 0 -> @j. 0 -> @d.
+  !store64[@e+935008|:load64[@e+937024]]. !store64[@e+935016|0].
+  ? :load64[@e+935008] [
+   :load64[@e+935000] -> @x. :load64[@e+937032] -> @j. !store64[@e+935024|@j].
+   ?? @i<@j [ !store8[@text+@i|:load8[@x+@i]]. !store8[@x+65536+@i|:load8[@x+@i]]. @i+1 -> @i. ]
+   @n -> @i.
+  ]
   ?? @i < @n [
    :load8[@e + 196608 + @i] -> @c. @i + 1 -> @i.
    ? @c == 13 [ 10 -> @c. 1 -> @d. ? (@i < @n) * (:load8[@e + 196608 + @i] == 10) [ @i + 1 -> @i. ] ]
@@ -102,6 +88,8 @@
   0 -> @i. ?? @i <= @plen [ !store8[@path + @i | :load8[@prompt + @i]]. @i + 1 -> @i. ]
   "Opened. F5 builds the buffer with the original Zero compiler." -> @status.
   ? @d [ "Opened. CRLF/CR converted to LF in the buffer; disk is unchanged." -> @status. ]
+? :load64[@e+935008] [ "Opened checked Ztext. Escaped bytes use backslash-x and two hex digits." -> @status. ]
+? (:load64[@e+930000]==2)*:load64[@e+900056] [ !store64[@e+900056|0]. !store64[@e+935016|1]. ]
 !store64[@e+900000|:load64[@e+900056]].
 ? :load64[@e+900000] [
  72 -> @i. ?? @i <= 104 [ !store64[@e+900000+@i|:load64[@e+900128+@i]]. @i+8 -> @i. ]
@@ -114,13 +102,18 @@
  "Edit the example. Click Run or press F5." -> @status.
 ]
 
+  ? :load64[@e+930000]==2 [
+   @e+931024+:load64[@e+930024]*32 -> @x. :load64[@x+16] -> @caret.
+   @caret -> @top. !store64[@inspection+8128|1]. !store64[@e+930000|0].
+   "Search result opened. Caret at the start of the selected line." -> @status.
+  ]
  ]
  0 -> @phase. 1 -> @dirty.
 ]
 ? @phase == 2 [
  0 -> @a. 0 -> @n. -1 -> @fd. @e + 1536 -> @b.
  !store64[@e + 416 | 0]. !store64[@e + 424 | 0].
- ? :load64[@e+900000] [ 1 -> @a. "The help page is read-only." -> @status. ]
+ ? :load64[@e+900000]+:load64[@e+935016] [ 1 -> @a. "The help page is read-only." -> @status. ]
  ? (@plen == 0) + (@plen > 500) + (@length > 65535) [ "Save path or source exceeds its limit; nothing was saved." -> @status. 1 -> @a. ]
  ? @a == 0 [
   0 -> @i. ?? @i < @plen [ !store8[@b + @i | :load8[@prompt + @i]]. @i + 1 -> @i. ]
@@ -175,63 +168,3 @@
   ]
   ? @a [ "Invalid UTF-8 save path or conversion bound; nothing was saved." -> @status. ]
  ]
- 1 -> @k.
- ?? (@k <= 2) * (@a == 0) [
-  ? :load64[@e + 416] [
-   :fileopen[@prompt | 0] -> @fd. 0 -> @n.
-   ? @fd == -1 [ "Original file is missing or unreadable. Save to a new path; buffer kept." -> @status. 1 -> @a. ]
-   ? @a == 0 [
-    :filesize[@fd] -> @d.
-    ? @d == -1 [ "Cannot obtain original file size. Save refused; buffer kept." -> @status. 1 -> @a. ] ~ [
-     ? @d != :load64[@e + 400] [ "File changed outside Zero Studio. Save to a new path; buffer kept." -> @status. 1 -> @a. ]
-    ]
-   ]
-   ?? (@n < @d) * (@a == 0) [
-    :fileread[@fd | @e + 196608 + @n | @d - @n] -> @c.
-    ? (@c == 0) + (@c > @d - @n) [ "Cannot verify original file. Save refused; buffer kept." -> @status. 1 -> @a. ] ~ [ @n + @c -> @n. ]
-   ]
-   ? @a == 0 [
-    ? (:fileread[@fd | @e + 262143 | 1] != 0) + (:filesize[@fd] != @d) [ "Original file changed while checking. Save refused; buffer kept." -> @status. 1 -> @a. ]
-   ]
-   ? @fd != -1 [
-    ? :fileclose[@fd] != 0 [ "Cannot close verified input. Save refused; buffer kept." -> @status. 1 -> @a. ] -1 -> @fd.
-   ]
-   0 -> @i. ?? (@i < @n) * (@a == 0) [
-    ? :load8[@e + 196608 + @i] != :load8[@e + 524288 + @i] [ "File changed outside Zero Studio. Save to a new path; buffer kept." -> @status. 1 -> @a. ] @i + 1 -> @i.
-   ]
-  ]
-  ? (@k == 1) * (@a == 0) [
-   :fileopen[@b | 1] -> @fd. 0 -> @n.
-   ? @fd == -1 [ "Cannot create save temporary; destination stays unchanged." -> @status. 1 -> @a. ] ~ [ !store64[@e + 424 | 1]. ]
-   ?? (@n < @length) * (@a == 0) [
-    :filewrite[@fd | @text + @n | @length - @n] -> @c.
-    ? (@c == 0) + (@c > @length - @n) [ "Cannot write save temporary; destination stays unchanged." -> @status. 1 -> @a. ] ~ [ @n + @c -> @n. ]
-   ]
-   ? @fd != -1 [
-    ? :filesync[@fd] != 0 [ "Cannot flush save temporary; destination stays unchanged." -> @status. 1 -> @a. ]
-    ? :fileclose[@fd] != 0 [ "Cannot close save temporary; destination stays unchanged." -> @status. 1 -> @a. ] -1 -> @fd.
-   ]
-  ]
-  @k + 1 -> @k.
- ]
- ? @a == 0 [
-  ? :load64[@e + 416] [
-   ? @platform == 1 [ :hostsyscall[316 | -100 | @b | -100 | @prompt | 0 | 0] -> @c. ]
-   ? @platform == 2 [ :hostcall12[:load64[@api + 128] | @e + 602048 | @e + 600000 | 9 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @c. ? @c != 0 [ 0 -> @c. ] ~ [ 1 -> @c. ] ]
-   ? @c != 0 [ "Cannot publish save; destination stays unchanged." -> @status. 1 -> @a. ]
-  ] ~ [
-   ? :filemove[@b | @prompt] != 0 [ "New path exists or cannot be created. Choose another path; buffer kept." -> @status. 1 -> @a. ]
-  ]
- ]
- ? @a != 0 [
-  ? :load64[@e + 424] [
-   ? :filedelete[@b] != 0 [ "Save refused; buffer kept. Its temporary could not be removed." -> @status. ]
-  ]
- ] ~ [
-  0 -> @i. ?? @i < @length [ !store8[@e + 524288 + @i | :load8[@text + @i]]. @i + 1 -> @i. ]
-  !store64[@e + 400 | @length]. !store64[@e + 408 | 1].
-  !store64[@history+64|0]. 0 -> @changed. 0 -> @mode. 0 -> @quit. "Saved atomically; new baseline recorded." -> @status.
-  0 -> @i. ?? @i <= @plen [ !store8[@path + @i | :load8[@prompt + @i]]. @i + 1 -> @i. ]
- ]
- 0 -> @phase. 1 -> @dirty.
-]

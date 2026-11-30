@@ -1,0 +1,51 @@
+# Prepare or compare the complete three documents used by Studio search QA.
+# make/unchanged/edited DIRECTORY EDITION. The make operation needs a new path.
+0 => @mode. 0 => @edition. 0 => @memory. 0 => @raw. 0 => @source.
+0 => @body. 0 => @check. 0 => @path. 0 => @name. 0 => @hash. 0 => @lines.
+0 => @field. 0 => @value. 0 => @digit. 0 => @index. 0 => @byte.
+0 => @size. 0 => @start. 0 => @previous. 0 => @i. 0 => @j.
+0 => @handle. 0 => @result. 0 => @offset. 0 => @count. 0 => @op.
+? :argcount[]!=3 [ !exit[64]. ]
+:argument[1] -> @op. 0 -> @index.
+?? @index<3 [
+ "make" -> @name. ? @index==1 [ "unchanged" -> @name. ] ? @index==2 [ "edited" -> @name. ]
+ 0 -> @i. ?? :load8[@name+@i]*(:load8[@op+@i]==:load8[@name+@i]) [ @i+1 -> @i. ]
+ ? (:load8[@op+@i]==0)*(:load8[@name+@i]==0) [ @index+1 -> @mode. ] @index+1 -> @index.
+]
+:argument[2] -> @path. :argument[3] -> @name. :load8[@name]-48 -> @edition.
+? (@mode==0)+(@edition<1)+(@edition>2)+(:load8[@name+1]!=0) [ !exit[64]. ]
+? @mode==1 [ ? :makedir[@path]!=0 [ !exit[73]. ] ] ? :go[@path]!=0 [ !exit[66]. ]
+:hostalloc[4096] -> @memory. ? @memory==0 [ !exit[71]. ] @memory+1024 -> @source. @memory+2048 -> @check.
+@memory -> @raw. @raw+32 -> @body. "heading " -> @name. 0 -> @size.
+?? :load8[@name+@size] [ !store8[@body+@size|:load8[@name+@size]]. @size+1 -> @size. ]
+!store16[@body+@size|0x96d0]. @size+2 -> @size. " with slash \\end\r\n\tsecond\r\n\n\n\n\n\n\n\n\neleventh\r" -> @name.
+0 -> @i. ?? :load8[@name+@i] [ !store8[@body+@size|:load8[@name+@i]]. @size+1 -> @size. @i+1 -> @i. ]
+? @mode==3 [ !store8[@body+@size|120]. @size+1 -> @size. ]
+"blue beacon final " -> @name. 0 -> @i. ?? :load8[@name+@i] [ !store8[@body+@size|:load8[@name+@i]]. @size+1 -> @size. @i+1 -> @i. ]
+!store32[@body+@size|0x82999ff0]. !store8[@body+@size+4|1]. @size+5 -> @size.
+2166136261 -> @hash. 0 -> @i. 0 -> @previous.
+?? @i<@size [ :load8[@body+@i] -> @byte. :bitand[:bitxor[@hash|@byte]*16777619|4294967295] -> @hash.
+ ? (@byte==13)+((@byte==10)*(@previous!=13)) [ @lines+1 -> @lines. ] @byte -> @previous. @i+1 -> @i.
+] @lines+1 -> @lines. ? @lines!=12 [ !exit[70]. ]
+!store64[@raw|0x313030545845545a]. !store8[@raw+7|48+@edition].
+0 -> @i. ?? @i<23 [
+ @size -> @value. 7-:bitand[@i|7] -> @digit.
+ ? (@i>=8)*(@i<16) [ @hash -> @value. ] ? @i>=16 [ @lines -> @value. ? @edition==1 [ 0 -> @value. ] @digit-1 -> @digit. ]
+ !store8[@raw+8+@i|:load8["0123456789abcdef"+:bitand[:shr[@value|@digit*4]|15]]]. @i+1 -> @i.
+] !store8[@raw+31|10].
+0 -> @index. ?? @index<3 [
+ "notes.ztext" -> @name. @raw -> @start. @size+32 -> @count.
+ ? @index==1 [ "a.zero" -> @name. "First beacon alpha.\r\nNo lantern here.\r\n" -> @start. 0 -> @count. ?? :load8[@start+@count] [ @count+1 -> @count. ] ]
+ ? @index==2 [ "empty.ezero" -> @name. @source -> @start. 0 -> @count. ]
+ :fileopen[@name|@mode==1] -> @handle. ? @handle==-1 [ !exit[66]. ]
+ 0 -> @offset. ?? @offset<@count [
+  ? @mode==1 [ :filewrite[@handle|@start+@offset|@count-@offset] -> @result. ] ~ [ :fileread[@handle|@check+@offset|@count-@offset] -> @result. ]
+  ? (@result==0)+(@result>@count-@offset) [ !exit[74]. ] @offset+@result -> @offset.
+ ]
+ ? @mode==1 [ ? :filesync[@handle]!=0 [ !exit[74]. ] ] ~ [
+  ? (:filesize[@handle]!=@count)+(:fileread[@handle|@check+1023|1]!=0) [ !exit[65]. ]
+  0 -> @i. ?? @i<@count [ ? :load8[@check+@i]!=:load8[@start+@i] [ !exit[65]. ] @i+1 -> @i. ]
+ ]
+ ? :fileclose[@handle]!=0 [ !exit[74]. ] @index+1 -> @index.
+]
+!exit[0].

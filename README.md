@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.11
+
+**Find a line across documents and open it in Zero Studio.** With the guest programs installed on disk B, enter `GO B:|` and `search text tidepool depth 1`. The two sample logs contain the word on different lines. Each result shows its full path, line number and an excerpt. Type `search open NUMBER` with the number next to `ridge-log.ztext` to put the cursor on line 12. On a writable volume, F6 saves supported files at its root in the original Zero Text edition. [Guest commands and storage limits](search/GUEST.ztext)
+
+On Linux and Windows, run `zero-studio search tidepool shore-log.ztext ridge-log.ztext` in the folder containing the samples. To scan all eligible documents in one folder, use `zero-studio search-folder tidepool DIRECTORY`. Select a result with the arrow keys and press Enter. Both Zero Text editions and ordinary source files are supported. [Desktop guide](editor/host/SEARCH.ztext)
+
+[Download the ISO, programs and source](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.11) · [Verification](verification/zero-0.44.11.ztext)
+
 ## Zero OS 0.44.10
 
 **Undo a rename and a move.** In the guest, open a folder on a writable ext4 disk with `GO B:|projects|One`. Type `rename report draft`, then `move draft B:|projects|Two`. The first `undo` returns the document to the first folder. The second restores its original name. You can issue either undo from another terminal. The guest remembers two actions until restart for regular files of up to 400 bytes. [Guest commands](fs/JOURNAL.ztext)

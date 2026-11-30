@@ -1,0 +1,52 @@
+# Input: raw bytes, exact length and a NUL-terminated path in wanted.
+# On success text/length describe the printable editor payload. Ready is
+# zero for plain bytes, one or two for the corresponding native envelope.
+1 -> @valid. 0 -> @ready. 0 -> @i.
+?? :load8[@wanted+@i] [ @i+1 -> @i. ]
+? @i>=6 [
+ ? (:load8[@wanted+@i-6]==46)*(:bitand[:load32[@wanted+@i-5]|0xdfdfdfdf]==0x5845545a)*(:bitand[:load8[@wanted+@i-1]|223]==84) [ 3 -> @ready. ]
+]
+? @text_length>=8 [
+ ? :load64[@text]==0x313030545845545a [ 1 -> @ready. ] ~ [
+  ? :load64[@text]==0x323030545845545a [ 2 -> @ready. ] ~ [
+   # A different numeric ZTEXT edition cannot be displayed as source text.
+   ? (:load32[@text]==0x5845545a)*(:load8[@text+4]==84)*(:load8[@text+5]>=48)*(:load8[@text+5]<=57)*(:load8[@text+6]>=48)*(:load8[@text+6]<=57)*(:load8[@text+7]>=48)*(:load8[@text+7]<=57) [ 3 -> @ready. ]
+  ]
+ ]
+]
+? (@ready==3)+(@text_length>400) [ 0 -> @valid. ]
+? @ready*@valid [
+ ? @text_length<32 [ 0 -> @valid. ] ~ [
+  ? :load8[@text+31]!=10 [ 0 -> @valid. ]
+  8 -> @i. 0 -> @j. 0 -> @c0. 0 -> @c1.
+  ?? (@i<31)*@valid [
+   :load8[@text+@i] -> @character.
+   ? (@character>=48)*(@character<=57) [ @character-48 -> @character. ] ~ [
+    ? (@character>=97)*(@character<=102) [ @character-87 -> @character. ] ~ [ 0 -> @valid. ]
+   ]
+   @j*16+@character -> @j.
+   ? @i==15 [ @j -> @c0. 0 -> @j. ]
+   ? @i==23 [ @j -> @c1. 0 -> @j. ]
+   @i+1 -> @i.
+  ]
+  @j -> @c3.
+  ? (@c0!=@text_length-32)+((@ready==1)*(@c3!=0)) [ 0 -> @valid. ]
+  ? @valid [ @text+32 -> @text. @c0 -> @text_length. ]
+ ]
+]
+# The graphical guest can show printable ASCII, tab and logical newlines.
+# Validate every byte, including all bytes following the final match.
+0 -> @i. 0 -> @j. 0 -> @c4. 2166136261 -> @temporary.
+?? (@i<@text_length)*@valid [
+ :load8[@text+@i] -> @character.
+ ? ((@character<32)*(@character!=9)*(@character!=10)*(@character!=13))+(@character>126) [ 0 -> @valid. ]
+ ? @ready [
+  :bitand[:bitxor[@temporary|@character]*16777619|4294967295] -> @temporary.
+  ? (@character==13)+((@character==10)*(@c4!=13)) [ @j+1 -> @j. ] @character -> @c4.
+ ]
+ @i+1 -> @i.
+]
+? @ready*@valid [
+ ? @text_length*(@c4!=10)*(@c4!=13) [ @j+1 -> @j. ]
+ ? (@temporary!=@c1)+((@ready==2)*(@j!=@c3)) [ 0 -> @valid. ]
+]

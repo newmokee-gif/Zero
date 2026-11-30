@@ -1,0 +1,68 @@
+ # Keep the original container edition and raw baseline. For Save As from a
+ # plain buffer into .ztext, start in edition 2 and treat the buffer literally.
+ !store64[@e+935032|@text]. !store64[@e+935040|@length]. !store64[@e+935048|:load64[@e+935008]].
+ ? (@a==0)*(:load64[@e+935048]==0)*(@plen>=6) [
+  0 -> @i. 1 -> @k. ?? @i<6 [ :load8[@prompt+@plen-6+@i] -> @c. ? (@c>=65)*(@c<=90) [ @c+32 -> @c. ] ? @c!=:load8[".ztext"+@i] [ 0 -> @k. ] @i+1 -> @i. ] ? @k [ !store64[@e+935048|2]. ]
+ ]
+ ? (@a==0)*:load64[@e+935048] [
+  :load64[@e+935000] -> @bits. 0 -> @row. 0 -> @col.
+  ? :load64[@e+935008] [
+   # Break styles in the original disk order: 1 LF, 2 CR, 3 CRLF.
+   32 -> @i. ?? @i<:load64[@e+400] [
+    :load8[@e+524288+@i] -> @c. @i+1 -> @i. 0 -> @k.
+    ? @c==10 [ 1 -> @k. ] ? @c==13 [ 2 -> @k. ? (@i<:load64[@e+400])*(:load8[@e+524288+@i]==10) [ @i+1 -> @i. 3 -> @k. ] ]
+    ? @k [ !store8[@bits+196608+@row|@k]. @row+1 -> @row. ]
+   ]
+  ]
+  0 -> @i. ?? @i<@length [ ? :load8[@text+@i]==10 [ @col+1 -> @col. ] @i+1 -> @i. ]
+  !store64[@e+937112|@row]. !store64[@e+937120|@col].
+  # Identify the unchanged suffix. With inserted/deleted rows it preserves
+  # that suffix's original break styles. New breaks use a neighboring style.
+  0 -> @j. 0 -> @d. 0 -> @k. ? :load64[@e+935008] [
+   ?? (@k<@length)*(@k<:load64[@e+935024])*(:load8[@text+@k]==:load8[@bits+65536+@k]) [ @k+1 -> @k. ]
+   ?? (@j<@length-@k)*(@j<:load64[@e+935024]-@k) [
+    ? :load8[@text+@length-1-@j]!=:load8[@bits+65536+:load64[@e+935024]-1-@j] [ @length -> @k. ] ~ [
+     ? :load8[@text+@length-1-@j]==10 [ @d+1 -> @d. ] @j+1 -> @j.
+    ]
+   ]
+  ]
+  !store64[@e+937128|@d]. 0 -> @i. 0 -> @row. 32 -> @y. @bits+131072 -> @d.
+  ?? (@i<@length)*(@a==0) [
+   :load8[@text+@i] -> @c. @i+1 -> @i. 0 -> @k.
+   ? @c==10 [
+    @row -> @col.
+    ? @row>=:load64[@e+937120]-:load64[@e+937128] [ :load64[@e+937112]-(:load64[@e+937120]-@row) -> @col. ]
+    1 -> @k. ? :load64[@e+937112] [ ? @col>=:load64[@e+937112] [ :load64[@e+937112]-1 -> @col. ] :load8[@bits+196608+@col] -> @k. ]
+    # Editing away the text between an old CR and LF must preserve two
+    # logical breaks. Encode the new adjacency as CR followed by CRLF.
+    ? (@y>32)*(@k==1)*(:load8[@d+@y-1]==13) [ 3 -> @k. ]
+    @row+1 -> @row. 10 -> @c. ? @k==2 [ 13 -> @c. ]
+   ] ~ [ ? (:load64[@e+935008]!=0)*(@c==92) [
+     1 -> @a. ? @i<@length [ ? :load8[@text+@i]==92 [ @i+1 -> @i. 0 -> @a. ] ~ [
+      ? (:load8[@text+@i]==120)*(@i+2<@length) [
+       @i+1 -> @i. 0 -> @c. 0 -> @j. 0 -> @a. ?? @j<2 [
+        :load8[@text+@i] -> @x. ? (@x>=48)*(@x<=57) [ @x-48 -> @x. ] ~ [
+         ? (@x>=65)*(@x<=70) [ @x-55 -> @x. ] ~ [ ? (@x>=97)*(@x<=102) [ @x-87 -> @x. ] ~ [ 1 -> @a. ] ]
+        ] @c*16+@x -> @c. @i+1 -> @i. @j+1 -> @j.
+       ]
+       ? (@c==0)+(@c==9)+(@c==10)+(@c==13)+((@c>=32)*(@c<=126)) [ 1 -> @a. ]
+      ]
+     ] ]
+     ? @a [ "Invalid escaped byte. Use two backslashes for one literal backslash." -> @status. ]
+   ] ]
+   ? @y+1+(@k==3)>65535 [ 1 -> @a. "Encoded Ztext exceeds 65535 bytes. Document and destination kept." -> @status. ]
+   ? @a==0 [ ? @k==3 [ !store8[@d+@y|13]. @y+1 -> @y. ] !store8[@d+@y|@c]. @y+1 -> @y. ]
+  ]
+  ? @a==0 [
+   2166136261 -> @b. 0 -> @row. 0 -> @col. 32 -> @i. ?? @i<@y [
+    :load8[@d+@i] -> @c. :bitand[:bitxor[@b|@c]*16777619|4294967295] -> @b.
+    ? (@c==13)+((@c==10)*(@col!=13)) [ @row+1 -> @row. ] @c -> @col. @i+1 -> @i.
+   ]
+   ? (@y>32)*(@col!=10)*(@col!=13) [ @row+1 -> @row. ]
+   !store64[@d|0x313030545845545a]. ? :load64[@e+935048]==2 [ !store8[@d+7|50]. ] ~ [ 0 -> @row. ]
+   @y-32 -> @x. 0 -> @i. ?? @i<23 [
+    ? @i==8 [ @b -> @x. ] ? @i==16 [ @row -> @x. ]
+    7-:bitand[@i|7] -> @c. ? @i>=16 [ @c-1 -> @c. ]
+    !store8[@d+8+@i|:load8["0123456789abcdef"+:bitand[:shr[@x|@c*4]|15]]]. @i+1 -> @i.
+   ] !store8[@d+31|10].
+   !store64[@e+935032|@d]. !store64[@e+935040|@y]. !store64[@e+937000|@d]. !store64[@e+937008|@y]. !store64[@e+937016|@prompt].

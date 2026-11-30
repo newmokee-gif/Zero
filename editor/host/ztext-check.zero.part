@@ -1,0 +1,55 @@
+# Checked Ztext -> reversible ASCII editor view in the first 64 KiB of the
+# document workspace. Inputs are raw address, byte size and path at e+937000.
+# Results at +24 (edition or 0), +32 (view length), +64 (0/invalid/too large).
+# Source, search and proposed saves use exactly this same parser.
+:load64[@e+937000] -> @bits. :load64[@e+937016] -> @d. 0 -> @j.
+?? :load8[@d+@j] [ @j+1 -> @j. ]
+0 -> @k. ? @j>=6 [ @d+@j-6 -> @d. 0 -> @i. 1 -> @k. ?? @i<6 [
+ :load8[@d+@i] -> @c. ? (@c>=65)*(@c<=90) [ @c+32 -> @c. ]
+ ? @c!=:load8[".ztext"+@i] [ 0 -> @k. ] @i+1 -> @i.
+] ]
+!store64[@e+937024|0]. !store64[@e+937064|0]. !store64[@e+937032|0].
+? :load64[@e+937008]>=5 [ ? (:load32[@bits]==0x5845545a)*(:load8[@bits+4]==84) [ 1 -> @k. ] ]
+? @k [
+ !store64[@e+937064|1]. 0 -> @k.
+ ? :load64[@e+937008]>=32 [ ? :load64[@bits]==0x313030545845545a [ 1 -> @k. ] ? :load64[@bits]==0x323030545845545a [ 2 -> @k. ] ]
+ ? @k [
+  !store64[@e+937024|@k]. 0 -> @j. 0 -> @x. 0 -> @k. 8 -> @i.
+  ?? @i<31 [
+   :load8[@bits+@i] -> @c. ? (@c>=48)*(@c<=57) [ @c-48 -> @c. ] ~ [ ? (@c>=97)*(@c<=102) [ @c-87 -> @c. ] ~ [ 1 -> @k. ] ]
+   @j*16+@c -> @j. @i+1 -> @i.
+   ? @i==16 [ ? @j!=:load64[@e+937008]-32 [ 1 -> @k. ] 0 -> @j. ]
+   ? @i==24 [ !store64[@e+937048|@j]. 0 -> @j. ]
+  ]
+  !store64[@e+937056|@j]. ? (:load8[@bits+31]!=10)+((:load64[@e+937024]==1)*@j) [ 1 -> @k. ]
+  32 -> @i. 2166136261 -> @b. 0 -> @row. 0 -> @col. 0 -> @y. 0 -> @x.
+  :load64[@e+935000] -> @d.
+  ?? (@i<:load64[@e+937008])*(@k==0) [
+   :load8[@bits+@i] -> @c. ? @c==0 [ 1 -> @k. ]
+   ? @x [ ? (@c<128)+(@c>191) [ 1 -> @k. ] @x-1 -> @x. ] ~ [
+    ? @c>=128 [
+     ? (@c>=194)*(@c<=223) [ 1 -> @x. ] ~ [ ? (@c>=224)*(@c<=239) [ 2 -> @x. ] ~ [ ? (@c>=240)*(@c<=244) [ 3 -> @x. ] ~ [ 1 -> @k. ] ] ]
+     ? @i+@x>=:load64[@e+937008] [ 1 -> @k. ] ~ [
+      :load8[@bits+@i+1] -> @j. ? ((@c==224)*(@j<160))+((@c==237)*(@j>159))+((@c==240)*(@j<144))+((@c==244)*(@j>143)) [ 1 -> @k. ]
+     ]
+    ]
+   ]
+   :bitand[:bitxor[@b|@c]*16777619|4294967295] -> @b. 0 -> @color.
+   ? (@c==13)+(@c==10) [
+    ? (@c==13)+(@col!=13) [ @row+1 -> @row. 1 -> @color. ]
+   ] ~ [
+    1 -> @color. ? @c==92 [ 2 -> @color. ] ? ((@c<32)*(@c!=9))+(@c>126) [ 4 -> @color. ]
+   ]
+   ? @y+@color>65535 [ 2 -> @k. ] ~ [
+    ? @color==1 [ !store8[@d+@y|@c]. ? @c==13 [ !store8[@d+@y|10]. ] ]
+    ? @color==2 [ !store16[@d+@y|0x5c5c]. ] ? @color==4 [
+     !store16[@d+@y|0x785c]. !store8[@d+@y+2|:load8["0123456789abcdef"+:shr[@c|4]]]. !store8[@d+@y+3|:load8["0123456789abcdef"+:bitand[@c|15]]].
+    ] @y+@color -> @y.
+   ]
+   @c -> @col. @i+1 -> @i.
+  ]
+  ? (:load64[@e+937008]>32)*(@col!=10)*(@col!=13) [ @row+1 -> @row. ]
+  ? (@k==0)*((@b!=:load64[@e+937048])+((:load64[@e+937024]==2)*(@row!=:load64[@e+937056]))+(@x!=0)) [ 1 -> @k. ]
+  !store64[@e+937064|@k]. !store64[@e+937032|@y]. !store8[@d+@y|0].
+ ]
+]

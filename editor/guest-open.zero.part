@@ -1,16 +1,36 @@
-# Original ZeroOS editor. The modal owns the browser's otherwise unused region.
-? @operation == 34 [
- :load64[@console+2400] -> @c0.
+# A normal edit enters with line zero. A search selection supplies its full
+# stable path in @arguments and a one-based source line in @name_length.
+? @boot_information*(@current == 2998) [
+ :load64[@console+2400] -> @c0. 9 -> @state. 0 -> @i.
+ ?? (@i<260)*(:load8[@arguments+@i]!=0) [ @i+1 -> @i. ]
  ? (@c0 == 0)+(:load64[@console+2048] == 0) [ "Editor unavailable: no safe session memory.\r\n" -> @message. ] ~ [
-  @c0+163840 -> @c5. 0 -> @i.
-  ?? @i < 8192 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
-  ? :load64[@console+3056] == 2055 [ !store64[@c5+48|1]. ]
-  !store64[@c5|0x3130524f54494445]. !store64[@c5+56|1]. !store64[@c5+112|-1].
-  0 -> @i. ?? (:load8[@arguments+@i] != 0)*(@i < 35) [ !store8[@c5+192+@i|:load8[@arguments+@i]]. @i+1 -> @i. ]
-  !store8[@c5+192+@i|0]. !store64[@c5+72|@i].
-  ? @i [ !store64[@c5+80|1]. ]
-  !store64[@console+2416|3]. !store64[@console+2424|:load64[@console+2064]].
-  !store64[@console+2448|0]. !store64[@console+2088|:load64[@console+2088]+1].
-  0 -> @line_length. 0 -> @overflow. 0 -> @message. 10 -> @state.
+  ? @i>=260 [ "Editor path is too long.\r\n" -> @message. ] ~ [
+   @c0+163840 -> @c5. 0 -> @i.
+   ?? @i < 8192 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+   ? :load64[@console+3056] == 2055 [ !store64[@c5+48|1]. ]
+   !store64[@c5|0x3130524f54494445]. !store64[@c5+56|1]. !store64[@c5+112|-1].
+   !store64[@c5+7576|@name_length].
+   ? @name_length [
+    # Hold the selected raw file across the file-service continuation.
+    # 7584 is the byte length; 7600..7999 hold at most 400 raw bytes.
+    !store64[@c5+7584|-1]. :load64[@console+2960]+22528 -> @c3.
+    :load64[@c3+88] -> @k.
+    ? @k<8 [
+     :load64[@c3+4608+@k*512+8] -> @j.
+     ? @j<=400 [
+      !store64[@c5+7584|@j]. @c3+9472+@k*400 -> @pointer.
+      0 -> @i. ?? @i<@j [ !store8[@c5+7600+@i|:load8[@pointer+@i]]. @i+1 -> @i. ]
+     ]
+    ]
+   ]
+   0 -> @i. ?? :load8[@arguments+@i] [
+    !store8[@c5+7280+@i|:load8[@arguments+@i]].
+    ? @i<35 [ !store8[@c5+192+@i|:load8[@arguments+@i]]. ] @i+1 -> @i.
+   ]
+   ? @i [ !store64[@c5+80|1]. ] ? @i>35 [ 35 -> @i. ]
+   !store64[@c5+72|@i]. !store64[@console+2416|3]. !store64[@console+2424|:load64[@console+2064]].
+   !store64[@console+2448|0]. !store64[@console+2088|:load64[@console+2088]+1].
+   0 -> @line_length. 0 -> @overflow. 0 -> @message. 10 -> @state.
+  ]
  ]
 ]

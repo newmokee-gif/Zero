@@ -1,6 +1,44 @@
 # Original service client: fresh child continuation; file service owns all writes.
 # The source and pending filename stay outside the compiler/service workspace.
-? :load64[@c5+80] [
+# In a writable Zero Text view keep the edition, the raw bytes last read or
+# saved, and one line-ending mark per normalized byte. F6 uses the same
+# checked file service for both its preflight read and its actual write.
+? (:load64[@c5+8]==8)*(:load64[@c5+80]==2) [
+ @c5+2528 -> @text. !store64[@text|0x313030545845545a].
+ ? :load64[@c5+8032]==2 [ !store8[@text+7|50]. ]
+ 0 -> @i. 0 -> @j. 0 -> @k. 1 -> @valid.
+ ?? (@i<:load64[@c5+16])*@valid [
+  :load8[@c5+512+@i] -> @character.
+  ? @character==10 [
+   @k+1 -> @k.
+   # Editing may bring an old CR immediately before a separate LF.
+   # Keep both logical breaks. A CRLF belonging to one break stays intact.
+   ? (@j>0)*(:load8[@c5+6200+@i]==1) [ ? :load8[@text+31+@j]==13 [ !store8[@text+31+@j|10]. ] ]
+   ? :load8[@c5+6200+@i]==2 [ 13 -> @character. ]
+   ? :load8[@c5+6200+@i]==3 [ !store8[@text+32+@j|13]. @j+1 -> @j. ]
+  ]
+  ? @j>=368 [ 0 -> @valid. ] ~ [ !store8[@text+32+@j|@character]. @j+1 -> @j. ]
+  @i+1 -> @i.
+ ]
+ ? @valid [
+  ? @i [ ? :load8[@c5+511+@i]!=10 [ @k+1 -> @k. ] ]
+  ? :load64[@c5+8032]==1 [ 0 -> @k. ]
+  2166136261 -> @checksum. 0 -> @i.
+  ?? @i<@j [ :bitand[:bitxor[@checksum|:load8[@text+32+@i]]*16777619|4294967295] -> @checksum. @i+1 -> @i. ]
+  !store64[@c5+8056|@j+32]. 0 -> @i.
+  ?? @i<8 [
+   !store8[@text+15-@i|:load8["0123456789abcdef"+:bitand[@j|15]]]. :shr[@j|4] -> @j.
+   !store8[@text+23-@i|:load8["0123456789abcdef"+:bitand[@checksum|15]]]. :shr[@checksum|4] -> @checksum.
+   ? @i<7 [ !store8[@text+30-@i|:load8["0123456789abcdef"+:bitand[@k|15]]]. :shr[@k|4] -> @k. ]
+   @i+1 -> @i.
+  ]
+  !store8[@text+31|10]. !store64[@c5+80|11].
+ ] ~ [
+  !store64[@c5+64|25]. !store64[@c5+80|0]. !store64[@c5+56|1].
+ ]
+]
+?? @boot_information*(:load64[@c5+80]!=0) [
+ !store64[@c5+8064|0].
  :load64[@boot_information+144] -> @c1. 1 -> @valid.
  ? (@c1 == 0)+(:load64[@boot_information+152] != 8388608) [ 0 -> @valid. ]
  ? @valid [
@@ -8,8 +46,16 @@
   !store64[@c2|0x313053464f52455a]. !store64[@c2+8|1].
   !store64[@c2+16|@c2+256]. !store64[@c2+24|@c2+352].
   !store64[@c2+32|:load64[@c5+80]]. !store64[@c2+40|@c5+192].
+  ? (:load64[@c5+80]==1)*(:load8[@c5+7280]!=0) [ !store64[@c2+40|@c5+7280]. ]
+  ? (:load64[@c5+80]==2)*(:load8[@c5+128]!=0)*(:load8[@c5+7000]!=0) [ !store64[@c2+40|@c5+7000]. ]
   !store64[@c2+48|@c5+2048]. !store64[@c2+56|400].
   ? :load64[@c5+80] == 2 [ !store64[@c2+48|@c5+512]. !store64[@c2+56|:load64[@c5+16]]. ]
+  ? :load64[@c5+80]>=11 [
+   !store64[@c2+32|1]. !store64[@c2+40|@c5+7000].
+   ? :load64[@c5+80]==12 [
+    !store64[@c2+32|2]. !store64[@c2+48|@c5+2528]. !store64[@c2+56|:load64[@c5+8056]].
+   ]
+  ]
   !store64[@c2+64|-1]. !store64[@c2+80|1].
   !store64[@c2+120|@fs_ready]. !store64[@c2+128|@active_bank]. !store64[@console+2496|@c2].
   :fork[@c2+256|@c1+1703936|81920] -> @ready.
@@ -21,22 +67,55 @@
    :load64[@c2+120] -> @fs_ready. :load64[@c2+128] -> @active_bank.
    :load64[@console+2400]+163840 -> @c5.
    :load64[@c2+72] -> @status. !store64[@c5+64|4].
-   ? (:load64[@c2+80] == 2)*((@status == 0)+((@status == 4)*(:load64[@c5+80] == 1)*(:load64[@console+3056] != 2055))) [
-    ? :load64[@c5+80] == 1 [
-     0 -> @j. ? @status == 0 [ :load64[@c2+64] -> @j. ]
-     @j <= 400 -> @valid. 0 -> @i.
-     ?? @valid*(@i < @j) [
-      :load8[@c5+2048+@i] -> @character.
-      ? ((@character < 32)*(@character != 9)*(@character != 10)*(@character != 13))+(@character > 126) [ 0 -> @valid. ]
+   ? :load64[@c5+80]>=11 [
+    ? (:load64[@c2+80]==2)*(@status==0) [
+     ? :load64[@c5+80]==11 [
+      :load64[@c2+64] -> @j. (@j==:load64[@c5+7584])*(@j<=400) -> @valid. 0 -> @i.
+      ?? @valid*(@i<@j) [ ? :load8[@c5+2048+@i]!=:load8[@c5+7600+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+      ? @valid [
+       (@j==:load64[@c5+8056]) -> @valid. 0 -> @i.
+       ?? @valid*(@i<@j) [ ? :load8[@c5+2528+@i]!=:load8[@c5+7600+@i] [ 0 -> @valid. ] @i+1 -> @i. ]
+       ? @valid [ !store64[@c5+40|0]. !store64[@c5+64|27]. ] ~ [ !store64[@c5+8064|12]. ]
+      ] ~ [ !store64[@c5+64|24]. ]
+     ] ~ [
+      :load64[@c5+8056] -> @j.
+      ? :load64[@c2+64]==@j [
+       0 -> @i. ?? @i<@j [ !store8[@c5+7600+@i|:load8[@c5+2528+@i]]. @i+1 -> @i. ]
+       !store64[@c5+7584|@j]. !store64[@c5+40|0]. !store64[@c5+64|23].
+      ]
+     ]
+    ] ~ [ ? :load64[@c5+80]==11 [ !store64[@c5+64|24]. ] ]
+    ? (:load64[@c5+64]==23)+(:load64[@c5+64]==27) [
+     1 -> @i. ?? @i<:load64[@c5+16] [
+      ? (:load8[@c5+6199+@i]==2)*(:load8[@c5+6200+@i]==1)*(:load8[@c5+511+@i]==10)*(:load8[@c5+512+@i]==10) [ !store8[@c5+6199+@i|1]. ]
       @i+1 -> @i.
      ]
+    ]
+   ] ~ [
+   ? (:load64[@c2+80] == 2)*((@status == 0)+((@status == 4)*(:load64[@c5+80] == 1)*(:load64[@console+3056] != 2055)*(:load64[@c5+7576]==0))) [
+    ? :load64[@c5+80] == 1 [
+     0 -> @j. ? @status == 0 [ :load64[@c2+64] -> @j. ]
+     @j <= 400 -> @valid.
+     ? :load64[@c5+7576] [
+      ? @j!=:load64[@c5+7584] [ 0 -> @valid. ]
+      0 -> @i. ?? @valid*(@i<@j) [
+       ? :load8[@c5+7600+@i]!=:load8[@c5+2048+@i] [ 0 -> @valid. ] @i+1 -> @i.
+      ]
+     ]
      ? @valid [
-      @j -> @temporary. 0 -> @done.
+      !store64[@c5+8024|@j].
+      @c5+2048 -> @text. @j -> @text_length. :load64[@c2+40] -> @wanted.
+# INCLUDE SEARCH checked-text.zero.part
+      !store64[@c5+8000|@text]. !store64[@c5+8008|@text_length]. !store64[@c5+8016|@ready].
+      ? (@valid==0)*(@ready!=0) [ !store64[@c5+64|22]. ]
+     ]
+     ? @valid [
+      :load64[@c5+8024] -> @temporary. 0 -> @done.
 # Input is an already read, stable-size, closed file at e+196608, n bytes.
 # A lesson owns an immutable page and an editable working copy. Validate
 # the complete Ztext header, LF-only help body and grammar before opening.
 !store64[@c5+5656|0].
-? @temporary >= 52 [
+? (@temporary >= 52)*(:load64[@c5+7576]==0)*(:load64[@c5+8016]!=0) [
  "Ezero Studio lesson\n" -> @pointer. 0 -> @i.
  ?? (@i < 20)*(:load8[@c5+2080+@i] == :load8[@pointer+@i]) [ @i+1 -> @i. ]
  ? @i == 20 [
@@ -83,39 +162,82 @@
 ]
 
       ? @done [ 0 -> @valid. !store64[@c5+64|13]. ]
-      @temporary -> @j.
+      :load64[@c5+8008] -> @j.
      ]
      ? @valid [
-      0 -> @i. 0 -> @k.
+      :load64[@c5+8000] -> @text. 0 -> @i. 0 -> @k.
       ?? @i < @j [
-       :load8[@c5+2048+@i] -> @character.
+       :load8[@text+@i] -> @character.
+       0 -> @ready. ? @character==10 [ 1 -> @ready. ]
        ? @character == 13 [
-        ? (@i+1 < @j)*(:load8[@c5+2049+@i] == 10) [ @i+1 -> @i. ] 10 -> @character.
+        2 -> @ready. ? (@i+1 < @j)*(:load8[@text+@i+1] == 10) [ @i+1 -> @i. 3 -> @ready. ] 10 -> @character.
        ]
-       !store8[@c5+512+@k|@character]. @k+1 -> @k. @i+1 -> @i.
+       !store8[@c5+6200+@k|@ready]. !store8[@c5+512+@k|@character]. @k+1 -> @k. @i+1 -> @i.
       ]
       !store8[@c5+512+@k|0]. !store64[@c5+16|@k]. !store64[@c5+24|0]. !store64[@c5+32|0]. !store64[@c5+104|0].
       # A source opened by filename selects its compiler. F9 still overrides it.
-      0 -> @i. ?? :load8[@c5+192+@i] [ @i+1 -> @i. ]
-      ? @i>=6 [ ? (:load32[@c5+192+@i-6]==0x657a652e)*(:load16[@c5+192+@i-2]==0x6f72) [ !store64[@c5+48|1]. ] ]
-      ? @i>=5 [ ? (:load32[@c5+192+@i-5]==0x72657a2e)*(:load8[@c5+192+@i-1]==111) [ !store64[@c5+48|0]. ] ]
+      :load64[@c2+40] -> @pointer. 0 -> @i. ?? :load8[@pointer+@i] [ @i+1 -> @i. ]
+      ? @i>=6 [ ? (:load32[@pointer+@i-6]==0x657a652e)*(:load16[@pointer+@i-2]==0x6f72) [ !store64[@c5+48|1]. ] ]
+      ? @i>=5 [ ? (:load32[@pointer+@i-5]==0x72657a2e)*(:load8[@pointer+@i-1]==111) [ !store64[@c5+48|0]. ] ]
       !store64[@c5+5600|:load64[@c5+5656]].
       ? :load64[@c5+5600] [
-       0 -> @i. ?? @i < @j [ !store8[@c5+6200+@i|:load8[@c5+2048+@i]]. @i+1 -> @i. ]
+       :load64[@c5+8024] -> @j. 0 -> @i. ?? @i < @j [ !store8[@c5+6200+@i|:load8[@c5+2048+@i]]. @i+1 -> @i. ]
        !store8[@c5+6200+@j|0]. !store64[@c5+5608|@j].
        0 -> @i. ?? @i <= 32 [ !store64[@c5+5672+@i|:load64[@c5+5800+@i]]. @i+8 -> @i. ]
        :load64[@c5+5704] -> @k. 0 -> @i.
        ?? @k < @j [ !store8[@c5+512+@i|:load8[@c5+6200+@k]]. @i+1 -> @i. @k+1 -> @k. ]
        !store8[@c5+512+@i|0]. !store64[@c5+16|@i]. !store64[@c5+48|1].
       ]
+      ? (:load64[@c5+8016]!=0)*(:load64[@c5+5600]==0) [ !store64[@c5+8|7]. ]
+      # Keep the complete loaded name across F6; the legacy short name is
+      # retained for existing window and dialog consumers.
+      0 -> @i. ?? :load8[@c5+7280+@i] [ !store8[@c5+7000+@i|:load8[@c5+7280+@i]]. @i+1 -> @i. ]
+      !store8[@c5+7000+@i|0].
+      ? :load64[@c5+8]==7 [
+       # Writes in the guest file service accept a regular root basename.
+       # Derive its letter from the resolved read handle even for direct edit.
+       :load64[@c2+40] -> @text. ? :load8[@text+1]==58 [ @text+3 -> @text. ]
+       0 -> @i. 1 -> @valid.
+       ?? :load8[@text+@i]*(@i<32) [
+        :load8[@text+@i] -> @character.
+        ? (((@character>=65)*(@character<=90))+((@character>=97)*(@character<=122))+((@character>=48)*(@character<=57))+(@character==46)+(@character==45)+(@character==95))==0 [ 0 -> @valid. ]
+        @i+1 -> @i.
+       ]
+       0 -> @j. ?? (@j<:load64[@memory+24704])*(@memory+24832+@j*24!=:load64[@c2+96]) [ @j+1 -> @j. ]
+       ? @valid*(@i>0)*(@i<=31)*(@j<:load64[@memory+24704]) [
+        ? (:load64[@c2+104]>=1)*(:load64[@c2+104]<=4)*(:load8[:load64[@c2+96]+19]==0) [
+         @c5+7000 -> @pointer. !store8[@pointer|65+@j]. !store16[@pointer+1|0x7c3a].
+         0 -> @j. ?? @j<@i [ !store8[@pointer+3+@j|:load8[@text+@j]]. @j+1 -> @j. ] !store8[@pointer+3+@j|0].
+         :load64[@c5+8024] -> @j. 0 -> @i.
+         ?? @i<@j [ !store8[@c5+7600+@i|:load8[@c5+2048+@i]]. @i+1 -> @i. ]
+         !store64[@c5+7584|@j]. !store64[@c5+8|8]. !store64[@c5+8032|:load64[@c5+8016]].
+        ]
+       ]
+      ]
       !store64[@c5+64|1]. ? @status == 4 [ !store64[@c5+64|3]. ]
+      ? :load64[@c5+7576] [
+       # The document is now normalized: CR, CRLF and LF are one newline.
+       # Move the insertion point before the first byte of the selected line.
+       1 -> @j. 0 -> @i.
+       ?? (@j<:load64[@c5+7576])*(@i<:load64[@c5+16]) [
+        ? :load8[@c5+512+@i]==10 [ @j+1 -> @j. ] @i+1 -> @i.
+       ]
+       !store64[@c5+24|@i]. ? @j!=:load64[@c5+7576] [ !store64[@c5+64|21]. ]
+      ]
      ]
     ] ~ [ !store64[@c5+64|2]. ]
-    ? (:load64[@c5+64] != 4)*(:load64[@c5+64] != 13) [
+    ? (:load64[@c5+64] == 1)+(:load64[@c5+64] == 2)+(:load64[@c5+64] == 3) [
      0 -> @i. ?? @i < 36 [ !store8[@c5+128+@i|:load8[@c5+192+@i]]. @i+1 -> @i. ] !store64[@c5+40|0].
     ]
    ]
+   ]
   ]
  ] ~ [ !store64[@c5+64|6]. ]
- ? @boot_information [ ? :load64[@console+3056] == 2055 [ !store64[@console+3056|0]. ] !store64[@c5+80|0]. !store64[@c5+56|1]. ]
+ ? @boot_information [ ? :load64[@console+3056] == 2055 [ !store64[@console+3056|0]. ] ? :load64[@c5+7576]*(:load64[@c5+64]!=1) [
+  # No buffer is exposed when the selected bytes are unavailable or changed.
+  !store64[@c5+8|6]. !store64[@c5+64|21]. !store64[@c5+16|0]. !store64[@c5+24|0].
+  !store8[@c5+512|0].
+ ] ~ [
+  ? (:load64[@c5+64]==22)*(:load8[@c5+128]==0)*(:load64[@c5+40]==0) [ !store64[@c5+8|6]. ]
+ ] !store8[@c5+7280|0]. !store64[@c5+7576|0]. !store64[@c5+80|:load64[@c5+8064]]. !store64[@c5+56|1]. ]
 ]

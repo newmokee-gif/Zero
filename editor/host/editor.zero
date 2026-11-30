@@ -109,6 +109,279 @@
 ]
 # Decimal places for stable one-based event numbers and byte counts.
 1 -> @a. 0 -> @i. ?? @i < 20 [ !store64[@history + 512 + @i * 8 | @a]. @a * 10 -> @a. @i + 1 -> @i. ]
+# Discover the direct regular documents in one explicitly selected folder.
+# Input order in list mode stays unchanged; folder mode sorts checked paths.
+!store64[@e+929000|0]. !store64[@e+929008|0].
+? :argcount[]>=1 [
+ :argument[1] -> @d. "search-folder" -> @a. 0 -> @i. ?? (@i<13)*(:load8[@d+@i]==:load8[@a+@i]) [ @i+1 -> @i. ]
+ ? (@i==13)*(:load8[@d+13]==0) [
+  !store64[@e+929000|1]. 0 -> @failed.
+  ? :argcount[]!=3 [ 64 -> @failed. "Usage: zero-studio search-folder TEXT FOLDER" -> @status. ]
+  ? @failed==0 [
+   :argument[3] -> @d. 0 -> @j. ?? (:load8[@d+@j]!=0)*(@j<501) [
+    :load8[@d+@j] -> @c. ? (@c<32)+(@c>126) [ 65 -> @failed. ] !store16[@e+944000+@j*2|@c]. @j+1 -> @j.
+   ]
+   ? (@j==0)+(@j>497)+@failed [ 65 -> @failed. "Folder path must contain 1 to 497 printable ASCII bytes." -> @status. ]
+   !store64[@e+929016|@j]. !store16[@e+944000+@j*2|0].
+  ]
+  ? (@failed==0)*(@platform==1) [
+   :hostsyscall[257|-100|:argument[3]|0xb0000|0|0|0] -> @sock.
+   ? @sock>2147483647 [ 66 -> @failed. "Cannot open a regular folder." -> @status. ]
+  ]
+  ? (@failed==0)*(@platform==2) [
+   :hostlibrary["kernel32.dll"] -> @gc.
+   :hostsymbol[@gc|"FindFirstFileW"] -> @a. !store64[@e+929056|@a].
+   :hostsymbol[@gc|"FindNextFileW"] -> @b. !store64[@e+929064|@b].
+   :hostsymbol[@gc|"FindClose"] -> @c. !store64[@e+929072|@c].
+   :hostsymbol[@gc|"GetFileAttributesW"] -> @d. :hostsymbol[@gc|"GetLastError"] -> @x. !store64[@e+929080|@x].
+   ? (@a==0)+(@b==0)+(@c==0)+(@d==0)+(@x==0) [ 69 -> @failed. "Windows directory functions unavailable." -> @status. ] ~ [
+    :hostcall12[@d|@e+944000|0|0|0|0|0|0|0|0|0|0|0] -> @k.
+    ? (:bitand[@k|0x410]!=16)+(:bitand[@k|0xffffffff]==0xffffffff) [ 66 -> @failed. "Cannot open a regular folder." -> @status. ] ~ [
+     :load64[@e+929016] -> @j. ? (:load16[@e+944000+@j*2-2]!=47)*(:load16[@e+944000+@j*2-2]!=92) [ !store16[@e+944000+@j*2|92]. @j+1 -> @j. ]
+     !store32[@e+944000+@j*2|42].
+     :hostcall12[:load64[@e+929056]|@e+944000|@e+946000|0|0|0|0|0|0|0|0|0|0] -> @sock.
+     ? @sock==-1 [
+      :hostcall12[:load64[@e+929080]|0|0|0|0|0|0|0|0|0|0|0|0] -> @k.
+      ? @k!=2 [ 74 -> @failed. "Cannot scan the selected folder." -> @status. ]
+     ]
+    ]
+   ]
+  ]
+  0 -> @row. 0 -> @col. 0 -> @base. 1 -> @render. ? (@platform==2)*(@sock==-1) [ 0 -> @render. ]
+  ?? (@failed==0)*@render [
+   0 -> @n. 0 -> @k. @e+947000 -> @d.
+   ? @platform==1 [
+    ? @col==@row [ :hostsyscall[217|@sock|@e+949000|8192|0|0|0] -> @row. 0 -> @col.
+     ? @row>8192 [ 74 -> @failed. ] ? @row==0 [ 0 -> @render. ]
+    ]
+    ? @render*(@failed==0) [
+     @e+949000+@col -> @x. :load16[@x+16] -> @j.
+     ? (@j<20)+(@j>@row-@col) [ 74 -> @failed. ] ~ [
+      ?? (@n<@j-19)*(@n<256)*(:load8[@x+19+@n]!=0) [ !store8[@d+@n|:load8[@x+19+@n]]. @n+1 -> @n. ]
+      ? (@n>=@j-19)+(@n>=256) [ 74 -> @failed. ] ~ [
+       !store8[@d+@n|0]. :load8[@x+18] -> @k. ? (@k==8)+(@k==0) [
+        ? :hostsyscall[262|@sock|@d|@e+946000|256|0|0]!=0 [ 74 -> @failed. 0 -> @k. ] ~ [ :bitand[:load32[@e+946024]|0xf000]==0x8000 -> @k. ]
+       ] ~ [ 0 -> @k. ]
+      ]
+      @col+@j -> @col.
+     ]
+    ]
+   ] ~ [
+    ? @base [
+     :hostcall12[:load64[@e+929064]|@sock|@e+946000|0|0|0|0|0|0|0|0|0|0] -> @j.
+     ? @j==0 [
+      :hostcall12[:load64[@e+929080]|0|0|0|0|0|0|0|0|0|0|0|0] -> @j. 0 -> @render. ? @j!=18 [ 74 -> @failed. ]
+     ]
+    ]
+    ? @render [ :bitand[:load32[@e+946000]|0x450]==0 -> @k.
+     ?? (@n<260)*(:load16[@e+946044+@n*2]!=0) [ :load16[@e+946044+@n*2] -> @c. ? @c>126 [ 127 -> @c. ] !store8[@d+@n|@c]. @n+1 -> @n. ] !store8[@d+@n|0].
+    ]
+   ]
+   ? @render [
+    @base+1 -> @base. ? @base>4096 [ 65 -> @failed. "Folder scan exceeds 4096 directory entries." -> @status. ]
+   ]
+   ? (@failed==0)*@k [
+    0 -> @j. @n -> @i. ?? (@i>0)*(@j==0) [ @i-1 -> @i. ? :load8[@d+@i]==46 [ @i+1 -> @j. ] ]
+    0 -> @k. ? @j [ @n-@j -> @c. ? (@c==4)+(@c==5) [
+     0 -> @y. ?? @y<@c [ :load8[@d+@j+@y] -> @x. ? (@x>=65)*(@x<=90) [ @x+32 -> @x. ]
+      !store8[@e+947300+@y|@x]. @y+1 -> @y.
+     ]
+     ? (@c==4)*(:load32[@e+947300]==0x6f72657a) [ 1 -> @k. ]
+     ? (@c==5)*(((:load32[@e+947300]==0x72657a65)*(:load8[@e+947304]==111))+((:load32[@e+947300]==0x7865747a)*(:load8[@e+947304]==116))) [ 1 -> @k. ]
+    ] ]
+    ? @k [
+     0 -> @i. ?? @i<@n [ :load8[@d+@i] -> @c. ? (@c<32)+(@c>126) [ 65 -> @failed. "Folder contains a document path outside Studio's printable ASCII profile." -> @status. ] @i+1 -> @i. ]
+     :load64[@e+929016] -> @j. :argument[3] -> @x. 0 -> @k.
+     ? :load8[@x+@j-1]!=47 [ 1 -> @k. ? (@platform==2)*(:load8[@x+@j-1]==92) [ 0 -> @k. ] ]
+     ? @j+@k+@n>500 [ 65 -> @failed. "A document path exceeds 500 bytes." -> @status. ]
+     ? :load64[@e+929008]>=8 [ 65 -> @failed. "Folder contains over eight documents. Pass the requested files to search." -> @status. ]
+     ? @failed==0 [
+      @e+960000+:load64[@e+929008]*512 -> @y. 0 -> @i. ?? @i<@j [ !store8[@y+@i|:load8[@x+@i]]. @i+1 -> @i. ]
+      ? @k [ !store8[@y+@i|47]. @i+1 -> @i. ]
+      0 -> @j. ?? @j<@n [ !store8[@y+@i|:load8[@d+@j]]. @i+1 -> @i. @j+1 -> @j. ] !store8[@y+@i|0].
+      !store64[@e+929008|:load64[@e+929008]+1].
+     ]
+    ]
+   ]
+  ]
+  ? @failed==74 [ "Cannot read a stable folder listing." -> @status. ]
+  ? @platform==1 [ ? @sock<=2147483647 [ :hostsyscall[3|@sock|0|0|0|0|0] -> @i. ] ] ~ [
+   ? (@sock!=-1)*(:load64[@e+929072]!=0) [ :hostcall12[:load64[@e+929072]|@sock|0|0|0|0|0|0|0|0|0|0|0] -> @i. ]
+  ] -1 -> @sock. 0 -> @gc.
+  ? @failed [ 0 -> @i. ?? :load8[@status+@i] [ !put[:load8[@status+@i]]. @i+1 -> @i. ] !put[10]. !exit[@failed]. ]
+  0 -> @i. ?? @i<:load64[@e+929008] [ @i+1 -> @j. ?? @j<:load64[@e+929008] [
+   @e+960000+@i*512 -> @x. @e+960000+@j*512 -> @y. 0 -> @k.
+   ?? (:load8[@x+@k]!=0)*(:load8[@x+@k]==:load8[@y+@k]) [ @k+1 -> @k. ]
+   ? :load8[@x+@k]>:load8[@y+@k] [ 0 -> @k. ?? @k<512 [ :load64[@x+@k] -> @d. !store64[@x+@k|:load64[@y+@k]]. !store64[@y+@k|@d]. @k+8 -> @k. ] ]
+   @j+1 -> @j.
+  ] @i+1 -> @i. ]
+ ]
+]
+# Search explicitly named ASCII documents. Retain one immutable source image
+# per input so the editor can confirm a result before placing the caret.
+# e+930000: mode (1 list, 2 opening), snapshot pointer, count, selected,
+# more, query pointer, query length. Eight file lengths start at +96.
+# e+931024: up to 64 records (file index, logical line, caret, screen offset).
+!store64[@e+930000|0]. :hostalloc[262144] -> @a. ? @a==0 [ !exit[71]. ] !store64[@e+935000|@a]. !store64[@e+935008|0]. !store64[@e+935016|0].
+
+? :argcount[]>=1 [
+ :argument[1] -> @a.
+ ? ((:load32[@a]==0x72616573)*(:load16[@a+4]==0x6863)*(:load8[@a+6]==0))+:load64[@e+929000] [
+  0 -> @phase. 0 -> @failed. 0 -> @length. !store8[@prompt|0]. 0 -> @plen.
+  :argcount[]-2 -> @k. ? :load64[@e+929000] [ :load64[@e+929008] -> @k. ] !store64[@e+929112|@k].
+  ? ((:argcount[]<3)+(:argcount[]>10))*(:load64[@e+929000]==0) [ 64 -> @failed. "Usage: zero-studio search TEXT FILE [FILE ...] (1 to 8 documents)." -> @status. ]
+  "" -> @a. ? :argcount[]>=2 [ :argument[2] -> @a. ] 0 -> @j. 0 -> @x. 0 -> @y.
+  ?? (:load8[@a+@j]!=0)*(@j<=64) [
+   :load8[@a+@j] -> @c. ? (@c<32)+(@c==127) [ 65 -> @failed. ]
+   ? @x [ ? (@c<128)+(@c>191) [ 65 -> @failed. ] @x-1 -> @x. ] ~ [ ? @c>=128 [
+    ? (@c>=194)*(@c<=223) [ 1 -> @x. ] ~ [ ? (@c>=224)*(@c<=239) [ 2 -> @x. ] ~ [ ? (@c>=240)*(@c<=244) [ 3 -> @x. ] ~ [ 65 -> @failed. ] ] ]
+    :load8[@a+@j+1] -> @i. ? ((@c==224)*(@i<160))+((@c==237)*(@i>159))+((@c==240)*(@i<144))+((@c==244)*(@i>143)) [ 65 -> @failed. ]
+   ] ]
+   ? @c>126 [ !store16[@e+934000+@y|0x785c]. !store8[@e+934002+@y|:load8["0123456789abcdef"+:shr[@c|4]]]. !store8[@e+934003+@y|:load8["0123456789abcdef"+:bitand[@c|15]]]. @y+4 -> @y. ]
+   ~ [ !store8[@e+934000+@y|@c]. @y+1 -> @y. ] @j+1 -> @j.
+  ] !store8[@e+934000+@y|0].
+  ? ((@j<1)+(@j>64)+(@failed==65)+(@x!=0))*(@failed!=64) [ 65 -> @failed. "Search text must contain 1 to 64 UTF-8 bytes without control characters." -> @status. ]
+  !store64[@e+930040|@a]. !store64[@e+930048|@j].
+  ? @failed==0 [
+   :hostalloc[524288] -> @d. !store64[@e+930008|@d].
+   ? @d==0 [ 70 -> @failed. "Cannot allocate search snapshots." -> @status. ]
+  ]
+  !store64[@e+930016|0]. !store64[@e+930024|0]. !store64[@e+930032|0].
+  0 -> @base. ?? (@base<:load64[@e+929112])*(@failed==0) [
+   :argument[@base+3] -> @a. ? :load64[@e+929000] [ @e+960000+@base*512 -> @a. ] !store64[@e+929120|@a]. 0 -> @i. ?? (:load8[@a+@i]!=0)*(@i<=500) [
+    :load8[@a+@i] -> @c. ? (@c<32)+(@c>126) [ 65 -> @failed. ] @i+1 -> @i.
+   ]
+   ? @failed+(@i==0)+(@i>500) [ 65 -> @failed. "Search input paths must contain 1 to 500 printable ASCII bytes." -> @status. ]
+   ? @failed==0 [
+    :fileopen[@a|0] -> @fd. ? @fd==-1 [ 66 -> @failed. "Cannot open a search input." -> @status. ] ~ [
+     :filesize[@fd] -> @n. :load64[@e+930008]+@base*65536 -> @d. 0 -> @i.
+     ? @n>65535 [ 65 -> @failed. "Search inputs must be regular files up to 65535 bytes." -> @status. ]
+     ?? (@i<@n)*(@failed==0) [ :fileread[@fd|@d+@i|@n-@i] -> @j. ? (@j==0)+(@j>@n-@i) [ 74 -> @failed. ] ~ [ @i+@j -> @i. ] ]
+     ? @failed==0 [ ? (:fileread[@fd|@e+929999|1]!=0)+(:filesize[@fd]!=@n) [ 74 -> @failed. ] ]
+     ? :fileclose[@fd]!=0 [ 74 -> @failed. ] -1 -> @fd.
+     ? @failed==74 [ "Could not read a stable search input." -> @status. ]
+     ? @failed==0 [
+      !store64[@e+937000|@d]. !store64[@e+937008|@n]. !store64[@e+937016|:load64[@e+929120]].
+# Checked Ztext -> reversible ASCII editor view in the first 64 KiB of the
+# document workspace. Inputs are raw address, byte size and path at e+937000.
+# Results at +24 (edition or 0), +32 (view length), +64 (0/invalid/too large).
+# Source, search and proposed saves use exactly this same parser.
+:load64[@e+937000] -> @bits. :load64[@e+937016] -> @d. 0 -> @j.
+?? :load8[@d+@j] [ @j+1 -> @j. ]
+0 -> @k. ? @j>=6 [ @d+@j-6 -> @d. 0 -> @i. 1 -> @k. ?? @i<6 [
+ :load8[@d+@i] -> @c. ? (@c>=65)*(@c<=90) [ @c+32 -> @c. ]
+ ? @c!=:load8[".ztext"+@i] [ 0 -> @k. ] @i+1 -> @i.
+] ]
+!store64[@e+937024|0]. !store64[@e+937064|0]. !store64[@e+937032|0].
+? :load64[@e+937008]>=5 [ ? (:load32[@bits]==0x5845545a)*(:load8[@bits+4]==84) [ 1 -> @k. ] ]
+? @k [
+ !store64[@e+937064|1]. 0 -> @k.
+ ? :load64[@e+937008]>=32 [ ? :load64[@bits]==0x313030545845545a [ 1 -> @k. ] ? :load64[@bits]==0x323030545845545a [ 2 -> @k. ] ]
+ ? @k [
+  !store64[@e+937024|@k]. 0 -> @j. 0 -> @x. 0 -> @k. 8 -> @i.
+  ?? @i<31 [
+   :load8[@bits+@i] -> @c. ? (@c>=48)*(@c<=57) [ @c-48 -> @c. ] ~ [ ? (@c>=97)*(@c<=102) [ @c-87 -> @c. ] ~ [ 1 -> @k. ] ]
+   @j*16+@c -> @j. @i+1 -> @i.
+   ? @i==16 [ ? @j!=:load64[@e+937008]-32 [ 1 -> @k. ] 0 -> @j. ]
+   ? @i==24 [ !store64[@e+937048|@j]. 0 -> @j. ]
+  ]
+  !store64[@e+937056|@j]. ? (:load8[@bits+31]!=10)+((:load64[@e+937024]==1)*@j) [ 1 -> @k. ]
+  32 -> @i. 2166136261 -> @b. 0 -> @row. 0 -> @col. 0 -> @y. 0 -> @x.
+  :load64[@e+935000] -> @d.
+  ?? (@i<:load64[@e+937008])*(@k==0) [
+   :load8[@bits+@i] -> @c. ? @c==0 [ 1 -> @k. ]
+   ? @x [ ? (@c<128)+(@c>191) [ 1 -> @k. ] @x-1 -> @x. ] ~ [
+    ? @c>=128 [
+     ? (@c>=194)*(@c<=223) [ 1 -> @x. ] ~ [ ? (@c>=224)*(@c<=239) [ 2 -> @x. ] ~ [ ? (@c>=240)*(@c<=244) [ 3 -> @x. ] ~ [ 1 -> @k. ] ] ]
+     ? @i+@x>=:load64[@e+937008] [ 1 -> @k. ] ~ [
+      :load8[@bits+@i+1] -> @j. ? ((@c==224)*(@j<160))+((@c==237)*(@j>159))+((@c==240)*(@j<144))+((@c==244)*(@j>143)) [ 1 -> @k. ]
+     ]
+    ]
+   ]
+   :bitand[:bitxor[@b|@c]*16777619|4294967295] -> @b. 0 -> @color.
+   ? (@c==13)+(@c==10) [
+    ? (@c==13)+(@col!=13) [ @row+1 -> @row. 1 -> @color. ]
+   ] ~ [
+    1 -> @color. ? @c==92 [ 2 -> @color. ] ? ((@c<32)*(@c!=9))+(@c>126) [ 4 -> @color. ]
+   ]
+   ? @y+@color>65535 [ 2 -> @k. ] ~ [
+    ? @color==1 [ !store8[@d+@y|@c]. ? @c==13 [ !store8[@d+@y|10]. ] ]
+    ? @color==2 [ !store16[@d+@y|0x5c5c]. ] ? @color==4 [
+     !store16[@d+@y|0x785c]. !store8[@d+@y+2|:load8["0123456789abcdef"+:shr[@c|4]]]. !store8[@d+@y+3|:load8["0123456789abcdef"+:bitand[@c|15]]].
+    ] @y+@color -> @y.
+   ]
+   @c -> @col. @i+1 -> @i.
+  ]
+  ? (:load64[@e+937008]>32)*(@col!=10)*(@col!=13) [ @row+1 -> @row. ]
+  ? (@k==0)*((@b!=:load64[@e+937048])+((:load64[@e+937024]==2)*(@row!=:load64[@e+937056]))+(@x!=0)) [ 1 -> @k. ]
+  !store64[@e+937064|@k]. !store64[@e+937032|@y]. !store8[@d+@y|0].
+ ]
+]
+      :load64[@e+937000] -> @d.
+      ? :load64[@e+937024]==0 [
+      0 -> @i. ?? (@i<@n)*(@failed==0) [
+       :load8[@d+@i] -> @c. ? ((@c<32)*(@c!=9)*(@c!=10)*(@c!=13))+(@c>126) [ 65 -> @failed. ] @i+1 -> @i.
+      ]
+       ? @failed [ "Plain source must contain printable ASCII, tabs and line endings." -> @status. ]
+      ]
+      ? :load64[@e+937064] [ 65 -> @failed. "Invalid Ztext header, encoded length, checksum, logical lines or UTF-8." -> @status. ? :load64[@e+937064]==2 [ "Ztext exceeds the 65535-byte editor view." -> @status. ] ]
+     ]
+    ]
+   ]
+   ? @failed==0 [
+    !store64[@e+930096+@base*8|@n]. 0 -> @x. 0 -> @y. 1 -> @row. ? :load64[@e+937024] [ @d+32 -> @d. @n-32 -> @n. ]
+    ?? @x<@n [
+     @x -> @b. ?? (@b<@n)*(:load8[@d+@b]!=10)*(:load8[@d+@b]!=13) [ @b+1 -> @b. ]
+     @x -> @i. 0 -> @a. :load64[@e+930048] -> @k.
+     ?? (@i+@k<=@b)*(@a==0) [
+      0 -> @j. ?? (@j<@k)*(:load8[@d+@i+@j]==:load8[:load64[@e+930040]+@j]) [ @j+1 -> @j. ]
+      ? @j==@k [ 1 -> @a. ] ~ [ @i+1 -> @i. ]
+     ]
+     ? @a [
+      :load64[@e+930016] -> @j.
+      ? @j>=64 [ !store64[@e+930032|1]. ] ~ [
+       @e+931024+@j*32 -> @c. !store64[@c|@base]. !store64[@c+8|@row]. !store64[@c+16|@y]. !store64[@c+24|@length].
+       !store64[@e+930016|@j+1]. !store8[@text+@length|32]. !store8[@text+@length+1|32]. @length+2 -> @length.
+       :load64[@e+929120] -> @a. 0 -> @j. ?? :load8[@a+@j] [ !store8[@text+@length|:load8[@a+@j]]. @length+1 -> @length. @j+1 -> @j. ]
+       !store8[@text+@length|58]. @length+1 -> @length. 1 -> @col.
+       ?? (@col<5)*(:load64[@history+512+@col*8]<=@row) [ @col+1 -> @col. ] @row -> @c.
+       ?? @col [ @col-1 -> @col. :load64[@history+512+@col*8] -> @color. 48 -> @bits.
+        ?? @c>=@color [ @c-@color -> @c. @bits+1 -> @bits. ]
+        !store8[@text+@length|@bits]. @length+1 -> @length.
+       ]
+       !store16[@text+@length|8224]. @length+2 -> @length. @x -> @j.
+       ? @i-@x>12 [ @i-12 -> @j. ] @j+70 -> @col. ? @i+@k>@col [ @i+@k -> @col. ]
+       ?? (@j<@b)*(@j<@col) [ :load8[@d+@j] -> @c. ? @c==9 [ 32 -> @c. ]
+        ? (@c<32)+(@c>126) [ !store16[@text+@length|0x785c]. !store8[@text+@length+2|:load8["0123456789abcdef"+:shr[@c|4]]]. !store8[@text+@length+3|:load8["0123456789abcdef"+:bitand[@c|15]]]. @length+4 -> @length. ]
+        ~ [ !store8[@text+@length|@c]. @length+1 -> @length. ] @j+1 -> @j. ]
+       !store8[@text+@length|10]. @length+1 -> @length.
+      ]
+     ]
+     @y+@b-@x+1 -> @y. ? :load64[@e+937024] [
+      @x -> @j. ?? @j<@b [ :load8[@d+@j] -> @c. ? @c==92 [ @y+1 -> @y. ] ? ((@c<32)*(@c!=9))+(@c>126) [ @y+3 -> @y. ] @j+1 -> @j. ]
+     ] @b -> @x.
+     ? @x<@n [ ? (:load8[@d+@x]==13)*(@x+1<@n)*(:load8[@d+@x+1]==10) [ @x+1 -> @x. ] @x+1 -> @x. ]
+     @row+1 -> @row.
+    ]
+   ]
+   @base+1 -> @base.
+  ]
+  ? @failed [ 0 -> @i. ?? :load8[@status+@i] [ !put[:load8[@status+@i]]. @i+1 -> @i. ] !put[10]. !exit[@failed]. ]
+  !store8[@text+@length|0]. 0 -> @caret. 0 -> @top. !store64[@e+930000|1].
+  @e+930320 -> @status. 0 -> @n. 0 -> @k. ?? @k<2 [
+   :load64[@e+930016] -> @j. " matching lines    " -> @d.
+   ? @j==1 [ " matching line    " -> @d. ]
+   ? @k [ :load64[@e+929112] -> @j. " files searched" -> @d. ? @j==1 [ " file searched" -> @d. ] ]
+   0 -> @i. ?? @j>=10 [ @i+1 -> @i. @j-10 -> @j. ]
+   ? @i [ !store8[@status+@n|48+@i]. @n+1 -> @n. ]
+   !store8[@status+@n|48+@j]. @n+1 -> @n.
+   0 -> @i. ?? :load8[@d+@i] [ !store8[@status+@n|:load8[@d+@i]]. @i+1 -> @i. @n+1 -> @n. ]
+   @k+1 -> @k.
+  ] !store8[@status+@n|0].
+  ? :load64[@e+930032] [ "First 64 matching lines. Narrow the query for later matches. Enter opens a result." -> @status. ]
+  ? :load64[@e+930016] [ !store8[@text|62]. ] ~ [ "No matching lines. Esc closes the list." -> @status. ]
+ ]
+]
 # Original X11 wire protocol client. No Xlib, toolkit or external GUI process.
 # Local DISPLAY and MIT-MAGIC-COOKIE-1 are read from this process's environment.
 ? @platform == 1 [
@@ -410,6 +683,26 @@
    :hostcall12[:load64[@api + 24] | @message | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a.
   ]
  ]
+]
+# Result rows are read-only. All gestures are consumed while the list owns
+# the window, including existing edit/build shortcuts and mouse selection.
+? :load64[@e+930000]==1 [
+ :load64[@e+930016] -> @n. :load64[@e+930024] -> @row.
+ ? @key+@event [ 1 -> @dirty. ]
+ ? @n [
+  !store8[@text+:load64[@e+931048+@row*32]|32].
+  ? (@key==3)*(@row>0) [ @row-1 -> @row. ]
+  ? (@key==4)*(@row+1<@n) [ @row+1 -> @row. ]
+  ? @key==5 [ 0 -> @row. ] ? @key==6 [ @n-1 -> @row. ]
+  !store64[@e+930024|@row]. :load64[@e+931048+@row*32] -> @caret. !store8[@text+@caret|62].
+  ? @key==11 [
+   :load64[@e+931024+@row*32] -> @i. :argument[@i+3] -> @d. ? :load64[@e+929000] [ @e+960000+@i*512 -> @d. ] 0 -> @plen.
+   ?? :load8[@d+@plen] [ !store8[@prompt+@plen|:load8[@d+@plen]]. @plen+1 -> @plen. ]
+   !store8[@prompt+@plen|0]. !store64[@e+930000|2]. 1 -> @phase.
+  ]
+ ]
+ ? (@key==1006)+(@key==1004) [ 0 -> @running. "Search closed." -> @status. ]
+ 0 -> @event. 0 -> @key.
 ]
 # The editor remains active after the completion notice. History is a
 # read-only overlay. No history command reruns a build or opens its source.
@@ -781,7 +1074,7 @@
  ? @key != 1008 [ !store64[@inspection + 8 | 0]. ] ~ [
   ? (@mode == 0) * :load64[@inspection] [ !store64[@inspection + 8 | :load64[@inspection + 8] + 1]. ]
  ]
- ? @key == 1003 [ ? @mode == 0 [ 3 -> @phase. ] ]
+ ? @key == 1003 [ ? @mode == 0 [ 3 -> @phase. ? :load64[@e+935008]*(:load64[@e+900000]==0) [ 0 -> @phase. "F5 builds Zero or Ezero source. The text document is open." -> @status. ] ] ]
  ? @mode != 0 [
   ? (@key >= 32) * (@key <= 126) * (@plen < 500) [ !store8[@prompt + @plen | @key]. @plen + 1 -> @plen. !store8[@prompt + @plen | 0]. ]
   ? (@key == 10) * (@plen > 0) [ @plen - 1 -> @plen. !store8[@prompt + @plen | 0]. ]
@@ -939,7 +1232,66 @@
  ? @fd != -1 [
   ? :fileclose[@fd] != 0 [ "Cannot close input; document unchanged." -> @status. 1 -> @a. ] -1 -> @fd.
  ]
- ? @a == 0 [
+ ? @a==0 [
+  !store64[@e+937000|@e+196608]. !store64[@e+937008|@n]. !store64[@e+937016|@prompt].
+# Checked Ztext -> reversible ASCII editor view in the first 64 KiB of the
+# document workspace. Inputs are raw address, byte size and path at e+937000.
+# Results at +24 (edition or 0), +32 (view length), +64 (0/invalid/too large).
+# Source, search and proposed saves use exactly this same parser.
+:load64[@e+937000] -> @bits. :load64[@e+937016] -> @d. 0 -> @j.
+?? :load8[@d+@j] [ @j+1 -> @j. ]
+0 -> @k. ? @j>=6 [ @d+@j-6 -> @d. 0 -> @i. 1 -> @k. ?? @i<6 [
+ :load8[@d+@i] -> @c. ? (@c>=65)*(@c<=90) [ @c+32 -> @c. ]
+ ? @c!=:load8[".ztext"+@i] [ 0 -> @k. ] @i+1 -> @i.
+] ]
+!store64[@e+937024|0]. !store64[@e+937064|0]. !store64[@e+937032|0].
+? :load64[@e+937008]>=5 [ ? (:load32[@bits]==0x5845545a)*(:load8[@bits+4]==84) [ 1 -> @k. ] ]
+? @k [
+ !store64[@e+937064|1]. 0 -> @k.
+ ? :load64[@e+937008]>=32 [ ? :load64[@bits]==0x313030545845545a [ 1 -> @k. ] ? :load64[@bits]==0x323030545845545a [ 2 -> @k. ] ]
+ ? @k [
+  !store64[@e+937024|@k]. 0 -> @j. 0 -> @x. 0 -> @k. 8 -> @i.
+  ?? @i<31 [
+   :load8[@bits+@i] -> @c. ? (@c>=48)*(@c<=57) [ @c-48 -> @c. ] ~ [ ? (@c>=97)*(@c<=102) [ @c-87 -> @c. ] ~ [ 1 -> @k. ] ]
+   @j*16+@c -> @j. @i+1 -> @i.
+   ? @i==16 [ ? @j!=:load64[@e+937008]-32 [ 1 -> @k. ] 0 -> @j. ]
+   ? @i==24 [ !store64[@e+937048|@j]. 0 -> @j. ]
+  ]
+  !store64[@e+937056|@j]. ? (:load8[@bits+31]!=10)+((:load64[@e+937024]==1)*@j) [ 1 -> @k. ]
+  32 -> @i. 2166136261 -> @b. 0 -> @row. 0 -> @col. 0 -> @y. 0 -> @x.
+  :load64[@e+935000] -> @d.
+  ?? (@i<:load64[@e+937008])*(@k==0) [
+   :load8[@bits+@i] -> @c. ? @c==0 [ 1 -> @k. ]
+   ? @x [ ? (@c<128)+(@c>191) [ 1 -> @k. ] @x-1 -> @x. ] ~ [
+    ? @c>=128 [
+     ? (@c>=194)*(@c<=223) [ 1 -> @x. ] ~ [ ? (@c>=224)*(@c<=239) [ 2 -> @x. ] ~ [ ? (@c>=240)*(@c<=244) [ 3 -> @x. ] ~ [ 1 -> @k. ] ] ]
+     ? @i+@x>=:load64[@e+937008] [ 1 -> @k. ] ~ [
+      :load8[@bits+@i+1] -> @j. ? ((@c==224)*(@j<160))+((@c==237)*(@j>159))+((@c==240)*(@j<144))+((@c==244)*(@j>143)) [ 1 -> @k. ]
+     ]
+    ]
+   ]
+   :bitand[:bitxor[@b|@c]*16777619|4294967295] -> @b. 0 -> @color.
+   ? (@c==13)+(@c==10) [
+    ? (@c==13)+(@col!=13) [ @row+1 -> @row. 1 -> @color. ]
+   ] ~ [
+    1 -> @color. ? @c==92 [ 2 -> @color. ] ? ((@c<32)*(@c!=9))+(@c>126) [ 4 -> @color. ]
+   ]
+   ? @y+@color>65535 [ 2 -> @k. ] ~ [
+    ? @color==1 [ !store8[@d+@y|@c]. ? @c==13 [ !store8[@d+@y|10]. ] ]
+    ? @color==2 [ !store16[@d+@y|0x5c5c]. ] ? @color==4 [
+     !store16[@d+@y|0x785c]. !store8[@d+@y+2|:load8["0123456789abcdef"+:shr[@c|4]]]. !store8[@d+@y+3|:load8["0123456789abcdef"+:bitand[@c|15]]].
+    ] @y+@color -> @y.
+   ]
+   @c -> @col. @i+1 -> @i.
+  ]
+  ? (:load64[@e+937008]>32)*(@col!=10)*(@col!=13) [ @row+1 -> @row. ]
+  ? (@k==0)*((@b!=:load64[@e+937048])+((:load64[@e+937024]==2)*(@row!=:load64[@e+937056]))+(@x!=0)) [ 1 -> @k. ]
+  !store64[@e+937064|@k]. !store64[@e+937032|@y]. !store8[@d+@y|0].
+ ]
+]
+  ? :load64[@e+937064] [ 1 -> @a. "Invalid Ztext header, encoded length, checksum, logical lines or UTF-8." -> @status. ? :load64[@e+937064]==2 [ "Ztext exceeds the 65535-byte editor view." -> @status. ] ]
+ ]
+ ? (@a == 0)*(:load64[@e+937024]==0) [
   0 -> @i. ?? @i < @n [
    :load8[@e + 196608 + @i] -> @c.
    ? ((@c < 32) * (@c != 9) * (@c != 10) * (@c != 13)) + (@c > 126) [ 1 -> @a. "This version edits ASCII source only; file unchanged." -> @status. ]
@@ -997,8 +1349,25 @@
  ]
 ]
  ]
+ # Compare the selected file with the exact source bytes that produced the result.
+ ? :load64[@e+930000]==2 [
+  ? @a==0 [
+   @e+931024+:load64[@e+930024]*32 -> @x. :load64[@x] -> @y.
+   :load64[@e+930008]+@y*65536 -> @d. 0 -> @i.
+   ? @n!=:load64[@e+930096+@y*8] [ 1 -> @a. ]
+   ?? (@i<@n)*(@a==0) [ ? :load8[@e+196608+@i]!=:load8[@d+@i] [ 1 -> @a. ] @i+1 -> @i. ]
+   ? @a [ "Selected file changed. Restart the search to refresh its results." -> @status. ]
+  ]
+  ? @a [ !store64[@e+930000|1]. ]
+ ]
  ? @a == 0 [
   0 -> @i. 0 -> @j. 0 -> @d.
+  !store64[@e+935008|:load64[@e+937024]]. !store64[@e+935016|0].
+  ? :load64[@e+935008] [
+   :load64[@e+935000] -> @x. :load64[@e+937032] -> @j. !store64[@e+935024|@j].
+   ?? @i<@j [ !store8[@text+@i|:load8[@x+@i]]. !store8[@x+65536+@i|:load8[@x+@i]]. @i+1 -> @i. ]
+   @n -> @i.
+  ]
   ?? @i < @n [
    :load8[@e + 196608 + @i] -> @c. @i + 1 -> @i.
    ? @c == 13 [ 10 -> @c. 1 -> @d. ? (@i < @n) * (:load8[@e + 196608 + @i] == 10) [ @i + 1 -> @i. ] ]
@@ -1010,6 +1379,8 @@
   0 -> @i. ?? @i <= @plen [ !store8[@path + @i | :load8[@prompt + @i]]. @i + 1 -> @i. ]
   "Opened. F5 builds the buffer with the original Zero compiler." -> @status.
   ? @d [ "Opened. CRLF/CR converted to LF in the buffer; disk is unchanged." -> @status. ]
+? :load64[@e+935008] [ "Opened checked Ztext. Escaped bytes use backslash-x and two hex digits." -> @status. ]
+? (:load64[@e+930000]==2)*:load64[@e+900056] [ !store64[@e+900056|0]. !store64[@e+935016|1]. ]
 !store64[@e+900000|:load64[@e+900056]].
 ? :load64[@e+900000] [
  72 -> @i. ?? @i <= 104 [ !store64[@e+900000+@i|:load64[@e+900128+@i]]. @i+8 -> @i. ]
@@ -1022,13 +1393,18 @@
  "Edit the example. Click Run or press F5." -> @status.
 ]
 
+  ? :load64[@e+930000]==2 [
+   @e+931024+:load64[@e+930024]*32 -> @x. :load64[@x+16] -> @caret.
+   @caret -> @top. !store64[@inspection+8128|1]. !store64[@e+930000|0].
+   "Search result opened. Caret at the start of the selected line." -> @status.
+  ]
  ]
  0 -> @phase. 1 -> @dirty.
 ]
 ? @phase == 2 [
  0 -> @a. 0 -> @n. -1 -> @fd. @e + 1536 -> @b.
  !store64[@e + 416 | 0]. !store64[@e + 424 | 0].
- ? :load64[@e+900000] [ 1 -> @a. "The help page is read-only." -> @status. ]
+ ? :load64[@e+900000]+:load64[@e+935016] [ 1 -> @a. "The help page is read-only." -> @status. ]
  ? (@plen == 0) + (@plen > 500) + (@length > 65535) [ "Save path or source exceeds its limit; nothing was saved." -> @status. 1 -> @a. ]
  ? @a == 0 [
   0 -> @i. ?? @i < @plen [ !store8[@b + @i | :load8[@prompt + @i]]. @i + 1 -> @i. ]
@@ -1083,6 +1459,134 @@
   ]
   ? @a [ "Invalid UTF-8 save path or conversion bound; nothing was saved." -> @status. ]
  ]
+ # Keep the original container edition and raw baseline. For Save As from a
+ # plain buffer into .ztext, start in edition 2 and treat the buffer literally.
+ !store64[@e+935032|@text]. !store64[@e+935040|@length]. !store64[@e+935048|:load64[@e+935008]].
+ ? (@a==0)*(:load64[@e+935048]==0)*(@plen>=6) [
+  0 -> @i. 1 -> @k. ?? @i<6 [ :load8[@prompt+@plen-6+@i] -> @c. ? (@c>=65)*(@c<=90) [ @c+32 -> @c. ] ? @c!=:load8[".ztext"+@i] [ 0 -> @k. ] @i+1 -> @i. ] ? @k [ !store64[@e+935048|2]. ]
+ ]
+ ? (@a==0)*:load64[@e+935048] [
+  :load64[@e+935000] -> @bits. 0 -> @row. 0 -> @col.
+  ? :load64[@e+935008] [
+   # Break styles in the original disk order: 1 LF, 2 CR, 3 CRLF.
+   32 -> @i. ?? @i<:load64[@e+400] [
+    :load8[@e+524288+@i] -> @c. @i+1 -> @i. 0 -> @k.
+    ? @c==10 [ 1 -> @k. ] ? @c==13 [ 2 -> @k. ? (@i<:load64[@e+400])*(:load8[@e+524288+@i]==10) [ @i+1 -> @i. 3 -> @k. ] ]
+    ? @k [ !store8[@bits+196608+@row|@k]. @row+1 -> @row. ]
+   ]
+  ]
+  0 -> @i. ?? @i<@length [ ? :load8[@text+@i]==10 [ @col+1 -> @col. ] @i+1 -> @i. ]
+  !store64[@e+937112|@row]. !store64[@e+937120|@col].
+  # Identify the unchanged suffix. With inserted/deleted rows it preserves
+  # that suffix's original break styles. New breaks use a neighboring style.
+  0 -> @j. 0 -> @d. 0 -> @k. ? :load64[@e+935008] [
+   ?? (@k<@length)*(@k<:load64[@e+935024])*(:load8[@text+@k]==:load8[@bits+65536+@k]) [ @k+1 -> @k. ]
+   ?? (@j<@length-@k)*(@j<:load64[@e+935024]-@k) [
+    ? :load8[@text+@length-1-@j]!=:load8[@bits+65536+:load64[@e+935024]-1-@j] [ @length -> @k. ] ~ [
+     ? :load8[@text+@length-1-@j]==10 [ @d+1 -> @d. ] @j+1 -> @j.
+    ]
+   ]
+  ]
+  !store64[@e+937128|@d]. 0 -> @i. 0 -> @row. 32 -> @y. @bits+131072 -> @d.
+  ?? (@i<@length)*(@a==0) [
+   :load8[@text+@i] -> @c. @i+1 -> @i. 0 -> @k.
+   ? @c==10 [
+    @row -> @col.
+    ? @row>=:load64[@e+937120]-:load64[@e+937128] [ :load64[@e+937112]-(:load64[@e+937120]-@row) -> @col. ]
+    1 -> @k. ? :load64[@e+937112] [ ? @col>=:load64[@e+937112] [ :load64[@e+937112]-1 -> @col. ] :load8[@bits+196608+@col] -> @k. ]
+    # Editing away the text between an old CR and LF must preserve two
+    # logical breaks. Encode the new adjacency as CR followed by CRLF.
+    ? (@y>32)*(@k==1)*(:load8[@d+@y-1]==13) [ 3 -> @k. ]
+    @row+1 -> @row. 10 -> @c. ? @k==2 [ 13 -> @c. ]
+   ] ~ [ ? (:load64[@e+935008]!=0)*(@c==92) [
+     1 -> @a. ? @i<@length [ ? :load8[@text+@i]==92 [ @i+1 -> @i. 0 -> @a. ] ~ [
+      ? (:load8[@text+@i]==120)*(@i+2<@length) [
+       @i+1 -> @i. 0 -> @c. 0 -> @j. 0 -> @a. ?? @j<2 [
+        :load8[@text+@i] -> @x. ? (@x>=48)*(@x<=57) [ @x-48 -> @x. ] ~ [
+         ? (@x>=65)*(@x<=70) [ @x-55 -> @x. ] ~ [ ? (@x>=97)*(@x<=102) [ @x-87 -> @x. ] ~ [ 1 -> @a. ] ]
+        ] @c*16+@x -> @c. @i+1 -> @i. @j+1 -> @j.
+       ]
+       ? (@c==0)+(@c==9)+(@c==10)+(@c==13)+((@c>=32)*(@c<=126)) [ 1 -> @a. ]
+      ]
+     ] ]
+     ? @a [ "Invalid escaped byte. Use two backslashes for one literal backslash." -> @status. ]
+   ] ]
+   ? @y+1+(@k==3)>65535 [ 1 -> @a. "Encoded Ztext exceeds 65535 bytes. Document and destination kept." -> @status. ]
+   ? @a==0 [ ? @k==3 [ !store8[@d+@y|13]. @y+1 -> @y. ] !store8[@d+@y|@c]. @y+1 -> @y. ]
+  ]
+  ? @a==0 [
+   2166136261 -> @b. 0 -> @row. 0 -> @col. 32 -> @i. ?? @i<@y [
+    :load8[@d+@i] -> @c. :bitand[:bitxor[@b|@c]*16777619|4294967295] -> @b.
+    ? (@c==13)+((@c==10)*(@col!=13)) [ @row+1 -> @row. ] @c -> @col. @i+1 -> @i.
+   ]
+   ? (@y>32)*(@col!=10)*(@col!=13) [ @row+1 -> @row. ]
+   !store64[@d|0x313030545845545a]. ? :load64[@e+935048]==2 [ !store8[@d+7|50]. ] ~ [ 0 -> @row. ]
+   @y-32 -> @x. 0 -> @i. ?? @i<23 [
+    ? @i==8 [ @b -> @x. ] ? @i==16 [ @row -> @x. ]
+    7-:bitand[@i|7] -> @c. ? @i>=16 [ @c-1 -> @c. ]
+    !store8[@d+8+@i|:load8["0123456789abcdef"+:bitand[:shr[@x|@c*4]|15]]]. @i+1 -> @i.
+   ] !store8[@d+31|10].
+   !store64[@e+935032|@d]. !store64[@e+935040|@y]. !store64[@e+937000|@d]. !store64[@e+937008|@y]. !store64[@e+937016|@prompt].
+# Checked Ztext -> reversible ASCII editor view in the first 64 KiB of the
+# document workspace. Inputs are raw address, byte size and path at e+937000.
+# Results at +24 (edition or 0), +32 (view length), +64 (0/invalid/too large).
+# Source, search and proposed saves use exactly this same parser.
+:load64[@e+937000] -> @bits. :load64[@e+937016] -> @d. 0 -> @j.
+?? :load8[@d+@j] [ @j+1 -> @j. ]
+0 -> @k. ? @j>=6 [ @d+@j-6 -> @d. 0 -> @i. 1 -> @k. ?? @i<6 [
+ :load8[@d+@i] -> @c. ? (@c>=65)*(@c<=90) [ @c+32 -> @c. ]
+ ? @c!=:load8[".ztext"+@i] [ 0 -> @k. ] @i+1 -> @i.
+] ]
+!store64[@e+937024|0]. !store64[@e+937064|0]. !store64[@e+937032|0].
+? :load64[@e+937008]>=5 [ ? (:load32[@bits]==0x5845545a)*(:load8[@bits+4]==84) [ 1 -> @k. ] ]
+? @k [
+ !store64[@e+937064|1]. 0 -> @k.
+ ? :load64[@e+937008]>=32 [ ? :load64[@bits]==0x313030545845545a [ 1 -> @k. ] ? :load64[@bits]==0x323030545845545a [ 2 -> @k. ] ]
+ ? @k [
+  !store64[@e+937024|@k]. 0 -> @j. 0 -> @x. 0 -> @k. 8 -> @i.
+  ?? @i<31 [
+   :load8[@bits+@i] -> @c. ? (@c>=48)*(@c<=57) [ @c-48 -> @c. ] ~ [ ? (@c>=97)*(@c<=102) [ @c-87 -> @c. ] ~ [ 1 -> @k. ] ]
+   @j*16+@c -> @j. @i+1 -> @i.
+   ? @i==16 [ ? @j!=:load64[@e+937008]-32 [ 1 -> @k. ] 0 -> @j. ]
+   ? @i==24 [ !store64[@e+937048|@j]. 0 -> @j. ]
+  ]
+  !store64[@e+937056|@j]. ? (:load8[@bits+31]!=10)+((:load64[@e+937024]==1)*@j) [ 1 -> @k. ]
+  32 -> @i. 2166136261 -> @b. 0 -> @row. 0 -> @col. 0 -> @y. 0 -> @x.
+  :load64[@e+935000] -> @d.
+  ?? (@i<:load64[@e+937008])*(@k==0) [
+   :load8[@bits+@i] -> @c. ? @c==0 [ 1 -> @k. ]
+   ? @x [ ? (@c<128)+(@c>191) [ 1 -> @k. ] @x-1 -> @x. ] ~ [
+    ? @c>=128 [
+     ? (@c>=194)*(@c<=223) [ 1 -> @x. ] ~ [ ? (@c>=224)*(@c<=239) [ 2 -> @x. ] ~ [ ? (@c>=240)*(@c<=244) [ 3 -> @x. ] ~ [ 1 -> @k. ] ] ]
+     ? @i+@x>=:load64[@e+937008] [ 1 -> @k. ] ~ [
+      :load8[@bits+@i+1] -> @j. ? ((@c==224)*(@j<160))+((@c==237)*(@j>159))+((@c==240)*(@j<144))+((@c==244)*(@j>143)) [ 1 -> @k. ]
+     ]
+    ]
+   ]
+   :bitand[:bitxor[@b|@c]*16777619|4294967295] -> @b. 0 -> @color.
+   ? (@c==13)+(@c==10) [
+    ? (@c==13)+(@col!=13) [ @row+1 -> @row. 1 -> @color. ]
+   ] ~ [
+    1 -> @color. ? @c==92 [ 2 -> @color. ] ? ((@c<32)*(@c!=9))+(@c>126) [ 4 -> @color. ]
+   ]
+   ? @y+@color>65535 [ 2 -> @k. ] ~ [
+    ? @color==1 [ !store8[@d+@y|@c]. ? @c==13 [ !store8[@d+@y|10]. ] ]
+    ? @color==2 [ !store16[@d+@y|0x5c5c]. ] ? @color==4 [
+     !store16[@d+@y|0x785c]. !store8[@d+@y+2|:load8["0123456789abcdef"+:shr[@c|4]]]. !store8[@d+@y+3|:load8["0123456789abcdef"+:bitand[@c|15]]].
+    ] @y+@color -> @y.
+   ]
+   @c -> @col. @i+1 -> @i.
+  ]
+  ? (:load64[@e+937008]>32)*(@col!=10)*(@col!=13) [ @row+1 -> @row. ]
+  ? (@k==0)*((@b!=:load64[@e+937048])+((:load64[@e+937024]==2)*(@row!=:load64[@e+937056]))+(@x!=0)) [ 1 -> @k. ]
+  !store64[@e+937064|@k]. !store64[@e+937032|@y]. !store8[@d+@y|0].
+ ]
+]
+   ? :load64[@e+937064] [ 1 -> @a. "Encoded text is invalid or exceeds the editor view. Destination kept." -> @status. ]
+  ]
+ ]
+ @e+1536 -> @b.
+
  1 -> @k.
  ?? (@k <= 2) * (@a == 0) [
   ? :load64[@e + 416] [
@@ -1111,9 +1615,9 @@
   ? (@k == 1) * (@a == 0) [
    :fileopen[@b | 1] -> @fd. 0 -> @n.
    ? @fd == -1 [ "Cannot create save temporary; destination stays unchanged." -> @status. 1 -> @a. ] ~ [ !store64[@e + 424 | 1]. ]
-   ?? (@n < @length) * (@a == 0) [
-    :filewrite[@fd | @text + @n | @length - @n] -> @c.
-    ? (@c == 0) + (@c > @length - @n) [ "Cannot write save temporary; destination stays unchanged." -> @status. 1 -> @a. ] ~ [ @n + @c -> @n. ]
+   ?? (@n < :load64[@e+935040]) * (@a == 0) [
+    :filewrite[@fd | :load64[@e+935032] + @n | :load64[@e+935040] - @n] -> @c.
+    ? (@c == 0) + (@c > :load64[@e+935040] - @n) [ "Cannot write save temporary; destination stays unchanged." -> @status. 1 -> @a. ] ~ [ @n + @c -> @n. ]
    ]
    ? @fd != -1 [
     ? :filesync[@fd] != 0 [ "Cannot flush save temporary; destination stays unchanged." -> @status. 1 -> @a. ]
@@ -1136,8 +1640,12 @@
    ? :filedelete[@b] != 0 [ "Save refused; buffer kept. Its temporary could not be removed." -> @status. ]
   ]
  ] ~ [
-  0 -> @i. ?? @i < @length [ !store8[@e + 524288 + @i | :load8[@text + @i]]. @i + 1 -> @i. ]
-  !store64[@e + 400 | @length]. !store64[@e + 408 | 1].
+  0 -> @i. ?? @i < :load64[@e+935040] [ !store8[@e + 524288 + @i | :load8[:load64[@e+935032] + @i]]. @i + 1 -> @i. ]
+  !store64[@e + 400 | :load64[@e+935040]].
+  ? :load64[@e+935048] [
+   :load64[@e+935000] -> @x. :load64[@e+937032] -> @j. 0 -> @i. ?? @i<@j [ !store8[@text+@i|:load8[@x+@i]]. !store8[@x+65536+@i|:load8[@x+@i]]. @i+1 -> @i. ]
+   @j -> @length. !store8[@text+@length|0]. ? @caret>@length [ @length -> @caret. ] !store64[@e+935024|@j]. !store64[@e+935008|:load64[@e+935048]].
+  ] !store64[@e + 408 | 1].
   !store64[@history+64|0]. 0 -> @changed. 0 -> @mode. 0 -> @quit. "Saved atomically; new baseline recorded." -> @status.
   0 -> @i. ?? @i <= @plen [ !store8[@path + @i | :load8[@prompt + @i]]. @i + 1 -> @i. ]
  ]
@@ -1589,7 +2097,7 @@
   !store8[@inspection+256+@row*106+1|3]. !store8[@inspection+256+@row*106+2|3].
  ]
  ? @i == @caret [ !store64[@e + 200 | @col]. !store64[@e + 208 | @row]. ]
- ? (@i == @length) * (@i != 0) [
+ ? (@i == @length) * (@i != 0) * (:load64[@e+930000]==0) [
   ? :load8[@text + @i - 1] == 10 [
    # This label belongs to the view. There are no bytes on this logical line.
    "Final empty line" -> @d. 0 -> @j.
@@ -1704,6 +2212,7 @@
  ]
  ? @k == 4 [
   "SOURCE   |   1-based cursor   |   ASCII / 65535 bytes" -> @a. 426 -> @b.
+  ? :load64[@e+935008] [ "ZTEXT001    UTF-8 bytes as \\xHH    Literal backslash as \\\\" -> @a. ? :load64[@e+935008]==2 [ "ZTEXT002    UTF-8 bytes as \\xHH    Literal backslash as \\\\" -> @a. ] ]
   ? :load64[@inspection] * (@mode == 0) [ @inspection + 64 -> @a. ]
   ? :load64[@board] == 1 [ "COLUMN FRAMES    Left drag selects or moves a group" -> @a. ]
   ? :load64[@board] == 2 [
@@ -1715,6 +2224,12 @@
    ? @x + @y [ !store8[@render + @j | 48 + @y]. @j + 1 -> @j. ]
    !store8[@render + @j | 48 + @d].
   ]
+ ]
+ ? :load64[@e+930000] [
+  ? @k==0 [ "ZERO STUDIO    /    TEXT SEARCH" -> @a. ]
+  ? @k==1 [ @e+934000 -> @a. ]
+  ? @k==3 [ "Up / Down   Select      Home / End   First / Last      Enter   Open line      Esc   Close" -> @a. ]
+  ? @k==4 [ "FILE : LINE       MATCHING TEXT" -> @a. ]
  ]
  0 -> @i. ?? (:load8[@a + @i] != 0) * (@i < 100) [ !store8[@render + @b + @i | :load8[@a + @i]]. @i + 1 -> @i. ]
  @k + 1 -> @k.
@@ -1753,6 +2268,13 @@
  ] @k + 1 -> @k.
 ]
 
+? :load64[@e+930000] [
+ 164 -> @i. ?? @i<205 [ !store8[@render+@i|32]. @i+1 -> @i. ]
+ :load64[@e+208] -> @row. ? @row*:load64[@e+930016] [
+  5 -> @i. ?? @i<104 [ !store8[@inspection+256+@row*106+@i|1]. @i+1 -> @i. ]
+ ]
+ !store64[@e+208|0].
+]
 ? :load64[@e+900000]*(@mode == 0)*(:load64[@history+16] == 0) [
  4 -> @row. ?? @row < 40 [
   55 -> @col. ?? @col < 106 [ !store8[@render+@row*106+@col|32]. !store8[@inspection+256+@row*106+@col|0]. @col+1 -> @col. ]
