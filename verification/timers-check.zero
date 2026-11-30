@@ -1,0 +1,39 @@
+# From a terminal: timers-check scenario | zero-timers | timers-check verify
+# The middle process reads EOF, delivers both active deadlines and then exits.
+0 => @i. 0 => @j. 0 => @line. 0 => @used. 0 => @len.
+0 => @msg. 0 => @ch. 0 => @arg. 0 => @mode.
+:hostalloc[4096] => @buf. ? @buf==0 [ !exit[71]. ]
+? :argcount[]==1 [
+ :argument[1] -> @arg.
+ "scenario" -> @msg. 0 -> @i. ?? :load8[@msg+@i]*(:load8[@arg+@i]==:load8[@msg+@i]) [ @i+1 -> @i. ]
+ ? (@i==8)*(:load8[@arg+@i]==0) [ 1 -> @mode. ]
+ "verify" -> @msg. 0 -> @i. ?? :load8[@msg+@i]*(:load8[@arg+@i]==:load8[@msg+@i]) [ @i+1 -> @i. ]
+ ? (@i==6)*(:load8[@arg+@i]==0) [ 2 -> @mode. ]
+]
+? @mode==0 [ !exit[64]. ]
+? @mode==1 [
+ "start slow 2\nstart held 5\nstart fast 1\npause held\n" -> @msg.
+ 0 -> @i. ?? :load8[@msg+@i] [ !put[:load8[@msg+@i]]. @i+1 -> @i. ] !exit[0].
+]
+!store64[@buf|"Zero Timers"].
+!store64[@buf+8|"Commands: start LABEL SECONDS, pause LABEL, resume LABEL, status, clear LABEL, quit."].
+!store64[@buf+16|"Started slow"]. !store64[@buf+24|"Started held"]. !store64[@buf+32|"Started fast"].
+!store64[@buf+40|"Paused held"]. !store64[@buf+48|"Elapsed fast"]. !store64[@buf+56|"Elapsed slow"].
+1 -> @len.
+?? @len [
+ :read[@buf+128|1024] -> @len. ? @len>1024 [ !exit[74]. ]
+ 0 -> @i. ?? @i<@len [
+  :load8[@buf+128+@i] -> @ch.
+  ? @line>=8 [ !exit[1]. ]
+  :load64[@buf+8*@line] -> @msg.
+  ? @ch==10 [
+   ? :load8[@msg+@used] [ !exit[1]. ] @line+1 -> @line. 0 -> @used.
+  ] ~ [
+   ? @ch!=13 [ ? (@ch==0)+(:load8[@msg+@used]!=@ch) [ !exit[1]. ] @used+1 -> @used. ]
+  ]
+  @i+1 -> @i.
+ ]
+]
+? (@line!=8)+(@used!=0) [ !exit[1]. ]
+"PASS: fast and slow elapsed in order; held stayed paused.\n" -> @msg.
+0 -> @j. ?? :load8[@msg+@j] [ !put[:load8[@msg+@j]]. @j+1 -> @j. ]

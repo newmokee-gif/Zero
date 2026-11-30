@@ -1,0 +1,29 @@
+# Called by the cooperative worker and again on command entry. Time advances
+# independently of the number of commands, framebuffer refreshes and focus.
+@console+8032 -> @c5.
+? :load64[@c5]>1 [
+ # Read the full running hardware counter on both CPU widths. A rollover
+ # between the low and high reads triggers a retry, even after long jobs.
+ :load64[@c5]+240 -> @c4. :load32[@c4+4] -> @c1. @c1+1 -> @c0.
+ ?? @c0!=@c1 [ @c1 -> @c0. :load32[@c4] -> @c2. :load32[@c4+4] -> @c1. ]
+ @c1*4294967296+@c2 -> @c0.
+ # Each logical tick is exactly 32768 femtoseconds; one second contains
+ # exactly 30517578125 of them. Split first to avoid raw * period overflow.
+ :load64[@c5+8] -> @c1.
+ !store64[@c5+16|:shr[@c0|15]*@c1+:shr[:bitand[@c0|32767]*@c1|15]].
+ # Compare bounded deadline distances modulo 2^64. A deadline may legally
+ # wrap below the current timestamp. The largest supported interval is one day.
+ # If one observation spans several deadlines, record them in deadline order.
+ 1 -> @c4. ?? @c4 [
+  0 -> @c4. 0 -> @i.
+  ?? @i<3 [
+   @c5+40+40*@i -> @c3.
+   ? (:load64[@c3]==1)*(:shr[:load64[@c5+16]-:load64[@c3+8]|63]==0) [
+    ? @c4==0 [ @c3 -> @c4. ] ~ [ ? :shr[:load64[@c3+8]-:load64[@c4+8]|63] [ @c3 -> @c4. ] ]
+   ] @i+1 -> @i.
+  ]
+  ? @c4 [
+   !store64[@c5+32|:load64[@c5+32]+1]. !store64[@c4+16|:load64[@c5+32]]. !store64[@c4|3].
+  ]
+ ]
+]

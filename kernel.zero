@@ -414,6 +414,9 @@
 :load64[@console+3048] -> @c0. ? @c0 [
  5120 -> @i. ?? @i<8192 [ !store64[@c0+@i|0]. @i+8 -> @i. ]
 ]
+# The 160 bytes after the ATA diagnostics and before the filesystem ABI are
+# private to this boot. Three 40-byte records begin at byte 40.
+@console+8032 -> @c5. 0 -> @i. ?? @i<160 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
 # END NET INIT
   :load64[@boot_information + 112] -> @c0.
   :load64[@boot_information + 120] -> @c1.
@@ -3773,6 +3776,35 @@
   ]
  ]
 ]
+# Called by the cooperative worker and again on command entry. Time advances
+# independently of the number of commands, framebuffer refreshes and focus.
+@console+8032 -> @c5.
+? :load64[@c5]>1 [
+ # Read the full running hardware counter on both CPU widths. A rollover
+ # between the low and high reads triggers a retry, even after long jobs.
+ :load64[@c5]+240 -> @c4. :load32[@c4+4] -> @c1. @c1+1 -> @c0.
+ ?? @c0!=@c1 [ @c1 -> @c0. :load32[@c4] -> @c2. :load32[@c4+4] -> @c1. ]
+ @c1*4294967296+@c2 -> @c0.
+ # Each logical tick is exactly 32768 femtoseconds; one second contains
+ # exactly 30517578125 of them. Split first to avoid raw * period overflow.
+ :load64[@c5+8] -> @c1.
+ !store64[@c5+16|:shr[@c0|15]*@c1+:shr[:bitand[@c0|32767]*@c1|15]].
+ # Compare bounded deadline distances modulo 2^64. A deadline may legally
+ # wrap below the current timestamp. The largest supported interval is one day.
+ # If one observation spans several deadlines, record them in deadline order.
+ 1 -> @c4. ?? @c4 [
+  0 -> @c4. 0 -> @i.
+  ?? @i<3 [
+   @c5+40+40*@i -> @c3.
+   ? (:load64[@c3]==1)*(:shr[:load64[@c5+16]-:load64[@c3+8]|63]==0) [
+    ? @c4==0 [ @c3 -> @c4. ] ~ [ ? :shr[:load64[@c3+8]-:load64[@c4+8]|63] [ @c3 -> @c4. ] ]
+   ] @i+1 -> @i.
+  ]
+  ? @c4 [
+   !store64[@c5+32|:load64[@c5+32]+1]. !store64[@c4+16|:load64[@c5+32]]. !store64[@c4|3].
+  ]
+ ]
+]
 # END NET POLL
       :load64[@console + 392] -> @checksum.
       ? :load64[@console + 272] == 1 [
@@ -3795,7 +3827,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.44.12 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.44.13 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -8651,6 +8683,161 @@
   ]
  ]
 ]
+? (:load32[@command]==0x706c6568)*(:load8[@command+4]==0)*(:load32[@arguments]==0x656d6974)*(:load16[@arguments+4]==0x7372)*(:load8[@arguments+6]==0) [
+ 0 -> @operation. 9 -> @state. "timers start NAME SECONDS | timers pause NAME | timers resume NAME | timers status\r\nThree labels; 1..86400 seconds. timers clock shows the source.\r\n" -> @message.
+]
+? (:load32[@command]==0x656d6974)*(:load16[@command+4]==0x7372)*(:load8[@command+6]==0) [
+ 0 -> @operation. 9 -> @state.
+ @console+8032 -> @c5.
+ ? :load64[@c5]==0 [
+  # Standard PC HPET block on i440FX/Q35. Verify bridge, device ID,
+  # 64-bit main counter and a legal spec period before touching control.
+  # An unsupported device keeps sentinel 1. Never reset the counter.
+  !store64[@c5|1]. :in32[0xcf8] -> @c4. !out32[0xcf8|0x80000000].
+  :in32[0xcfc] -> @c0. !out32[0xcf8|@c4].
+  ? (@c0==0x12378086)+(@c0==0x29c08086) [
+   0xfed00000 -> @c1. :load32[@c1] -> @c0. :load32[@c1+4] -> @c2.
+   ? (:bitand[@c0|255]>0)*(:bitand[@c0|255]<255)*(:shr[@c0|16]>0)*(:shr[@c0|16]<65535)*(:bitand[@c0|8192]!=0)*(@c2>0)*(@c2<=100000000) [
+    :load32[@c1+16] -> @c0.
+    ? :bitand[@c0|1]==0 [
+     # Leave configured interrupt comparators and legacy replacement alone.
+     :bitand[@c0|2] -> @c3. 0 -> @i.
+     ?? @i<=:bitand[:shr[:load32[@c1]|8]|31] [
+      @c3+:bitand[:load32[@c1+256+32*@i]|4] -> @c3. @i+1 -> @i.
+     ] ? @c3==0 [ !store32[@c1+16|@c0+1]. ]
+    ]
+    ? :bitand[:load32[@c1+16]|1] [
+     !store64[@c5|@c1]. !store64[@c5+8|@c2]. !store64[@c5+24|30517578125].
+    ]
+   ]
+  ]
+ ]
+# Called by the cooperative worker and again on command entry. Time advances
+# independently of the number of commands, framebuffer refreshes and focus.
+@console+8032 -> @c5.
+? :load64[@c5]>1 [
+ # Read the full running hardware counter on both CPU widths. A rollover
+ # between the low and high reads triggers a retry, even after long jobs.
+ :load64[@c5]+240 -> @c4. :load32[@c4+4] -> @c1. @c1+1 -> @c0.
+ ?? @c0!=@c1 [ @c1 -> @c0. :load32[@c4] -> @c2. :load32[@c4+4] -> @c1. ]
+ @c1*4294967296+@c2 -> @c0.
+ # Each logical tick is exactly 32768 femtoseconds; one second contains
+ # exactly 30517578125 of them. Split first to avoid raw * period overflow.
+ :load64[@c5+8] -> @c1.
+ !store64[@c5+16|:shr[@c0|15]*@c1+:shr[:bitand[@c0|32767]*@c1|15]].
+ # Compare bounded deadline distances modulo 2^64. A deadline may legally
+ # wrap below the current timestamp. The largest supported interval is one day.
+ # If one observation spans several deadlines, record them in deadline order.
+ 1 -> @c4. ?? @c4 [
+  0 -> @c4. 0 -> @i.
+  ?? @i<3 [
+   @c5+40+40*@i -> @c3.
+   ? (:load64[@c3]==1)*(:shr[:load64[@c5+16]-:load64[@c3+8]|63]==0) [
+    ? @c4==0 [ @c3 -> @c4. ] ~ [ ? :shr[:load64[@c3+8]-:load64[@c4+8]|63] [ @c3 -> @c4. ] ]
+   ] @i+1 -> @i.
+  ]
+  ? @c4 [
+   !store64[@c5+32|:load64[@c5+32]+1]. !store64[@c4+16|:load64[@c5+32]]. !store64[@c4|3].
+  ]
+ ]
+]
+ 0 -> @i. ?? :load8[@arguments+@i] [ @i+1 -> @i. ]
+ ?? @i*(:load8[@arguments+@i-1]==32) [ @i-1 -> @i. !store8[@arguments+@i|0]. ]
+ 0 -> @ready. @arguments -> @name.
+ ? (:load8[@name]==0)+((:load32[@name]==0x74617473)*(:load16[@name+4]==0x7375)*(:load8[@name+6]==0)) [ 1 -> @ready. ]
+ ? (:load32[@name]==0x72617473)*(:load16[@name+4]==0x2074) [ 2 -> @ready. @name+6 -> @name. ]
+ ? (:load32[@arguments]==0x73756170)*(:load16[@arguments+4]==0x2065) [ 3 -> @ready. @arguments+6 -> @name. ]
+ ? (:load32[@arguments]==0x75736572)*(:load16[@arguments+4]==0x656d)*(:load8[@arguments+6]==32) [ 4 -> @ready. @arguments+7 -> @name. ]
+ "timers start NAME SECONDS | timers pause NAME | timers resume NAME | timers status\r\n" -> @message.
+ ? (:load32[@arguments]==0x636f6c63)*(:load16[@arguments+4]==107) [
+  "Clock: HPET 64-bit monotonic counter.\r\n" -> @message.
+ ]
+ ? :load64[@c5]==1 [ 0 -> @ready. "Clock unavailable: a supported 64-bit monotonic counter is required.\r\n" -> @message.
+ ]
+ ? @ready>1 [
+  ?? :load8[@name]==32 [ @name+1 -> @name. ] 0 -> @j. 1 -> @valid.
+  ?? (:load8[@name+@j]>32)*(@j<16) [
+   :load8[@name+@j] -> @c0.
+   ? ((@c0>=65)*(@c0<=90))+((@c0>=97)*(@c0<=122))+((@c0>=48)*(@c0<=57))+(@c0==45)+(@c0==95) [ ] ~ [ 0 -> @valid. ] @j+1 -> @j.
+  ]
+  ? (@j==0)+(@j>15) [ 0 -> @valid. ] @name+@j -> @text. ?? :load8[@text]==32 [ @text+1 -> @text. ]
+  0 -> @temporary. ? @ready==2 [
+   ? :load8[@text]==0 [ 0 -> @valid. ]
+   ?? :load8[@text]*@valid [
+    :load8[@text] -> @c0. ? (@c0<48)+(@c0>57) [ 0 -> @valid. ] ~ [
+     @temporary*10+@c0-48 -> @temporary. ? @temporary>86400 [ 0 -> @valid. ]
+    ] @text+1 -> @text.
+   ] ? @temporary==0 [ 0 -> @valid. ]
+  ] ~ [ ? :load8[@text] [ 0 -> @valid. ] ]
+  "Use a 1..15 character ASCII label and 1..86400 whole seconds.\r\n" -> @message.
+  ? @valid [
+   0 -> @c3. 0 -> @c4. 0 -> @i. ?? @i<3 [
+    @c5+40+40*@i -> @pointer.
+    ? :load64[@pointer] [
+     0 -> @k. ?? (@k<@j)*(:load8[@pointer+24+@k]==:load8[@name+@k]) [ @k+1 -> @k. ]
+     ? (@k==@j)*(:load8[@pointer+24+@j]==0) [ @pointer -> @c3. ]
+    ]
+    ? :load64[@pointer]==0 [
+     ? @c4==0 [ @pointer -> @c4. ] ~ [ ? :load64[@c4]==4 [ @pointer -> @c4. ] ]
+    ] ~ [ ? (@c4==0)*(:load64[@pointer]==4) [ @pointer -> @c4. ] ]
+    @i+1 -> @i.
+   ]
+   ? @ready==2 [
+    "Three timer slots are in use. Read completed notices with timers status.\r\n" -> @message.
+    ? @c3 [ ? :load64[@c3]!=4 [ 0 -> @c4. "Timer name already in use.\r\n" -> @message. ] ~ [ @c3 -> @c4. ] ]
+    ? @c4 [
+     0 -> @i. ?? @i<@j [ !store8[@c4+24+@i|:load8[@name+@i]]. @i+1 -> @i. ] !store8[@c4+24+@i|0].
+     !store64[@c4+8|:load64[@c5+16]+@temporary*:load64[@c5+24]]. !store64[@c4+16|0]. !store64[@c4|1].
+     "Timer started.\r\n" -> @message.
+    ]
+   ] ~ [
+    "Timer not found.\r\n" -> @message.
+    ? @c3 [
+     ? @ready==3 [
+      "Only a running timer can be paused.\r\n" -> @message. ? :load64[@c3]==1 [
+       !store64[@c3+8|:load64[@c3+8]-:load64[@c5+16]]. !store64[@c3|2]. "Timer paused.\r\n" -> @message.
+      ]
+     ] ~ [
+      "Only a paused timer can be resumed.\r\n" -> @message. ? :load64[@c3]==2 [
+       !store64[@c3+8|:load64[@c5+16]+:load64[@c3+8]]. !store64[@c3|1]. "Timer resumed.\r\n" -> @message.
+      ]
+     ]
+    ]
+   ]
+  ]
+ ]
+ ? @ready==1 [
+  0 -> @j. 1 -> @c4. ?? @c4 [
+   0 -> @c4. 0 -> @i. ?? @i<3 [
+    @c5+40+40*@i -> @pointer. ? :load64[@pointer]==3 [
+     ? @c4==0 [ @pointer -> @c4. ] ~ [ ? :load64[@pointer+16]<:load64[@c4+16] [ @pointer -> @c4. ] ]
+    ] @i+1 -> @i.
+   ]
+   ? @c4 [
+    "Elapsed " -> @text. ?? :load8[@text] [ !store8[@listing+@j|:load8[@text]]. @j+1 -> @j. @text+1 -> @text. ]
+    @c4+24 -> @text. ?? :load8[@text] [ !store8[@listing+@j|:load8[@text]]. @j+1 -> @j. @text+1 -> @text. ]
+    !store16[@listing+@j|0x0a0d]. @j+2 -> @j. !store64[@c4|4].
+   ]
+  ]
+  0 -> @i. ?? @i<3 [
+   @c5+40+40*@i -> @pointer. ? :load64[@pointer] [
+    @pointer+24 -> @text. ?? :load8[@text] [ !store8[@listing+@j|:load8[@text]]. @j+1 -> @j. @text+1 -> @text. ]
+    " done" -> @text. ? :load64[@pointer]==1 [ " running " -> @text. ] ? :load64[@pointer]==2 [ " paused " -> @text. ]
+    ?? :load8[@text] [ !store8[@listing+@j|:load8[@text]]. @j+1 -> @j. @text+1 -> @text. ]
+    ? :load64[@pointer]<3 [
+     :load64[@pointer+8] -> @c0. ? :load64[@pointer]==1 [ @c0-:load64[@c5+16] -> @c0. ]
+     @c0+:load64[@c5+24]-1 -> @c0. 65536 -> @c1. 0 -> @c2.
+     ?? @c1 [ :load64[@c5+24]*@c1 -> @c3. ? @c0>=@c3 [ @c0-@c3 -> @c0. @c2+@c1 -> @c2. ] :shr[@c1|1] -> @c1. ]
+     10000 -> @c1. 0 -> @k. ?? @c1 [
+      0 -> @c0. ?? @c2>=@c1 [ @c2-@c1 -> @c2. @c0+1 -> @c0. ]
+      ? @k+@c0+(@c1==1) [ !store8[@listing+@j|48+@c0]. @j+1 -> @j. 1 -> @k. ]
+      @c1 -> @c3. 0 -> @c1. ? @c3==10000 [ 1000 -> @c1. ] ? @c3==1000 [ 100 -> @c1. ] ? @c3==100 [ 10 -> @c1. ] ? @c3==10 [ 1 -> @c1. ]
+     ] !store8[@listing+@j|115]. @j+1 -> @j.
+    ] !store16[@listing+@j|0x0a0d]. @j+2 -> @j.
+   ] @i+1 -> @i.
+  ] "No timers.\r\n" -> @message. ? @j [ !store8[@listing+@j|0]. @listing -> @message. ]
+ ]
+]
 # END NET COMMANDS
  # BEGIN BROWSER COMMANDS
 # The browser owns one modal session. Its private region never aliases windows.
@@ -9112,7 +9299,7 @@
    ]
   ]
   ? @operation == 1 [
-   "help | info | devices | disks | tasks | windows | clear\r\ndisks errors [probes] - last ATA rejection this boot\r\nbrush - paint and measure tool footprints\r\nlatch - mark the capture on a timing diagram\r\nadder / open B:|NAME.zlogic - logic patch board\r\nfractal [save A:|NAME / open V:|NAME] - Mandelbrot workshop\r\ntyping - Zero expression typing practice\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\nmail - local notes; mail open shows your Ethernet address\r\npair - transfer a file by code on local Ethernet\r\nnotes B:|note-ID.ztext - drag a picture; S opens the file shelf\r\nshelf B:|note-ID.ztext - stage files and attach them together\r\npanels [A:|FROM [B:|TO]] - open the two-pane file manager\r\nmix panel - program volume controls for player and game\r\nwifi - wireless connection interface\r\nsettings [pointer|pointerlab] - display, pointer weights and input tests\r\nsettings sample [A:|]NAME - save a Trail hit and pointer profile\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:|folder - open a directory; GO mark NAME PATH / GO NAME\r\nwatch changes [PATH] / watch changes next / watch changes stop - directory events\r\nwatch [B:|] - list the current/selected root\r\nfiles - select and rename a file on ZeroFS; copy copies its path\r\nclip [1-8|paste] - history; Studio Ctrl+G mark, Ctrl+C copy, Ctrl+V paste\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]]\r\ndel PATH - move a file to trash; trash [PATH] / restore PATH\r\nrename FILE NEWNAME / move FILE V:|FOLDER / undo; help journal\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nread NAME [# or FIRST[-LAST]] print - 80 columns, 60 rows per LPT1 page\r\nprint [B:|]NAME - LPT1\r\nfatfiles [capacity] / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch text PHRASE [--] [depth 1..8] [size BYTES] / search open RESULT\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
+   "help | info | devices | disks | tasks | windows | clear\r\ndisks errors [probes] - last ATA rejection this boot\r\nbrush - paint and measure tool footprints\r\nlatch - mark the capture on a timing diagram\r\nadder / open B:|NAME.zlogic - logic patch board\r\nfractal [save A:|NAME / open V:|NAME] - Mandelbrot workshop\r\ntyping - Zero expression typing practice\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\nmail - local notes; mail open shows your Ethernet address\r\npair - transfer a file by code on local Ethernet\r\nnotes B:|note-ID.ztext - drag a picture; S opens the file shelf\r\nshelf B:|note-ID.ztext - stage files and attach them together\r\npanels [A:|FROM [B:|TO]] - open the two-pane file manager\r\nmix panel - program volume controls for player and game\r\nwifi - wireless connection interface\r\nsettings [pointer|pointerlab] - display, pointer weights and input tests\r\nsettings sample [A:|]NAME - save a Trail hit and pointer profile\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:|folder - open a directory; GO mark NAME PATH / GO NAME\r\ntimers start NAME SECONDS / pause NAME / resume NAME / status - countdown timers\r\nwatch changes [PATH] / watch changes next / watch changes stop - directory events\r\nwatch [B:|] - list the current/selected root\r\nfiles - select and rename a file on ZeroFS; copy copies its path\r\nclip [1-8|paste] - history; Studio Ctrl+G mark, Ctrl+C copy, Ctrl+V paste\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]]\r\ndel PATH - move a file to trash; trash [PATH] / restore PATH\r\nrename FILE NEWNAME / move FILE V:|FOLDER / undo; help journal\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nread NAME [# or FIRST[-LAST]] print - 80 columns, 60 rows per LPT1 page\r\nprint [B:|]NAME - LPT1\r\nfatfiles [capacity] / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch text PHRASE [--] [depth 1..8] [size BYTES] / search open RESULT\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
   ]
   ? @operation == 2 [
    "x86-64 monolithic kernel, entirely Zero.\r\n3 cooperative native threads; private stacks.\r\nTerminal sessions share one command engine.\r\n32-bit pixel colors; animated status indicators.\r\nATA volumes: ZeroFS, ext4, NTFS, Btrfs.\r\nBounded file profiles; roots A:| through Z:|.\r\nSingle CPU; automatic PCnet IPv4 networking.\r\n" -> @message.

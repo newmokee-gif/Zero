@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.13
+
+**Run three labelled timers.** On a supported PC with a 64-bit HPET, open a guest terminal and enter `timers start tea 3`, `timers start notes 5` and `timers start bread 8`, then `timers pause notes`. The other timers keep counting. Use `timers status` to see which have elapsed, and `timers resume notes` to continue from its remaining time. [Guest guide](apps/timers/GUEST.ztext)
+
+The Linux and Windows kits include `zero-timers`. Start the program and type `start tea 3`. It announces expiry while its input line is idle. [Native guide](tools/timers.ztext)
+
+[Download 0.44.13](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.13) · [Verification](verification/zero-0.44.13.ztext)
+
 ## Zero OS 0.44.12
 
 **Watch a folder change in a second terminal.** In the first terminal enter `watch changes B:|`. Press F4 to reach the second terminal, enter `GO B:|`, then create a new file and rename it on an ext4 test disk. The first tile shows both operations in order while you work. Switch back with F3 and enter `watch changes next` for the full names. You can subscribe to a nested ext4 directory by giving its path. [Guest guide](watch/GUEST.ztext)

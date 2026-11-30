@@ -1,0 +1,127 @@
+? (:load32[@command]==0x706c6568)*(:load8[@command+4]==0)*(:load32[@arguments]==0x656d6974)*(:load16[@arguments+4]==0x7372)*(:load8[@arguments+6]==0) [
+ 0 -> @operation. 9 -> @state. "timers start NAME SECONDS | timers pause NAME | timers resume NAME | timers status\r\nThree labels; 1..86400 seconds. timers clock shows the source.\r\n" -> @message.
+]
+? (:load32[@command]==0x656d6974)*(:load16[@command+4]==0x7372)*(:load8[@command+6]==0) [
+ 0 -> @operation. 9 -> @state.
+ @console+8032 -> @c5.
+ ? :load64[@c5]==0 [
+  # Standard PC HPET block on i440FX/Q35. Verify bridge, device ID,
+  # 64-bit main counter and a legal spec period before touching control.
+  # An unsupported device keeps sentinel 1. Never reset the counter.
+  !store64[@c5|1]. :in32[0xcf8] -> @c4. !out32[0xcf8|0x80000000].
+  :in32[0xcfc] -> @c0. !out32[0xcf8|@c4].
+  ? (@c0==0x12378086)+(@c0==0x29c08086) [
+   0xfed00000 -> @c1. :load32[@c1] -> @c0. :load32[@c1+4] -> @c2.
+   ? (:bitand[@c0|255]>0)*(:bitand[@c0|255]<255)*(:shr[@c0|16]>0)*(:shr[@c0|16]<65535)*(:bitand[@c0|8192]!=0)*(@c2>0)*(@c2<=100000000) [
+    :load32[@c1+16] -> @c0.
+    ? :bitand[@c0|1]==0 [
+     # Leave configured interrupt comparators and legacy replacement alone.
+     :bitand[@c0|2] -> @c3. 0 -> @i.
+     ?? @i<=:bitand[:shr[:load32[@c1]|8]|31] [
+      @c3+:bitand[:load32[@c1+256+32*@i]|4] -> @c3. @i+1 -> @i.
+     ] ? @c3==0 [ !store32[@c1+16|@c0+1]. ]
+    ]
+    ? :bitand[:load32[@c1+16]|1] [
+     !store64[@c5|@c1]. !store64[@c5+8|@c2]. !store64[@c5+24|30517578125].
+    ]
+   ]
+  ]
+ ]
+# INCLUDE TIMERS tick.zero.part
+ 0 -> @i. ?? :load8[@arguments+@i] [ @i+1 -> @i. ]
+ ?? @i*(:load8[@arguments+@i-1]==32) [ @i-1 -> @i. !store8[@arguments+@i|0]. ]
+ 0 -> @ready. @arguments -> @name.
+ ? (:load8[@name]==0)+((:load32[@name]==0x74617473)*(:load16[@name+4]==0x7375)*(:load8[@name+6]==0)) [ 1 -> @ready. ]
+ ? (:load32[@name]==0x72617473)*(:load16[@name+4]==0x2074) [ 2 -> @ready. @name+6 -> @name. ]
+ ? (:load32[@arguments]==0x73756170)*(:load16[@arguments+4]==0x2065) [ 3 -> @ready. @arguments+6 -> @name. ]
+ ? (:load32[@arguments]==0x75736572)*(:load16[@arguments+4]==0x656d)*(:load8[@arguments+6]==32) [ 4 -> @ready. @arguments+7 -> @name. ]
+ "timers start NAME SECONDS | timers pause NAME | timers resume NAME | timers status\r\n" -> @message.
+ ? (:load32[@arguments]==0x636f6c63)*(:load16[@arguments+4]==107) [
+  "Clock: HPET 64-bit monotonic counter.\r\n" -> @message.
+ ]
+ ? :load64[@c5]==1 [ 0 -> @ready. "Clock unavailable: a supported 64-bit monotonic counter is required.\r\n" -> @message.
+ ]
+ ? @ready>1 [
+  ?? :load8[@name]==32 [ @name+1 -> @name. ] 0 -> @j. 1 -> @valid.
+  ?? (:load8[@name+@j]>32)*(@j<16) [
+   :load8[@name+@j] -> @c0.
+   ? ((@c0>=65)*(@c0<=90))+((@c0>=97)*(@c0<=122))+((@c0>=48)*(@c0<=57))+(@c0==45)+(@c0==95) [ ] ~ [ 0 -> @valid. ] @j+1 -> @j.
+  ]
+  ? (@j==0)+(@j>15) [ 0 -> @valid. ] @name+@j -> @text. ?? :load8[@text]==32 [ @text+1 -> @text. ]
+  0 -> @temporary. ? @ready==2 [
+   ? :load8[@text]==0 [ 0 -> @valid. ]
+   ?? :load8[@text]*@valid [
+    :load8[@text] -> @c0. ? (@c0<48)+(@c0>57) [ 0 -> @valid. ] ~ [
+     @temporary*10+@c0-48 -> @temporary. ? @temporary>86400 [ 0 -> @valid. ]
+    ] @text+1 -> @text.
+   ] ? @temporary==0 [ 0 -> @valid. ]
+  ] ~ [ ? :load8[@text] [ 0 -> @valid. ] ]
+  "Use a 1..15 character ASCII label and 1..86400 whole seconds.\r\n" -> @message.
+  ? @valid [
+   0 -> @c3. 0 -> @c4. 0 -> @i. ?? @i<3 [
+    @c5+40+40*@i -> @pointer.
+    ? :load64[@pointer] [
+     0 -> @k. ?? (@k<@j)*(:load8[@pointer+24+@k]==:load8[@name+@k]) [ @k+1 -> @k. ]
+     ? (@k==@j)*(:load8[@pointer+24+@j]==0) [ @pointer -> @c3. ]
+    ]
+    ? :load64[@pointer]==0 [
+     ? @c4==0 [ @pointer -> @c4. ] ~ [ ? :load64[@c4]==4 [ @pointer -> @c4. ] ]
+    ] ~ [ ? (@c4==0)*(:load64[@pointer]==4) [ @pointer -> @c4. ] ]
+    @i+1 -> @i.
+   ]
+   ? @ready==2 [
+    "Three timer slots are in use. Read completed notices with timers status.\r\n" -> @message.
+    ? @c3 [ ? :load64[@c3]!=4 [ 0 -> @c4. "Timer name already in use.\r\n" -> @message. ] ~ [ @c3 -> @c4. ] ]
+    ? @c4 [
+     0 -> @i. ?? @i<@j [ !store8[@c4+24+@i|:load8[@name+@i]]. @i+1 -> @i. ] !store8[@c4+24+@i|0].
+     !store64[@c4+8|:load64[@c5+16]+@temporary*:load64[@c5+24]]. !store64[@c4+16|0]. !store64[@c4|1].
+     "Timer started.\r\n" -> @message.
+    ]
+   ] ~ [
+    "Timer not found.\r\n" -> @message.
+    ? @c3 [
+     ? @ready==3 [
+      "Only a running timer can be paused.\r\n" -> @message. ? :load64[@c3]==1 [
+       !store64[@c3+8|:load64[@c3+8]-:load64[@c5+16]]. !store64[@c3|2]. "Timer paused.\r\n" -> @message.
+      ]
+     ] ~ [
+      "Only a paused timer can be resumed.\r\n" -> @message. ? :load64[@c3]==2 [
+       !store64[@c3+8|:load64[@c5+16]+:load64[@c3+8]]. !store64[@c3|1]. "Timer resumed.\r\n" -> @message.
+      ]
+     ]
+    ]
+   ]
+  ]
+ ]
+ ? @ready==1 [
+  0 -> @j. 1 -> @c4. ?? @c4 [
+   0 -> @c4. 0 -> @i. ?? @i<3 [
+    @c5+40+40*@i -> @pointer. ? :load64[@pointer]==3 [
+     ? @c4==0 [ @pointer -> @c4. ] ~ [ ? :load64[@pointer+16]<:load64[@c4+16] [ @pointer -> @c4. ] ]
+    ] @i+1 -> @i.
+   ]
+   ? @c4 [
+    "Elapsed " -> @text. ?? :load8[@text] [ !store8[@listing+@j|:load8[@text]]. @j+1 -> @j. @text+1 -> @text. ]
+    @c4+24 -> @text. ?? :load8[@text] [ !store8[@listing+@j|:load8[@text]]. @j+1 -> @j. @text+1 -> @text. ]
+    !store16[@listing+@j|0x0a0d]. @j+2 -> @j. !store64[@c4|4].
+   ]
+  ]
+  0 -> @i. ?? @i<3 [
+   @c5+40+40*@i -> @pointer. ? :load64[@pointer] [
+    @pointer+24 -> @text. ?? :load8[@text] [ !store8[@listing+@j|:load8[@text]]. @j+1 -> @j. @text+1 -> @text. ]
+    " done" -> @text. ? :load64[@pointer]==1 [ " running " -> @text. ] ? :load64[@pointer]==2 [ " paused " -> @text. ]
+    ?? :load8[@text] [ !store8[@listing+@j|:load8[@text]]. @j+1 -> @j. @text+1 -> @text. ]
+    ? :load64[@pointer]<3 [
+     :load64[@pointer+8] -> @c0. ? :load64[@pointer]==1 [ @c0-:load64[@c5+16] -> @c0. ]
+     @c0+:load64[@c5+24]-1 -> @c0. 65536 -> @c1. 0 -> @c2.
+     ?? @c1 [ :load64[@c5+24]*@c1 -> @c3. ? @c0>=@c3 [ @c0-@c3 -> @c0. @c2+@c1 -> @c2. ] :shr[@c1|1] -> @c1. ]
+     10000 -> @c1. 0 -> @k. ?? @c1 [
+      0 -> @c0. ?? @c2>=@c1 [ @c2-@c1 -> @c2. @c0+1 -> @c0. ]
+      ? @k+@c0+(@c1==1) [ !store8[@listing+@j|48+@c0]. @j+1 -> @j. 1 -> @k. ]
+      @c1 -> @c3. 0 -> @c1. ? @c3==10000 [ 1000 -> @c1. ] ? @c3==1000 [ 100 -> @c1. ] ? @c3==100 [ 10 -> @c1. ] ? @c3==10 [ 1 -> @c1. ]
+     ] !store8[@listing+@j|115]. @j+1 -> @j.
+    ] !store16[@listing+@j|0x0a0d]. @j+2 -> @j.
+   ] @i+1 -> @i.
+  ] "No timers.\r\n" -> @message. ? @j [ !store8[@listing+@j|0]. @listing -> @message. ]
+ ]
+]

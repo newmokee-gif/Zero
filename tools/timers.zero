@@ -1,0 +1,340 @@
+# Independent, labelled countdowns. A row contains its state, deadline or
+# frozen milliseconds, then its NUL-terminated label. All times are monotonic.
+:hostalloc[4096] => @mem.
+? @mem==0 [ !exit[71]. ]
+@mem+128 => @line. @mem+320 => @words. @mem+512 => @rows.
+0 => @i. 0 => @j. 0 => @k. 0 => @row. 0 => @chosen. 0 => @label.
+0 => @now. 0 => @next. 0 => @delay. 0 => @rc. 0 => @ch. 0 => @eof.
+0 => @length. 0 => @invalid. 0 => @ready. 0 => @count. 0 => @start.
+0 => @verb. 0 => @which. 0 => @slot. 0 => @free. 0 => @duration.
+0 => @msg. 0 => @at. 0 => @value. 0 => @place. 0 => @digit. 0 => @print.
+0 => @library. 0 => @handle. 0 => @kind. 0 => @console. 0 => @repeat. 0 => @screen. 0 => @announced.
+0 => @relay. @mem+1536 => @aux. 0 => @module. 0 => @attrs. 0 => @job.
+0 => @self. 0 => @close. 0 => @assign. 0 => @resumeThread. 0 => @terminate.
+0 => @readFile. 0 => @outHandle.
+0 => @lineReady. 0 => @dispatch.
+0 => @savedKey. 0 => @sleepFn. 0 => @ticks. 0 => @peek. 0 => @readEvent.
+0 => @lastError. 0 => @waitObject. 0 => @symbols. 0 => @nano.
+:host[] => @platform.
+"Commands: start LABEL SECONDS, pause LABEL, resume LABEL, status, clear LABEL, quit.\n" => @help.
+0 -> @i. ?? @i<4096 [ !store64[@mem+@i|0]. @i+8 -> @i. ]
+? :argcount[] [
+ :argument[1] -> @verb. "--input-relay" -> @msg. 0 -> @i.
+ ?? :load8[@msg+@i]*(:load8[@verb+@i]==:load8[@msg+@i]) [ @i+1 -> @i. ]
+ ? (@platform==2)*(:argcount[]==1)*(@i==13)*(:load8[@verb+@i]==0) [
+  ?? 1 [
+   :read[@mem|256] -> @count. ? @count==0 [ !exit[0]. ] ? @count>256 [ !exit[74]. ]
+   0 -> @at. ?? @at<@count [
+    :write[@mem+@at|@count-@at] -> @rc. ? (@rc==0)+(@rc>@count-@at) [ !exit[74]. ] @at+@rc -> @at.
+   ]
+  ]
+ ]
+ "--help" -> @msg. 0 -> @i.
+ ?? :load8[@msg+@i]*(:load8[@verb+@i]==:load8[@msg+@i]) [ @i+1 -> @i. ]
+ ? (:argcount[]==1)*(@i==6)*(:load8[@verb+@i]==0) [
+  0 -> @i. ?? :load8[@help+@i] [ !put[:load8[@help+@i]]. @i+1 -> @i. ] !exit[0].
+ ]
+ !exit[64].
+]
+? @platform==2 [
+ :hostlibrary["kernel32.dll"] -> @library.
+ :hostsymbol[@library|"GetTickCount64"] -> @ticks.
+ :hostsymbol[@library|"Sleep"] -> @sleepFn.
+ :hostsymbol[@library|"ReadFile"] -> @readFile. ? @readFile==0 [ !exit[69]. ]
+ :hostsymbol[@library|"PeekNamedPipe"] -> @peek.
+ :hostsymbol[@library|"ReadConsoleInputW"] -> @readEvent.
+ :hostsymbol[@library|"GetLastError"] -> @lastError.
+ :hostsymbol[@library|"WaitForSingleObject"] -> @waitObject.
+ :hostsymbol[@library|"GetStdHandle"] -> @symbols. ? @symbols==0 [ !exit[69]. ]
+ :hostcall12[@symbols|-10|0|0|0|0|0|0|0|0|0|0|0] -> @handle.
+ :hostcall12[@symbols|-11|0|0|0|0|0|0|0|0|0|0|0] -> @outHandle.
+ :hostsymbol[@library|"GetFileType"] -> @symbols. ? @symbols==0 [ !exit[69]. ]
+ :hostcall12[@symbols|@handle|0|0|0|0|0|0|0|0|0|0|0] -> @kind.
+ :hostsymbol[@library|"GetConsoleMode"] -> @symbols. ? @symbols==0 [ !exit[69]. ]
+ :hostcall12[@symbols|@handle|@mem|0|0|0|0|0|0|0|0|0|0] -> @console.
+ :hostcall12[@symbols|@outHandle|@mem+16|0|0|0|0|0|0|0|0|0|0] -> @screen.
+ ? (@ticks==0)+(@sleepFn==0)+(@peek==0)+(@readEvent==0)+(@lastError==0)+(@waitObject==0) [ !exit[69]. ]
+] ~ [
+ ? @platform!=1 [ !exit[69]. ]
+ # Inspect the terminal without changing its line discipline or signal keys.
+ :hostsyscall[16|0|0x5401|@mem+2560|0|0|0] -> @rc.
+ ? @rc==0 [
+  :hostsyscall[16|1|0x5401|@mem+2560|0|0|0] -> @rc. ? @rc==0 [ 1 -> @screen. ]
+ ]
+]
+"Zero Timers\n" -> @msg. 0 -> @i. ?? :load8[@msg+@i] [ !put[:load8[@msg+@i]]. @i+1 -> @i. ]
+0 -> @i. ?? :load8[@help+@i] [ !put[:load8[@help+@i]]. @i+1 -> @i. ]
+?? 1 [
+ ? @platform==1 [
+  :hostsyscall[228|1|@mem|0|0|0|0] -> @rc. ? @rc [ !exit[74]. ]
+  :load64[@mem+8] -> @nano.
+  :shr[@nano*1099512|40] -> @now.
+  ? (@now+1)*1000000<=@nano [ @now+1 -> @now. ]
+  :load64[@mem]*1000+@now -> @now.
+ ] ~ [ :hostcall12[@ticks|0|0|0|0|0|0|0|0|0|0|0|0] -> @now. ]
+ # Deliver each completion once, in deadline order. Slot order breaks ties.
+ 0 -> @announced. 1 -> @chosen.
+ ?? @chosen [
+  0 -> @chosen. 0 -> @next. 0 -> @i.
+  ?? @i<16 [
+   @rows+@i*48 -> @row.
+   ? :load64[@row]==1 [
+    ? (@next==0)+(:load64[@row+8]<@next) [ :load64[@row+8] -> @next. @row -> @chosen. ]
+   ]
+   @i+1 -> @i.
+  ]
+  ? @chosen [
+   ? @next<=@now [
+    !store64[@chosen|3]. !store64[@chosen+8|0].
+    ? @screen*(@announced==0)*((@platform==1)+((@console!=0)*(@length>0)*(@lineReady==0))) [ !put[13]. !put[10]. ]
+    1 -> @announced.
+    "Elapsed " -> @msg. 0 -> @j. ?? :load8[@msg+@j] [ !put[:load8[@msg+@j]]. @j+1 -> @j. ]
+    0 -> @j. ?? :load8[@chosen+16+@j] [ !put[:load8[@chosen+16+@j]]. @j+1 -> @j. ] !put[10].
+   ] ~ [ 0 -> @chosen. ]
+  ]
+ ]
+ ? @announced*@screen*@console*(@length>0)*(@lineReady==0) [
+  0 -> @j. ?? @j<@length [ !put[:load8[@line+@j]]. @j+1 -> @j. ]
+ ]
+ # Poll for a command or the earliest deadline. Never block waiting for a
+ # whole line: a partially typed command cannot postpone another timer.
+ 0 -> @ch. 0 -> @ready.
+ ? @next [ @next-@now -> @delay. ] ~ [ 60000 -> @delay. ]
+ @lineReady -> @dispatch. 0 -> @lineReady.
+ ? @dispatch [ 10 -> @ch. 1 -> @ready. ] ~ [
+ ? @eof [
+  ? @length+@invalid [ 10 -> @ch. 1 -> @ready. ] ~ [
+   ? @next==0 [ !exit[0]. ]
+   ? @platform==1 [ :hostsyscall[7|0|0|@delay|0|0|0] -> @rc. ? (@rc!=0)*(@rc!=-4) [ !exit[74]. ] ] ~ [
+    :hostcall12[@sleepFn|@delay|0|0|0|0|0|0|0|0|0|0|0] -> @rc.
+   ]
+  ]
+ ] ~ [
+  ? @platform==1 [
+   !store32[@mem+32|0]. !store16[@mem+36|1]. !store16[@mem+38|0].
+   :hostsyscall[7|@mem+32|1|@delay|0|0|0] -> @rc.
+   ? @rc==1 [ 1 -> @ready. ] ~ [ ? (@rc!=0)*(@rc!=-4) [ !exit[74]. ] ]
+  ] ~ [
+   ? @console [
+    ? @repeat==0 [
+     :hostcall12[@waitObject|@handle|@delay|0|0|0|0|0|0|0|0|0|0] -> @rc.
+     ? @rc==0 [
+      :hostcall12[@readEvent|@handle|@mem+48|1|@mem+88|0|0|0|0|0|0|0|0] -> @rc. ? @rc==0 [ !exit[74]. ]
+      ? (:load32[@mem+88]==1)*(:load16[@mem+48]==1)*(:load32[@mem+52]!=0) [
+       :load16[@mem+62] -> @savedKey. ? @savedKey [ :load16[@mem+56] -> @repeat. ]
+      ]
+     ] ~ [ ? @rc!=258 [ !exit[74]. ] ]
+    ]
+    ? @repeat [ @savedKey -> @ch. @repeat-1 -> @repeat. 2 -> @ready. ]
+   ] ~ [
+    ? @kind==3 [
+     :hostcall12[@peek|@handle|0|0|0|@mem+88|0|0|0|0|0|0|0] -> @rc.
+     ? @rc==0 [
+      :hostcall12[@lastError|0|0|0|0|0|0|0|0|0|0|0|0] -> @rc.
+      ? (@rc==50)*(@relay==0) [
+       # A compatibility host can expose an inherited Unix pipe which supports
+       # ReadFile but not PeekNamedPipe. Relay its bytes through a private
+       # Win32 pipe. Timers continue while the child waits for a partial line.
+       :hostsymbol[@library|"GetCurrentProcess"] -> @symbols.
+       ? @symbols==0 [ !exit[69]. ]
+       :hostcall12[@symbols|0|0|0|0|0|0|0|0|0|0|0|0] -> @self.
+       :hostsymbol[@library|"CloseHandle"] -> @close.
+       :hostsymbol[@library|"CreatePipe"] -> @symbols.
+       ? (@symbols==0)+(@close==0) [ !exit[69]. ]
+       !store32[@aux|24]. !store64[@aux+8|0]. !store32[@aux+16|1].
+       :hostcall12[@symbols|@aux+24|@aux+32|@aux|0|0|0|0|0|0|0|0|0] -> @rc. ? @rc==0 [ !exit[74]. ]
+       :hostsymbol[@library|"DuplicateHandle"] -> @symbols. ? @symbols==0 [ !exit[69]. ]
+       :hostcall12[@symbols|@self|@handle|@self|@aux+40|0|1|2|0|0|0|0|0] -> @rc. ? @rc==0 [ !exit[74]. ]
+       # The child receives just its input and the write end. In particular,
+       # it cannot inherit the job or keep the pipe's read end alive.
+       :hostsymbol[@library|"InitializeProcThreadAttributeList"] -> @symbols.
+       ? @symbols==0 [ !exit[69]. ]
+       !store64[@aux+48|0].
+       :hostcall12[@symbols|0|1|0|@aux+48|0|0|0|0|0|0|0|0] -> @rc.
+       ? (:load64[@aux+48]==0)+(:load64[@aux+48]>8192) [ !exit[74]. ]
+       :hostalloc[:load64[@aux+48]] -> @attrs. ? @attrs==0 [ !exit[71]. ]
+       :hostcall12[@symbols|@attrs|1|0|@aux+48|0|0|0|0|0|0|0|0] -> @rc. ? @rc==0 [ !exit[74]. ]
+       :hostsymbol[@library|"UpdateProcThreadAttribute"] -> @symbols. ? @symbols==0 [ !exit[69]. ]
+       :hostcall12[@symbols|@attrs|0|0x20002|@aux+32|16|0|0|0|0|0|0|0] -> @rc. ? @rc==0 [ !exit[74]. ]
+       :hostsymbol[@library|"CreateJobObjectW"] -> @symbols. ? @symbols==0 [ !exit[69]. ]
+       :hostcall12[@symbols|0|0|0|0|0|0|0|0|0|0|0|0] -> @job. ? @job==0 [ !exit[74]. ]
+       :hostsymbol[@library|"SetInformationJobObject"] -> @symbols. ? @symbols==0 [ !exit[69]. ]
+       !store32[@aux+256+16|0x2000].
+       :hostcall12[@symbols|@job|9|@aux+256|144|0|0|0|0|0|0|0|0] -> @rc. ? @rc==0 [ !exit[74]. ]
+       :hostsymbol[@library|"GetModuleFileNameW"] -> @symbols. ? @symbols==0 [ !exit[69]. ]
+       :hostalloc[65536] -> @module. ? @module==0 [ !exit[71]. ]
+       :hostcall12[@symbols|0|@module|32768|0|0|0|0|0|0|0|0|0] -> @rc. ? (@rc==0)+(@rc>=32768) [ !exit[74]. ]
+       "zero-timers --input-relay" -> @msg. 0 -> @j.
+       ?? :load8[@msg+@j] [ !store16[@aux+512+2*@j|:load8[@msg+@j]]. @j+1 -> @j. ] !store16[@aux+512+2*@j|0].
+       !store32[@aux+64|112]. !store32[@aux+124|256].
+       !store64[@aux+144|:load64[@aux+40]]. !store64[@aux+152|:load64[@aux+32]]. !store64[@aux+160|:load64[@aux+32]]. !store64[@aux+168|@attrs].
+       :hostsymbol[@library|"CreateProcessW"] -> @symbols.
+       :hostsymbol[@library|"AssignProcessToJobObject"] -> @assign.
+       :hostsymbol[@library|"ResumeThread"] -> @resumeThread.
+       :hostsymbol[@library|"TerminateProcess"] -> @terminate.
+       ? (@symbols==0)+(@assign==0)+(@resumeThread==0)+(@terminate==0) [ !exit[69]. ]
+       # Start suspended. Even an interrupted main process must not leave a
+       # running input relay behind after assignment to the kill-on-close job.
+       :hostcall12[@symbols|@module|@aux+512|0|0|1|0x80004|0|0|@aux+64|@aux+192|0|0] -> @rc. ? @rc==0 [ !exit[74]. ]
+       :hostcall12[@assign|@job|:load64[@aux+192]|0|0|0|0|0|0|0|0|0|0] -> @rc.
+       ? @rc==0 [ :hostcall12[@terminate|:load64[@aux+192]|74|0|0|0|0|0|0|0|0|0|0] -> @rc. !exit[74]. ]
+       :hostcall12[@resumeThread|:load64[@aux+200]|0|0|0|0|0|0|0|0|0|0|0] -> @rc.
+       ? :bitand[@rc|0xffffffff]==0xffffffff [ !exit[74]. ]
+       :hostcall12[@close|:load64[@aux+32]|0|0|0|0|0|0|0|0|0|0|0] -> @rc.
+       :hostcall12[@close|:load64[@aux+40]|0|0|0|0|0|0|0|0|0|0|0] -> @rc.
+       :hostcall12[@close|:load64[@aux+200]|0|0|0|0|0|0|0|0|0|0|0] -> @rc.
+       :load64[@aux+24] -> @handle. 1 -> @relay.
+      ] ~ [
+       ? (@rc==109)+(@rc==233) [
+        ? @relay [
+         :hostcall12[@waitObject|:load64[@aux+192]|5000|0|0|0|0|0|0|0|0|0|0] -> @rc. ? @rc [ !exit[74]. ]
+         :hostsymbol[@library|"GetExitCodeProcess"] -> @symbols. ? @symbols==0 [ !exit[69]. ]
+         :hostcall12[@symbols|:load64[@aux+192]|@aux+224|0|0|0|0|0|0|0|0|0|0] -> @rc.
+         ? (@rc==0)+(:load32[@aux+224]!=0) [ !exit[74]. ]
+        ] 1 -> @eof.
+       ] ~ [ !exit[74]. ]
+      ]
+     ] ~ [
+      ? :load32[@mem+88] [ 1 -> @ready. ] ~ [
+       ? @delay>20 [ 20 -> @delay. ]
+       :hostcall12[@sleepFn|@delay|0|0|0|0|0|0|0|0|0|0|0] -> @rc.
+      ]
+     ]
+    ] ~ [ 1 -> @ready. ]
+   ]
+  ]
+  ? @ready==1 [
+   ? @relay [
+    :hostcall12[@readFile|@handle|@mem+96|1|@mem+88|0|0|0|0|0|0|0|0] -> @rc.
+    ? @rc==0 [ !exit[74]. ] :load32[@mem+88] -> @rc.
+   ] ~ [ :read[@mem+96|1] -> @rc. ]
+   ? @rc==1 [ :load8[@mem+96] -> @ch. ] ~ [
+    0 -> @ready. ? @rc==0 [ 1 -> @eof. ] ~ [ ? @rc!=-4 [ !exit[74]. ] ]
+   ]
+  ]
+ ]
+ ]
+ ? @ready [
+  ? @console*@screen*(@dispatch==0) [
+   ? @ch==13 [ !put[13]. !put[10]. ] ~ [
+    ? (@ch==8)*(@length>0) [ !put[8]. !put[32]. !put[8]. ] ~ [ ? (@ch>=32)*(@ch<=126) [ !put[@ch]. ] ]
+   ]
+  ]
+  ? (@ch==10)+(@ch==13) [
+   ? @dispatch==0 [ 1 -> @lineReady. ] ~ [
+   !store8[@line+@length|0]. 0 -> @count. 0 -> @i. 0 -> @start.
+   ?? @i<@length [
+    :load8[@line+@i] -> @ch.
+    ? (@ch==32)+(@ch==9) [ !store8[@line+@i|0]. 0 -> @start. ] ~ [
+     ? @start==0 [
+      ? @count<3 [ !store64[@words+@count*8|@line+@i]. ] @count+1 -> @count. 1 -> @start.
+     ]
+    ]
+    @i+1 -> @i.
+   ]
+   0 -> @which. 0 -> @msg.
+   ? (@count!=0)*(@invalid==0) [
+    :load64[@words] -> @verb.
+    # Test packed spellings including their terminator, within the line arena.
+    ? (:load32[@verb]==0x72617473)*(:load16[@verb+4]==116)*(@count==3) [ 1 -> @which. ]
+    ? (:load32[@verb]==0x73756170)*(:load16[@verb+4]==101)*(@count==2) [ 2 -> @which. ]
+    ? (:load32[@verb]==0x75736572)*(:load16[@verb+4]==0x656d)*(:load8[@verb+6]==0)*(@count==2) [ 3 -> @which. ]
+    ? (:load32[@verb]==0x74617473)*(:load16[@verb+4]==0x7375)*(:load8[@verb+6]==0)*(@count==1) [ 4 -> @which. ]
+    ? (:load32[@verb]==0x61656c63)*(:load16[@verb+4]==114)*(@count==2) [ 5 -> @which. ]
+    ? (:load32[@verb]==0x74697571)*(:load8[@verb+4]==0)*(@count==1) [ !exit[0]. ]
+   ]
+   ? @invalid+((@count!=0)*(@which==0)) [ "Invalid command. Use start, pause, resume, status, clear or quit.\n" -> @msg. ]
+   ? (@which==1)+(@which==2)+(@which==3)+(@which==5) [
+    :load64[@words+8] -> @label. 0 -> @i.
+    ?? :load8[@label+@i] [
+     :load8[@label+@i] -> @ch.
+     ? ((@ch>=65)*(@ch<=90)+(@ch>=97)*(@ch<=122)+(@ch>=48)*(@ch<=57)+(@ch==45)+(@ch==95))==0 [ 1 -> @invalid. ]
+     @i+1 -> @i.
+    ]
+    ? @invalid+(@i>24) [ "Labels use 1 to 24 letters, digits, underscores or hyphens.\n" -> @msg. 0 -> @which. ]
+   ]
+   ? @which==1 [
+    :load64[@words+16] -> @verb. 0 -> @duration. 0 -> @i.
+    ?? :load8[@verb+@i] [
+     :load8[@verb+@i] -> @ch.
+     ? (@ch<48)+(@ch>57)+(@i>=5) [ 1 -> @invalid. ] ~ [ @duration*10+@ch-48 -> @duration. ] @i+1 -> @i.
+    ]
+    ? @invalid+(@duration==0)+(@duration>86400) [ "Seconds must be 1 through 86400.\n" -> @msg. 0 -> @which. ]
+   ]
+   ? (@which==1)+(@which==2)+(@which==3)+(@which==5) [
+    0 -> @slot. 0 -> @free. 0 -> @i.
+    ?? @i<16 [
+     @rows+48*@i -> @row.
+     ? :load64[@row]==0 [ ? @free==0 [ @row -> @free. ] ] ~ [
+      0 -> @j. ?? :load8[@label+@j]*(:load8[@label+@j]==:load8[@row+16+@j]) [ @j+1 -> @j. ]
+      ? :load8[@label+@j]==:load8[@row+16+@j] [ @row -> @slot. ]
+     ]
+     @i+1 -> @i.
+    ]
+    ? @which==1 [
+     ? @slot [ "Label already exists. Clear it first.\n" -> @msg. ] ~ [
+      ? @free==0 [ "All 16 timer slots are in use.\n" -> @msg. ] ~ [
+       !store64[@free|1]. !store64[@free+8|@now+@duration*1000].
+       0 -> @j. ?? :load8[@label+@j] [ !store8[@free+16+@j|:load8[@label+@j]]. @j+1 -> @j. ]
+       !store8[@free+16+@j|0]. "Started " -> @msg.
+      ]
+     ]
+    ] ~ [
+     ? @slot==0 [ "Unknown label.\n" -> @msg. ] ~ [
+      ? @which==2 [
+       ? (:load64[@slot]==1)*(:load64[@slot+8]>@now) [
+        !store64[@slot+8|:load64[@slot+8]-@now]. !store64[@slot|2]. "Paused " -> @msg.
+       ] ~ [ "Timer is not running.\n" -> @msg. ]
+      ]
+      ? @which==3 [
+       ? :load64[@slot]==2 [ !store64[@slot+8|@now+:load64[@slot+8]]. !store64[@slot|1]. "Resumed " -> @msg. ] ~ [ "Timer is not paused.\n" -> @msg. ]
+      ]
+      ? @which==5 [ !store64[@slot|0]. "Cleared " -> @msg. ]
+     ]
+    ]
+   ]
+   ? @which==4 [
+    0 -> @count. 0 -> @i.
+    ?? @i<16 [
+     @rows+48*@i -> @row.
+     ? :load64[@row] [
+      @count+1 -> @count.
+      0 -> @j. ?? :load8[@row+16+@j] [ !put[:load8[@row+16+@j]]. @j+1 -> @j. ] !put[32].
+      :load64[@row+8] -> @value. "paused " -> @verb.
+      ? :load64[@row]==1 [
+       "running " -> @verb. ? @value>@now [ @value-@now -> @value. ] ~ [ 0 -> @value. ]
+      ]
+      ? :load64[@row]==3 [ "done" -> @verb. ]
+      0 -> @j. ?? :load8[@verb+@j] [ !put[:load8[@verb+@j]]. @j+1 -> @j. ]
+      ? :load64[@row]!=3 [
+       # Ceiling to whole seconds for display; deadlines retain milliseconds.
+       :shr[(@value+999)*274877907|38] -> @value.
+       10000 -> @place. 0 -> @print.
+       ?? @place [
+        0 -> @digit. ?? @value>=@place [ @value-@place -> @value. @digit+1 -> @digit. ]
+        ? @print+@digit+(@place==1) [ !put[48+@digit]. 1 -> @print. ]
+        :shr[@place*3435973837|35] -> @place.
+       ]
+       !put[115].
+      ] !put[10].
+     ] @i+1 -> @i.
+    ]
+    ? @count==0 [ "No timers.\n" -> @msg. ]
+   ]
+   ? @msg [
+    0 -> @j. ?? :load8[@msg+@j] [ !put[:load8[@msg+@j]]. @j+1 -> @j. ]
+    ? :load8[@msg+@j-1]==32 [
+     0 -> @j. ?? :load8[@label+@j] [ !put[:load8[@label+@j]]. @j+1 -> @j. ] !put[10].
+    ]
+   ]
+   0 -> @length. 0 -> @invalid.
+   ]
+  ] ~ [
+   ? (@ch==8)+(@ch==127) [ ? @length [ @length-1 -> @length. ] ] ~ [
+    ? (@ch==9)+((@ch>=32)*(@ch<=126)) [
+     ? @length<120 [ !store8[@line+@length|@ch]. @length+1 -> @length. ] ~ [ 1 -> @invalid. ]
+    ] ~ [ 1 -> @invalid. ]
+   ]
+  ]
+ ]
+]
