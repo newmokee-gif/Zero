@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.31
+
+Calibrate the left and right speakers in the Zero OS terminal. Run `channels test` to hear 375 Hz on the left, a pause and 750 Hz on the right. If the tones come from the opposite speakers, run `channels swap` and repeat the test. Use `channels save A:|speakers.ztext` on a writable ext4 volume and `channels load A:|speakers.ztext` to restore the profile after a cold boot. The guest supports the Intel 82801AA AC97 output.
+
+[Channel guide](audio/CHANNELS.ztext) · [Reproduce the audio check](verification/channels131/reproduce.ztext) · [Download 0.44.31](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.31)
+
 ## Zero OS 0.44.30
 
 Create an Ezero console program or a window from a working example. In a native SDK, run `ezero --new hello.ezero` and choose a template. On a writable ext4 volume in Zero OS, enter `newapp A:|hello`, then type `1` for a console or `2` for a window and press Enter. The console program prints a greeting. The window lets you edit a message and submit it with **Say hello**.

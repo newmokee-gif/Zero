@@ -1,0 +1,38 @@
+# Validate a QEMU WAV capture from channels test, with one n (normal) or
+# s (swapped) per expected sequence. Inter-sequence slack must be digital silence.
+0 => @input. 0 => @size. 0 => @memory. 0 => @cursor. 0 => @count.
+0 => @sequence. 0 => @step. 0 => @route. 0 => @frame. 0 => @left. 0 => @right.
+0 => @temporary. 0 => @end.
+? :argcount[]!=2 [ !exit[64]. ]
+:argument[1] -> @sequence. ? :load8[@sequence]==0 [ !exit[64]. ]
+:fileopen[:argument[2]|0] -> @input. ? @input==-1 [ !exit[66]. ]
+:filesize[@input] -> @size. ? (@size<44)+(@size>16777216) [ !exit[65]. ]
+:hostalloc[@size+8] -> @memory. ? @memory==0 [ !exit[71]. ]
+?? @cursor<@size [
+ :fileread[@input|@memory+@cursor|@size-@cursor] -> @count.
+ ? (@count==0)+(@count>@size-@cursor) [ !exit[74]. ]
+ @cursor+@count -> @cursor.
+]
+? :fileclose[@input]!=0 [ !exit[74]. ]
+# QEMU wav emits this fixed 44-byte PCM header.
+? (:load32[@memory]!=:load32["RIFF"])+(:load32[@memory+4]!=@size-8)+(:load64[@memory+8]!=:load64["WAVEfmt "]) [ !exit[65]. ]
+? (:load32[@memory+16]!=16)+(:load16[@memory+20]!=1)+(:load16[@memory+22]!=2)+(:load32[@memory+24]!=48000) [ !exit[65]. ]
+? (:load32[@memory+28]!=192000)+(:load16[@memory+32]!=4)+(:load16[@memory+34]!=16)+(:load32[@memory+36]!=:load32["data"]) [ !exit[65]. ]
+? (:load32[@memory+40]!=@size-44)+(:bitand[@size|3]!=0) [ !exit[65]. ]
+@memory+44 -> @cursor. @memory+@size -> @end.
+?? :load8[@sequence+@step] [
+ :load8[@sequence+@step] -> @route. ? (@route!=110)*(@route!=115) [ !exit[64]. ]
+ ?? (@cursor<@end)*(:load32[@cursor]==0) [ @cursor+4 -> @cursor. ]
+ ? @end-@cursor<120000 [ !exit[65]. ]
+ 0 -> @frame. ?? @frame<30000 [
+  0 -> @left. 0 -> @right.
+  ? @frame<12000 [ 4096 -> @left. ? :bitand[@frame|64] [ 61440 -> @left. ] ]
+  ? @frame>=18000 [ 4096 -> @right. ? :bitand[@frame-18000|32] [ 61440 -> @right. ] ]
+  ? @route==115 [ @left -> @temporary. @right -> @left. @temporary -> @right. ]
+  ? (:load16[@cursor]!=@left)+(:load16[@cursor+2]!=@right) [ !exit[65]. ]
+  @frame+1 -> @frame. @cursor+4 -> @cursor.
+ ]
+ @step+1 -> @step.
+]
+?? @cursor<@end [ ? :load32[@cursor]!=0 [ !exit[65]. ] @cursor+4 -> @cursor. ]
+:write["AC97 stereo calibration PCM verified.\n"|38] -> @count. !exit[0].

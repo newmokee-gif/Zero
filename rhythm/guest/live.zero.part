@@ -10,14 +10,38 @@
   ? (@pointer!=0)*(@k>=1)*(@k<=262144)*(:load64[@c4+768]==2)*(:load64[@c4+848]==0)*(@pointer==:load64[@c4+776])*(@k==:load64[@c4+800]) [
    "Close other audio programs and wait for playback to drain.\r\n" -> @message.
    :load64[@c4] -> @c3.
-   ? (:load64[@c4+8]+:load64[@c4+16]+:load64[@c4+144]+:load64[@c4+952]+:load64[@c4+96]==0)*(:in8[@c3+27]==0)*(:bitand[:in16[@c3+22]|1]!=0) [
+   ? (:load64[@c4+8]+:load64[@c4+16]+:load64[@c4+144]+:load64[@c4+952]+:load64[@c4+3096]+:load64[@c4+3272]+:load64[@c4+96]==0)*(:in8[@c3+27]==0)*(:bitand[:in16[@c3+22]|1]!=0) [
     "Rhythm needs a 48000 Hz AC97 stereo output.\r\n" -> @message.
     :load64[@c4+112] -> @c2. :in16[@c2+40] -> @c1. 1 -> @valid.
     ? @c1==65535 [ 0 -> @valid. ]
     ? :bitand[@c1|1]*:bitand[:in16[@c2+42]|1] [ ? :in16[@c2+44]!=48000 [ 0 -> @valid. ] ]
+    # This foreground round is exclusive with guest compilation and execution.
+    # Use the call arena only for a physically addressable copy of swapped PCM.
+    # The note table, captured stereo samples and parked console slots stay intact.
+    0 -> @wanted.
+    ? @valid*:load64[@c4+3264] [
+     0 -> @i. ?? (@i<@k)*(@wanted==0) [
+      ? :load16[@pointer+@i*4]!=:load16[@pointer+@i*4+2] [ 1 -> @wanted. ]
+      @i+1 -> @i.
+     ]
+     ? @wanted [
+      :load64[@boot_information+144]+2097152 -> @wanted.
+      ? (@wanted<2097152)+(@wanted+@k*4<=@wanted)+(@wanted+@k*4>4294967296) [
+       0 -> @valid. "No DMA-addressable space for swapped rhythm playback.\r\n" -> @message.
+      ]
+     ]
+    ]
     ? @valid [
      # All capture slots and the descriptor list are physical low-memory pages.
      56 -> @i. ?? @i<192 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+     ? @wanted [
+      0 -> @i. ?? @i<@k [
+       !store16[@wanted+@i*4|:load16[@pointer+@i*4+2]].
+       !store16[@wanted+@i*4+2|:load16[@pointer+@i*4]].
+       @i+1 -> @i.
+      ]
+      !store64[@c5+160|@wanted]. !store64[@c5+168|@k]. @wanted -> @pointer.
+     ]
      !store64[@c5+32|0]. !store64[@c5+56|@c3].
      !store64[@c5+64|:in32[@c3+16]]. !store64[@c5+72|:in8[@c3+21]].
      # A real mixer may accept a small first burst, sleep on device startup,
@@ -148,6 +172,12 @@
  ? (@i==10000)+(:bitand[:in16[@c4+22]|1]==0) [ !store64[@c5+88|74]. ] ~ [
   !out16[@c4+22|28]. !out32[@c4+16|:load64[@c5+64]]. !out8[@c4+21|:load64[@c5+72]].
   ? (:in32[@c4+16]!=:load64[@c5+64])+(:in8[@c4+21]!=:load64[@c5+72]) [ !store64[@c5+88|74]. ]
+ ]
+ # Drop the transient copy after the foreground engine was stopped or reset.
+ # On any DMA error clear it before another foreground owner enters the arena.
+ :load64[@c5+160] -> @pointer. ? @pointer [
+  0 -> @i. ?? @i<:load64[@c5+168] [ !store32[@pointer+@i*4|0]. @i+1 -> @i. ]
+  !store64[@c5+160|0]. !store64[@c5+168|0].
  ]
  9873 -> @state. ? :load64[@c5+88] [
   9 -> @state. "Rhythm audio failed or stopped advancing.\r\n" -> @message.

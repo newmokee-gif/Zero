@@ -323,12 +323,13 @@
   ? @j == 0 [ "No supported ATA volumes. Optical media are not writable volumes.\r\n" -> @message. ]
  ]
  # Both shell reads update the same volume health and write-inhibit flags.
- ? (@current == 140) + (@current == 762) + (@current == 764) + (@current == 765) + (@current == 766) + (@current == 767) + (@current == 768) [
+ ? (@current == 140) + (@current == 762) + (@current == 764) + (@current == 765) + (@current == 766) + (@current == 767) + (@current == 768) + (@current == 12601) [
   9 -> @state.
   :load64[@memory + 24640] -> @status.
   @memory + 24832 + :load64[@memory + 24696] * 24 -> @pointer.
   ? (@status <= 3) + (@status == 9) + (@status == 10) [ !store8[@pointer + 18| @status]. ]
   ? (@status == 2) + (@status == 3) + (@status == 9) [ !store8[@pointer + 19| 1]. ]
+  ? @current!=12601 [
   "Filesystem returned an invalid result.\r\n" -> @message.
   ? @status == 0 [
    "Disk operation completed and flushed.\r\n" -> @message.
@@ -369,6 +370,7 @@
    ]
    9 -> @state. "FAT32 copy verified and flushed.\r\n" -> @message.
    ? @valid*(:load64[@console+3056]==8311) [ "Storyboard saved and verified.\r\n" -> @message. ]
+   ? @valid*(:load64[@console+3056]==12600) [ "AC97 channel profile saved and verified.\r\n" -> @message. ]
    ? @valid*(:load64[@console+3056]==9820) [ "Selected audio saved and verified.\r\n" -> @message. ]
    ? :load64[@console+3056] == 2052 [
     "Template created and verified. Use open " -> @text.
@@ -399,7 +401,8 @@
    ? :load64[@console+3064]==2054 [ 811 -> @state. ]
   ]
   ? (@current == 768)*(@status != 0)*(:load64[@console+3056] != 2053) * (:load64[@console+3056] != 9887)*(:load64[@console+3056]!=9960)*(:load64[@console+3056]!=9961)*(:load64[@console+3056]!=8312) [ "Copy was published; destination read-back failed. Check the disk.\r\n" -> @message. ]
-  ? ((@current==768)+((@current==767)*(@status!=0)))*((:load64[@console+3056]==9820)+(:load64[@console+3056]==8311)) [ !store64[@console+3056|0]. ]
+  ? ((@current==768)+((@current==767)*(@status!=0)))*((:load64[@console+3056]==9820)+(:load64[@console+3056]==8311)+(:load64[@console+3056]==12600)) [ !store64[@console+3056|0]. ]
+  ]
  ]
 
 # INCLUDE RECORDER finish.zero.part
@@ -435,3 +438,30 @@
  ? @valid [ @text+9 -> @arguments. 0 -> @message. 120 -> @state. ]
 ]
 # INCLUDE STORYBOARD open-read.zero.part
+
+# Accept only complete device-bound profiles. A partial or unrelated file
+# must leave the live mapping alone. Loading requires no volume writes.
+? @boot_information*(@current==12601) [
+ 9 -> @state. "Cannot read the AC97 profile. Mapping unchanged.\r\n" -> @message.
+ ? :load64[@memory+24640]==0 [
+  :load64[:load64[@console+2400]+848] -> @c5. 0 -> @ready.
+  # A canonical V2 document with the same single logical line has the same
+  # payload, length and checksum. Normalize only its in-memory header before
+  # comparing the entire file with the device-bound presets.
+  ? :load64[@memory+24632]>=32 [
+   ? (:load64[@c5+3520]==:load64["ZTEXT002"])*(:load64[@c5+3544]==:load64["0000001\n"]) [
+    !store8[@c5+3527|49]. !store8[@c5+3550|48].
+   ]
+  ]
+  0 -> @j. ?? @j<2 [
+   "ZTEXT0010000002291d511ed0000000\nZero AC97 8086:2415 output normal\n" -> @text. ? @j [ "ZTEXT001000000232dc8baf80000000\nZero AC97 8086:2415 output swapped\n" -> @text. ]
+   0 -> @i. ?? (:load8[@text+@i]!=0)*(@i<:load64[@memory+24632])*(:load8[@text+@i]==:load8[@c5+3520+@i]) [ @i+1 -> @i. ]
+   ? (:load8[@text+@i]==0)*(@i==:load64[@memory+24632]) [ @j+1 -> @ready. ]
+   @j+1 -> @j.
+  ]
+  "Invalid AC97 channel profile. Mapping unchanged.\r\n" -> @message.
+  ? @ready [ !store64[@c5+3264|@ready-1]. "AC97 profile loaded: normal.\r\n" -> @message.
+   ? @ready==2 [ "AC97 profile loaded: swapped.\r\n" -> @message. ]
+  ]
+ ]
+]

@@ -5,11 +5,12 @@
 # 80 last queued descriptor, 96 DMA running, 112 codec base, 120 silent
 # buffer count, 136 selected mixer row. BDL at 256, eight PCM buffers at 4096.
 # The player and tone-guessing game own independent transport and gain.
-# Keep five buffers queued ahead of CIV; audio appears in both stereo channels.
-? @c5 [ ? :load64[@c5+8]+:load64[@c5+16]+:load64[@c5+3096]+:load64[@c5+952]+:load64[@c5+96] [
+# Keep five buffers queued ahead of CIV. Offsets 3264/3272/3280 hold the live
+# mapping, remaining test frames and mapping at the start of that test.
+? @c5 [ ? :load64[@c5+8]+:load64[@c5+16]+:load64[@c5+3272]+:load64[@c5+3096]+:load64[@c5+952]+:load64[@c5+96] [
  :load64[@c5] -> @c4. :in8[@c4+20] -> @c0. :bitand[@c0+5|31] -> @c3.
  ?? :load64[@c5+80] != @c3 [
-  ? :load64[@c5+8]+:load64[@c5+16]+:load64[@c5+3096]+:load64[@c5+952] [ !store64[@c5+120|0]. ] ~ [ !store64[@c5+120|:load64[@c5+120]+1]. ]
+  ? :load64[@c5+8]+:load64[@c5+16]+:load64[@c5+3272]+:load64[@c5+3096]+:load64[@c5+952] [ !store64[@c5+120|0]. ] ~ [ !store64[@c5+120|:load64[@c5+120]+1]. ]
   :bitand[:load64[@c5+80]+1|31] -> @c2. @c5+4096+:bitand[@c2|7]*2048 -> @pointer.
   :load64[@c5+40] -> @valid. :load64[@c5+48] -> @ready. :load64[@c5+56] -> @done.
   :load64[@c5+24]*:load64[@c5+8] -> @status. :load64[@c5+32]*:load64[@c5+16] -> @timeout.
@@ -50,6 +51,20 @@
    ] ~ [
     ? :load64[@c5+232] [ !store64[@c5+232|:load64[@c5+232]-1]. ]
     !store16[@pointer+@i*4|@j]. !store16[@pointer+@i*4+2|@j].
+   ]
+   # Calibration is audible through the current routing. Existing application
+   # transports continue advancing beneath the short test sequence.
+   :load64[@c5+3264] -> @c0. :load64[@c5+3272] -> @k.
+   ? @k [
+    :load64[@c5+3280] -> @c0. 0 -> @text. 0 -> @temporary.
+    ? @k>18000 [ 4096 -> @text. ? :bitand[30000-@k|64] [ 61440 -> @text. ] ]
+    ? @k<=12000 [ 4096 -> @temporary. ? :bitand[12000-@k|32] [ 61440 -> @temporary. ] ]
+    !store16[@pointer+@i*4|@text]. !store16[@pointer+@i*4+2|@temporary].
+    !store64[@c5+3272|@k-1].
+   ]
+   ? @c0 [
+    :load16[@pointer+@i*4] -> @text.
+    !store16[@pointer+@i*4|:load16[@pointer+@i*4+2]]. !store16[@pointer+@i*4+2|@text].
    ]
    @i+1 -> @i.
   ]
