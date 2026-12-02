@@ -1,0 +1,176 @@
+0 => @mazeError.
+0 => @mazeState.
+0 => @mazeScratch.
+0 => @mazeI.
+0 => @mazeW.
+0 => @mazeH.
+0 => @mazeStart.
+0 => @mazeExit.
+0 => @mazeCells.
+0 => @mazeCol.
+0 => @mazeHead.
+0 => @mazeTail.
+0 => @mazeAt.
+0 => @mazeDirection.
+0 => @mazeNext.
+# Independent Zero acceptance test. Compute lower bounds by repeated relaxation
+# toward the exit. Select the lexicographically first descending route and
+# compare the solver's entire path map. No second FIFO is used by the oracle.
+:reserve[8960] => @qaMemory. 0 => @qaCase. 0 => @qaMask.
+0 => @qaI. 0 => @qaJ. 0 => @qaK. 0 => @qaValue. 0 => @qaMin.
+0 => @qaChanged. 0 => @qaAt. 0 => @qaDir. 0 => @qaCol.
+0 => @qaCells. 0 => @qaW. 0 => @qaH. 0 => @qaStart. 0 => @qaEnd.
+0 => @qaCost. 0 => @qaSeen. 0 => @qaPick. 0 => @qaRef. 0 => @qaLinks.
+0 => @qaMark. 0 => @qaMsg.
+@qaMemory+16 -> @mazeState. @qaMemory+2096 -> @mazeScratch.
+@qaMemory+6224 -> @qaRef. @qaMemory+7248 -> @qaLinks.
+@qaMemory+8272 -> @qaMark.
+!store64[@mazeState-8|17389]. !store64[@mazeState+2048|15337].
+!store64[@mazeScratch-8|19543]. !store64[@mazeScratch+4096|33149].
+!store64[@mazeState+536|40111].
+0 -> @qaCase. ?? @qaCase<2060 [
+ 3 -> @qaW. 3 -> @qaH. 0 -> @qaStart. 8 -> @qaEnd.
+ ? @qaCase<2048 [
+  :bitand[@qaCase|511] -> @qaMask. :shr[@qaCase|9] -> @qaDir.
+  ? @qaDir==1 [ 8 -> @qaStart. 0 -> @qaEnd. ]
+  ? @qaDir==2 [ 1 -> @qaStart. 7 -> @qaEnd. ]
+  ? @qaDir==3 [ 4 -> @qaStart. 4 -> @qaEnd. ]
+  0 -> @qaI. ?? @qaI<9 [
+   !store8[@mazeState+24+@qaI|:bitand[:shr[@qaMask|@qaI]|1]]. @qaI+1 -> @qaI.
+  ]
+ ] ~ [
+  16 -> @qaW. 16 -> @qaH. 0 -> @qaStart. 255 -> @qaEnd.
+  0 -> @qaI. ?? @qaI<256 [
+   0 -> @qaValue.
+   ? @qaCase==2049 [ ? :bitand[@qaI|15]==8 [ 1 -> @qaValue. ] ]
+   ? @qaCase==2050 [
+    240 -> @qaEnd. :shr[@qaI|4] -> @qaJ. :bitand[@qaI|15] -> @qaCol.
+    ? :bitand[@qaJ|1] [
+     1 -> @qaValue.
+     ? (:bitand[@qaJ|3]==1)*(@qaCol==15)+(:bitand[@qaJ|3]==3)*(@qaCol==0) [ 0 -> @qaValue. ]
+    ]
+   ]
+   !store8[@mazeState+24+@qaI|@qaValue]. @qaI+1 -> @qaI.
+  ]
+  ? @qaCase==2051 [ 255 -> @qaStart. ]
+  ? @qaCase==2052 [ 1 -> @qaW. 15 -> @qaEnd. ]
+  ? @qaCase==2053 [ 1 -> @qaH. 15 -> @qaStart. 0 -> @qaEnd. ]
+  ? @qaCase==2054 [ 0 -> @qaW. ]
+  ? @qaCase==2055 [ 17 -> @qaH. ]
+  ? @qaCase==2056 [ 256 -> @qaEnd. ]
+  ? @qaCase==2057 [ !store8[@mazeState+24+255|1]. ]
+  ? @qaCase==2058 [ !store8[@mazeState+24+100|2]. ]
+  ? @qaCase==2059 [ 1 -> @qaW. 1 -> @qaH. 0 -> @qaEnd. ]
+ ]
+ !store32[@mazeState|@qaW]. !store32[@mazeState+4|@qaH].
+ !store32[@mazeState+8|@qaStart]. !store32[@mazeState+12|@qaEnd].
+ # Keep the previous route in place before each call.
+# Solve a bounded four-neighbour maze with an immutable wall map.
+# The FIFO visits each free cell once. The first predecessor found is
+# the previous cell on a shortest route. Equal choices use E, S, W, N.
+0 -> @mazeError.
+? (@mazeState==0)+(@mazeScratch==0)+(@mazeState+2048<=@mazeState)+(@mazeScratch+4096<=@mazeScratch) [ 65 -> @mazeError. ]
+? (@mazeScratch<@mazeState+2048)*(@mazeState<@mazeScratch+4096) [ 65 -> @mazeError. ]
+? @mazeError==0 [
+ !store32[@mazeState+16|0]. !store32[@mazeState+20|0].
+ 0 -> @mazeI. ?? @mazeI<256 [ !store8[@mazeState+280+@mazeI|0]. @mazeI+1 -> @mazeI. ]
+ :load32[@mazeState] -> @mazeW. :load32[@mazeState+4] -> @mazeH.
+ :load32[@mazeState+8] -> @mazeStart. :load32[@mazeState+12] -> @mazeExit.
+ ? (@mazeW<1)+(@mazeH<1)+(@mazeW>16)+(@mazeH>16) [ 65 -> @mazeError. ]
+ ? @mazeError==0 [
+  @mazeW*@mazeH -> @mazeCells.
+  ? (@mazeStart>=@mazeCells)+(@mazeExit>=@mazeCells) [ 65 -> @mazeError. ]
+  0 -> @mazeI. 0 -> @mazeCol.
+  ?? @mazeI<@mazeCells [
+   ? :load8[@mazeState+24+@mazeI]>1 [ 65 -> @mazeError. ]
+   !store32[@mazeScratch+1024+@mazeI*4|256].
+   !store8[@mazeScratch+2048+@mazeI|@mazeCol].
+   @mazeCol+1 -> @mazeCol. ? @mazeCol==@mazeW [ 0 -> @mazeCol. ] @mazeI+1 -> @mazeI.
+  ]
+  ? @mazeError==0 [
+   ? :load8[@mazeState+24+@mazeStart]+:load8[@mazeState+24+@mazeExit] [ 65 -> @mazeError. ]
+  ]
+ ]
+ ? @mazeError==0 [
+  !store32[@mazeScratch|@mazeStart]. !store32[@mazeScratch+1024+@mazeStart*4|@mazeStart].
+  0 -> @mazeHead. 1 -> @mazeTail.
+  ?? (@mazeHead<@mazeTail)*(:load32[@mazeScratch+1024+@mazeExit*4]==256) [
+   :load32[@mazeScratch+@mazeHead*4] -> @mazeAt. @mazeHead+1 -> @mazeHead.
+   :load8[@mazeScratch+2048+@mazeAt] -> @mazeCol.
+   0 -> @mazeDirection. ?? @mazeDirection<4 [
+    256 -> @mazeNext.
+    ? (@mazeDirection==0)*(@mazeCol+1<@mazeW) [ @mazeAt+1 -> @mazeNext. ]
+    ? (@mazeDirection==1)*(@mazeAt+@mazeW<@mazeCells) [ @mazeAt+@mazeW -> @mazeNext. ]
+    ? (@mazeDirection==2)*(@mazeCol>0) [ @mazeAt-1 -> @mazeNext. ]
+    ? (@mazeDirection==3)*(@mazeAt>=@mazeW) [ @mazeAt-@mazeW -> @mazeNext. ]
+    ? @mazeNext<256 [
+     ? (:load8[@mazeState+24+@mazeNext]==0)*(:load32[@mazeScratch+1024+@mazeNext*4]==256) [
+      !store32[@mazeScratch+1024+@mazeNext*4|@mazeAt].
+      !store32[@mazeScratch+@mazeTail*4|@mazeNext]. @mazeTail+1 -> @mazeTail.
+     ]
+    ]
+    @mazeDirection+1 -> @mazeDirection.
+   ]
+  ]
+  ? :load32[@mazeScratch+1024+@mazeExit*4]!=256 [
+   0 -> @mazeI. @mazeExit -> @mazeAt. !store8[@mazeState+280+@mazeAt|1].
+   ?? @mazeAt!=@mazeStart [
+    :load32[@mazeScratch+1024+@mazeAt*4] -> @mazeAt.
+    !store8[@mazeState+280+@mazeAt|1]. @mazeI+1 -> @mazeI.
+   ]
+   !store32[@mazeState+16|1]. !store32[@mazeState+20|@mazeI].
+  ]
+ ]
+]
+
+ ? (:load64[@mazeState-8]!=17389)+(:load64[@mazeState+2048]!=15337)+(:load64[@mazeScratch-8]!=19543)+(:load64[@mazeScratch+4096]!=33149)+(:load64[@mazeState+536]!=40111) [ !exit[70]. ]
+ 0 -> @qaI. ?? @qaI<256 [ !store8[@qaMark+@qaI|0]. @qaI+1 -> @qaI. ]
+ 0 -> @qaSeen. 0 -> @qaCost. 0 -> @qaValue.
+ ? (@qaCase>=2054)*(@qaCase<=2058) [ 1 -> @qaValue. ]
+ ? @qaCase<2048 [
+  ? :load8[@mazeState+24+@qaStart]+:load8[@mazeState+24+@qaEnd] [ 1 -> @qaValue. ]
+ ]
+ ? @qaValue [
+  ? @mazeError!=65 [ !exit[70]. ]
+ ] ~ [
+  ? @mazeError!=0 [ !exit[70]. ] @qaW*@qaH -> @qaCells.
+  0 -> @qaI. 0 -> @qaCol. ?? @qaI<@qaCells [
+   !store32[@qaRef+@qaI*4|999]. !store8[@qaLinks+@qaI|@qaCol]. @qaCol+1 -> @qaCol.
+   ? @qaCol==@qaW [ 0 -> @qaCol. ] @qaI+1 -> @qaI.
+  ]
+  !store32[@qaRef+@qaEnd*4|0]. 1 -> @qaChanged. 0 -> @qaK.
+  ?? @qaChanged*(@qaK<@qaCells) [
+   0 -> @qaChanged. @qaCells -> @qaI. ?? @qaI>0 [
+    @qaI-1 -> @qaI. ? :load8[@mazeState+24+@qaI]==0 [
+     :load32[@qaRef+@qaI*4] -> @qaMin. :load8[@qaLinks+@qaI] -> @qaCol.
+     ? @qaCol>0 [ :load32[@qaRef+(@qaI-1)*4]+1 -> @qaJ. ? @qaJ<@qaMin [ @qaJ -> @qaMin. ] ]
+     ? @qaCol+1<@qaW [ :load32[@qaRef+(@qaI+1)*4]+1 -> @qaJ. ? @qaJ<@qaMin [ @qaJ -> @qaMin. ] ]
+     ? @qaI>=@qaW [ :load32[@qaRef+(@qaI-@qaW)*4]+1 -> @qaJ. ? @qaJ<@qaMin [ @qaJ -> @qaMin. ] ]
+     ? @qaI+@qaW<@qaCells [ :load32[@qaRef+(@qaI+@qaW)*4]+1 -> @qaJ. ? @qaJ<@qaMin [ @qaJ -> @qaMin. ] ]
+     ? @qaMin<:load32[@qaRef+@qaI*4] [ !store32[@qaRef+@qaI*4|@qaMin]. 1 -> @qaChanged. ]
+    ]
+   ] @qaK+1 -> @qaK.
+  ]
+  :load32[@qaRef+@qaStart*4] -> @qaCost.
+  ? @qaCost==999 [ 0 -> @qaCost. ] ~ [
+   1 -> @qaSeen. @qaStart -> @qaAt. !store8[@qaMark+@qaAt|1].
+   ?? @qaAt!=@qaEnd [
+    256 -> @qaPick. :load8[@qaLinks+@qaAt] -> @qaCol. :load32[@qaRef+@qaAt*4]-1 -> @qaMin.
+    ? @qaCol+1<@qaW [ ? :load32[@qaRef+(@qaAt+1)*4]==@qaMin [ @qaAt+1 -> @qaPick. ] ]
+    ? (@qaPick==256)*(@qaAt+@qaW<@qaCells) [ ? :load32[@qaRef+(@qaAt+@qaW)*4]==@qaMin [ @qaAt+@qaW -> @qaPick. ] ]
+    ? (@qaPick==256)*(@qaCol>0) [ ? :load32[@qaRef+(@qaAt-1)*4]==@qaMin [ @qaAt-1 -> @qaPick. ] ]
+    ? (@qaPick==256)*(@qaAt>=@qaW) [ ? :load32[@qaRef+(@qaAt-@qaW)*4]==@qaMin [ @qaAt-@qaW -> @qaPick. ] ]
+    ? @qaPick==256 [ !exit[70]. ]
+    @qaPick -> @qaAt. !store8[@qaMark+@qaAt|1].
+   ]
+  ]
+ ]
+ ? (:load32[@mazeState+16]!=@qaSeen)+(:load32[@mazeState+20]!=@qaCost) [ !exit[70]. ]
+ 0 -> @qaI. ?? @qaI<256 [
+  ? :load8[@mazeState+280+@qaI]!=:load8[@qaMark+@qaI] [ !exit[70]. ] @qaI+1 -> @qaI.
+ ]
+ @qaCase+1 -> @qaCase.
+]
+"2060 maze checks passed.\n" -> @qaMsg. 0 -> @qaI.
+?? :load8[@qaMsg+@qaI] [ @qaI+1 -> @qaI. ]
+? :write[@qaMsg|@qaI]!=@qaI [ !exit[74]. ] !exit[0].

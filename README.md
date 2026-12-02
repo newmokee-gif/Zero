@@ -8,6 +8,22 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.20
+
+**Build a maze and find its shortest route.** Type `maze` in a Zero OS terminal or run `zero-maze` on Linux or Windows. Enter these commands one per line.
+
+```text
+new 12 5
+start 1 3
+exit 12 3
+wall 10 1 10 5
+erase 10 5
+```
+
+The wall cuts off the exit. Erasing its bottom cell opens a 15-step route, marked with stars. Move either endpoint to try another route. Each side of a maze can have 1 to 16 cells. Coordinates start at 1. Each editor session keeps its own board in memory. On a small screen, enter `show 1 1 8 8` to see the top-left eight rows and columns. The step count still covers the whole maze. [Maze commands](learn/maze/GUIDE.ztext)
+
+[Download 0.44.20](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.20) · [Guest checks](verification/zero-0.44.20.ztext) · [Desktop checks](verification/zero-0.44.20-hosts.ztext)
+
 ## Zero OS 0.44.19
 
 **Draw and play a three-frame pixel animation.** Type `brush animation` in the Zero OS terminal. Draw on the canvas with the mouse or the arrow keys and Space. Use the bracket keys to change frames and the plus and minus keys to set each duration. Press O to see the previous drawing at half intensity, then P to play or pause the loop. Your frames stay in memory until the next boot. [Brush Studio controls](learn/brush/GUIDE.ztext)

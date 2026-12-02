@@ -1,0 +1,307 @@
+# Per-terminal maze editor. The practice owner field belongs to
+# this window (or the serial session), just as in the expression trainer.
+? @current==20 [
+ @console+2952 -> @free_file.
+ ? :load64[@console+2112] [ :load64[@console+2112]+1016 -> @free_file. ]
+ 0 -> @ready. 0 -> @c5.
+ :load64[@console+2960] -> @name.
+ ? @name [
+  0 -> @i. ?? @i<4 [
+   @name+@i*3072 -> @pointer.
+   ? :load64[@free_file]==@pointer [
+    ? (:load64[@pointer]==87)*(:load64[@pointer+3040]==@free_file) [ @pointer -> @c5. ]
+   ]
+   @i+1 -> @i.
+  ]
+ ]
+ ? (@c5==0)*(:load64[@free_file]==0)*(@line_length==4) [
+  ? :load32[@line]==:load32["maze"] [ 1 -> @ready. ]
+ ]
+ ? @c5+@ready [
+  1796 -> @current. 9 -> @state. 0 -> @operation.
+  ? @ready [
+   ? @name==0 [
+    "Maze needs terminal practice memory.\r\n" -> @message.
+   ] ~ [
+     0 -> @i. ?? (@i<4)*(@c5==0) [
+      @name+@i*3072 -> @text. :load64[@text+3040] -> @pointer. 0 -> @valid.
+      ? @pointer [
+       ? @pointer==@console+2952 [
+        ? :load64[@pointer]==@text [ 1 -> @valid. ]
+       ] ~ [
+        :load64[@console+2048] -> @c1. :load64[@console+2056] -> @c2.
+        ? @c1*(@pointer>=@c1+1016)*(@pointer<@c1+@c2*8192) [
+         ? :bitand[@pointer-@c1-1016|8191]==0 [
+          ? (:load64[@pointer-1016]==1)*(:load64[@pointer]==@text) [ 1 -> @valid. ]
+         ]
+        ]
+       ]
+      ]
+      ? @valid==0 [ @text -> @c5. ] @i+1 -> @i.
+     ]
+     ? @c5==0 [ "Four practice sessions are open. Close one before starting Maze.\r\n" -> @message. ] ~ [
+      0 -> @i. ?? @i<3072 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+      !store64[@c5+3040|@free_file].
+      !store64[@c5|87]. !store64[@free_file|@c5].
+     ]
+   ]
+  ]
+  ? @c5 [
+   ? @line_length>127 [
+    "Use up to 127 characters. Maze unchanged.\r\n" -> @message.
+   ] ~ [
+    # Keep the full 2048-byte model separate from solver and formatter memory.
+    # The solver currently edits only the first 536 bytes and never yields.
+    0 -> @i. ?? @i<536 [ !store64[@c5+2056+@i|:load64[@c5+8+@i]]. @i+8 -> @i. ]
+    !store64[@c5+2704|@io_lba].
+    !store64[@c5+2712|@io_buffer].
+    @c5+8 -> @c0. :load64[@console+2960]+12288 -> @c1.
+    @line -> @c2. 1 -> @c3. ? @ready [ 0 -> @c3. ]
+# Commands are case-insensitive. A line has at most 127 bytes and a terminator.
+# Parse into scratch first. Validate a complete wall stroke before committing it.
+# Scratch bytes 2304..2323 hold the optional view outside the solver queue and tables.
+!store32[@c1+2304|0].
+"" -> @i. 0 -> @c4. 0 -> @wanted. 0 -> @equal. 0 -> @name.
+? @c3==0 [
+ 1 -> @wanted. 2 -> @equal. !store32[@c1|9]. !store32[@c1+4|5].
+ "Maze editor. Type help for commands." -> @i.
+] ~ [
+ 0 -> @name_length. ?? :load8[@c2+@name_length]==32 [ @name_length+1 -> @name_length. ]
+ @name_length -> @file.
+ ?? (:load8[@c2+@name_length]>32)*(@name_length<127) [ @name_length+1 -> @name_length. ]
+ @name_length-@file -> @text_length.
+ !store64[@c1+32|"new"]. !store64[@c1+40|"wall"]. !store64[@c1+48|"erase"].
+ !store64[@c1+56|"start"]. !store64[@c1+64|"exit"]. !store64[@c1+72|"show"].
+ !store64[@c1+80|"clear"]. !store64[@c1+88|"help"]. !store64[@c1+96|"quit"].
+ 1 -> @pointer. ?? (@pointer<=9)*(@wanted==0) [
+  :load64[@c1+24+@pointer*8] -> @status. 0 -> @character.
+  1 -> @temporary. ?? (@character<@text_length)*@temporary [
+   :load8[@c2+@file+@character] -> @done.
+   ? (@done>=65)*(@done<=90) [ @done+32 -> @done. ]
+   ? :load8[@status+@character]!=@done [ 0 -> @temporary. ] ~ [ @character+1 -> @character. ]
+  ]
+  ? @temporary [ ? :load8[@status+@character]==0 [ @pointer -> @wanted. ] ]
+  @pointer+1 -> @pointer.
+ ]
+ ?? (:load8[@c2+@name_length]!=0)*(@name==0) [
+  ?? :load8[@c2+@name_length]==32 [ @name_length+1 -> @name_length. ]
+  ? :load8[@c2+@name_length] [
+   ? @equal>=4 [ 1 -> @name. ] ~ [
+    0 -> @temporary. @name_length -> @file. :load8[@c2+@name_length] -> @done.
+    ?? (@done>=48)*(@done<=57)*(@name==0) [
+     @temporary*10+@done-48 -> @temporary. @name_length+1 -> @name_length.
+     ? @temporary>16 [ 1 -> @name. ] :load8[@c2+@name_length] -> @done.
+    ]
+    ? (@file==@name_length)+(@temporary==0)+((@done!=0)*(@done!=32)) [ 1 -> @name. ]
+    !store32[@c1+@equal*4|@temporary]. @equal+1 -> @equal.
+   ]
+  ]
+ ]
+]
+? @wanted==0 [ "Unknown command. Type help." -> @i. ] ~ [
+ ? ((@wanted==1)+(@wanted==4)+(@wanted==5))*(@equal!=2) [ 1 -> @name. ]
+ ? ((@wanted==2)+(@wanted==3))*(@equal!=2)*(@equal!=4) [ 1 -> @name. ]
+ ? (@wanted==6)*(@equal!=0)*(@equal!=4) [ 1 -> @name. ]
+ ? (@wanted>=7)*(@equal!=0) [ 1 -> @name. ]
+ ? @name [ "Invalid arguments. Use help. Coordinates start at 1." -> @i. ] ~ [
+  ? @wanted==1 [
+   :load32[@c1] -> @valid. :load32[@c1+4] -> @text.
+   !store32[@c0|@valid]. !store32[@c0+4|@text].
+   !store32[@c0+8|0]. !store32[@c0+12|@valid*@text-1].
+  ]
+  ? (@wanted==1)+(@wanted==7) [
+   0 -> @pointer. ?? @pointer<256 [ !store8[@c0+24+@pointer|0]. @pointer+1 -> @pointer. ] 1 -> @c4.
+  ]
+  ? (@wanted>=2)*(@wanted<=5) [
+   :load32[@c0] -> @valid. :load32[@c0+4] -> @text.
+   :load32[@c1] -> @arguments. :load32[@c1+4] -> @command.
+   @arguments -> @slot. @command -> @operation.
+   ? @equal==4 [ :load32[@c1+8] -> @slot. :load32[@c1+12] -> @operation. ]
+   ? (@arguments>@valid)+(@command>@text)+(@slot>@valid)+(@operation>@text) [
+    "Coordinate outside this maze." -> @i.
+   ] ~ [
+    (@command-1)*@valid+@arguments-1 -> @file. (@operation-1)*@valid+@slot-1 -> @io_lba.
+    ? (@wanted==4)+(@wanted==5) [
+     ? :load8[@c0+24+@file] [ "Erase the wall before moving an endpoint here." -> @i. ] ~ [
+      !store32[@c0+8+(@wanted-4)*4|@file]. 1 -> @c4.
+     ]
+    ] ~ [
+     ? (@arguments!=@slot)*(@command!=@operation) [ "Draw a horizontal or vertical line." -> @i. ] ~ [
+      ? @file>@io_lba [ @file -> @pointer. @io_lba -> @file. @pointer -> @io_lba. ]
+      1 -> @io_buffer. ? @command!=@operation [ @valid -> @io_buffer. ]
+      ? @wanted==2 [
+       @file -> @pointer. ?? @pointer<=@io_lba [
+        ? (@pointer==:load32[@c0+8])+(@pointer==:load32[@c0+12]) [ 1 -> @name. ]
+        @pointer+@io_buffer -> @pointer.
+       ]
+      ]
+      ? @name [ "A wall cannot cover the entrance or exit." -> @i. ] ~ [
+       @file -> @pointer. ?? @pointer<=@io_lba [
+        !store8[@c0+24+@pointer|@wanted==2]. @pointer+@io_buffer -> @pointer.
+       ] 1 -> @c4.
+      ]
+     ]
+    ]
+   ]
+  ]
+  ? @wanted==6 [
+   4 -> @c4.
+   ? @equal==4 [
+    :load32[@c1] -> @arguments. :load32[@c1+4] -> @command.
+    :load32[@c1+8] -> @slot. :load32[@c1+12] -> @operation.
+    ? (@arguments>@slot)+(@command>@operation)+(@slot>:load32[@c0])+(@operation>:load32[@c0+4]) [
+     0 -> @c4. "Use two ordered corners inside the maze." -> @i.
+    ] ~ [
+     !store32[@c1+2304|1]. !store32[@c1+2308|@arguments]. !store32[@c1+2312|@command].
+     !store32[@c1+2316|@slot]. !store32[@c1+2320|@operation].
+    ]
+   ]
+  ]
+  ? @wanted==8 [ 3 -> @c4. "new W H | wall X Y [X2 Y2] | erase X Y [X2 Y2]\nstart X Y | exit X Y | clear | show | quit\nCoordinates start at 1. S entrance, E exit, B both, # wall, * shortest path.\nView part: show X Y X2 Y2" -> @i. ]
+  ? @wanted==9 [ 2 -> @c4. "Leaving the maze editor." -> @i. ]
+ ]
+]
+    !store64[@c5+2600|@c4]. !store64[@c5+2608|@i].
+    ? :load64[@c5+2600]==1 [
+     @c5+8 -> @c0. :load64[@console+2960]+12288 -> @c1.
+# Solve a bounded four-neighbour maze with an immutable wall map.
+# The FIFO visits each free cell once. The first predecessor found is
+# the previous cell on a shortest route. Equal choices use E, S, W, N.
+0 -> @k.
+? (@c0==0)+(@c1==0)+(@c0+2048<=@c0)+(@c1+4096<=@c1) [ 65 -> @k. ]
+? (@c1<@c0+2048)*(@c0<@c1+4096) [ 65 -> @k. ]
+? @k==0 [
+ !store32[@c0+16|0]. !store32[@c0+20|0].
+ 0 -> @pointer. ?? @pointer<256 [ !store8[@c0+280+@pointer|0]. @pointer+1 -> @pointer. ]
+ :load32[@c0] -> @valid. :load32[@c0+4] -> @text.
+ :load32[@c0+8] -> @status. :load32[@c0+12] -> @temporary.
+ ? (@valid<1)+(@text<1)+(@valid>16)+(@text>16) [ 65 -> @k. ]
+ ? @k==0 [
+  @valid*@text -> @done.
+  ? (@status>=@done)+(@temporary>=@done) [ 65 -> @k. ]
+  0 -> @pointer. 0 -> @arguments.
+  ?? @pointer<@done [
+   ? :load8[@c0+24+@pointer]>1 [ 65 -> @k. ]
+   !store32[@c1+1024+@pointer*4|256].
+   !store8[@c1+2048+@pointer|@arguments].
+   @arguments+1 -> @arguments. ? @arguments==@valid [ 0 -> @arguments. ] @pointer+1 -> @pointer.
+  ]
+  ? @k==0 [
+   ? :load8[@c0+24+@status]+:load8[@c0+24+@temporary] [ 65 -> @k. ]
+  ]
+ ]
+ ? @k==0 [
+  !store32[@c1|@status]. !store32[@c1+1024+@status*4|@status].
+  0 -> @command. 1 -> @wanted.
+  ?? (@command<@wanted)*(:load32[@c1+1024+@temporary*4]==256) [
+   :load32[@c1+@command*4] -> @character. @command+1 -> @command.
+   :load8[@c1+2048+@character] -> @arguments.
+   0 -> @equal. ?? @equal<4 [
+    256 -> @name.
+    ? (@equal==0)*(@arguments+1<@valid) [ @character+1 -> @name. ]
+    ? (@equal==1)*(@character+@valid<@done) [ @character+@valid -> @name. ]
+    ? (@equal==2)*(@arguments>0) [ @character-1 -> @name. ]
+    ? (@equal==3)*(@character>=@valid) [ @character-@valid -> @name. ]
+    ? @name<256 [
+     ? (:load8[@c0+24+@name]==0)*(:load32[@c1+1024+@name*4]==256) [
+      !store32[@c1+1024+@name*4|@character].
+      !store32[@c1+@wanted*4|@name]. @wanted+1 -> @wanted.
+     ]
+    ]
+    @equal+1 -> @equal.
+   ]
+  ]
+  ? :load32[@c1+1024+@temporary*4]!=256 [
+   0 -> @pointer. @temporary -> @character. !store8[@c0+280+@character|1].
+   ?? @character!=@status [
+    :load32[@c1+1024+@character*4] -> @character.
+    !store8[@c0+280+@character|1]. @pointer+1 -> @pointer.
+   ]
+   !store32[@c0+16|1]. !store32[@c0+20|@pointer].
+  ]
+ ]
+]
+     ? @k [
+      0 -> @i. ?? @i<536 [ !store64[@c5+8+@i|:load64[@c5+2056+@i]]. @i+8 -> @i. ]
+      !store64[@c5+2600|0]. !store64[@c5+2608|"Maze could not verify that change."].
+      ? @ready [ !store64[@c5+2600|2]. ]
+     ]
+    ]
+    ? (:load64[@c5+2600]==1)+(:load64[@c5+2600]==4) [
+     @c5+8 -> @c0. :load64[@console+2960]+12288 -> @c1.
+     :load64[@console+2960]+16384 -> @j.
+# Render one route using a one-based coordinate grid with a separate label for each column.
+0 -> @wanted. :load32[@c0] -> @valid.
+# All selections read the path and distance already computed for the entire maze.
+? :load32[@c1+2304]==0 [
+ !store32[@c1+2308|1]. !store32[@c1+2312|1].
+ !store32[@c1+2316|@valid]. !store32[@c1+2320|:load32[@c0+4]].
+]
+0 -> @pointer. ?? @pointer<3 [ !store8[@j+@wanted|32]. @wanted+1 -> @wanted. @pointer+1 -> @pointer. ]
+:load32[@c1+2308] -> @arguments. ?? @arguments<=:load32[@c1+2316] [
+ ? @arguments>=10 [ !store8[@j+@wanted|32]. @wanted+1 -> @wanted. ]
+ 32 -> @done. ? @arguments>=10 [ 49 -> @done. ]
+ !store8[@j+@wanted|@done]. !store8[@j+@wanted+1|48+@arguments-(@arguments>=10)*10]. @wanted+2 -> @wanted. @arguments+1 -> @arguments.
+] !store8[@j+@wanted|10]. @wanted+1 -> @wanted.
+:load32[@c1+2312] -> @command. ?? @command<=:load32[@c1+2320] [
+ (@command-1)*@valid+:load32[@c1+2308]-1 -> @character.
+ 32 -> @done. ? @command>=10 [ 49 -> @done. ]
+ !store8[@j+@wanted|@done]. !store8[@j+@wanted+1|48+@command-(@command>=10)*10].
+ !store8[@j+@wanted+2|124]. @wanted+3 -> @wanted.
+ :load32[@c1+2308] -> @arguments. ?? @arguments<=:load32[@c1+2316] [
+  ? @arguments>=10 [ !store8[@j+@wanted|32]. @wanted+1 -> @wanted. ]
+  46 -> @done. ? :load8[@c0+24+@character] [ 35 -> @done. ]
+  ? :load8[@c0+280+@character] [ 42 -> @done. ]
+  ? @character==:load32[@c0+8] [ 83 -> @done. ]
+  ? @character==:load32[@c0+12] [ 69 -> @done. ? @character==:load32[@c0+8] [ 66 -> @done. ] ]
+  !store8[@j+@wanted|32]. !store8[@j+@wanted+1|@done].
+  @wanted+2 -> @wanted. @character+1 -> @character. @arguments+1 -> @arguments.
+ ] !store8[@j+@wanted|10]. @wanted+1 -> @wanted. @command+1 -> @command.
+]
+"No path. The exit is unreachable." -> @status.
+? :load32[@c0+16] [ "Shortest path: " -> @status. ]
+0 -> @pointer. ?? :load8[@status+@pointer] [
+ !store8[@j+@wanted|:load8[@status+@pointer]]. @wanted+1 -> @wanted. @pointer+1 -> @pointer.
+]
+? :load32[@c0+16] [
+ :load32[@c0+20] -> @equal. 100 -> @name.
+ ? @equal<100 [ 10 -> @name. ] ? @equal<10 [ 1 -> @name. ] @equal -> @temporary.
+ ?? @name [
+  48 -> @done. ?? @temporary>=@name [ @temporary-@name -> @temporary. @done+1 -> @done. ]
+  !store8[@j+@wanted|@done]. @wanted+1 -> @wanted.
+  ? @name==100 [ 10 -> @name. ] ~ [ ? @name==10 [ 1 -> @name. ] ~ [ 0 -> @name. ] ]
+ ]
+
+ " steps." -> @status. ? @equal==1 [ " step." -> @status. ]
+ 0 -> @pointer. ?? :load8[@status+@pointer] [
+  !store8[@j+@wanted|:load8[@status+@pointer]]. @wanted+1 -> @wanted. @pointer+1 -> @pointer.
+ ]
+]
+!store8[@j+@wanted|10]. !store8[@j+@wanted+1|0].
+    ]
+    :load64[@c5+2704] -> @io_lba.
+    :load64[@c5+2712] -> @io_buffer.
+    # Join the optional message and a complete board without touching the live disk.
+    :load64[@console+2960]+18432 -> @message. 0 -> @i.
+    :load64[@c5+2608] -> @pointer. ? @pointer [
+     ?? (@i<1023)*(:load8[@pointer+@i]!=0) [ !store8[@message+@i|:load8[@pointer+@i]]. @i+1 -> @i. ]
+     ? @i [ ? :load8[@message+@i-1]!=10 [ !store8[@message+@i|10]. @i+1 -> @i. ] ]
+    ]
+    ? (:load64[@c5+2600]==1)+(:load64[@c5+2600]==4) [
+     :load64[@console+2960]+16384 -> @pointer. 0 -> @j.
+     ?? (@j<2047)*(:load8[@pointer+@j]!=0) [ !store8[@message+@i|:load8[@pointer+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+     # The full field may wrap or scroll in a small tiled terminal.
+     ? (:load32[@c1+2304]==0)*((:load32[@c0]>9)+(:load32[@c0+4]>8)) [
+      "View part: show X Y X2 Y2\n" -> @pointer. 0 -> @j.
+      ?? :load8[@pointer+@j] [
+       !store8[@message+@i|:load8[@pointer+@j]]. @i+1 -> @i. @j+1 -> @j.
+      ]
+     ]
+    ]
+    !store8[@message+@i|0].
+    ? :load64[@c5+2600]==2 [ !store64[@free_file|0]. !store64[@c5+3040|0]. !store64[@c5|0]. ]
+   ]
+  ]
+  0 -> @operation.
+ ]
+]

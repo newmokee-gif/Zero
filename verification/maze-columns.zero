@@ -1,0 +1,60 @@
+# Reproduce wide-field coordinates through zero-maze on either native host.
+0 => @arg. 0 => @mode. 0 => @input. 0 => @output. 0 => @used. 0 => @n.
+0 => @size. 0 => @at. 0 => @width. 0 => @column. 0 => @row. 0 => @byte.
+? :argcount[]!=1 [ !exit[64]. ] :argument[1] -> @arg.
+0 -> @n. ?? (@n<6)*(:load8[@arg+@n]!=0) [ @n+1 -> @n. ]
+? @n!=5 [ !exit[64]. ]
+? (:load32[@arg]==:load32["input"])*(:load16[@arg+4]==:load16["input"+4]) [ 1 -> @mode. ]
+? (:load32[@arg]==:load32["check"])*(:load16[@arg+4]==:load16["check"+4]) [ 2 -> @mode. ]
+? @mode==0 [ !exit[64]. ]
+? @mode==1 [
+ "new 1 2\nnew 2 2\nnew 3 2\nnew 4 2\nnew 5 2\nnew 6 2\nnew 7 2\nnew 8 2\nnew 9 2\nnew 10 2\nnew 11 2\nnew 12 2\nnew 13 2\nnew 14 2\nnew 15 2\nnew 16 2\nquit\n" -> @output.
+] ~ [
+ :reserve[8192] -> @input.
+ 0 -> @used. 0 -> @n.
+ ?? @n==0 [
+  :read[@input+@used|8192-@used] -> @size.
+  ? @size!=-4 [
+   ? @size>8192-@used [ !exit[74]. ]
+   ? @size==0 [ 1 -> @n. ]
+   @used+@size -> @used. ? @used==8192 [ !exit[65]. ]
+  ]
+ ]
+ 0 -> @at. 1 -> @width.
+ ?? @width<=16 [
+  # Locate the next board directly after its prompt. Skip the initial default field.
+  ?? (@at+6<@used)*((:load32[@input+@at]!=:load32["maze"])+(:load16[@input+@at+4]!=:load16["> "])) [ @at+1 -> @at. ]
+  ? @at+6>=@used [ !exit[65]. ]
+  @at+6 -> @at.
+  4+@width*2 -> @n. ? @width>9 [ @n+@width-9 -> @n. ]
+  ? @at+3*@n>@used [ !exit[65]. ]
+  ? (:load8[@input+@at]!=32)+(:load8[@input+@at+1]!=32)+(:load8[@input+@at+2]!=32) [ !exit[65]. ]
+  @at+3 -> @at. 1 -> @column.
+  ?? @column<=@width [
+   ? :load8[@input+@at]!=32 [ !exit[65]. ] @at+1 -> @at.
+   ? @column>=10 [ ? :load8[@input+@at]!=49 [ !exit[65]. ] @at+1 -> @at. ]
+   ? :load8[@input+@at]!=48+@column-10*(@column>=10) [ !exit[65]. ]
+   @at+1 -> @at. @column+1 -> @column.
+  ]
+  ? :load8[@input+@at]!=10 [ !exit[65]. ] @at+1 -> @at.
+  1 -> @row. ?? @row<=2 [
+   ? (:load8[@input+@at]!=32)+(:load8[@input+@at+1]!=48+@row)+(:load8[@input+@at+2]!=124) [ !exit[65]. ]
+   @at+3 -> @at. 1 -> @column.
+   ?? @column<=@width [
+    ? :load8[@input+@at]!=32 [ !exit[65]. ] @at+1 -> @at.
+    ? @column>=10 [ ? :load8[@input+@at]!=32 [ !exit[65]. ] @at+1 -> @at. ]
+    46 -> @byte. ? @row==1 [ 42 -> @byte. ? @column==1 [ 83 -> @byte. ] ]
+    ? (@row==2)*(@column==@width) [ 69 -> @byte. ]
+    ? :load8[@input+@at]!=@byte [ !exit[65]. ]
+    @at+1 -> @at. @column+1 -> @column.
+   ]
+   ? :load8[@input+@at]!=10 [ !exit[65]. ] @at+1 -> @at. @row+1 -> @row.
+  ] @width+1 -> @width.
+ ]
+ "All sixteen widths label and align both maze rows.\n" -> @output.
+]
+0 -> @size. ?? :load8[@output+@size] [ @size+1 -> @size. ]
+0 -> @at. ?? @at<@size [
+ :write[@output+@at|@size-@at] -> @n.
+ ? @n!=-4 [ ? (@n==0)+(@n>@size-@at) [ !exit[74]. ] @at+@n -> @at. ]
+]

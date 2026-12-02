@@ -1,0 +1,104 @@
+# Commands are case-insensitive. A line has at most 127 bytes and a terminator.
+# Parse into scratch first. Validate a complete wall stroke before committing it.
+# Scratch bytes 2304..2323 hold the optional view outside the solver queue and tables.
+!store32[@mazeScratch+2304|0].
+"" -> @mazeMsg. 0 -> @mazeResult. 0 -> @mazeCmd. 0 -> @mazeCount. 0 -> @mazeBad.
+? @mazeAction==0 [
+ 1 -> @mazeCmd. 2 -> @mazeCount. !store32[@mazeScratch|9]. !store32[@mazeScratch+4|5].
+ "Maze editor. Type help for commands." -> @mazeMsg.
+] ~ [
+ 0 -> @mazePos. ?? :load8[@mazeLine+@mazePos]==32 [ @mazePos+1 -> @mazePos. ]
+ @mazePos -> @mazeFrom.
+ ?? (:load8[@mazeLine+@mazePos]>32)*(@mazePos<127) [ @mazePos+1 -> @mazePos. ]
+ @mazePos-@mazeFrom -> @mazeLen.
+ !store64[@mazeScratch+32|"new"]. !store64[@mazeScratch+40|"wall"]. !store64[@mazeScratch+48|"erase"].
+ !store64[@mazeScratch+56|"start"]. !store64[@mazeScratch+64|"exit"]. !store64[@mazeScratch+72|"show"].
+ !store64[@mazeScratch+80|"clear"]. !store64[@mazeScratch+88|"help"]. !store64[@mazeScratch+96|"quit"].
+ 1 -> @mazeI. ?? (@mazeI<=9)*(@mazeCmd==0) [
+  :load64[@mazeScratch+24+@mazeI*8] -> @mazeWord. 0 -> @mazeAt.
+  1 -> @mazeValue. ?? (@mazeAt<@mazeLen)*@mazeValue [
+   :load8[@mazeLine+@mazeFrom+@mazeAt] -> @mazeChar.
+   ? (@mazeChar>=65)*(@mazeChar<=90) [ @mazeChar+32 -> @mazeChar. ]
+   ? :load8[@mazeWord+@mazeAt]!=@mazeChar [ 0 -> @mazeValue. ] ~ [ @mazeAt+1 -> @mazeAt. ]
+  ]
+  ? @mazeValue [ ? :load8[@mazeWord+@mazeAt]==0 [ @mazeI -> @mazeCmd. ] ]
+  @mazeI+1 -> @mazeI.
+ ]
+ ?? (:load8[@mazeLine+@mazePos]!=0)*(@mazeBad==0) [
+  ?? :load8[@mazeLine+@mazePos]==32 [ @mazePos+1 -> @mazePos. ]
+  ? :load8[@mazeLine+@mazePos] [
+   ? @mazeCount>=4 [ 1 -> @mazeBad. ] ~ [
+    0 -> @mazeValue. @mazePos -> @mazeFrom. :load8[@mazeLine+@mazePos] -> @mazeChar.
+    ?? (@mazeChar>=48)*(@mazeChar<=57)*(@mazeBad==0) [
+     @mazeValue*10+@mazeChar-48 -> @mazeValue. @mazePos+1 -> @mazePos.
+     ? @mazeValue>16 [ 1 -> @mazeBad. ] :load8[@mazeLine+@mazePos] -> @mazeChar.
+    ]
+    ? (@mazeFrom==@mazePos)+(@mazeValue==0)+((@mazeChar!=0)*(@mazeChar!=32)) [ 1 -> @mazeBad. ]
+    !store32[@mazeScratch+@mazeCount*4|@mazeValue]. @mazeCount+1 -> @mazeCount.
+   ]
+  ]
+ ]
+]
+? @mazeCmd==0 [ "Unknown command. Type help." -> @mazeMsg. ] ~ [
+ ? ((@mazeCmd==1)+(@mazeCmd==4)+(@mazeCmd==5))*(@mazeCount!=2) [ 1 -> @mazeBad. ]
+ ? ((@mazeCmd==2)+(@mazeCmd==3))*(@mazeCount!=2)*(@mazeCount!=4) [ 1 -> @mazeBad. ]
+ ? (@mazeCmd==6)*(@mazeCount!=0)*(@mazeCount!=4) [ 1 -> @mazeBad. ]
+ ? (@mazeCmd>=7)*(@mazeCount!=0) [ 1 -> @mazeBad. ]
+ ? @mazeBad [ "Invalid arguments. Use help. Coordinates start at 1." -> @mazeMsg. ] ~ [
+  ? @mazeCmd==1 [
+   :load32[@mazeScratch] -> @mazeW. :load32[@mazeScratch+4] -> @mazeH.
+   !store32[@mazeState|@mazeW]. !store32[@mazeState+4|@mazeH].
+   !store32[@mazeState+8|0]. !store32[@mazeState+12|@mazeW*@mazeH-1].
+  ]
+  ? (@mazeCmd==1)+(@mazeCmd==7) [
+   0 -> @mazeI. ?? @mazeI<256 [ !store8[@mazeState+24+@mazeI|0]. @mazeI+1 -> @mazeI. ] 1 -> @mazeResult.
+  ]
+  ? (@mazeCmd>=2)*(@mazeCmd<=5) [
+   :load32[@mazeState] -> @mazeW. :load32[@mazeState+4] -> @mazeH.
+   :load32[@mazeScratch] -> @mazeX. :load32[@mazeScratch+4] -> @mazeY.
+   @mazeX -> @mazeX2. @mazeY -> @mazeY2.
+   ? @mazeCount==4 [ :load32[@mazeScratch+8] -> @mazeX2. :load32[@mazeScratch+12] -> @mazeY2. ]
+   ? (@mazeX>@mazeW)+(@mazeY>@mazeH)+(@mazeX2>@mazeW)+(@mazeY2>@mazeH) [
+    "Coordinate outside this maze." -> @mazeMsg.
+   ] ~ [
+    (@mazeY-1)*@mazeW+@mazeX-1 -> @mazeFrom. (@mazeY2-1)*@mazeW+@mazeX2-1 -> @mazeTo.
+    ? (@mazeCmd==4)+(@mazeCmd==5) [
+     ? :load8[@mazeState+24+@mazeFrom] [ "Erase the wall before moving an endpoint here." -> @mazeMsg. ] ~ [
+      !store32[@mazeState+8+(@mazeCmd-4)*4|@mazeFrom]. 1 -> @mazeResult.
+     ]
+    ] ~ [
+     ? (@mazeX!=@mazeX2)*(@mazeY!=@mazeY2) [ "Draw a horizontal or vertical line." -> @mazeMsg. ] ~ [
+      ? @mazeFrom>@mazeTo [ @mazeFrom -> @mazeI. @mazeTo -> @mazeFrom. @mazeI -> @mazeTo. ]
+      1 -> @mazeStride. ? @mazeY!=@mazeY2 [ @mazeW -> @mazeStride. ]
+      ? @mazeCmd==2 [
+       @mazeFrom -> @mazeI. ?? @mazeI<=@mazeTo [
+        ? (@mazeI==:load32[@mazeState+8])+(@mazeI==:load32[@mazeState+12]) [ 1 -> @mazeBad. ]
+        @mazeI+@mazeStride -> @mazeI.
+       ]
+      ]
+      ? @mazeBad [ "A wall cannot cover the entrance or exit." -> @mazeMsg. ] ~ [
+       @mazeFrom -> @mazeI. ?? @mazeI<=@mazeTo [
+        !store8[@mazeState+24+@mazeI|@mazeCmd==2]. @mazeI+@mazeStride -> @mazeI.
+       ] 1 -> @mazeResult.
+      ]
+     ]
+    ]
+   ]
+  ]
+  ? @mazeCmd==6 [
+   4 -> @mazeResult.
+   ? @mazeCount==4 [
+    :load32[@mazeScratch] -> @mazeX. :load32[@mazeScratch+4] -> @mazeY.
+    :load32[@mazeScratch+8] -> @mazeX2. :load32[@mazeScratch+12] -> @mazeY2.
+    ? (@mazeX>@mazeX2)+(@mazeY>@mazeY2)+(@mazeX2>:load32[@mazeState])+(@mazeY2>:load32[@mazeState+4]) [
+     0 -> @mazeResult. "Use two ordered corners inside the maze." -> @mazeMsg.
+    ] ~ [
+     !store32[@mazeScratch+2304|1]. !store32[@mazeScratch+2308|@mazeX]. !store32[@mazeScratch+2312|@mazeY].
+     !store32[@mazeScratch+2316|@mazeX2]. !store32[@mazeScratch+2320|@mazeY2].
+    ]
+   ]
+  ]
+  ? @mazeCmd==8 [ 3 -> @mazeResult. "new W H | wall X Y [X2 Y2] | erase X Y [X2 Y2]\nstart X Y | exit X Y | clear | show | quit\nCoordinates start at 1. S entrance, E exit, B both, # wall, * shortest path.\nView part: show X Y X2 Y2" -> @mazeMsg. ]
+  ? @mazeCmd==9 [ 2 -> @mazeResult. "Leaving the maze editor." -> @mazeMsg. ]
+ ]
+]
