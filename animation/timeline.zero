@@ -1,120 +1,201 @@
-# Select and export an original frame from a three-frame Zero animation.
-# The ordinary archive holds three checked RGB/RGBA Zpix files and timing.ztext.
-0 => @mode. 0 => @arena. 0 => @raw. 0 => @size. 0 => @fd. 0 => @offset.
-0 => @i. 0 => @j. 0 => @k. 0 => @n. 0 => @c.
-0 => @candidate. 0 => @name. 0 => @slot. 0 => @entry. 0 => @member. 0 => @bytes.
-0 => @hash. 0 => @pos. 0 => @width. 0 => @height. 0 => @channels.
-0 => @runs. 0 => @pixels. 0 => @samples. 0 => @a. 0 => @b. 0 => @z.
-0 => @start. 0 => @cycle. 0 => @phase. 0 => @endOfLine.
-0 => @time. 0 => @digit. 0 => @picked. 0 => @timeArg. 0 => @written.
+# zero-timeline index|frame STORY.zpack ELAPSED_MS
+# Times are unsigned decimal milliseconds. Playback wraps at the total duration.
+0 => @mode. 0 => @arena. 0 => @fd. 0 => @i. 0 => @j. 0 => @n.
+0 => @option. 0 => @word. 0 => @timeArg. 0 => @timeLength. 0 => @digit.
+0 => @cycle. 0 => @phase. 0 => @picked. 0 => @member. 0 => @bytes.
+# BEGIN STORY VARIABLES
+# Story archive API. Input and the writable 216-byte scene table must be disjoint.
+0 => @storyInput. 0 => @storyInputSize. 0 => @storyScenes.
+0 => @storyCount. 0 => @storyError.
+0 => @storyMembers. 0 => @storyIndexEnd. 0 => @storyOffset.
+0 => @storyEntry. 0 => @storyMember. 0 => @storyBytes. 0 => @storySlot.
+0 => @storyTiming. 0 => @storyTimingSize. 0 => @storyName.
+0 => @storyI. 0 => @storyJ. 0 => @storyK. 0 => @storyN.
+0 => @storyA. 0 => @storyB. 0 => @storyC. 0 => @storyHash.
+0 => @storyChannels. 0 => @storyPixels. 0 => @storyRuns. 0 => @storySamples.
+# END STORY VARIABLES
+
 ? :argcount[]!=3 [ !exit[64]. ]
-:argument[1] -> @name. 1 -> @i. ?? @i<=2 [
- "index" -> @candidate. ? @i==2 [ "frame" -> @candidate. ]
- 0 -> @j. ?? (:load8[@name+@j]!=0)*(:load8[@name+@j]==:load8[@candidate+@j]) [ @j+1 -> @j. ]
- ? :load8[@name+@j]==:load8[@candidate+@j] [ @i -> @mode. ] @i+1 -> @i.
+:argument[1] -> @option. 1 -> @i. ?? @i<=2 [
+ "index" -> @word. ? @i==2 [ "frame" -> @word. ]
+ 0 -> @j. ?? (:load8[@word+@j]!=0)*(:load8[@option+@j]==:load8[@word+@j]) [ @j+1 -> @j. ]
+ ? :load8[@option+@j]==:load8[@word+@j] [ @i -> @mode. ] @i+1 -> @i.
 ]
 ? @mode==0 [ !exit[64]. ]
-:argument[3] -> @timeArg. 0 -> @i. ?? (:load8[@timeArg+@i]!=0)*(@i<21) [
- :load8[@timeArg+@i] -> @c. ? (@c<48)+(@c>57) [ !exit[64]. ] @c-48 -> @digit.
- ? (@time>1844674407370955161)+((@time==1844674407370955161)*(@digit>5)) [ !exit[64]. ]
- @time*10+@digit -> @time. @i+1 -> @i.
+:argument[3] -> @timeArg. 0 -> @timeLength.
+?? (:load8[@timeArg+@timeLength]!=0)*(@timeLength<21) [
+ :load8[@timeArg+@timeLength] -> @digit. ? (@digit<48)+(@digit>57) [ !exit[64]. ] @timeLength+1 -> @timeLength.
 ]
-? (@i==0)+(@i>20)+((@i>1)*(:load8[@timeArg]==48)) [ !exit[64]. ]
-:hostalloc[1049088] -> @arena. ? @arena==0 [ !exit[71]. ] @arena+512 -> @raw.
-0 -> @i. ?? @i<512 [ !store64[@arena+@i|0]. @i+8 -> @i. ]
+? (@timeLength==0)+(@timeLength>20)+((@timeLength>1)*(:load8[@timeArg]==48)) [ !exit[64]. ]
+? @timeLength==20 [
+ "18446744073709551615" -> @word. 0 -> @i.
+ ?? (@i<20)*(:load8[@timeArg+@i]==:load8[@word+@i]) [ @i+1 -> @i. ]
+ ? @i<20 [ ? :load8[@timeArg+@i]>:load8[@word+@i] [ !exit[64]. ] ]
+]
+:hostalloc[1049088] -> @arena. ? @arena==0 [ !exit[71]. ]
+@arena -> @storyScenes. @arena+512 -> @storyInput.
 :fileopen[:argument[2]|0] -> @fd. ? @fd==-1 [ !exit[66]. ]
-:filesize[@fd] -> @size.
-? (@size<1216)+(@size>1048576) [ :fileclose[@fd] -> @n. !exit[65]. ]
-0 -> @i. ?? @i<@size [
- :fileread[@fd|@raw+@i|@size-@i] -> @n. ? (@n==0)+(@n>@size-@i) [ :fileclose[@fd] -> @n. !exit[74]. ]
- @i+@n -> @i.
+:filesize[@fd] -> @storyInputSize.
+? (@storyInputSize<640)+(@storyInputSize>1048576) [ :fileclose[@fd] -> @n. !exit[65]. ]
+0 -> @i. ?? @i<@storyInputSize [
+ :fileread[@fd|@storyInput+@i|@storyInputSize-@i] -> @n.
+ ? @n!=-4 [
+  ? (@n==0)+(@n>@storyInputSize-@i) [ :fileclose[@fd] -> @n. !exit[74]. ] @i+@n -> @i.
+ ]
 ]
-? (:fileread[@fd|@arena+480|1]!=0)+(:filesize[@fd]!=@size) [ :fileclose[@fd] -> @n. !exit[74]. ]
+-4 -> @n. ?? @n==-4 [ :fileread[@fd|@arena+480|1] -> @n. ]
+? (@n!=0)+(:filesize[@fd]!=@storyInputSize) [ :fileclose[@fd] -> @n. !exit[74]. ]
 ? :fileclose[@fd]!=0 [ !exit[74]. ]
-? (:load64[@raw]!=:load64["ZPACK001"])+(:load64[@raw+8]!=1)+(:load64[@raw+16]!=4)+(:load64[@raw+24]!=1152)+(:load64[@raw+32]!=@size)+(:load64[@raw+48]!=0)+(:load64[@raw+56]!=0) [ !exit[65]. ]
-2166136261 -> @hash. 64 -> @i. ?? @i<1216 [
- :bitand[:bitxor[@hash|:load8[@raw+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i.
-] ? @hash!=:load64[@raw+40] [ !exit[65]. ]
-1216 -> @offset. 0 -> @k. ?? @k<4 [
- @raw+64+@k*288 -> @entry. 0 -> @slot. 1 -> @i.
- ?? @i<=4 [
-  "1.zpix" -> @name. ? @i==2 [ "2.zpix" -> @name. ] ? @i==3 [ "3.zpix" -> @name. ] ? @i==4 [ "timing.ztext" -> @name. ]
-  0 -> @j. ?? (:load8[@name+@j]!=0)*(:load8[@entry+@j]==:load8[@name+@j]) [ @j+1 -> @j. ]
-  ? :load8[@name+@j]==:load8[@entry+@j] [ @i -> @slot. @j -> @pos. ] @i+1 -> @i.
- ]
- ? @slot==0 [ !exit[65]. ]
- ?? @pos<256 [ ? :load8[@entry+@pos]!=0 [ !exit[65]. ] @pos+1 -> @pos. ]
- ? (:load64[@arena+@slot*16]!=0)+(:load64[@entry+280]!=0)+(:load64[@entry+256]!=@offset) [ !exit[65]. ]
- :load64[@entry+264] -> @bytes. ? @bytes>@size-@offset [ !exit[65]. ]
- @raw+@offset -> @member. 2166136261 -> @hash. 0 -> @i. ?? @i<@bytes [
-  :bitand[:bitxor[@hash|:load8[@member+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i.
- ] ? @hash!=:load64[@entry+272] [ !exit[65]. ]
- !store64[@arena+@slot*16|@member]. !store64[@arena+@slot*16+8|@bytes].
- @offset+@bytes -> @offset. @k+1 -> @k.
+# BEGIN STORY OPEN
+# Open an immutable story pack. Each validated scene borrows the original Zpix
+# at table+0/+8 and carries its positive scene duration in milliseconds at +16.
+0 -> @storyError. 0 -> @storyCount. 0 -> @storyTiming. 0 -> @storyTimingSize.
+? (@storyInput==0)+(@storyScenes==0)+(@storyInputSize<640)+(@storyInputSize>1048576) [ 65 -> @storyError. ]
+? @storyError==0 [
+ ? (@storyInput+@storyInputSize<=@storyInput)+(@storyScenes+216<=@storyScenes) [ 65 -> @storyError. ]
+ ? (@storyScenes<@storyInput+@storyInputSize)*(@storyInput<@storyScenes+216) [ 65 -> @storyError. ]
 ]
-? @offset!=@size [ !exit[65]. ]
-# Check every frame, equal image dimensions and the checksum of expanded pixels.
-1 -> @k. ?? @k<=3 [
- :load64[@arena+@k*16] -> @member. :load64[@arena+@k*16+8] -> @bytes.
- ? @bytes<68 [ !exit[65]. ] 0 -> @channels.
- ? (:load64[@member]==:load64["ZPIX0001"])*(:load32[@member+20]==1) [ 3 -> @channels. ]
- ? (:load64[@member]==:load64["ZPIX0002"])*(:load32[@member+20]==2) [ 4 -> @channels. ]
- ? (@channels==0)+(:load32[@member+16]!=@channels) [ !exit[65]. ]
- :load32[@member+8] -> @width. :load32[@member+12] -> @height.
- ? (@width==0)+(@width>256)+(@height==0)+(@height>256) [ !exit[65]. ]
- ? @k==1 [ !store64[@arena+176|@width]. !store64[@arena+184|@height]. ] ~ [
-  ? (@width!=:load64[@arena+176])+(@height!=:load64[@arena+184]) [ !exit[65]. ]
+? @storyError==0 [
+ 0 -> @storyI. ?? @storyI<216 [ !store64[@storyScenes+@storyI|0]. @storyI+8 -> @storyI. ]
+ :load64[@storyInput+16] -> @storyMembers.
+ ? (:load64[@storyInput]!=:load64["ZPACK001"])+(:load64[@storyInput+8]!=1)+(@storyMembers<2)+(@storyMembers>10)+(:load64[@storyInput+32]!=@storyInputSize)+(:load64[@storyInput+48]!=0)+(:load64[@storyInput+56]!=0) [ 65 -> @storyError. ]
+ ? @storyError==0 [
+  64+@storyMembers*288 -> @storyIndexEnd.
+  ? (:load64[@storyInput+24]!=@storyIndexEnd-64)+(@storyIndexEnd>@storyInputSize) [ 65 -> @storyError. ]
  ]
- @width*@height -> @pixels.
- ? (:load64[@member+24]!=@pixels)+(:load64[@member+32]!=@bytes-64)+(:load64[@member+48]!=@bytes)+(:load32[@member+44]!=0)+(:load64[@member+56]!=0) [ !exit[65]. ]
- 2166136261 -> @hash. 0 -> @samples. 64 -> @i.
- ?? @i<@bytes [
-  ? @bytes-@i<@channels+1 [ !exit[65]. ] :load8[@member+@i] -> @runs.
-  ? (@runs==0)+(@runs>@pixels-@samples) [ !exit[65]. ]
-  0 -> @a. ?? @a<@runs [
-   0 -> @b. ?? @b<@channels [ :bitand[:bitxor[@hash|:load8[@member+@i+1+@b]]*16777619|4294967295] -> @hash. @b+1 -> @b. ] @a+1 -> @a.
+ ? @storyError==0 [
+  2166136261 -> @storyHash. 64 -> @storyI. ?? @storyI<@storyIndexEnd [
+   :bitand[:bitxor[@storyHash|:load8[@storyInput+@storyI]]*16777619|4294967295] -> @storyHash. @storyI+1 -> @storyI.
   ]
-  @samples+@runs -> @samples. @i+1+@channels -> @i.
+  ? @storyHash!=:load64[@storyInput+40] [ 65 -> @storyError. ]
  ]
- ? (@samples!=@pixels)+(@hash!=:load32[@member+40]) [ !exit[65]. ] @k+1 -> @k.
-]
-# Three decimal durations, milliseconds. Both checked Zero Text editions.
-:load64[@arena+64] -> @member. :load64[@arena+72] -> @bytes.
-? (@bytes<37)+(@bytes>58) [ !exit[65]. ]
-? ((:load64[@member]!=:load64["ZTEXT001"])*(:load64[@member]!=:load64["ZTEXT002"]))+(:load8[@member+31]!=10) [ !exit[65]. ]
-0 -> @a. 0 -> @b. 0 -> @z. 8 -> @i. ?? @i<31 [
- :load8[@member+@i] -> @c. ? (@c>=48)*(@c<=57) [ @c-48 -> @c. ] ~ [
-  ? (@c<97)+(@c>102) [ !exit[65]. ] @c-87 -> @c.
- ]
- ? @i<16 [ @a*16+@c -> @a. ] ~ [ ? @i<24 [ @b*16+@c -> @b. ] ~ [ @z*16+@c -> @z. ] ] @i+1 -> @i.
-]
-? (@a!=@bytes-32)+((:load64[@member]==:load64["ZTEXT001"])*(@z!=0))+((:load64[@member]==:load64["ZTEXT002"])*(@z!=3)) [ !exit[65]. ]
-2166136261 -> @hash. 32 -> @i. ?? @i<@bytes [ :bitand[:bitxor[@hash|:load8[@member+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i. ]
-? @hash!=@b [ !exit[65]. ]
-32 -> @i. 1 -> @k. ?? @k<=3 [
- ? @i>=@bytes [ !exit[65]. ]
- @i -> @start. 0 -> @n. 0 -> @endOfLine.
- ?? (@i<@bytes)*(@endOfLine==0) [
-  :load8[@member+@i] -> @c.
-  ? (@c==10)+(@c==13) [ 1 -> @endOfLine. ] ~ [
-   ? (@c<48)+(@c>57)+(@i-@start>=5) [ !exit[65]. ]
-   @n*10+@c-48 -> @n. @i+1 -> @i.
+ @storyIndexEnd -> @storyOffset. 0 -> @storyK.
+ ?? (@storyK<@storyMembers)*(@storyError==0) [
+  @storyInput+64+@storyK*288 -> @storyEntry. 0 -> @storySlot.
+  :load8[@storyEntry] -> @storyC.
+  ? (@storyC>=49)*(@storyC<48+@storyMembers) [
+   ? (:load32[@storyEntry+1]==:load32[".zpi"])*(:load8[@storyEntry+5]==120) [
+    @storyC-48 -> @storySlot. 6 -> @storyI.
+   ]
   ]
+  ? @storySlot==0 [
+   "timing.ztext" -> @storyName. 0 -> @storyI.
+   ?? (:load8[@storyName+@storyI]!=0)*(:load8[@storyName+@storyI]==:load8[@storyEntry+@storyI]) [ @storyI+1 -> @storyI. ]
+   ? :load8[@storyName+@storyI]==0 [ @storyMembers -> @storySlot. ] ~ [ 65 -> @storyError. ]
+  ]
+  ?? (@storyI<256)*(@storyError==0) [
+   ? :load8[@storyEntry+@storyI] [ 65 -> @storyError. ] @storyI+1 -> @storyI.
+  ]
+  :load64[@storyEntry+264] -> @storyBytes.
+  ? (:load64[@storyEntry+280]!=0)+(:load64[@storyEntry+256]!=@storyOffset)+(@storyBytes>@storyInputSize-@storyOffset) [ 65 -> @storyError. ]
+  ? @storyError==0 [
+   @storyInput+@storyOffset -> @storyMember.
+   2166136261 -> @storyHash. 0 -> @storyI. ?? @storyI<@storyBytes [
+    :bitand[:bitxor[@storyHash|:load8[@storyMember+@storyI]]*16777619|4294967295] -> @storyHash. @storyI+1 -> @storyI.
+   ]
+   ? @storyHash!=:load64[@storyEntry+272] [ 65 -> @storyError. ]
+   ? @storySlot==@storyMembers [
+    ? @storyTiming!=0 [ 65 -> @storyError. ] ~ [ @storyMember -> @storyTiming. @storyBytes -> @storyTimingSize. ]
+   ] ~ [
+    @storyScenes+(@storySlot-1)*24 -> @storyEntry.
+    ? :load64[@storyEntry]!=0 [ 65 -> @storyError. ] ~ [ !store64[@storyEntry|@storyMember]. !store64[@storyEntry+8|@storyBytes]. ]
+   ]
+   @storyOffset+@storyBytes -> @storyOffset.
+  ]
+  @storyK+1 -> @storyK.
  ]
- ? (@n==0)+(@n>60000)+(:load8[@member+@start]==48) [ !exit[65]. ]
- @cycle+@n -> @cycle. !store64[@arena+96+@k*8|@cycle].
- ? @i<@bytes [ :load8[@member+@i] -> @c. @i+1 -> @i. ? @c==13 [ ? @i<@bytes [ ? :load8[@member+@i]==10 [ @i+1 -> @i. ] ] ] ]
- @k+1 -> @k.
+ ? (@storyOffset!=@storyInputSize)+(@storyTiming==0) [ 65 -> @storyError. ]
+ # Never expose even one picture until the last member and its raster are valid.
+ 0 -> @storyK. ?? (@storyK+1<@storyMembers)*(@storyError==0) [
+  @storyScenes+@storyK*24 -> @storyEntry. :load64[@storyEntry] -> @storyMember. :load64[@storyEntry+8] -> @storyBytes.
+  ? (@storyMember==0)+(@storyBytes<68) [ 65 -> @storyError. ]
+  ? @storyError==0 [
+   0 -> @storyChannels.
+   ? (:load64[@storyMember]==:load64["ZPIX0001"])*(:load32[@storyMember+20]==1) [ 3 -> @storyChannels. ]
+   ? (:load64[@storyMember]==:load64["ZPIX0002"])*(:load32[@storyMember+20]==2) [ 4 -> @storyChannels. ]
+   :load32[@storyMember+8] -> @storyA. :load32[@storyMember+12] -> @storyB.
+   ? (@storyChannels==0)+(:load32[@storyMember+16]!=@storyChannels)+(@storyA==0)+(@storyA>256)+(@storyB==0)+(@storyB>256) [ 65 -> @storyError. ]
+   ? (@storyA!=:load32[:load64[@storyScenes]+8])+(@storyB!=:load32[:load64[@storyScenes]+12]) [ 65 -> @storyError. ]
+   @storyA*@storyB -> @storyPixels.
+   ? (:load64[@storyMember+24]!=@storyPixels)+(:load64[@storyMember+32]!=@storyBytes-64)+(:load64[@storyMember+48]!=@storyBytes)+(:load32[@storyMember+44]!=0)+(:load64[@storyMember+56]!=0) [ 65 -> @storyError. ]
+   2166136261 -> @storyHash. 0 -> @storySamples. 64 -> @storyI.
+   ?? (@storyI<@storyBytes)*(@storyError==0) [
+    ? @storyBytes-@storyI<@storyChannels+1 [ 65 -> @storyError. ] ~ [
+     :load8[@storyMember+@storyI] -> @storyRuns.
+     ? (@storyRuns==0)+(@storyRuns>@storyPixels-@storySamples) [ 65 -> @storyError. ] ~ [
+      0 -> @storyA. ?? @storyA<@storyRuns [
+       0 -> @storyB. ?? @storyB<@storyChannels [
+        :bitand[:bitxor[@storyHash|:load8[@storyMember+@storyI+1+@storyB]]*16777619|4294967295] -> @storyHash. @storyB+1 -> @storyB.
+       ] @storyA+1 -> @storyA.
+      ]
+      @storySamples+@storyRuns -> @storySamples. @storyI+1+@storyChannels -> @storyI.
+     ]
+    ]
+   ]
+   ? (@storySamples!=@storyPixels)+(@storyHash!=:load32[@storyMember+40]) [ 65 -> @storyError. ]
+  ]
+  @storyK+1 -> @storyK.
+ ]
+ # Validate the two Ztext editions and exactly one decimal duration per scene.
+ @storyTiming -> @storyMember. @storyTimingSize -> @storyBytes.
+ ? @storyError==0 [
+  ? (@storyBytes<32+(@storyMembers-1)*2-1)+(@storyBytes>32+(@storyMembers-1)*7) [ 65 -> @storyError. ]
+ ]
+ ? @storyError==0 [
+  ? ((:load64[@storyMember]!=:load64["ZTEXT001"])*(:load64[@storyMember]!=:load64["ZTEXT002"]))+(:load8[@storyMember+31]!=10) [ 65 -> @storyError. ]
+  0 -> @storyA. 0 -> @storyB. 0 -> @storyN. 8 -> @storyI. ?? (@storyI<31)*(@storyError==0) [
+   :load8[@storyMember+@storyI] -> @storyC.
+   ? (@storyC>=48)*(@storyC<=57) [ @storyC-48 -> @storyC. ] ~ [
+    ? (@storyC<97)+(@storyC>102) [ 65 -> @storyError. ] ~ [ @storyC-87 -> @storyC. ]
+   ]
+   ? @storyI<16 [ @storyA*16+@storyC -> @storyA. ] ~ [ ? @storyI<24 [ @storyB*16+@storyC -> @storyB. ] ~ [ @storyN*16+@storyC -> @storyN. ] ]
+   @storyI+1 -> @storyI.
+  ]
+  ? (@storyA!=@storyBytes-32)+((:load64[@storyMember]==:load64["ZTEXT001"])*(@storyN!=0))+((:load64[@storyMember]==:load64["ZTEXT002"])*(@storyN!=@storyMembers-1)) [ 65 -> @storyError. ]
+  2166136261 -> @storyHash. 32 -> @storyI. ?? @storyI<@storyBytes [
+   :bitand[:bitxor[@storyHash|:load8[@storyMember+@storyI]]*16777619|4294967295] -> @storyHash. @storyI+1 -> @storyI.
+  ]
+  ? @storyHash!=@storyB [ 65 -> @storyError. ]
+  32 -> @storyI. 0 -> @storyK.
+  ?? (@storyK+1<@storyMembers)*(@storyError==0) [
+   @storyI -> @storyJ. 0 -> @storyN. 1 -> @storyRuns.
+   ?? (@storyI<@storyBytes)*@storyRuns*(@storyError==0) [
+    :load8[@storyMember+@storyI] -> @storyC.
+    ? (@storyC==10)+(@storyC==13) [ 0 -> @storyRuns. ] ~ [
+     ? (@storyC<48)+(@storyC>57)+(@storyI-@storyJ>=5) [ 65 -> @storyError. ] ~ [
+      @storyN*10+@storyC-48 -> @storyN. @storyI+1 -> @storyI.
+     ]
+    ]
+   ]
+   ? (@storyN==0)+(@storyN>60000) [ 65 -> @storyError. ]
+   ? @storyJ<@storyBytes [ ? :load8[@storyMember+@storyJ]==48 [ 65 -> @storyError. ] ]
+   ? @storyError==0 [
+    !store64[@storyScenes+@storyK*24+16|@storyN].
+    ? @storyI<@storyBytes [
+     :load8[@storyMember+@storyI] -> @storyC. @storyI+1 -> @storyI.
+     ? (@storyC==13)*(@storyI<@storyBytes) [ ? :load8[@storyMember+@storyI]==10 [ @storyI+1 -> @storyI. ] ]
+    ]
+   ]
+   @storyK+1 -> @storyK.
+  ]
+  ? @storyI!=@storyBytes [ 65 -> @storyError. ]
+ ]
+ ? @storyError==0 [ @storyMembers-1 -> @storyCount. ] ~ [
+  0 -> @storyI. ?? @storyI<216 [ !store64[@storyScenes+@storyI|0]. @storyI+8 -> @storyI. ]
+ ]
 ]
-? @i!=@bytes [ !exit[65]. ]
-# Reduce the caller's unsigned clock modulo the cycle without overflow.
-0 -> @i. ?? :load8[@timeArg+@i] [
- @phase*10+:load8[@timeArg+@i]-48 -> @phase.
- ?? @phase>=@cycle [ @phase-@cycle -> @phase. ] @i+1 -> @i.
+# END STORY OPEN
+
+? @storyError [ !exit[@storyError]. ]
+0 -> @i. ?? @i<@storyCount [ @cycle+:load64[@storyScenes+@i*24+16] -> @cycle. @i+1 -> @i. ]
+0 -> @i. ?? @i<@timeLength [
+ @phase*10+:load8[@timeArg+@i]-48 -> @phase. ?? @phase>=@cycle [ @phase-@cycle -> @phase. ] @i+1 -> @i.
 ]
-3 -> @picked. ? @phase<:load64[@arena+112] [ 2 -> @picked. ] ? @phase<:load64[@arena+104] [ 1 -> @picked. ]
-? @mode==1 [ !put[@picked+48]. !put[10]. !exit[0]. ]
-:load64[@arena+@picked*16] -> @member. :load64[@arena+@picked*16+8] -> @bytes.
+0 -> @picked. ?? @phase>=:load64[@storyScenes+@picked*24+16] [
+ @phase-:load64[@storyScenes+@picked*24+16] -> @phase. @picked+1 -> @picked.
+]
+? @mode==1 [ !put[@picked+49]. !put[10]. !exit[0]. ]
+:load64[@storyScenes+@picked*24] -> @member. :load64[@storyScenes+@picked*24+8] -> @bytes.
 0 -> @i. ?? @i<@bytes [
- :write[@member+@i|@bytes-@i] -> @written. ? (@written==0)+(@written>@bytes-@i) [ !exit[74]. ] @i+@written -> @i.
+ :write[@member+@i|@bytes-@i] -> @n. ? (@n==0)+(@n>@bytes-@i) [ !exit[74]. ] @i+@n -> @i.
 ] !exit[0].

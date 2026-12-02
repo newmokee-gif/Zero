@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.27
+
+**Reorder a six-scene storyboard and play the new cut.** Enter `storyboard` in a graphical Zero OS terminal. Select scene 2 with `G` then `2`, press `=` to extend it by 250 ms, then `S` and `5` to swap it with scene 5. Press `P` to preview. The timing moves with the drawing.
+
+Press Esc, then enter `storyboard save B:|cut.zpack` on a writable ext4 volume. After a reboot, enter `storyboard open B:|cut.zpack`. The desktop editor opens the same file on Linux x64 and Windows x64. [Guest guide](learn/STORYBOARD-GUEST.ztext) · [Desktop guide](animation/STORYBOARD.ztext)
+
+[Download 0.44.27](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.27) · [Example storyboard](verification/storyboard83-example.zpack) · [Guest checks](verification/zero-0.44.27.ztext) · [Desktop checks](verification/zero-0.44.27-hosts.ztext)
+
 ## Zero OS 0.44.26
 
 **Add subtitles to a recording and seek between lines.** For a seven-frame `range.zmedia` on a writable ext4 root, enter `captions make B:|range 1-2 Tide in|5-7 Tide out` in Zero OS. Open `media-player B:|range 4`. Frame 4 has no subtitle. Press E to jump to frame 7 and see “Tide out”, or H to return to “Tide in”.

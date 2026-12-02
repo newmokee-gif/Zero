@@ -1,0 +1,389 @@
+# Original storyboard editor. Each scene keeps its own picture and duration.
+# create NEW DRAW MS ... | swap INPUT FIRST SECOND NEW | duration INPUT SCENE MS NEW
+0 => @storyScenes. 0 => @storyCount. 0 => @storyArchive. 0 => @storySize. 0 => @storyError. 0 => @storyTo. 0 => @storyTextVersion.
+0 => @sbWork. 0 => @sbSlot. 0 => @sbEntry. 0 => @sbScene. 0 => @sbFrom.
+0 => @sbLen. 0 => @sbAt. 0 => @sbIndex. 0 => @sbPos. 0 => @sbBase.
+0 => @sbHash. 0 => @sbDigit. 0 => @sbPlace. 0 => @sbPass. 0 => @sbWord.
+0 => @sbValue. 0 => @sbMark. 0 => @sbFile. 0 => @sbSerial. 0 => @sbMade.
+0 => @sbSize. 0 => @sbRead. 0 => @sbIO.
+0 => @storyInput. 0 => @storyInputSize. 0 => @storyFrom. 0 => @storyFile.
+0 => @storyRead. 0 => @storyGot. 0 => @storyIO.
+0 => @cliMode. 0 => @cliIndex. 0 => @cliLimit. 0 => @cliArg. 0 => @cliNumber.
+0 => @cliPos. 0 => @cliDigit. 0 => @cliFirst. 0 => @cliSecond. 0 => @cliTotal. 0 => @cliPass.
+# Scratch storage is shared by the non-overlapping reader and writer phases.
+0 => @storyMembers.
+0 => @storyIndexEnd.
+0 => @storyTiming.
+0 => @storyTimingSize.
+0 => @storyName.
+0 => @storyJ.
+0 => @storyK.
+0 => @storyN.
+0 => @storyA.
+0 => @storyB.
+0 => @storyChannels.
+0 => @storyPixels.
+0 => @storyRuns.
+0 => @storySamples.
+? :argcount[]<1 [ !exit[64]. ] :argument[1] -> @cliArg.
+0 -> @cliIndex. ?? @cliIndex<3 [
+ "create" -> @sbWord. ? @cliIndex==1 [ "swap" -> @sbWord. ] ? @cliIndex==2 [ "duration" -> @sbWord. ]
+ 0 -> @sbAt. ?? (:load8[@sbWord+@sbAt]!=0)*(:load8[@cliArg+@sbAt]==:load8[@sbWord+@sbAt]) [ @sbAt+1 -> @sbAt. ]
+ ? :load8[@cliArg+@sbAt]==:load8[@sbWord+@sbAt] [ @cliIndex+1 -> @cliMode. ] @cliIndex+1 -> @cliIndex.
+] ? @cliMode==0 [ !exit[64]. ] :reserve[216] -> @storyScenes.
+? @cliMode==1 [
+ ? (:argcount[]<4)+(:argcount[]>20)+:bitand[:argcount[]|1] [ !exit[64]. ]
+ :shr[:argcount[]-2|1] -> @cliLimit. :argument[2] -> @storyTo. @cliLimit -> @storyCount.
+] ~ [
+ ? :argcount[]!=5 [ !exit[64]. ] :argument[5] -> @storyTo. 1 -> @cliLimit.
+ :argument[3] -> @cliArg.
+ 0 -> @cliNumber. 0 -> @cliPos.
+ ?? :load8[@cliArg+@cliPos] [
+  :load8[@cliArg+@cliPos] -> @cliDigit.
+  ? (@cliDigit<48)+(@cliDigit>57)+(@cliPos>=5) [ !exit[64]. ]
+  @cliNumber*10+@cliDigit-48 -> @cliNumber. @cliPos+1 -> @cliPos.
+ ] ? (@cliPos==0)+(@cliNumber==0) [ !exit[64]. ]
+
+ @cliNumber -> @cliFirst. :argument[4] -> @cliArg.
+ 0 -> @cliNumber. 0 -> @cliPos.
+ ?? :load8[@cliArg+@cliPos] [
+  :load8[@cliArg+@cliPos] -> @cliDigit.
+  ? (@cliDigit<48)+(@cliDigit>57)+(@cliPos>=5) [ !exit[64]. ]
+  @cliNumber*10+@cliDigit-48 -> @cliNumber. @cliPos+1 -> @cliPos.
+ ] ? (@cliPos==0)+(@cliNumber==0) [ !exit[64]. ]
+
+ @cliNumber -> @cliSecond.
+]
+0 -> @cliTotal. 0 -> @cliIndex. ?? @cliIndex<@cliLimit [
+ :argument[2] -> @storyFrom. ? @cliMode==1 [ :argument[3+@cliIndex*2] -> @storyFrom. ]
+# Read one complete local Zero archive. The caller owns @storyInput on success.
+# In: @storyFrom (NUL-terminated path). Out: @storyInput, @storyInputSize, @storyError.
+# Private scratch: @storyFile, @storyRead, @storyGot, @storyIO.
+0 -> @storyInput. 0 -> @storyInputSize. 0 -> @storyError.
+:fileopen[@storyFrom|0] -> @storyFile.
+? @storyFile==-1 [ 66 -> @storyError. ] ~ [
+ :filesize[@storyFile] -> @storyInputSize.
+ ? @storyInputSize==-1 [ 74 -> @storyError. ] ~ [
+  ? (@storyInputSize<64)+(@storyInputSize>1048576) [ 65 -> @storyError. ]
+ ]
+ ? @storyError==0 [
+  :hostalloc[@storyInputSize] -> @storyInput. ? @storyInput==0 [ 71 -> @storyError. ]
+ ]
+ 0 -> @storyRead. ?? (@storyError==0)*(@storyRead<@storyInputSize) [
+  :fileread[@storyFile|@storyInput+@storyRead|@storyInputSize-@storyRead] -> @storyGot.
+  ? @storyGot!=-4 [
+   ? (@storyGot==0)+(@storyGot>@storyInputSize-@storyRead) [ 74 -> @storyError. ] ~ [ @storyRead+@storyGot -> @storyRead. ]
+  ]
+ ]
+ ? @storyError==0 [
+  -4 -> @storyGot. ?? @storyGot==-4 [ :fileread[@storyFile|:reserve[1]|1] -> @storyGot. ]
+  ? (@storyGot!=0)+(:filesize[@storyFile]!=@storyInputSize) [ 74 -> @storyError. ]
+ ]
+ ? :fileclose[@storyFile]!=0 [ 74 -> @storyError. ]
+]
+? @storyError [
+ ? @storyInput [ :hostfree[@storyInput|@storyInputSize] -> @storyIO. ]
+ 0 -> @storyInput. 0 -> @storyInputSize.
+]
+
+ ? @storyError [ !exit[@storyError]. ] ? @cliMode==1 [
+  ? @storyInputSize>1048576-@cliTotal [ !exit[65]. ] @cliTotal+@storyInputSize -> @cliTotal.
+  :argument[4+@cliIndex*2] -> @cliArg.
+ 0 -> @cliNumber. 0 -> @cliPos.
+ ?? :load8[@cliArg+@cliPos] [
+  :load8[@cliArg+@cliPos] -> @cliDigit.
+  ? (@cliDigit<48)+(@cliDigit>57)+(@cliPos>=5) [ !exit[64]. ]
+  @cliNumber*10+@cliDigit-48 -> @cliNumber. @cliPos+1 -> @cliPos.
+ ] ? (@cliPos==0)+(@cliNumber==0) [ !exit[64]. ]
+
+  ? @cliNumber>60000 [ !exit[65]. ]
+  @storyScenes+@cliIndex*24 -> @sbSlot.
+  !store64[@sbSlot|@storyInput]. !store64[@sbSlot+8|@storyInputSize]. !store64[@sbSlot+16|@cliNumber].
+ ] @cliIndex+1 -> @cliIndex.
+]
+0 -> @cliPass. ?? @cliPass<2 [
+ ? (@cliPass!=0)+(@cliMode!=1) [
+# Open an immutable story pack. Each validated scene borrows the original Zpix
+# at table+0/+8 and carries its positive scene duration in milliseconds at +16.
+0 -> @storyError. 0 -> @storyCount. 0 -> @storyTiming. 0 -> @storyTimingSize.
+? (@storyInput==0)+(@storyScenes==0)+(@storyInputSize<640)+(@storyInputSize>1048576) [ 65 -> @storyError. ]
+? @storyError==0 [
+ ? (@storyInput+@storyInputSize<=@storyInput)+(@storyScenes+216<=@storyScenes) [ 65 -> @storyError. ]
+ ? (@storyScenes<@storyInput+@storyInputSize)*(@storyInput<@storyScenes+216) [ 65 -> @storyError. ]
+]
+? @storyError==0 [
+ 0 -> @sbAt. ?? @sbAt<216 [ !store64[@storyScenes+@sbAt|0]. @sbAt+8 -> @sbAt. ]
+ :load64[@storyInput+16] -> @storyMembers.
+ ? (:load64[@storyInput]!=:load64["ZPACK001"])+(:load64[@storyInput+8]!=1)+(@storyMembers<2)+(@storyMembers>10)+(:load64[@storyInput+32]!=@storyInputSize)+(:load64[@storyInput+48]!=0)+(:load64[@storyInput+56]!=0) [ 65 -> @storyError. ]
+ ? @storyError==0 [
+  64+@storyMembers*288 -> @storyIndexEnd.
+  ? (:load64[@storyInput+24]!=@storyIndexEnd-64)+(@storyIndexEnd>@storyInputSize) [ 65 -> @storyError. ]
+ ]
+ ? @storyError==0 [
+  2166136261 -> @sbHash. 64 -> @sbAt. ?? @sbAt<@storyIndexEnd [
+   :bitand[:bitxor[@sbHash|:load8[@storyInput+@sbAt]]*16777619|4294967295] -> @sbHash. @sbAt+1 -> @sbAt.
+  ]
+  ? @sbHash!=:load64[@storyInput+40] [ 65 -> @storyError. ]
+ ]
+ @storyIndexEnd -> @sbPos. 0 -> @storyK.
+ ?? (@storyK<@storyMembers)*(@storyError==0) [
+  @storyInput+64+@storyK*288 -> @sbEntry. 0 -> @sbSlot.
+  :load8[@sbEntry] -> @sbValue.
+  ? (@sbValue>=49)*(@sbValue<48+@storyMembers) [
+   ? (:load32[@sbEntry+1]==:load32[".zpi"])*(:load8[@sbEntry+5]==120) [
+    @sbValue-48 -> @sbSlot. 6 -> @sbAt.
+   ]
+  ]
+  ? @sbSlot==0 [
+   "timing.ztext" -> @storyName. 0 -> @sbAt.
+   ?? (:load8[@storyName+@sbAt]!=0)*(:load8[@storyName+@sbAt]==:load8[@sbEntry+@sbAt]) [ @sbAt+1 -> @sbAt. ]
+   ? :load8[@storyName+@sbAt]==0 [ @storyMembers -> @sbSlot. ] ~ [ 65 -> @storyError. ]
+  ]
+  ?? (@sbAt<256)*(@storyError==0) [
+   ? :load8[@sbEntry+@sbAt] [ 65 -> @storyError. ] @sbAt+1 -> @sbAt.
+  ]
+  :load64[@sbEntry+264] -> @sbLen.
+  ? (:load64[@sbEntry+280]!=0)+(:load64[@sbEntry+256]!=@sbPos)+(@sbLen>@storyInputSize-@sbPos) [ 65 -> @storyError. ]
+  ? @storyError==0 [
+   @storyInput+@sbPos -> @sbFrom.
+   2166136261 -> @sbHash. 0 -> @sbAt. ?? @sbAt<@sbLen [
+    :bitand[:bitxor[@sbHash|:load8[@sbFrom+@sbAt]]*16777619|4294967295] -> @sbHash. @sbAt+1 -> @sbAt.
+   ]
+   ? @sbHash!=:load64[@sbEntry+272] [ 65 -> @storyError. ]
+   ? @sbSlot==@storyMembers [
+    ? @storyTiming!=0 [ 65 -> @storyError. ] ~ [ @sbFrom -> @storyTiming. @sbLen -> @storyTimingSize. ]
+   ] ~ [
+    @storyScenes+(@sbSlot-1)*24 -> @sbEntry.
+    ? :load64[@sbEntry]!=0 [ 65 -> @storyError. ] ~ [ !store64[@sbEntry|@sbFrom]. !store64[@sbEntry+8|@sbLen]. ]
+   ]
+   @sbPos+@sbLen -> @sbPos.
+  ]
+  @storyK+1 -> @storyK.
+ ]
+ ? (@sbPos!=@storyInputSize)+(@storyTiming==0) [ 65 -> @storyError. ]
+ # Never expose even one picture until the last member and its raster are valid.
+ 0 -> @storyK. ?? (@storyK+1<@storyMembers)*(@storyError==0) [
+  @storyScenes+@storyK*24 -> @sbEntry. :load64[@sbEntry] -> @sbFrom. :load64[@sbEntry+8] -> @sbLen.
+  ? (@sbFrom==0)+(@sbLen<68) [ 65 -> @storyError. ]
+  ? @storyError==0 [
+   0 -> @storyChannels.
+   ? (:load64[@sbFrom]==:load64["ZPIX0001"])*(:load32[@sbFrom+20]==1) [ 3 -> @storyChannels. ]
+   ? (:load64[@sbFrom]==:load64["ZPIX0002"])*(:load32[@sbFrom+20]==2) [ 4 -> @storyChannels. ]
+   :load32[@sbFrom+8] -> @storyA. :load32[@sbFrom+12] -> @storyB.
+   ? (@storyChannels==0)+(:load32[@sbFrom+16]!=@storyChannels)+(@storyA==0)+(@storyA>256)+(@storyB==0)+(@storyB>256) [ 65 -> @storyError. ]
+   ? (@storyA!=:load32[:load64[@storyScenes]+8])+(@storyB!=:load32[:load64[@storyScenes]+12]) [ 65 -> @storyError. ]
+   @storyA*@storyB -> @storyPixels.
+   ? (:load64[@sbFrom+24]!=@storyPixels)+(:load64[@sbFrom+32]!=@sbLen-64)+(:load64[@sbFrom+48]!=@sbLen)+(:load32[@sbFrom+44]!=0)+(:load64[@sbFrom+56]!=0) [ 65 -> @storyError. ]
+   2166136261 -> @sbHash. 0 -> @storySamples. 64 -> @sbAt.
+   ?? (@sbAt<@sbLen)*(@storyError==0) [
+    ? @sbLen-@sbAt<@storyChannels+1 [ 65 -> @storyError. ] ~ [
+     :load8[@sbFrom+@sbAt] -> @storyRuns.
+     ? (@storyRuns==0)+(@storyRuns>@storyPixels-@storySamples) [ 65 -> @storyError. ] ~ [
+      0 -> @storyA. ?? @storyA<@storyRuns [
+       0 -> @storyB. ?? @storyB<@storyChannels [
+        :bitand[:bitxor[@sbHash|:load8[@sbFrom+@sbAt+1+@storyB]]*16777619|4294967295] -> @sbHash. @storyB+1 -> @storyB.
+       ] @storyA+1 -> @storyA.
+      ]
+      @storySamples+@storyRuns -> @storySamples. @sbAt+1+@storyChannels -> @sbAt.
+     ]
+    ]
+   ]
+   ? (@storySamples!=@storyPixels)+(@sbHash!=:load32[@sbFrom+40]) [ 65 -> @storyError. ]
+  ]
+  @storyK+1 -> @storyK.
+ ]
+ # Validate the two Ztext editions and exactly one decimal duration per scene.
+ @storyTiming -> @sbFrom. @storyTimingSize -> @sbLen.
+ ? @storyError==0 [
+  ? (@sbLen<32+(@storyMembers-1)*2-1)+(@sbLen>32+(@storyMembers-1)*7) [ 65 -> @storyError. ]
+ ]
+ ? @storyError==0 [
+  ? ((:load64[@sbFrom]!=:load64["ZTEXT001"])*(:load64[@sbFrom]!=:load64["ZTEXT002"]))+(:load8[@sbFrom+31]!=10) [ 65 -> @storyError. ]
+  0 -> @storyA. 0 -> @storyB. 0 -> @storyN. 8 -> @sbAt. ?? (@sbAt<31)*(@storyError==0) [
+   :load8[@sbFrom+@sbAt] -> @sbValue.
+   ? (@sbValue>=48)*(@sbValue<=57) [ @sbValue-48 -> @sbValue. ] ~ [
+    ? (@sbValue<97)+(@sbValue>102) [ 65 -> @storyError. ] ~ [ @sbValue-87 -> @sbValue. ]
+   ]
+   ? @sbAt<16 [ @storyA*16+@sbValue -> @storyA. ] ~ [ ? @sbAt<24 [ @storyB*16+@sbValue -> @storyB. ] ~ [ @storyN*16+@sbValue -> @storyN. ] ]
+   @sbAt+1 -> @sbAt.
+  ]
+  ? (@storyA!=@sbLen-32)+((:load64[@sbFrom]==:load64["ZTEXT001"])*(@storyN!=0))+((:load64[@sbFrom]==:load64["ZTEXT002"])*(@storyN!=@storyMembers-1)) [ 65 -> @storyError. ]
+  2166136261 -> @sbHash. 32 -> @sbAt. ?? @sbAt<@sbLen [
+   :bitand[:bitxor[@sbHash|:load8[@sbFrom+@sbAt]]*16777619|4294967295] -> @sbHash. @sbAt+1 -> @sbAt.
+  ]
+  ? @sbHash!=@storyB [ 65 -> @storyError. ]
+  32 -> @sbAt. 0 -> @storyK.
+  ?? (@storyK+1<@storyMembers)*(@storyError==0) [
+   @sbAt -> @storyJ. 0 -> @storyN. 1 -> @storyRuns.
+   ?? (@sbAt<@sbLen)*@storyRuns*(@storyError==0) [
+    :load8[@sbFrom+@sbAt] -> @sbValue.
+    ? (@sbValue==10)+(@sbValue==13) [ 0 -> @storyRuns. ] ~ [
+     ? (@sbValue<48)+(@sbValue>57)+(@sbAt-@storyJ>=5) [ 65 -> @storyError. ] ~ [
+      @storyN*10+@sbValue-48 -> @storyN. @sbAt+1 -> @sbAt.
+     ]
+    ]
+   ]
+   ? (@storyN==0)+(@storyN>60000) [ 65 -> @storyError. ]
+   ? @storyJ<@sbLen [ ? :load8[@sbFrom+@storyJ]==48 [ 65 -> @storyError. ] ]
+   ? @storyError==0 [
+    !store64[@storyScenes+@storyK*24+16|@storyN].
+    ? @sbAt<@sbLen [
+     :load8[@sbFrom+@sbAt] -> @sbValue. @sbAt+1 -> @sbAt.
+     ? (@sbValue==13)*(@sbAt<@sbLen) [ ? :load8[@sbFrom+@sbAt]==10 [ @sbAt+1 -> @sbAt. ] ]
+    ]
+   ]
+   @storyK+1 -> @storyK.
+  ]
+  ? @sbAt!=@sbLen [ 65 -> @storyError. ]
+ ]
+ ? @storyError==0 [ @storyMembers-1 -> @storyCount. ] ~ [
+  0 -> @sbAt. ?? @sbAt<216 [ !store64[@storyScenes+@sbAt|0]. @sbAt+8 -> @sbAt. ]
+ ]
+]
+
+  ? @storyError [ !exit[@storyError]. ]
+ ]
+ ? @cliPass==0 [
+  ? @cliMode!=1 [
+   1 -> @storyTextVersion. ? :load64[@storyTiming]==:load64["ZTEXT002"] [ 2 -> @storyTextVersion. ]
+   ? @cliFirst>@storyCount [ !exit[65]. ] @storyScenes+(@cliFirst-1)*24 -> @sbSlot.
+   ? @cliMode==2 [
+    ? @cliSecond>@storyCount [ !exit[65]. ] @storyScenes+(@cliSecond-1)*24 -> @sbEntry.
+    0 -> @sbAt. ?? @sbAt<24 [
+     :load64[@sbSlot+@sbAt] -> @sbValue. !store64[@sbSlot+@sbAt|:load64[@sbEntry+@sbAt]].
+     !store64[@sbEntry+@sbAt|@sbValue]. @sbAt+8 -> @sbAt.
+    ]
+   ] ~ [ ? @cliSecond>60000 [ !exit[65]. ] !store64[@sbSlot+16|@cliSecond]. ]
+  ]
+# Serialize one to nine full scenes. Timing travels with its source picture.
+# Each 24-byte descriptor has a pixel file pointer, byte count and duration in ms.
+# The caller validates the complete Zpix and owns the newly allocated archive.
+0 -> @storyArchive. 0 -> @storySize. 0 -> @storyError. 0 -> @sbWork.
+? (@storyScenes==0)+(@storyCount<1)+(@storyCount>9) [ 65 -> @storyError. ]
+? @storyError==0 [ :hostalloc[256] -> @sbWork. ? @sbWork==0 [ 71 -> @storyError. ] ]
+64+(@storyCount+1)*288 -> @sbBase. @sbBase -> @storySize. 32 -> @sbPos. 0 -> @sbScene.
+?? (@storyError==0)*(@sbScene<@storyCount) [
+ @storyScenes+@sbScene*24 -> @sbSlot.
+ :load64[@sbSlot+8] -> @sbLen. :load64[@sbSlot+16] -> @sbValue.
+ ? (:load64[@sbSlot]==0)+(@sbLen<68)+(@sbLen>1048576-@storySize)+(@sbValue<1)+(@sbValue>60000) [ 65 -> @storyError. ] ~ [
+  @storySize+@sbLen -> @storySize. 0 -> @sbMark. 0 -> @sbPass.
+  ?? @sbPass<5 [
+   1 -> @sbPlace. ? @sbPass==0 [ 10000 -> @sbPlace. ] ? @sbPass==1 [ 1000 -> @sbPlace. ]
+   ? @sbPass==2 [ 100 -> @sbPlace. ] ? @sbPass==3 [ 10 -> @sbPlace. ]
+   0 -> @sbDigit. ?? @sbValue>=@sbPlace [ @sbValue-@sbPlace -> @sbValue. @sbDigit+1 -> @sbDigit. ]
+   ? @sbDigit+@sbMark+(@sbPass==4) [ !store8[@sbWork+@sbPos|48+@sbDigit]. @sbPos+1 -> @sbPos. 1 -> @sbMark. ]
+   @sbPass+1 -> @sbPass.
+  ]
+  !store8[@sbWork+@sbPos|10]. @sbPos+1 -> @sbPos.
+ ] @sbScene+1 -> @sbScene.
+]
+? @storyError==0 [
+ ? @sbPos>1048576-@storySize [ 65 -> @storyError. ] ~ [
+  @storySize+@sbPos -> @storySize. :hostalloc[@storySize] -> @storyArchive. ? @storyArchive==0 [ 71 -> @storyError. ]
+ ]
+]
+? @storyError==0 [
+ # New projects use V1. Preserve the counted-lines V2 edition of existing projects.
+ !store64[@sbWork|:load64["ZTEXT001"]].
+ ? @storyTextVersion==2 [ !store64[@sbWork|:load64["ZTEXT002"]]. ] 2166136261 -> @sbHash. 32 -> @sbAt.
+ ?? @sbAt<@sbPos [
+  :bitand[:bitxor[@sbHash|:load8[@sbWork+@sbAt]]*16777619|4294967295] -> @sbHash. @sbAt+1 -> @sbAt.
+ ]
+ "0123456789abcdef" -> @sbWord. 0 -> @sbPass. ?? @sbPass<2 [
+  @sbPos-32 -> @sbValue. ? @sbPass [ @sbHash -> @sbValue. ] 0 -> @sbAt. ?? @sbAt<8 [
+   :bitand[:shr[@sbValue|(7-@sbAt)*4]|15] -> @sbDigit.
+   !store8[@sbWork+8+@sbPass*8+@sbAt|:load8[@sbWord+@sbDigit]]. @sbAt+1 -> @sbAt.
+  ] @sbPass+1 -> @sbPass.
+ ]
+ !store64[@sbWork+24|:load64["0000000\n"]].
+ ? @storyTextVersion==2 [ !store8[@sbWork+30|48+@storyCount]. ]
+ 0 -> @sbAt. ?? @sbAt<@sbBase [ !store64[@storyArchive+@sbAt|0]. @sbAt+8 -> @sbAt. ]
+ !store64[@storyArchive|:load64["ZPACK001"]]. !store64[@storyArchive+8|1].
+ !store64[@storyArchive+16|@storyCount+1]. !store64[@storyArchive+24|(@storyCount+1)*288].
+ !store64[@storyArchive+32|@storySize]. @sbBase -> @sbIndex. 0 -> @sbScene.
+ ?? @sbScene<=@storyCount [
+  @storyArchive+64+@sbScene*288 -> @sbEntry.
+  ? @sbScene==@storyCount [
+   "timing.ztext" -> @sbWord. 0 -> @sbAt. ?? :load8[@sbWord+@sbAt] [
+    !store8[@sbEntry+@sbAt|:load8[@sbWord+@sbAt]]. @sbAt+1 -> @sbAt.
+   ] @sbWork -> @sbFrom. @sbPos -> @sbLen.
+  ] ~ [
+   !store8[@sbEntry|49+@sbScene]. !store32[@sbEntry+1|:load32[".zpi"]]. !store8[@sbEntry+5|120].
+   @storyScenes+@sbScene*24 -> @sbSlot. :load64[@sbSlot] -> @sbFrom. :load64[@sbSlot+8] -> @sbLen.
+  ]
+  !store64[@sbEntry+256|@sbIndex]. !store64[@sbEntry+264|@sbLen]. 2166136261 -> @sbHash.
+  0 -> @sbAt. ?? @sbAt<@sbLen [
+   :load8[@sbFrom+@sbAt] -> @sbValue. !store8[@storyArchive+@sbIndex+@sbAt|@sbValue].
+   :bitand[:bitxor[@sbHash|@sbValue]*16777619|4294967295] -> @sbHash. @sbAt+1 -> @sbAt.
+  ]
+  !store64[@sbEntry+272|@sbHash]. @sbIndex+@sbLen -> @sbIndex. @sbScene+1 -> @sbScene.
+ ]
+ 2166136261 -> @sbHash. 64 -> @sbAt. ?? @sbAt<@sbBase [
+  :bitand[:bitxor[@sbHash|:load8[@storyArchive+@sbAt]]*16777619|4294967295] -> @sbHash. @sbAt+1 -> @sbAt.
+ ] !store64[@storyArchive+40|@sbHash].
+]
+? @sbWork [ :hostfree[@sbWork|256] -> @sbIO. ] ? @storyError [ 0 -> @storySize. ]
+
+  ? @storyError [ !exit[@storyError]. ] @storyArchive -> @storyInput. @storySize -> @storyInputSize.
+ ] @cliPass+1 -> @cliPass.
+]
+# Publish only complete, checked bytes to a new name. No existing file is replaced.
+# Input @storyArchive, @storySize, @storyTo and @storyError from the serializer.
+0 -> @sbWork. 0 -> @sbMade.
+? @storyError==0 [
+ ? (@storyArchive==0)+(@storyTo==0)+(@storySize<64)+(@storySize>1048576) [ 65 -> @storyError. ] ~ [
+  :hostalloc[8192] -> @sbWork. ? @sbWork==0 [ 71 -> @storyError. ]
+ ]
+]
+? @storyError==0 [
+ 0 -> @sbLen. ?? (@sbLen<4084)*(:load8[@storyTo+@sbLen]!=0) [
+  !store8[@sbWork+@sbLen|:load8[@storyTo+@sbLen]]. @sbLen+1 -> @sbLen.
+ ] ? (@sbLen==0)+(@sbLen>=4084) [ 64 -> @storyError. ]
+]
+? @storyError==0 [
+ ".zs-part-" -> @sbWord. 0 -> @sbAt. ?? @sbAt<9 [
+  !store8[@sbWork+@sbLen+@sbAt|:load8[@sbWord+@sbAt]]. @sbAt+1 -> @sbAt.
+ ] "0123456789abcdef" -> @sbWord. !store8[@sbWork+@sbLen+11|0]. 0 -> @sbSerial.
+ ?? (@sbSerial<256)*(@sbMade==0) [
+  !store8[@sbWork+@sbLen+9|:load8[@sbWord+:shr[@sbSerial|4]]].
+  !store8[@sbWork+@sbLen+10|:load8[@sbWord+:bitand[@sbSerial|15]]].
+  :fileopen[@sbWork|1] -> @sbFile. ? @sbFile!=-1 [ 1 -> @sbMade. ] @sbSerial+1 -> @sbSerial.
+ ] ? @sbMade==0 [ 73 -> @storyError. ]
+]
+? @storyError==0 [
+ 0 -> @sbPos. ?? (@sbPos<@storySize)*(@storyError==0) [
+  @storySize-@sbPos -> @sbSize. ? @sbSize>65536 [ 65536 -> @sbSize. ]
+  :filewrite[@sbFile|@storyArchive+@sbPos|@sbSize] -> @sbRead.
+  ? @sbRead!=-4 [ ? (@sbRead==0)+(@sbRead>@sbSize) [ 74 -> @storyError. ] ~ [ @sbPos+@sbRead -> @sbPos. ] ]
+ ]
+ ? @storyError==0 [ ? :filesync[@sbFile]!=0 [ 74 -> @storyError. ] ]
+ ? :fileclose[@sbFile]!=0 [ 74 -> @storyError. ]
+]
+? @storyError==0 [
+ :fileopen[@sbWork|0] -> @sbFile. ? @sbFile==-1 [ 74 -> @storyError. ] ~ [
+  ? :filesize[@sbFile]!=@storySize [ 74 -> @storyError. ]
+  0 -> @sbPos. ?? (@sbPos<@storySize)*(@storyError==0) [
+   @storySize-@sbPos -> @sbSize. ? @sbSize>4096 [ 4096 -> @sbSize. ]
+   :fileread[@sbFile|@sbWork+4096|@sbSize] -> @sbRead.
+   ? @sbRead!=-4 [ ? (@sbRead==0)+(@sbRead>@sbSize) [ 74 -> @storyError. ] ~ [
+    0 -> @sbAt. ?? (@sbAt<@sbRead)*(@storyError==0) [
+     ? :load8[@sbWork+4096+@sbAt]!=:load8[@storyArchive+@sbPos+@sbAt] [ 74 -> @storyError. ]
+     @sbAt+1 -> @sbAt.
+    ] @sbPos+@sbRead -> @sbPos.
+   ] ]
+  ]
+  ? @storyError==0 [
+   -4 -> @sbRead. ?? @sbRead==-4 [ :fileread[@sbFile|@sbWork+4096|1] -> @sbRead. ]
+   ? (@sbRead!=0)+(:filesize[@sbFile]!=@storySize) [ 74 -> @storyError. ]
+  ] ? :fileclose[@sbFile]!=0 [ 74 -> @storyError. ]
+ ]
+]
+? @storyError==0 [
+ ? :filemove[@sbWork|@storyTo]!=0 [ 73 -> @storyError. ] ~ [ 0 -> @sbMade. ]
+]
+? @sbMade [ ? :filedelete[@sbWork]!=0 [ 74 -> @storyError. ] ]
+? @sbWork [ :hostfree[@sbWork|8192] -> @sbIO. ]
+
+? @storyError==0 [ "Storyboard saved and verified.\n" -> @sbWord. 0 -> @sbAt.
+ ?? :load8[@sbWord+@sbAt] [ !put[:load8[@sbWord+@sbAt]]. @sbAt+1 -> @sbAt. ]
+] !exit[@storyError].
