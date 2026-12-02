@@ -10,6 +10,8 @@
 0 => @buffer.
 0 => @output.
 0 => @outbytes.
+1048576 => @sourceLimit.
+0 => @fragmentLimit.
 -1 => @handle.
 0 => @size.
 0 => @count.
@@ -67,11 +69,12 @@
  ? (@projectlen == 0)+(@projectlen >= 3800) [ 64 -> @error. ]
 ]
 ? @error == 0 [
- :hostalloc[18874368] -> @work.
+ ? @mode == 0 [ 2097152 -> @sourceLimit. ]
+ :hostalloc[20971520] -> @work.
  ? @work == 0 [ "Cannot allocate source composition workspace.\n" -> @message. 71 -> @error. ]
  @work+4096 -> @path. @work+8192 -> @part. @work+16384 -> @frames.
- # 16 independent one-MiB input frames followed by a one-MiB output slot.
- @work+32768 -> @table. @work+40960 -> @seen. @work+17825792 -> @output.
+ # The root kernel and output each have two MiB. Nested fragments retain one MiB apiece.
+ @work+32768 -> @table. @work+40960 -> @seen. @work+18874368 -> @output.
 ]
 ? @error == 0 [
  # Each record has opening marker, closing marker, source list, keep markers.
@@ -237,7 +240,8 @@
 
 ?? (@done == 0)*(@error == 0) [
  @frames+@depth*64 -> @frame.
- @work+1048576+@depth*1048576 -> @buffer.
+ @work+1048576 -> @buffer. @sourceLimit -> @fragmentLimit.
+ ? @depth [ @work+2097152+@depth*1048576 -> @buffer. 1048576 -> @fragmentLimit. ]
  ? @action == 0 [
   0 -> @i. ?? @i < @projectlen [ !store8[@path+@i|:load8[@project+@i]]. @i+1 -> @i. ]
   !store8[@path+@i|47]. @i+1 -> @i. 0 -> @j.
@@ -247,7 +251,7 @@
   ? @handle == -1 [ "Cannot open source fragment.\n" -> @message. 66 -> @error. ]
   ? @error == 0 [
    :filesize[@handle] -> @size.
-   ? (@size == 0)+(@size > 1048576) [ "Source fragment is empty or too large.\n" -> @message. 65 -> @error. ]
+   ? (@size == 0)+(@size > @fragmentLimit) [ "Source fragment is empty or too large.\n" -> @message. 65 -> @error. ]
   ]
   0 -> @count.
   ?? (@count < @size)*(@error == 0) [
@@ -338,7 +342,8 @@
     ]
     ? @keep*(@error == 0) [
      @end-@start -> @length.
-     ? @outbytes+@length+(:load8[@buffer+@end-1] != 10) > 1048576 [ "Composed kernel exceeds 1048576 source bytes.\n" -> @message. 65 -> @error. ] ~ [
+     ? @outbytes+@length+(:load8[@buffer+@end-1] != 10) > @sourceLimit [ "Composed source exceeds 1048576 bytes.\n" -> @message.
+      ? @mode == 0 [ "Composed kernel exceeds 2097152 source bytes.\n" -> @message. ] 65 -> @error. ] ~ [
       0 -> @i. ?? @i < @length [ !store8[@output+@outbytes|:load8[@buffer+@start+@i]]. @outbytes+1 -> @outbytes. @i+1 -> @i. ]
       ? :load8[@output+@outbytes-1] != 10 [ !store8[@output+@outbytes|10]. @outbytes+1 -> @outbytes. ]
      ]
@@ -379,5 +384,5 @@
 ]
 ? @error == 0 [ "Composed original Zero source fragments. Inputs preserved.\n" -> @message. ]
 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
-? @work [ :hostfree[@work|18874368] -> @status. ]
+? @work [ :hostfree[@work|20971520] -> @status. ]
 !exit[@error].

@@ -1,0 +1,55 @@
+# Independent opacity-grid fixture for the Zero Picture onion command.
+# Write 1 (previous), 2 (current), or 3 (expected RGB) to standard output.
+# Each row fixes the previous alpha, each column fixes the current alpha.
+0 => @argPtr. 0 => @kind. 0 => @alphas. 0 => @out. 0 => @pos.
+0 => @row. 0 => @col. 0 => @pixel. 0 => @component. 0 => @channels.
+0 => @backAlpha. 0 => @frontAlpha. 0 => @backColor. 0 => @frontColor.
+0 => @matte. 0 => @weight. 0 => @blend. 0 => @sample. 0 => @hash.
+0 => @offset. 0 => @sent.
+? :argcount[] != 1 [ !exit[64]. ]
+:argument[1] -> @argPtr. :load8[@argPtr] -> @kind.
+? (@kind < 49)+(@kind > 51)+(:load8[@argPtr+1] != 0) [ !exit[64]. ]
+@kind-48 -> @kind.
+:reserve[640] -> @out. ? @out == 0 [ !exit[71]. ]
+@out+600 -> @alphas.
+!store64[@alphas|0xfd81807f7e020100]. !store16[@alphas+8|0xfffe].
+4 -> @channels. !store64[@out|0x323030305849505a].
+? @kind == 3 [ 3 -> @channels. !store64[@out|0x313030305849505a]. ]
+!store32[@out+8|10]. !store32[@out+12|10]. !store32[@out+16|@channels].
+!store32[@out+20|@channels-2]. !store64[@out+24|100]. !store64[@out+40|0].
+!store64[@out+56|0]. 64 -> @pos. 2166136261 -> @hash.
+?? @row < 10 [
+ 0 -> @col.
+ ?? @col < 10 [
+  :load8[@alphas+@row] -> @backAlpha. :load8[@alphas+@col] -> @frontAlpha.
+  72 -> @matte. ? :bitand[:shr[@row|2]+:shr[@col|2]|1] [ 168 -> @matte. ]
+  !store8[@out+@pos|1]. @pos+1 -> @pos. 0 -> @component.
+  ?? @component < @channels [
+   :bitand[@pixel+71*@component+35|255] -> @backColor.
+   :bitand[@pixel*7+71*@component+35|255] -> @frontColor.
+   ? @component == 3 [ @backAlpha -> @backColor. @frontAlpha -> @frontColor. ]
+   @backColor -> @sample.
+   ? @kind == 2 [ @frontColor -> @sample. ]
+   ? @kind == 3 [
+    # Integer division by subtraction is independent of the renderer's fast path.
+    0 -> @weight. @backAlpha+1 -> @blend.
+    ?? @blend >= 2 [ @blend-2 -> @blend. @weight+1 -> @weight. ]
+    @backColor*@weight+@matte*(255-@weight)+127 -> @blend. 0 -> @sample.
+    ?? @blend >= 255 [ @blend-255 -> @blend. @sample+1 -> @sample. ]
+    @frontColor*@frontAlpha+@sample*(255-@frontAlpha)+127 -> @blend. 0 -> @sample.
+    ?? @blend >= 255 [ @blend-255 -> @blend. @sample+1 -> @sample. ]
+   ]
+   !store8[@out+@pos|@sample]. @pos+1 -> @pos.
+   :bitand[:bitxor[@hash|@sample]*16777619|4294967295] -> @hash.
+   @component+1 -> @component.
+  ]
+  @pixel+1 -> @pixel. @col+1 -> @col.
+ ]
+ @row+1 -> @row.
+]
+!store64[@out+32|@pos-64]. !store32[@out+40|@hash]. !store64[@out+48|@pos].
+?? @offset < @pos [
+ :write[@out+@offset|@pos-@offset] -> @sent.
+ ? (@sent == 0)+(@sent > @pos-@offset) [ !exit[74]. ]
+ @offset+@sent -> @offset.
+]

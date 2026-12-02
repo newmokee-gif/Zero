@@ -28,6 +28,7 @@
 1 => @cell_scale.
 0 => @background. 0 => @alpha.
 3 => @channels. 0 => @rgba_mode.
+0 => @underlay.
 0 => @point_x.
 0 => @point_y.
 0 => @field.
@@ -54,15 +55,15 @@
 -1 => @handle.
 0 => @listing. 0 => @listed. 1 => @pictureCount. 0 => @pictureIndex.
 0 => @swatch. 0 => @matches. 0 => @badFiles. 0 => @visibleWeight. 0 => @colorWeight.
-"Usage: zero-picture make INPUT.ppm NEW.zpix | cellmap INPUT NEW.zpix [SCALE_1_TO_8] | verify FILE.zpix | corners FILE.zpix\n       zero-picture point FILE.zpix X Y (coordinates start at 1)\n       zero-picture flatten FILE.zpix NEW.zpix RRGGBB\n       zero-picture read FILE.zpix NEW.ppm | raw FILE.zpix NEW.rgb | rgba FILE.zpix NEW.rgba\n       zero-picture gallery [red|green|blue] FOLDER\nRGB images: width 1..3840, height 1..2160; P6 input must use maxval 255.\n" -> @message.
+"Usage: zero-picture make INPUT.ppm NEW.zpix | cellmap INPUT NEW.zpix [SCALE_1_TO_8] | verify FILE.zpix | corners FILE.zpix\n       zero-picture point FILE.zpix X Y (coordinates start at 1)\n       zero-picture flatten FILE.zpix NEW.zpix RRGGBB\n       zero-picture onion PREVIOUS.zpix CURRENT.zpix NEW.zpix\n       zero-picture read FILE.zpix NEW.ppm | raw FILE.zpix NEW.rgb | rgba FILE.zpix NEW.rgba\n       zero-picture gallery [red|green|blue] FOLDER\nRGB images: width 1..3840, height 1..2160; P6 input must use maxval 255.\n" -> @message.
 ? (:argcount[] < 2)+(:argcount[] > 4) [ 64 -> @error. ]
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @option. 1 -> @phase.
- ?? @phase <= 10 [
+ ?? @phase <= 11 [
   "make" -> @literal. ? @phase == 2 [ "read" -> @literal. ] ? @phase == 3 [ "verify" -> @literal. ] ? @phase == 4 [ "raw" -> @literal. ] ? @phase == 5 [ "corners" -> @literal. ] ? @phase == 6 [ "cellmap" -> @literal. ]
   ? @phase == 7 [ "point" -> @literal. ] ? @phase == 8 [ "rgba" -> @literal. ] ? @phase == 9 [ "flatten" -> @literal. ]
-  ? @phase == 10 [ "gallery" -> @literal. ]
+  ? @phase == 10 [ "gallery" -> @literal. ] ? @phase == 11 [ "onion" -> @literal. ]
   0 -> @i. 1 -> @same.
   ?? :load8[@literal+@i]*@same [
    ? :load8[@option+@i] != :load8[@literal+@i] [ 0 -> @same. ] ~ [ @i+1 -> @i. ]
@@ -75,10 +76,11 @@
   4 -> @n. :argument[4] -> @scratch. :load8[@scratch] -> @c.
   ? (@c < 49)+(@c > 56)+(:load8[@scratch+1] != 0) [ 64 -> @error. ] ~ [ @c-48 -> @cell_scale. ]
  ]
- ? (@mode == 7)+(@mode == 9) [ 4 -> @n. ]
+ ? (@mode == 7)+(@mode == 9)+(@mode == 11) [ 4 -> @n. ]
  ? (@mode == 10)*(:argcount[] == 2) [ 2 -> @n. ]
  ? (@mode == 0)+(:argcount[] != @n) [ 64 -> @error. ]
  :argument[2] -> @source. ? (@n >= 3)*(@mode != 7) [ :argument[3] -> @destination. ]
+ ? @mode == 11 [ :argument[4] -> @destination. 2 -> @pictureCount. ]
 ]
 ? (@mode == 9)*(@error == 0) [
  # The matte is precisely six hexadecimal digits in display order R, G, B.
@@ -200,6 +202,10 @@
 # A normal command processes one supplied source. Gallery feeds the same validated
 # RGB/RGBA decoders one selected file at a time and reuses their pixel workspace.
 ?? (@pictureIndex < @pictureCount)*(@error == 0) [
+ ? @mode == 11 [
+  :argument[2+@pictureIndex] -> @source.
+  0 -> @count. 0 -> @rgba_mode. 3 -> @channels.
+ ]
  ? @mode == 10 [
   @listing+:load32[@listing+65536+@pictureIndex*4] -> @source.
   0 -> @count. 0 -> @rgba_mode. 3 -> @channels.
@@ -442,8 +448,40 @@
   ]
   0 -> @error.
  ]
+ ? (@mode == 11)*(@error == 0) [
+  ? @pictureIndex == 0 [
+   # Keep the original extent until the second image has been decoded.
+   !store64[@scratch+512|@width]. !store64[@scratch+520|@height].
+   :hostalloc[@pixels*3] -> @underlay.
+   ? @underlay == 0 [ "Cannot allocate previous-frame pixels.\n" -> @message. 71 -> @error. ]
+  ] ~ [
+   ? (@width != :load64[@scratch+512])+(@height != :load64[@scratch+520]) [
+    "Onion frames require equal dimensions.\n" -> @message. 65 -> @error.
+   ]
+  ]
+  # Keep the previous drawing at half opacity behind the current frame.
+  # The four-pixel checks match the matte used by the Zero OS thumbnail viewer.
+  @output+64 -> @raster. 0 -> @i. 0 -> @cell_x. 0 -> @cell_y.
+  ?? (@error == 0)*(@i < @pixels) [
+   255 -> @alpha. ? @channels == 4 [ :load8[@raster+@i*4+3] -> @alpha. ]
+   ? @pictureIndex == 0 [
+    :shr[@alpha+1|1] -> @alpha. 72 -> @background.
+    ? :bitand[:bitxor[:shr[@cell_x|2]|:shr[@cell_y|2]]|1] [ 168 -> @background. ]
+   ]
+   0 -> @j. ?? @j < 3 [
+    ? @pictureIndex [ :load8[@underlay+@i*3+@j] -> @background. ]
+    :load8[@raster+@i*@channels+@j]*@alpha+@background*(255-@alpha)+128 -> @value.
+    :shr[@value+:shr[@value|8]|8] -> @value.
+    ? @pictureIndex [ !store8[@raster+@i*3+@j|@value]. ] ~ [ !store8[@underlay+@i*3+@j|@value]. ]
+    @j+1 -> @j.
+   ]
+   @cell_x+1 -> @cell_x. ? @cell_x == @width [ 0 -> @cell_x. @cell_y+1 -> @cell_y. ]
+   @i+1 -> @i.
+  ]
+ ]
  @pictureIndex+1 -> @pictureIndex.
 ]
+? (@mode == 11)*(@error == 0) [ @input -> @output. 3 -> @channels. 1 -> @mode. ]
 # Flatten the validated raster before the shared RGB encoder. The input buffer
 # is free after validation and holds the new runs, disjoint from source pixels.
 ? (@mode == 9)*(@error == 0) [
@@ -609,6 +647,7 @@
  "" -> @message. ? @matches == 0 [ "No matching pictures.\n" -> @message. ]
  ? @badFiles [ 65 -> @error. "Gallery scan incomplete.\n" -> @message. ]
 ]
+? @underlay [ :hostfree[@underlay|:load64[@scratch+512]*:load64[@scratch+520]*3] -> @status. ]
 ? @listing [ :hostfree[@listing|131072] -> @status. ]
 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
 ? @work [ :hostfree[@work|75501568] -> @status. ]

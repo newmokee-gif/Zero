@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.19
+
+**Draw and play a three-frame pixel animation.** Type `brush animation` in the Zero OS terminal. Draw on the canvas with the mouse or the arrow keys and Space. Use the bracket keys to change frames and the plus and minus keys to set each duration. Press O to see the previous drawing at half intensity, then P to play or pause the loop. Your frames stay in memory until the next boot. [Brush Studio controls](learn/brush/GUIDE.ztext)
+
+On Linux and Windows, the supplied `animation/sail.zpack` contains a timed three-frame example. Use `zero-timeline index animation/sail.zpack 220` to select frame 3 at 220 ms, or `zero-timeline frame` to export it. Use `zero-picture onion` to overlay two frames. [Native tools and sample](animation/GUIDE.ztext)
+
+[Download 0.44.19](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.19) · [Guest checks](verification/zero-0.44.19.ztext) · [Desktop checks](verification/zero-0.44.19-hosts.ztext)
+
 ## Zero OS 0.44.18
 
 **Open a day's address, timetable and route map offline.** Copy the supplied `harbor.zpack` to the root of a supported ext4 disk B. In the guest terminal enter `trip B:|harbor.zpack` to list dates. Open `trip B:|harbor.zpack 2028-03-01` to see 7 Park Lane, the museum at 10:30 and the tram at 15:00. Tab switches to the route map. Escape closes the card. [Guest guide](trip/guest/GUIDE.ztext)

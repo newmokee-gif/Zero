@@ -1,7 +1,7 @@
 # Native Zero/Ezero compiler command. All parsing, loading and compilation is Zero.
 # The executable and lib/ companions may be relocated together, including spaces.
 0 => @language.
-0 => @argc.
+1048576 => @sourceLimit.
 1 => @index.
 0 => @first.
 0 => @sourcepath.
@@ -65,7 +65,6 @@
 0 => @arguments.
 0 => @line_in.
 :host[] -> @hostkind.
-:argcount[] -> @argc.
 :program[] -> @programname.
 :reserve[4096] -> @path.
 ? @programname == 0 [ "Cannot locate the compiler executable.\n" -> @message. 1 -> @error. ]
@@ -94,7 +93,7 @@
   ] ] ]
  ]
 ]
-? @argc > 0 [
+? :argcount[] > 0 [
  :argument[1] -> @first.
  "--help" -> @temporary. 0 -> @i. 1 -> @flag.
  ?? :load8[@temporary + @i] [
@@ -124,29 +123,40 @@
  ]
 ]
 ? (@error == 0)*(@language == 1) [
- ? @argc < @index [ 1 -> @session. ]
- ? @argc == @index [
+ ? :argcount[] < @index [ 1 -> @session. ]
+ ? :argcount[] == @index [
   :argument[@index] -> @first. "--console" -> @temporary. 0 -> @i.
   ?? (:load8[@temporary+@i] != 0)*(:load8[@first+@i] == :load8[@temporary+@i]) [ @i+1 -> @i. ]
   ? (:load8[@first+@i] == 0)*(:load8[@temporary+@i] == 0) [ 1 -> @session. ]
  ]
 ]
 ? (@error == 0)*(@session == 0) [
- ? (@argc < @index + 1) + (@argc > @index + 2) [
+ ? (:argcount[] < @index + 1) + (:argcount[] > @index + 2) [
   "Usage: zero INPUT OUTPUT [TARGET]\n       ezero INPUT OUTPUT [TARGET]\n" -> @message. 64 -> @error.
  ]
 ]
 ? (@error == 0)*(@session == 0) [
  :argument[@index] -> @sourcepath. :argument[@index + 1] -> @destpath.
  "--host" -> @target. ? @hostkind == 2 [ "--windows" -> @target. ]
- ? @argc == @index + 2 [ :argument[@index + 2] -> @target. ]
+ ? :argcount[] == @index + 2 [ :argument[@index + 2] -> @target. ]
  ? (@hostkind != 1) * (@hostkind != 2) [ "This compiler command needs Linux or Windows.\n" -> @message. 1 -> @error. ]
 ]
 ? @error == 0 [
  :hostalloc[9437184] -> @work. :hostalloc[1048576] -> @code.
  ? (@work == 0) + (@code == 0) [ "Cannot allocate compiler workspace.\n" -> @message. 1 -> @error. ]
  ? (@error == 0)*(@language == 0) [
-  :hostalloc[1048576] -> @zeroSource.
+  # The explicit raw kernel profiles share their two-MiB source bound with the builder.
+  "--kernel" -> @temporary. 0 -> @i.
+  ?? (:load8[@temporary+@i] != 0)*(:load8[@temporary+@i] == :load8[@target+@i]) [ @i+1 -> @i. ]
+  ? @i == 8 [
+   :load8[@target+8] -> @c.
+   ? (@c == 54)+(@c == 51) [
+    ? ((@c == 54)*(:load8[@target+9] == 52))+((@c == 51)*(:load8[@target+9] == 50)) [
+     ? :load8[@target+10] == 0 [ 2097152 -> @sourceLimit. ]
+    ]
+   ]
+  ]
+  :hostalloc[@sourceLimit] -> @zeroSource.
   ? @zeroSource == 0 [ "Cannot allocate Zero source buffer.\n" -> @message. 1 -> @error. ]
  ]
  @work -> @context. @work + 3145728 -> @stackbase.
@@ -274,7 +284,7 @@
 ?? (@step < 6) * (@error == 0) [
  0 -> @flag. 0 -> @filename. 0 -> @count.
  ? @step == 0 [
-  @sourcepath -> @filename. @zeroSource -> @buffer. 1048576 -> @capacity.
+  @sourcepath -> @filename. @zeroSource -> @buffer. @sourceLimit -> @capacity.
   ? @language == 1 [ @work + 4096 -> @buffer. 65536 -> @capacity. ]
  ]
  ? @step == 1 [ "lib/frontend64.app" -> @filename. 1 -> @flag. ]
@@ -306,7 +316,8 @@
   :filesize[@handle] -> @size.
   ? @size > @capacity [
    "Source or compiler companion file exceeds its limit.\n" -> @message. 1 -> @error.
-   ? (@step == 0)*(@language == 0) [ "Zero compiler limit: source exceeds 1048576 bytes.\n" -> @message. 2 -> @error. ]
+   ? (@step == 0)*(@language == 0) [ "Zero compiler limit: source exceeds 1048576 bytes.\n" -> @message.
+    ? @sourceLimit == 2097152 [ "Zero compiler limit: kernel source exceeds 2097152 bytes.\n" -> @message. ] 2 -> @error. ]
   ]
  ]
  ? @error == 0 [
@@ -319,7 +330,8 @@
    :fileread[@handle | @work + 256 | 1] -> @n.
    ? @n != 0 [
     "Source or compiler companion file exceeds its limit or changed while reading.\n" -> @message. 1 -> @error.
-    ? (@n == 1)*(@step == 0)*(@language == 0) [ "Zero compiler limit: source exceeds 1048576 bytes.\n" -> @message. 2 -> @error. ]
+    ? (@n == 1)*(@step == 0)*(@language == 0) [ "Zero compiler limit: source exceeds 1048576 bytes.\n" -> @message.
+    ? @sourceLimit == 2097152 [ "Zero compiler limit: kernel source exceeds 2097152 bytes.\n" -> @message. ] 2 -> @error. ]
    ]
   ]
  ]
@@ -391,7 +403,7 @@
       ]
       ? (@step == 5)*(@language == 0) [
        @status -> @flag. :load64[@context + 88] -> @status.
-       ? (@flag == 1)*(@status == 1)*(:load64[@context+32] <= @inputbytes)*(@n <= @outputcapacity)*(@inputbytes < 1048576) [
+       ? (@flag == 1)*(@status == 1)*(:load64[@context+32] <= @inputbytes)*(@n <= @outputcapacity)*(@inputbytes < @sourceLimit) [
 # BEGIN checked closer
 # Host workspace +600..959 is transient diagnostic state. +1024..1151
 # is the typed delimiter stack. Leave the original bytes and context alone.
@@ -453,7 +465,7 @@
   ? :load64[@work+664] == 0 [ !store64[@work+664|@j]. ]
  ] ~ [ !store64[@work+688|1]. ]
 ]
-? (:load64[@work+688] == 0)*(:load64[@work+24] < 1048576) [
+? (:load64[@work+688] == 0)*(:load64[@work+24] < @sourceLimit) [
  :hostalloc[:load64[@work+24]+1] -> @n. !store64[@work+600|@n].
  ? @n [
   # At most two trials: expression boundary and end of the last code token.
@@ -633,7 +645,7 @@
  !put[10].
 ]
 ? @code != 0 [ :hostfree[@code | 1048576] -> @status. ]
-? @zeroSource != 0 [ :hostfree[@zeroSource | 1048576] -> @status. ]
+? @zeroSource != 0 [ :hostfree[@zeroSource | @sourceLimit] -> @status. ]
 ? @work != 0 [ :hostfree[@work | 9437184] -> @status. ]
 ? @error == 100 [ !exit[0]. ]
 !exit[@error].

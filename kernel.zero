@@ -734,6 +734,10 @@
       ? @ready==2 [ "PAINT" -> @message. ]
       ? @ready==3 [ "B BRUSH   E ERASER   1-3 INK   DRAG TO PAINT" -> @message. ]
       ? @ready==4 [ "BRUSH STUDIO" -> @message. ]
+      ? :load8[:load64[@console+2888]+16016] [
+       ? @ready==3 [ "[ ] FRAME   O ONION   P PLAY / PAUSE" -> @message. ]
+       ? @ready==4 [ "PIXEL ANIMATION" -> @message. ]
+      ]
      ]
      ? (@io_ok==1)*(:load64[@console+2472]==10) [
       ? @ready==0 [ "ZERO / TIMING" -> @message. ]
@@ -1675,40 +1679,54 @@
      :shr[@i-1|3]+1 -> @c0. :shr[@j-1|3]+1 -> @c1.
      0x26374c -> @checksum. ? :bitand[@c0+@c1|1] [ 0x2c3e54 -> @checksum. ]
      :load8[@c5+1024+(@c1-1)*40+@c0-1] -> @c2.
+     # The previous frame is a display overlay on currently empty cells.
+     ? (:load8[@c5+1680]!=0)*(:load8[@c5+1687]!=0)*(:load8[@c5+1688]==0)*(@c2==0) [
+      :load8[@c5+1681]-1 -> @k. ? @k==0 [ 3 -> @k. ]
+      @c5+1704 -> @temporary. ? :load8[@c5+1682]!=@k [ @c5+1844 -> @temporary. ]
+      (@c1-1)*40+@c0-1 -> @k.
+      :bitand[:shr[:load8[@temporary+:shr[@k|2]]|:bitand[@k|3]*2]|3] -> @c3.
+      ? @c3 [
+       0x67d7be -> @k. ? @c3==2 [ 0xda94b7 -> @k. ] ? @c3==3 [ 0xffbd78 -> @k. ]
+       :bitand[@checksum|@k]+:shr[:bitand[:bitxor[@checksum|@k]|0xfefefe]|1] -> @checksum.
+      ]
+     ]
      ? @c2==1 [ 0x67d7be -> @checksum. ] ? @c2==2 [ 0xda94b7 -> @checksum. ] ? @c2==3 [ 0xffbd78 -> @checksum. ]
-     :load64[@c5+32]+:load64[@c5+48] -> @k. ? @k>40 [ 40 -> @k. ]
-     @c0+2-@k -> @c2. @c1+2-:load64[@c5+40] -> @c3.
-     ? (@c2<5)*(@c3<5)*(:load8[@c5+1584]==0) [
-      @c5+240+:load64[@c5+48]*8+@c3 -> @temporary.
-      :load8[@temporary] -> @ready.
-      ? :bitand[:shr[@ready|@c2]|1] [
-       0 -> @k.
-       ? (:bitand[@i-1|7]==0)*((@c0==1)+(@c2==0)+(:bitand[:shr[@ready|@c2-1]|1]==0)) [ 1 -> @k. ]
-       ? (:bitand[@i-1|7]==7)*((@c0==40)+(@c2==4)+(:bitand[:shr[@ready|@c2+1]|1]==0)) [ 1 -> @k. ]
-       ? (:bitand[@j-1|7]==0)*((@c1==1)+(@c3==0)+(:bitand[:shr[:load8[@temporary-1]|@c2]|1]==0)) [ 1 -> @k. ]
-       ? (:bitand[@j-1|7]==7)*((@c1==14)+(@c3==4)+(:bitand[:shr[:load8[@temporary+1]|@c2]|1]==0)) [ 1 -> @k. ]
-       ? @k [ 0xeeb575 -> @checksum. ]
-      ]
-     ]
-     ? (@c0==:load64[@c5+32])*(@c1==:load64[@c5+40]) [
-      :bitand[@i-1|7] -> @c2. :bitand[@j-1|7] -> @c3.
-      ? ((@c2>=2)*(@c2<=4))+((@c3>=2)*(@c3<=4)) [ 0x132034 -> @checksum. ]
-      ? (@c2==3)+(@c3==3) [ 0xf3f7f8 -> @checksum. ]
-     ]
-     # The small violet corner is the previous contact from the last tool
-     # change, visible while the aim stays at that switch position.
-     ? (:load8[@c5+1584]==0)*(:load64[@c5+96]!=:load64[@c5+104])*(@c0==:load64[@c5+96])*(@c1==:load64[@c5+112])*(:load64[@c5+40]==:load64[@c5+112]) [
+     # Keep the playback image free of editing guides.
+     ? :load8[@c5+1688]==0 [
       :load64[@c5+32]+:load64[@c5+48] -> @k. ? @k>40 [ 40 -> @k. ]
-      ? @k==:load64[@c5+104] [
-       :bitand[@i-1|7] -> @c2. :bitand[@j-1|7] -> @c3.
-       ? ((@c2==1)*(@c3>=1)*(@c3<=3))+((@c3==1)*(@c2>=1)*(@c2<=3)) [ 0xc6a1ec -> @checksum. ]
+      @c0+2-@k -> @c2. @c1+2-:load64[@c5+40] -> @c3.
+      ? (@c2<5)*(@c3<5)*(:load8[@c5+1584]==0) [
+       @c5+240+:load64[@c5+48]*8+@c3 -> @temporary.
+       :load8[@temporary] -> @ready.
+       ? :bitand[:shr[@ready|@c2]|1] [
+        0 -> @k.
+        ? (:bitand[@i-1|7]==0)*((@c0==1)+(@c2==0)+(:bitand[:shr[@ready|@c2-1]|1]==0)) [ 1 -> @k. ]
+        ? (:bitand[@i-1|7]==7)*((@c0==40)+(@c2==4)+(:bitand[:shr[@ready|@c2+1]|1]==0)) [ 1 -> @k. ]
+        ? (:bitand[@j-1|7]==0)*((@c1==1)+(@c3==0)+(:bitand[:shr[:load8[@temporary-1]|@c2]|1]==0)) [ 1 -> @k. ]
+        ? (:bitand[@j-1|7]==7)*((@c1==14)+(@c3==4)+(:bitand[:shr[:load8[@temporary+1]|@c2]|1]==0)) [ 1 -> @k. ]
+        ? @k [ 0xeeb575 -> @checksum. ]
+       ]
       ]
-     ]
-     # The eraser's contact is one cell right of its left-hand nib, clipped at
-     # the right edge. This pin marks the exact cell passed to the stamp.
-     ? (:load8[@c5+1584]==0)*(:load64[@c5+48]==1)*(@c1==:load64[@c5+40]) [
-      :load64[@c5+32]+1 -> @k. ? @k>40 [ 40 -> @k. ]
-      ? (@c0==@k)*(@c0!=:load64[@c5+32])*(:bitand[@i-1|7]>=3)*(:bitand[@i-1|7]<=4)*(:bitand[@j-1|7]>=3)*(:bitand[@j-1|7]<=4) [ 0xffbd78 -> @checksum. ]
+      ? (@c0==:load64[@c5+32])*(@c1==:load64[@c5+40]) [
+       :bitand[@i-1|7] -> @c2. :bitand[@j-1|7] -> @c3.
+       ? ((@c2>=2)*(@c2<=4))+((@c3>=2)*(@c3<=4)) [ 0x132034 -> @checksum. ]
+       ? (@c2==3)+(@c3==3) [ 0xf3f7f8 -> @checksum. ]
+      ]
+      # The small violet corner is the previous contact from the last tool
+      # change, visible while the aim stays at that switch position.
+      ? (:load8[@c5+1584]==0)*(:load64[@c5+96]!=:load64[@c5+104])*(@c0==:load64[@c5+96])*(@c1==:load64[@c5+112])*(:load64[@c5+40]==:load64[@c5+112]) [
+       :load64[@c5+32]+:load64[@c5+48] -> @k. ? @k>40 [ 40 -> @k. ]
+       ? @k==:load64[@c5+104] [
+        :bitand[@i-1|7] -> @c2. :bitand[@j-1|7] -> @c3.
+        ? ((@c2==1)*(@c3>=1)*(@c3<=3))+((@c3==1)*(@c2>=1)*(@c2<=3)) [ 0xc6a1ec -> @checksum. ]
+       ]
+      ]
+      # The eraser's contact is one cell right of its left-hand nib, clipped at
+      # the right edge. This pin marks the exact cell passed to the stamp.
+      ? (:load8[@c5+1584]==0)*(:load64[@c5+48]==1)*(@c1==:load64[@c5+40]) [
+       :load64[@c5+32]+1 -> @k. ? @k>40 [ 40 -> @k. ]
+       ? (@c0==@k)*(@c0!=:load64[@c5+32])*(:bitand[@i-1|7]>=3)*(:bitand[@i-1|7]<=4)*(:bitand[@j-1|7]>=3)*(:bitand[@j-1|7]<=4) [ 0xffbd78 -> @checksum. ]
+      ]
      ]
     ]
     # The detached swatch records precisely the last stroke's covered cells,
@@ -1920,7 +1938,10 @@
        ? @io_ok [ "WIFI CONNECTION" -> @message. 15 -> @name_length. ? :load64[@console+2472] [ "APPLICATION" -> @message. 11 -> @name_length. ] ]
        ? (@io_ok == 1)*(:load64[@console+2472] == 7) [ "DISPLAY SETTINGS" -> @message. 16 -> @name_length. ]
        ? (@io_ok == 1)*(:load64[@console+2472] == 8) [ "POINTER LAB" -> @message. 11 -> @name_length. ]
-       ? (@io_ok==1)*(:load64[@console+2472]==11) [ "BRUSH STUDIO" -> @message. 12 -> @name_length. ]
+       ? (@io_ok==1)*(:load64[@console+2472]==11) [
+        "BRUSH STUDIO" -> @message. 12 -> @name_length.
+        ? :load8[:load64[@console+2888]+16016] [ "PIXEL ANIMATION" -> @message. 15 -> @name_length. ]
+       ]
        ? (@io_ok==1)*(:load64[@console+2472]==10) [ "LATCH SCOPE" -> @message. 11 -> @name_length. ]
        ? (@io_ok==1)*(:load64[@console+2472]==9) [ "CIRCUIT WORKSHOP" -> @message. 16 -> @name_length. ]
        ? @io_ok == 2 [ "ZERO BROWSER" -> @message. 12 -> @name_length. ]
@@ -3920,7 +3941,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.44.18 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.44.19 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -4974,6 +4995,64 @@
   ] ~ [
    ? :load64[@console+2472]==11 [
 :load64[@console+2888]+14336 -> @c5. 0 -> @ready.
+# Three independent 40 by 14 frames share the original four-color brush.
+# The current plane uses the ordinary canvas. The other two each contain
+# 140 bytes with four cells per byte. Its frame number travels with a plane.
+:load8[@c5+1681] -> @status.
+? @status [
+ @status -> @wanted.
+ ? :load8[@c5+1689] [ 1 -> @wanted. !store8[@c5+1689|0]. ]
+ ? :load8[@c5+1680] [
+  # Recompute phase from the monotonic HPET epoch after a late repaint.
+  ? :load8[@c5+1688] [
+   :load64[@console+8048]-:load64[@c5+1696] -> @c0.
+   :load8[@c5+1684]*7629394531 -> @c1.
+   @c1+:load8[@c5+1685]*7629394531 -> @c2.
+   @c2+:load8[@c5+1686]*7629394531 -> @c3.
+   ? @c0>=@c3 [
+    @c3 -> @c4. ?? @c4<=:shr[@c0|1] [ @c4+@c4 -> @c4. ]
+    ?? @c4>=@c3 [ ? @c0>=@c4 [ @c0-@c4 -> @c0. ] :shr[@c4|1] -> @c4. ]
+   ]
+   1 -> @wanted. ? @c0>=@c1 [ 2 -> @wanted. ] ? @c0>=@c2 [ 3 -> @wanted. ]
+  ]
+  ? (@character==112)+(@character==80) [
+   ? :load8[@c5+1688] [ !store8[@c5+1688|0]. ] ~ [
+    ? :load64[@console+8032]>1 [
+     !store64[@c5+1696|:load64[@console+8048]]. !store8[@c5+1688|1]. 1 -> @wanted.
+    ]
+   ]
+   !store64[@c5+144|:load64[@c5+136]]. !store64[@c5+64|0]. !store64[@c5+120|0].
+   0 -> @character. 1 -> @ready.
+  ]
+  ? @character==27 [ 1 -> @wanted. !store8[@c5+1680|0]. !store8[@c5+1688|0]. ]
+  ? :load8[@c5+1688] [
+   !store64[@c5+144|:load64[@c5+136]]. 0 -> @character.
+  ] ~ [
+   ? @character==91 [ @status-1 -> @wanted. ? @status==1 [ 3 -> @wanted. ] ]
+   ? @character==93 [ @status+1 -> @wanted. ? @status==3 [ 1 -> @wanted. ] ]
+   @c5+1683+@status -> @c4.
+   ? ((@character==43)+(@character==61))*(:load8[@c4]<9) [ !store8[@c4|:load8[@c4]+1]. 1 -> @ready. ]
+   ? (@character==45)*(:load8[@c4]>1) [ !store8[@c4|:load8[@c4]-1]. 1 -> @ready. ]
+   ? (@character==111)+(@character==79) [ !store8[@c5+1687|:load8[@c5+1687]==0]. 1 -> @ready. ]
+   # Life remains available from the ordinary brush canvas.
+   ? @character==108 [ 0 -> @character. ]
+  ]
+ ]
+ ? @wanted!=@status [
+  @c5+1704 -> @c0. @c5+1682 -> @c1.
+  ? :load8[@c1]!=@wanted [ @c5+1844 -> @c0. @c5+1683 -> @c1. ]
+  !store8[@c1|@status]. 0 -> @i.
+  ?? @i<140 [
+   @c5+1024+@i*4 -> @c2. :load8[@c0+@i] -> @j.
+   !store8[@c0+@i|:load8[@c2]+:load8[@c2+1]*4+:load8[@c2+2]*16+:load8[@c2+3]*64].
+   !store8[@c2|:bitand[@j|3]]. !store8[@c2+1|:bitand[:shr[@j|2]|3]].
+   !store8[@c2+2|:bitand[:shr[@j|4]|3]]. !store8[@c2+3|:shr[@j|6]].
+   @i+1 -> @i.
+  ]
+  !store8[@c5+1681|@wanted]. !store64[@c5+64|0]. !store64[@c5+120|0].
+  !store64[@c5+144|:load64[@c5+136]]. 1 -> @ready.
+ ]
+]
 ?? (:load64[@c5+144]<:load64[@c5+136])*(:load64[@c5+24]>0) [
  @c5+256+:bitand[:load64[@c5+144]|31]*24 -> @c4.
  :load64[@c5+24]-1 -> @k. :shr[:load64[@c4]|@k]-:load64[@c5+8] -> @i. :shr[:load64[@c4+8]|@k]-:load64[@c5+16] -> @j.
@@ -6124,6 +6203,16 @@
   ? @i==9 [ "N step    R run / pause" -> @c3. ]
   ? @i==10 [ "Arrows aim   L brush   Esc close" -> @c3. ]
  ]
+ ? :load8[@c4+1680] [
+  ? @i==1 [ "PIXEL ANIMATION   /   EDIT" -> @c3. ? :load8[@c4+1688] [ "PIXEL ANIMATION   /   PLAYING" -> @c3. ] ]
+  ? @i==2 [ "Frame 1/3    Duration 1 x 250 ms" -> @c3. ]
+  ? @i==8 [ "O onion: off    P play / pause" -> @c3. ? :load8[@c4+1687] [ "O onion: on     P play / pause" -> @c3. ]
+   ? :load64[@console+8032]<=1 [ "No hardware clock: manual frames only" -> @c3. ]
+  ]
+  ? @i==9 [ "[ ] frame    - + duration    1-3 ink" -> @c3. ]
+  ? @i==10 [ "Drag or Space draw   B/E tool   Esc" -> @c3. ]
+ ]
+
 ]
 ? :load64[@console+2472] == 17 [
  "" -> @c3.
@@ -6302,7 +6391,7 @@
 ]
 ? :load64[@console+2472]==11 [
  :load64[@console+2888]+14336 -> @c4.
- ? (:load8[@c4+1584]==0)*((@i==8)+((@i==9)*(:load64[@c4+96]!=0))) [
+ ? (:load8[@c4+1680]==0)*(:load8[@c4+1584]==0)*((@i==8)+((@i==9)*(:load64[@c4+96]!=0))) [
   0 -> @k. ?? @k<4 [
    0 -> @j. 0 -> @c1.
    ? @i==8 [
@@ -6320,6 +6409,10 @@
   ]
   ? @i==8 [ !store8[@c5+37|48+:load64[@c4+56]]. ]
  ]
+ ? (:load8[@c4+1680]!=0)*(@i==2) [
+  :load8[@c4+1681] -> @k. !store8[@c5+6|48+@k]. !store8[@c5+22|48+:load8[@c4+1683+@k]].
+ ]
+
 ]
 ? (:load64[@console+2472] == 17)*((@i == 4)+(@i == 6)) [
  :load64[:load64[@console+2400]+848] -> @pointer. 0 -> @k. ? @i == 6 [ 1 -> @k. ]
@@ -8258,7 +8351,8 @@
  ]
 ]
 ? @operation==69 [
- ? :load8[@arguments] [ "Use brush without arguments.\r\n" -> @message. ] ~ [
+ (:load64[@arguments]==:load64["animatio"])*(:load8[@arguments+8]==110)*(:load8[@arguments+9]==0) -> @k.
+ ? (:load8[@arguments]!=0)*(@k==0) [ "Use brush or brush animation.\r\n" -> @message. ] ~ [
   ? (:load64[@console]==2)*(:load64[@console+2408]!=0)*(:load64[@console+2888]!=0) [
    :load64[@console+2888]+14336 -> @c5.
    ? :load64[@c5]==0 [
@@ -8266,6 +8360,11 @@
     !store64[@c5|1]. !store64[@c5+32|20]. !store64[@c5+40|7]. !store64[@c5+56|1].
     !store64[@c5+240|0x0e1f1f1f0e]. !store64[@c5+248|0x000e0e0e00].
    ]
+   ? @k*(:load8[@c5+1681]==0) [
+    !store8[@c5+1681|1]. !store8[@c5+1682|2]. !store8[@c5+1683|3].
+    !store8[@c5+1684|1]. !store8[@c5+1685|2]. !store8[@c5+1686|4].
+   ]
+   !store8[@c5+1680|@k]. !store8[@c5+1688|0]. !store8[@c5+1689|1].
    !store8[@c5+1584|0]. !store8[@c5+1592|0].
    !store64[@c5+24|0]. !store64[@c5+64|0]. !store64[@c5+120|0]. !store64[@c5+136|0]. !store64[@c5+144|0].
    :load64[@console+2408] -> @c0. !store64[@console+2416|1]. !store64[@console+2424|:load64[@console+2064]].
@@ -8933,8 +9032,7 @@
 ? (:load32[@command]==0x706c6568)*(:load8[@command+4]==0)*(:load32[@arguments]==0x656d6974)*(:load16[@arguments+4]==0x7372)*(:load8[@arguments+6]==0) [
  0 -> @operation. 9 -> @state. "timers start NAME SECONDS | timers pause NAME | timers resume NAME | timers status\r\nThree labels; 1..86400 seconds. timers clock shows the source.\r\n" -> @message.
 ]
-? (:load32[@command]==0x656d6974)*(:load16[@command+4]==0x7372)*(:load8[@command+6]==0) [
- 0 -> @operation. 9 -> @state.
+? ((:load32[@command]==0x656d6974)*(:load16[@command+4]==0x7372)*(:load8[@command+6]==0))+((:load32[@command]==0x73757262)*(:load16[@command+4]==104)*(:load64[@arguments]==:load64["animatio"])*(:load8[@arguments+8]==110)*(:load8[@arguments+9]==0)) [
  @console+8032 -> @c5.
  ? :load64[@c5]==0 [
   # Standard PC HPET block on i440FX/Q35. Verify bridge, device ID,
@@ -8959,6 +9057,10 @@
    ]
   ]
  ]
+]
+? (:load32[@command]==0x656d6974)*(:load16[@command+4]==0x7372)*(:load8[@command+6]==0) [
+ 0 -> @operation. 9 -> @state.
+ @console+8032 -> @c5.
 # Called by the cooperative worker and again on command entry. Time advances
 # independently of the number of commands, framebuffer refreshes and focus.
 @console+8032 -> @c5.

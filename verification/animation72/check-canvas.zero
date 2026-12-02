@@ -1,0 +1,53 @@
+# Verify the captured 1920x1080 RGB framebuffer for the documented six dabs.
+# check-canvas MODE FRAME < scanout.rgb ; MODE = edit, onion, play.
+# The editing tools can cover parts of a cell. Sample one interior point in edit
+# mode and compare every canvas pixel in play mode, including the old cursor area.
+:reserve[5760] => @row.
+:reserve[64] => @dabs.
+0 => @arg. 0 => @kind. 0 => @frame. 0 => @prev.
+0 => @x. 0 => @y. 0 => @col. 0 => @line. 0 => @i. 0 => @k.
+0 => @rgb. 0 => @ink. 0 => @want. 0 => @rowBytes. 0 => @n.
+0 => @dx. 0 => @dy. 0 => @pos. 0 => @count. 0 => @actual.
+? :argcount[]!=2 [ !exit[64]. ]
+:argument[1] -> @arg.
+? (:load32[@arg]==:load32["edit"])*(:load8[@arg+4]==0) [ 1 -> @kind. ]
+? (:load32[@arg]==:load32["onio"])*(:load8[@arg+4]==110)*(:load8[@arg+5]==0) [ 2 -> @kind. ]
+? (:load32[@arg]==:load32["play"])*(:load8[@arg+4]==0) [ 3 -> @kind. ]
+:argument[2] -> @arg. :load8[@arg]-48 -> @frame.
+? (@kind==0)+(@frame<1)+(@frame>3)+(:load8[@arg+1]!=0) [ !exit[64]. ]
+@frame-1 -> @prev. ? @prev==0 [ 3 -> @prev. ]
+!store32[@dabs|0x060f070d]. !store32[@dabs+4|0x07140610]. !store32[@dabs+8|0x081a0717].
+?? @y<1080 [
+ 0 -> @rowBytes. ?? @rowBytes<5760 [
+  :read[@row+@rowBytes|5760-@rowBytes] -> @n.
+  ? (@n==0)+(@n>5760-@rowBytes) [ !exit[65]. ] @rowBytes+@n -> @rowBytes.
+ ]
+ ? (@y>=452)*(@y<676) [
+  :shr[@y-452|4]+1 -> @line. 0 -> @x.
+  ?? @x<640 [
+   ? (@kind==3)+((:bitand[@y-452|15]==10)*(:bitand[@x|15]==10)) [
+    :shr[@x|4]+1 -> @col. 0x26374c -> @want. ? :bitand[@col+@line|1] [ 0x2c3e54 -> @want. ]
+    0 -> @k. ?? @k<6 [
+     :shr[@k|1]+1 -> @ink.
+     ? (@ink==@frame)+((@kind==2)*(@ink==@prev)) [
+      @col+2-:load8[@dabs+@k*2] -> @dx. @line+2-:load8[@dabs+@k*2+1] -> @dy.
+      ? (@dx<5)*(@dy<5)*(((@dx!=0)*(@dx!=4))+((@dy!=0)*(@dy!=4))) [
+       0x67d7be -> @rgb. ? @ink==2 [ 0xda94b7 -> @rgb. ] ? @ink==3 [ 0xffbd78 -> @rgb. ]
+       ? @ink==@frame [ @rgb -> @want. 6 -> @k. ] ~ [
+        # Always blend with the untreated checkerboard when two previous dabs overlap.
+        0x26374c -> @want. ? :bitand[@col+@line|1] [ 0x2c3e54 -> @want. ]
+        :bitand[@want|@rgb]+:shr[:bitand[:bitxor[@want|@rgb]|0xfefefe]|1] -> @want.
+       ]
+      ]
+     ]
+     @k+1 -> @k.
+    ]
+    @row+(590+@x)*3 -> @pos. :load8[@pos]*65536+:load8[@pos+1]*256+:load8[@pos+2] -> @actual.
+    ? @actual!=@want [ !exit[1]. ] @count+1 -> @count.
+   ] @x+1 -> @x.
+  ]
+ ] @y+1 -> @y.
+]
+? :read[@row|1]!=0 [ !exit[65]. ]
+? @kind==3 [ ? @count!=143360 [ !exit[70]. ] ] ~ [ ? @count!=560 [ !exit[70]. ] ]
+!exit[0].
