@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.24
+
+**Draw a wave and play an octave.** Enter `synth` in a graphical Zero OS terminal with AC97 audio. Use the arrow keys to edit a 64-point period. Z plays it at 187.5 Hz and X at 375 Hz. Press Esc to return to the terminal. [Guest controls](audio/SYNTH-GUEST.ztext)
+
+On Linux or Windows, open `zero-wave-studio my-period.zwave`, drag to draw, play Z and X, and press S to save to a new file. The command-line tool `zero-synth` can verify the saved period and render either note as PCM. [Desktop controls](audio/WAVE-STUDIO.ztext) · [Period format](audio/SYNTH.ztext)
+
+[Download 0.44.24](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.24) · [Guest audio checks](verification/zero-0.44.24.ztext) · [Desktop audio checks](verification/zero-0.44.24-hosts.ztext)
+
 ## Zero OS 0.44.23
 
 **Save a section of a waveform.** Record a take with `mic start` and `mic stop`, or open an existing recording with `rhythm track B:|short.zvoice`. Type `wave` to see it. Move the cursor with the arrow keys, press `A` and `B` to set the first and last frame, and confirm with Enter. `wave save B:|clip.zmedia` writes the selection to a new file. [Guest controls](audio/WAVE-EDIT.ztext)

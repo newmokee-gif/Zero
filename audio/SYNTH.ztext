@@ -1,0 +1,41 @@
+ZTEXT00100000e780dc02e5a0000000
+Zero Synth | Draw one period and render two notes
+
+The zero-synth command draws a 64-cell waveform, saves it as a .zwave file, and renders that waveform as raw mono signed 16-bit little-endian audio at 48000 samples per second. For interactive drawing and playback open zero-wave-studio. See audio/WAVE-STUDIO.ztext for its controls.
+
+With the installed Linux kit, run the following commands from the kit root in a writable directory. Give each new file an unused name.
+
+  ./zero-synth example note.zwave
+  ./zero-synth verify note.zwave
+  ./zero-synth play note.zwave Z 4096 > lower.pcm
+  ./zero-synth play note.zwave X 4096 > upper.pcm
+  ./zero verification/synth-octave.zero check-octave --host
+  ./check-octave note.zwave lower.pcm upper.pcm
+
+The independent checker compares both complete captures to the saved drawing and measures their periods. With the example it reports 256 and 128 samples. To repeat under Windows x64, run the same commands in cmd.exe with .exe program names, including zero.exe verification/synth-octave.zero check-octave.exe --windows. Use cmd.exe for binary redirection.
+
+The keys Z and X accept either letter case. Z holds each table value for four samples, making one full table pass in 256 frames (187.5 Hz). X holds each value for two samples, giving 128 frames (375 Hz). A flat drawing produces silence or DC. Repeated subpatterns can give a higher audible fundamental. Each play starts at cell 1, takes a decimal frame count from 1 through 1440000 and streams blocks of up to 2048 samples. The audio has no envelope or antialiasing.
+
+Build from the supplied source
+
+From the Linux SDK root, compile the CLI into a new filename with ./zero tools/synth.zero zero-synth-copy --host. The Windows command is zero.exe tools/synth.zero zero-synth-copy.exe --windows. From the full source tree, regenerate the canonical source as zero-integrate . NEW.zero --synth. In the installed kit use ./zero-integrate source NEW.zero --synth on Linux or zero-integrate.exe source NEW.zero --synth on Windows. NEW.zero should exactly match tools/synth.zero. The composition uses audio/synth-cli.zero.part and the shared form, sample and save fragments.
+
+Draw a waveform
+
+  ./zero-text read verification/synth-example.ztext | ./zero-synth draw drawn.zwave
+  ./zero-synth verify drawn.zwave
+  ./zero-sha256 drawn.zwave
+
+Each input line contains a one-based column, one space and a signed level. Start at column 1 and finish at 64. Intermediate columns must be strictly increasing. Levels range from -32768 through 32767. Enter up to 64 points. The CLI linearly interpolates skipped columns using the magnitude of the level change rounded toward zero from the previous anchor. The last and first cells are adjacent during playback. The included example uses these points:
+
+  1 -30000
+  8 28000
+  23 -9000
+  47 4000
+  64 -30000
+
+Input is limited to 1024 bytes. LF, CRLF and a final line without LF are supported. Invalid drawings are rejected before creating an output. The writer creates a new temporary file, syncs it and verifies its bytes before installing it under the requested name. An occupied destination is preserved. A save can use one of 100 numbered stage names beside the destination.
+
+ZWAVE001 format
+
+Each file is exactly 160 bytes. All fields are little-endian. Bytes 0..7 hold the ASCII signature ZWAVE001. The u32 header size at byte 8 is 32 and the u32 number of cells at 12 is 64. The u16 channel count at 16 is 1 and the u16 bit depth at 18 is 16. The u32 data size at 20 is 128. The u32 FNV-1a32 checksum at 24 covers bytes 32..159. The u32 FNV-1a32 checksum at 28 covers bytes 0..27. Exactly 64 signed LE16 cells follow. The table is independent of the chosen pitch.

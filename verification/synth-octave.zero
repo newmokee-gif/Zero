@@ -1,0 +1,55 @@
+# Check two 4096-sample recordings independently of the instrument.
+# synth-octave ASYMMETRIC_FORM.zwave LOWER.s16 UPPER.s16
+# The form must occupy its full period. Use the five-point example or a
+# custom asymmetrical drawing. A flat or repeating subshape is inconclusive.
+0 => @memory. 0 => @side. 0 => @target. 0 => @size. -1 => @fd.
+0 => @n. 0 => @at. 0 => @i. 0 => @j. 0 => @lag. 0 => @limit.
+0 => @equal. 0 => @found. 0 => @expected. 0 => @repeats.
+0 => @phase. 0 => @word. 0 => @value. 0 => @error. 0 => @hash.
+? :argcount[]!=3 [ !exit[64]. ] :reserve[16640] -> @memory.
+?? (@side<3)*(@error==0) [
+ @memory -> @target. 160 -> @size.
+ ? @side [ @memory+160+(@side-1)*8192 -> @target. 8192 -> @size. ]
+ :fileopen[:argument[@side+1]|0] -> @fd. ? @fd==-1 [ 66 -> @error. ] ~ [
+  ? :filesize[@fd]!=@size [ 65 -> @error. ]
+  0 -> @at. ?? (@at<@size)*(@error==0) [
+   :fileread[@fd|@target+@at|@size-@at] -> @n.
+   ? (@n==0)+(@n>@size-@at) [ 74 -> @error. ] ~ [ @at+@n -> @at. ]
+  ] ? @error==0 [ ? :fileread[@fd|@memory+16550|1]!=0 [ 74 -> @error. ] ]
+  ? :fileclose[@fd]!=0 [ 74 -> @error. ]
+ ] @side+1 -> @side.
+]
+? @error==0 [
+ ? (:load64[@memory]!=:load64["ZWAVE001"])+(:load32[@memory+8]!=32)+(:load32[@memory+12]!=64)+(:load16[@memory+16]!=1)+(:load16[@memory+18]!=16)+(:load32[@memory+20]!=128) [ 65 -> @error. ]
+]
+# Validate the table checksum and then the checksum of the preceding header fields.
+0 -> @side. ?? (@side<2)*(@error==0) [
+ @memory+32 -> @target. 128 -> @size.
+ ? @side [ @memory -> @target. 28 -> @size. ]
+ 2166136261 -> @hash. 0 -> @i. ?? @i<@size [
+  :bitand[:bitxor[@hash|:load8[@target+@i]]*16777619|0xffffffff] -> @hash. @i+1 -> @i.
+ ]
+ ? :load32[@memory+24+@side*4]!=@hash [ 65 -> @error. ] @side+1 -> @side.
+]
+1 -> @side. ?? (@side<=2)*(@error==0) [
+ @memory+160+(@side-1)*8192 -> @target. 256 -> @expected. 4 -> @repeats.
+ ? @side==2 [ 128 -> @expected. 2 -> @repeats. ]
+ # Search every positive lag up to half the capture. A mismatch at any
+ # position excludes that candidate. This calculation does not use the table.
+ 0 -> @found. 1 -> @lag. ?? (@lag<=2048)*(@found==0) [
+  1 -> @equal. @lag -> @i. ?? (@i<4096)*@equal [
+   ? :load16[@target+@i*2]!=:load16[@target+(@i-@lag)*2] [ 0 -> @equal. ] @i+1 -> @i.
+  ] ? @equal [ @lag -> @found. ] @lag+1 -> @lag.
+ ] ? @found!=@expected [ 65 -> @error. ]
+ # Check phase, polarity and every retained sample against the actual drawing,
+ # including the final table column and the wrap back to the first.
+ 0 -> @i. 0 -> @phase. 0 -> @j.
+ ?? (@i<4096)*(@error==0) [
+  :load16[@memory+32+@phase*2] -> @value. ? :load16[@target+@i*2]!=@value [ 65 -> @error. ]
+  @j+1 -> @j. ? @j==@repeats [ 0 -> @j. @phase+1 -> @phase. ? @phase==64 [ 0 -> @phase. ] ] @i+1 -> @i.
+ ] @side+1 -> @side.
+]
+? @error==0 [
+ "Z: 256 samples, 187.5 Hz\nX: 128 samples, 375 Hz\n8192 rendered samples match the drawing.\n" -> @word.
+ 0 -> @i. ?? :load8[@word+@i] [ !put[:load8[@word+@i]]. @i+1 -> @i. ]
+] !exit[@error].

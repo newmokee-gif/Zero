@@ -1,0 +1,50 @@
+# Check the shape defined by four mouse anchors against both actual note buffers.
+# Args: new period.zwave, Z PCM, X PCM. This checker does not use the synth sampler.
+0 => @buffer. 0 => @form. 0 => @pcm. 0 => @model. 0 => @fd. 0 => @file. 0 => @size.
+0 => @off. 0 => @got. 0 => @part. 0 => @first. 0 => @last. 0 => @lo. 0 => @hi.
+0 => @col. 0 => @value. 0 => @total. 0 => @width. 0 => @change. 0 => @diff.
+0 => @bit. 0 => @expected. 0 => @sample. 0 => @repeat. 0 => @cell. 0 => @run.
+0 => @hash. 0 => @title. 0 => @i.
+? :argcount[]!=3 [ !exit[64]. ] :hostalloc[25088] -> @buffer. ? @buffer==0 [ !exit[71]. ]
+@buffer -> @form. @buffer+160 -> @model. @buffer+512 -> @pcm.
+0 -> @part. ?? @part<3 [
+ ? @part==0 [ 1 -> @first. 12 -> @last. 32768 -> @lo. 65535 -> @hi. ]
+ ? @part==1 [ 12 -> @first. 32 -> @last. 65535 -> @lo. 0 -> @hi. ]
+ ? @part==2 [ 32 -> @first. 64 -> @last. 0 -> @lo. 47104 -> @hi. ]
+ @first -> @col. @last-@first -> @width.
+ ?? @col<=@last [
+  @hi-@lo -> @change. ? @hi<@lo [ @lo-@hi -> @change. ]
+  (@col-@first)*@change -> @total. 0 -> @diff. 32768 -> @bit.
+  ?? @bit [ ? @total>=@width*@bit [ @total-@width*@bit -> @total. @diff+@bit -> @diff. ] :shr[@bit|1] -> @bit. ]
+  @lo+@diff -> @expected. ? @hi<@lo [ @lo-@diff -> @expected. ]
+  !store16[@model+(@col-1)*2|:bitxor[@expected|32768]]. @col+1 -> @col.
+ ] @part+1 -> @part.
+]
+1 -> @file. ?? @file<=3 [
+ @pcm -> @off. 24576 -> @size. ? @file==1 [ @form -> @off. 160 -> @size. ]
+ :fileopen[:argument[@file]|0] -> @fd. ? @fd==-1 [ !exit[66]. ]
+ ? :filesize[@fd]!=@size [ :fileclose[@fd] -> @got. !exit[65]. ]
+ 0 -> @i. ?? @i<@size [
+  :fileread[@fd|@off+@i|@size-@i] -> @got.
+  ? (@got==0)+(@got>@size-@i) [ :fileclose[@fd] -> @got. !exit[74]. ] @i+@got -> @i.
+ ]
+ ? :fileclose[@fd]!=0 [ !exit[74]. ]
+ ? @file==1 [
+  ? (:load64[@form]!=:load64["ZWAVE001"])+(:load32[@form+8]!=32)+(:load32[@form+12]!=64)+(:load16[@form+16]!=1)+(:load16[@form+18]!=16)+(:load32[@form+20]!=128) [ !exit[65]. ]
+  0 -> @i. ?? @i<128 [ ? :load8[@form+32+@i]!=:load8[@model+@i] [ !exit[65]. ] @i+1 -> @i. ]
+  0 -> @part. ?? @part<2 [
+   32 -> @i. 160 -> @size. ? @part [ 0 -> @i. 28 -> @size. ] 2166136261 -> @hash.
+   ?? @i<@size [ :bitand[:bitxor[@hash|:load8[@form+@i]]*16777619|0xffffffff] -> @hash. @i+1 -> @i. ]
+   ? :load32[@form+24+@part*4]!=@hash [ !exit[65]. ] @part+1 -> @part.
+  ]
+ ] ~ [
+  2 -> @repeat. ? @file==2 [ 4 -> @repeat. ]
+  0 -> @cell. 0 -> @run. 0 -> @sample.
+  ?? @sample<12288 [
+   ? :load16[@pcm+@sample*2]!=:load16[@model+@cell*2] [ !exit[65]. ]
+   @run+1 -> @run. ? @run==@repeat [ 0 -> @run. @cell+1 -> @cell. ? @cell==64 [ 0 -> @cell. ] ] @sample+1 -> @sample.
+  ]
+ ] @file+1 -> @file.
+]
+"Verified all 64 drawn cells and both 12288-sample notes." -> @title. 0 -> @i.
+?? :load8[@title+@i] [ !put[:load8[@title+@i]]. @i+1 -> @i. ] !put[10].

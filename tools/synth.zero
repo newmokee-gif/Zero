@@ -1,0 +1,157 @@
+# Zero Synth. Draw and preserve one period, then play it on Z or X at 48000 mono frames/s.
+0 => @mode. 0 => @word. 0 => @arg. 0 => @i. 0 => @j. 0 => @n. 0 => @size.
+0 => @memory. 0 => @table. 0 => @form. 0 => @key. 0 => @sample. 0 => @value.
+0 => @zi. 0 => @zj. 0 => @zk. 0 => @zp. 0 => @zh. 0 => @zq. 0 => @zs.
+0 => @zt. 0 => @zu. 0 => @handle. 0 => @created. 0 => @error. 0 => @dest.
+0 => @text. 0 => @pos. 0 => @column. 0 => @last. 0 => @level. 0 => @previous.
+0 => @number. 0 => @sign. 0 => @distance. 0 => @change. 0 => @quotient.
+0 => @bit. 0 => @remainder. 0 => @fraction. 0 => @stride. 0 => @frames. 0 => @chunk.
+? (:argcount[]<2)+(:argcount[]>4) [ !exit[64]. ] :argument[1] -> @arg. 1 -> @i.
+?? @i<=4 [
+ "draw" -> @word. ? @i==2 [ "example" -> @word. ] ? @i==3 [ "verify" -> @word. ] ? @i==4 [ "play" -> @word. ]
+ 0 -> @j. ?? (:load8[@word+@j]!=0)*(:load8[@word+@j]==:load8[@arg+@j]) [ @j+1 -> @j. ]
+ ? :load8[@word+@j]==:load8[@arg+@j] [ @i -> @mode. ] @i+1 -> @i.
+]
+? (@mode==0)+((@mode!=4)*(:argcount[]!=2))+((@mode==4)*(:argcount[]!=4)) [ !exit[64]. ]
+:argument[2] -> @dest. :hostalloc[8192] -> @memory. ? @memory==0 [ !exit[71]. ]
+@memory -> @form. @memory+160 -> @table. @memory+512 -> @text.
+? @mode==4 [
+ :argument[3] -> @arg. ? :load8[@arg+1]!=0 [ !exit[64]. ]
+ ? (:load8[@arg]==90)+(:load8[@arg]==122) [ 1 -> @key. ]
+ ? (:load8[@arg]==88)+(:load8[@arg]==120) [ 2 -> @key. ]
+ ? @key==0 [ !exit[64]. ] :argument[4] -> @arg. 0 -> @i.
+ ? (:load8[@arg]<49)+(:load8[@arg]>57) [ !exit[64]. ]
+ ?? :load8[@arg+@i] [
+  :load8[@arg+@i] -> @n. ? (@n<48)+(@n>57)+(@i>=7) [ !exit[64]. ]
+  @frames*10+@n-48 -> @frames. @i+1 -> @i.
+ ]
+ ? @frames>1440000 [ !exit[65]. ]
+]
+? @mode<=2 [
+ ? @mode==1 [
+  0 -> @size. ?? @size<1025 [
+   :read[@text+@size|1025-@size] -> @n. ? @n>1025-@size [ !exit[74]. ]
+   ? @n==0 [ @size -> @pos. 1025 -> @size. ] ~ [ @size+@n -> @size. ]
+  ] ? @pos==0 [ !exit[65]. ] @pos -> @size.
+ ] ~ [
+  "1 -30000\n8 28000\n23 -9000\n47 4000\n64 -30000\n" -> @text. 0 -> @size.
+  ?? :load8[@text+@size] [ @size+1 -> @size. ]
+ ]
+ 0 -> @pos. ?? @pos<@size [
+  0 -> @column. 0 -> @i. ?? (@pos<@size)*(:load8[@text+@pos]>=48)*(:load8[@text+@pos]<=57) [
+   ? @i>=2 [ !exit[65]. ] @column*10+:load8[@text+@pos]-48 -> @column. @pos+1 -> @pos. @i+1 -> @i.
+  ]
+  ? (@column<=@last)+(@column>64)+(@pos>=@size)+(:load8[@text+@pos]!=32) [ !exit[65]. ]
+  ? (@last==0)*(@column!=1) [ !exit[65]. ]
+  @pos+1 -> @pos. 0 -> @sign. ? (@pos<@size)*(:load8[@text+@pos]==45) [ 1 -> @sign. @pos+1 -> @pos. ]
+  0 -> @i. 0 -> @number. ?? (@pos<@size)*(:load8[@text+@pos]>=48)*(:load8[@text+@pos]<=57) [
+   ? @i>=5 [ !exit[65]. ] @number*10+:load8[@text+@pos]-48 -> @number. @pos+1 -> @pos. @i+1 -> @i.
+  ] ? (@i==0)+(@number>32767+@sign) [ !exit[65]. ]
+  ? (@pos<@size)*(:load8[@text+@pos]==13) [
+   @pos+1 -> @pos. ? (@pos>=@size)+(:load8[@text+@pos]!=10) [ !exit[65]. ]
+  ]
+  ? @pos<@size [ ? :load8[@text+@pos]!=10 [ !exit[65]. ] @pos+1 -> @pos. ]
+  32768+@number -> @level. ? @sign [ 32768-@number -> @level. ]
+  ? @last==0 [ !store16[@table|:bitxor[@level|32768]]. ] ~ [
+   @column-@last -> @distance. 1 -> @stride. @level-@previous -> @change.
+   ? @level<@previous [ 0 -> @stride. @previous-@level -> @change. ]
+   # Integer interpolation uses magnitude and then restores the direction.
+   0 -> @quotient. 32768 -> @bit. ?? @bit [
+    ? @change>=@distance*@bit [ @change-@distance*@bit -> @change. @quotient+@bit -> @quotient. ]
+    :shr[@bit|1] -> @bit.
+   ]
+   @change -> @remainder. 0 -> @fraction. @last -> @i.
+   ?? @i<@column [
+    @quotient -> @n. @fraction+@remainder -> @fraction.
+    ? @fraction>=@distance [ @fraction-@distance -> @fraction. @n+1 -> @n. ]
+    ? @stride [ @previous+@n -> @previous. ] ~ [ @previous-@n -> @previous. ]
+    !store16[@table+@i*2|:bitxor[@previous|32768]]. @i+1 -> @i.
+   ]
+  ] @column -> @last. @level -> @previous.
+ ]
+ ? @last!=64 [ !exit[65]. ]
+# Build the 160-byte ZWAVE001 record in caller-owned @form from 64 S16LE cells at @table.
+!store64[@form|:load64["ZWAVE001"]]. !store32[@form+8|32]. !store32[@form+12|64].
+!store16[@form+16|1]. !store16[@form+18|16]. !store32[@form+20|128].
+0 -> @zi. ?? @zi < 128 [ !store8[@form+32+@zi|:load8[@table+@zi]]. @zi+1 -> @zi. ]
+0 -> @zk. ?? @zk < 2 [
+ @form+32 -> @zp. 128 -> @zj. ? @zk [ @form -> @zp. 28 -> @zj. ]
+ 2166136261 -> @zh. 0 -> @zi. ?? @zi < @zj [
+  :bitand[:bitxor[@zh|:load8[@zp+@zi]]*16777619|4294967295] -> @zh. @zi+1 -> @zi.
+ ]
+ !store32[@form+24+@zk*4|@zh]. @zk+1 -> @zk.
+]
+# Save @form (160 complete ZWAVE001 bytes) to a new @dest. @error is set on failure.
+# Scratch @zi @zj @zk @zp @zq @zr @zs @zt @zu @zv @handle @created.
+0 -> @error. 0 -> @created. :hostalloc[8192] -> @zp. ? @zp==0 [ 71 -> @error. ]
+? @error==0 [
+ 0 -> @zi. ?? (@zi<4097)*(:load8[@dest+@zi]!=0) [ !store8[@zp+@zi|:load8[@dest+@zi]]. @zi+1 -> @zi. ]
+ ? (@zi==0)+(@zi>4096) [ 65 -> @error. ]
+]
+? @error==0 [
+ ".zwave-stage-" -> @zq. 0 -> @zj. ?? :load8[@zq+@zj] [ !store8[@zp+@zi+@zj|:load8[@zq+@zj]]. @zj+1 -> @zj. ]
+ @zi+@zj -> @zi. 0 -> @zk. 0 -> @zs. 0 -> @zt.
+ ?? (@zk<100)*(@created==0) [
+  !store8[@zp+@zi|48+@zs]. !store8[@zp+@zi+1|48+@zt]. !store8[@zp+@zi+2|0].
+  :fileopen[@zp|1] -> @handle. ? @handle!=-1 [ 1 -> @created. ]
+  @zk+1 -> @zk. @zt+1 -> @zt. ? @zt==10 [ 0 -> @zt. @zs+1 -> @zs. ]
+ ]
+ ? @created==0 [ 73 -> @error. ] ~ [
+  0 -> @zi. ?? (@zi<160)*(@error==0) [
+   :filewrite[@handle|@form+@zi|160-@zi] -> @zj. ? (@zj==0)+(@zj>160-@zi) [ 74 -> @error. ] ~ [ @zi+@zj -> @zi. ]
+  ]
+  ? :filesync[@handle]!=0 [ 74 -> @error. ] ? :fileclose[@handle]!=0 [ 74 -> @error. ]
+  ? @error==0 [
+   :fileopen[@zp|0] -> @handle. ? @handle==-1 [ 74 -> @error. ] ~ [
+    ? :filesize[@handle]!=160 [ 74 -> @error. ] 0 -> @zi.
+    ?? (@zi<160)*(@error==0) [
+     :fileread[@handle|@zp+5000|160-@zi] -> @zj.
+     ? (@zj==0)+(@zj>160-@zi) [ 74 -> @error. ] ~ [
+      0 -> @zk. ?? @zk<@zj [
+       ? :load8[@zp+5000+@zk]!=:load8[@form+@zi+@zk] [ 74 -> @error. ] @zk+1 -> @zk.
+      ] @zi+@zj -> @zi.
+     ]
+    ]
+    ? :fileread[@handle|@zp+5000|1]!=0 [ 74 -> @error. ] ? :fileclose[@handle]!=0 [ 74 -> @error. ]
+   ]
+  ]
+  ? @error==0 [ ? :filemove[@zp|@dest]!=0 [ 73 -> @error. ] ]
+  ? @error [ ? :filedelete[@zp]!=0 [ 74 -> @error. ] ]
+ ]
+]
+? @zp [ :hostfree[@zp|8192] -> @zu. ]
+
+ !exit[@error].
+]
+:fileopen[@dest|0] -> @handle. ? @handle== -1 [ !exit[66]. ]
+? :filesize[@handle]!=160 [ :fileclose[@handle] -> @n. !exit[65]. ]
+0 -> @i. ?? @i<160 [
+ :fileread[@handle|@form+@i|160-@i] -> @n.
+ ? (@n==0)+(@n>160-@i) [ :fileclose[@handle] -> @n. !exit[74]. ] @i+@n -> @i.
+]
+? (:fileread[@handle|@memory+480|1]!=0)+(:filesize[@handle]!=160) [ :fileclose[@handle] -> @n. !exit[74]. ]
+? :fileclose[@handle]!=0 [ !exit[74]. ]
+? (:load64[@form]!=:load64["ZWAVE001"])+(:load32[@form+8]!=32)+(:load32[@form+12]!=64)+(:load16[@form+16]!=1)+(:load16[@form+18]!=16)+(:load32[@form+20]!=128) [ !exit[65]. ]
+0 -> @j. ?? @j<2 [
+ @form+32 -> @zp. 128 -> @size. ? @j [ @form -> @zp. 28 -> @size. ]
+ 2166136261 -> @zh. 0 -> @i. ?? @i<@size [
+  :bitand[:bitxor[@zh|:load8[@zp+@i]]*16777619|4294967295] -> @zh. @i+1 -> @i.
+ ] ? @zh!=:load32[@form+24+@j*4] [ !exit[65]. ] @j+1 -> @j.
+]
+? @mode==3 [ !exit[0]. ] @form+32 -> @table.
+0 -> @sample. ?? @sample<@frames [
+ @frames-@sample -> @chunk. ? @chunk>2048 [ 2048 -> @chunk. ] 0 -> @i.
+ ?? @i<@chunk [
+# One 48000 Hz mono S16LE sample of the 64-point user-drawn period.
+# Inputs: @table points at 128 PCM bytes, @sample starts at zero per note.
+# Keys: 1 = Z (256 samples per cycle), 2 = X (128 samples per cycle).
+# @value is the unsigned bit pattern of the next signed sample; unknown keys are silent.
+0 -> @value.
+? @key == 1 [ :load16[@table+:bitand[:shr[@sample|2]|63]*2] -> @value. ]
+? @key == 2 [ :load16[@table+:bitand[:shr[@sample|1]|63]*2] -> @value. ]
+  !store16[@memory+2048+@i*2|@value]. @i+1 -> @i. @sample+1 -> @sample.
+ ]
+ 0 -> @i. ?? @i<@chunk*2 [
+  :write[@memory+2048+@i|@chunk*2-@i] -> @n. ? (@n==0)+(@n>@chunk*2-@i) [ !exit[74]. ] @i+@n -> @i.
+ ]
+] !exit[0].
