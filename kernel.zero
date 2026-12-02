@@ -470,7 +470,7 @@
 # Only this worker owns framebuffer/VGA output while the window pool exists.
 # The renderer owns its own 64 KiB arena. Publish its cursor backing once.
 !store64[@console+2656|:reserve[8456]].
-!store64[@console+2888|:reserve[16448]]. !store64[:load64[@console+2888]+16384|0]. !store64[:load64[@console+2888]+14336|0]. !store64[:load64[@console+2888]+12384|0]. !store64[:load64[@console+2888]+12400|0]. !store64[:load64[@console+2888]+13024|0]. !store64[:load64[@console+2888]+11048|0].
+!store64[@console+2888|:reserve[16608]]. !store64[:load64[@console+2888]+16384|0]. !store64[:load64[@console+2888]+14336|0]. !store64[:load64[@console+2888]+12384|0]. !store64[:load64[@console+2888]+12400|0]. !store64[:load64[@console+2888]+13024|0]. !store64[:load64[@console+2888]+11048|0].
 # bank_b is private to the window worker. Up to 10x4 physical pixels of
 # the terminal underline are retained independently of the mouse save area.
 :reserve[224] -> @bank_b. !store64[@console+2936|@bank_b]. !store64[@bank_b+24|0].
@@ -789,6 +789,12 @@
        ? @ready==4 [ "STORYBOARD" -> @message. ]
       ] ] ]
      ]
+     ? (@io_ok==1)*(:load64[@console+2472]==89) [
+      ? @ready==0 [ "ZERO / DUO" -> @message. ]
+      ? @ready==2 [ "TWO PLAYERS" -> @message. ]
+      ? @ready==3 [ "WASD   ARROWS OR IJKL   ESC CLOSE" -> @message. ]
+      ? @ready==4 [ "SHARED KEYBOARD" -> @message. ]
+     ]
      ? (@io_ok==1)*(:load64[@console+2472]==10) [
       ? @ready==0 [ "ZERO / TIMING" -> @message. ]
       ? @ready==2 [ "LOGIC" -> @message. ]
@@ -1011,9 +1017,8 @@
         ? @io_count > 404 [ @io_lba+:shr[@io_count-404|1] -> @io_lba. 404 -> @io_count. ]
         ? @io_write > 302 [ @io_buffer+:shr[@io_write-302|1] -> @io_buffer. 302 -> @io_write. ]
        ]
-       ? (@io_ok==1)*((:load64[@console+2472]==9)+(:load64[@console+2472]==10)+(:load64[@console+2472]==11)) [
-        # The circuit window owns its input while open. Keep its controls in
-        # view even if the focused terminal behind it is a narrow scroll tile.
+       ? (@io_ok==1)*((:load64[@console+2472]==9)+(:load64[@console+2472]==10)+(:load64[@console+2472]==11)+(:load64[@console+2472]==89)) [
+        # These modal tools keep their controls visible even when opened from a narrow tile.
         416 -> @io_count. ? @io_count>@wanted-16 [ @wanted-16 -> @io_count. ]
         304 -> @io_write. ? @io_write>@name-80 [ @name-80 -> @io_write. ]
         :shr[@wanted-@io_count|1] -> @io_lba. :shr[@name-@io_write|1]+10 -> @io_buffer. 0 -> @io_return.
@@ -1871,6 +1876,41 @@
  ]
  ? (@valid==0)*(:load64[@console+2088]==@current) [ !store64[@c5+8|@io_lba+23]. !store64[@c5+16|@io_buffer+98]. !store64[@c5+24|@command_status]. ]
 ]
+# Twenty by seven 16-pixel cells. Render both players and their two goal rings.
+? (@io_ok==1)*(:load64[@console+2472]==89)*(@io_count>=350)*(@io_write>=240)*(@valid==0) [
+ :load64[@console+2888]+16448 -> @c5.
+ ? :load8[@c5+13] [
+  0 -> @j. ?? (@j<112)*(@valid==0) [
+   ? :load64[@console+2088]!=@current [ 1 -> @valid. ] ~ [
+    0 -> @i. ?? @i<320 [
+     :shr[@i|4] -> @c0. :shr[@j|4] -> @c1.
+     :bitand[@i|15] -> @c2. :bitand[@j|15] -> @c3.
+     0x223249 -> @checksum. ? :bitand[@c0+@c1|1] [ 0x293b52 -> @checksum. ]
+     ? (@c2==0)+(@c3==0) [ 0x18283c -> @checksum. ]
+     ? (@c2==1)+(@c3==1)+(@c2==14)+(@c3==14) [
+      ? (@c0==19)*(@c1==2) [ 0xffbd78 -> @checksum. ]
+      ? (@c0==0)*(@c1==4) [ 0x5ddbd9 -> @checksum. ]
+     ]
+     ? (@c0==:load8[@c5+16])*(@c1==:load8[@c5+17])*(@c2>=3)*(@c2<=12)*(@c3>=3)*(@c3<=12) [
+      0xffbd78 -> @checksum.
+     ]
+     ? (@c0==:load8[@c5+18])*(@c1==:load8[@c5+19]) [
+      @c2 -> @k. ? @k>7 [ 15-@k -> @k. ]
+      @c3 -> @ready. ? @ready>7 [ 15-@ready -> @ready. ]
+      ? @k+@ready>=10 [ 0x5ddbd9 -> @checksum. ]
+     ]
+     ? @free_file==0 [ :bitand[@checksum|255]*65536+:bitand[@checksum|65280]+:shr[@checksum|16] -> @checksum. ]
+     @file+((@io_buffer+98+@j)*@slot+@io_lba+20+@i)*@command_status*4 -> @temporary.
+     !store32[@temporary|@checksum].
+     ? @command_status==2 [ !store32[@temporary+4|@checksum]. !store64[@temporary+@slot*4|@checksum+@checksum*4294967296]. ]
+     @i+1 -> @i.
+    ]
+    !switch[@console+608|@console+512].
+   ]
+   @j+1 -> @j.
+  ]
+ ]
+]
       # A verified RGB thumbnail is private to this active modal. Keep its
       # integer magnification inside the same bounds as the owning window.
 # Compare three crops of the currently decoded Zpix. The viewer owns the RGB
@@ -2063,6 +2103,7 @@
         ? :load8[:load64[@console+2888]+16320] [ "TILE ROOM" -> @message. 9 -> @name_length. ]
         ? :load64[@console+2400] [ ? :load64[:load64[@console+2400]+864] [ ? :load8[:load64[:load64[@console+2400]+864]+3040] [ "STORYBOARD" -> @message. 10 -> @name_length. ] ] ]
        ]
+       ? (@io_ok==1)*(:load64[@console+2472]==89) [ "DUO CROSSING" -> @message. 12 -> @name_length. ]
        ? (@io_ok==1)*(:load64[@console+2472]==10) [ "LATCH SCOPE" -> @message. 11 -> @name_length. ]
        ? (@io_ok==1)*(:load64[@console+2472]==9) [ "CIRCUIT WORKSHOP" -> @message. 16 -> @name_length. ]
        ? @io_ok == 2 [ "ZERO BROWSER" -> @message. 12 -> @name_length. ]
@@ -2088,7 +2129,7 @@
         @overflow + @ready - 1 -> @i. ? @i >= @text_length [ @i - @text_length -> @i. ]
         @console + 3072 + @i * @line_length -> @message. @line_length -> @name_length.
         @io_buffer + 50 + (@ready - 1) * 16 -> @j. 0xdce3ef -> @checksum.
-        ? (@io_ok==1)*((:load64[@console+2472]==10)+(:load64[@console+2472]==11))*(@ready>=8) [ @j+36 -> @j. ]
+        ? (@io_ok==1)*((:load64[@console+2472]==10)+(:load64[@console+2472]==11)+(:load64[@console+2472]==89))*(@ready>=8) [ @j+36 -> @j. ]
         ? (@io_ok==5)*((@ready==3)+((@ready==6)*(:load8[:load64[@console+2944]+256]!=0))) [ @j-4 -> @j. ]
        ]
        ? @ready == @text_length + 1 [
@@ -2101,6 +2142,9 @@
         ? @io_ok==12 [
          :load64[:load64[@console+2400]+163848] -> @message. 0 -> @name_length. ?? (@name_length<100)*(:load8[@message+@name_length]>=32) [ @name_length+1 -> @name_length. ]
          ? (@io_count<360)+(@io_write<289) [ "Enlarge this pane to show all cards." -> @message. 36 -> @name_length. ]
+        ]
+        ? (@io_ok==1)*(:load64[@console+2472]==89)*((@io_count<350)+(@io_write<240)) [
+         "F11 CHANGE DISPLAY SCALE" -> @message. 24 -> @name_length.
         ]
         ? @io_ok==11 [
          :load64[:load64[@console+2400]+163848] -> @message. 0 -> @name_length.
@@ -4072,7 +4116,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.44.27 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.44.28 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -5512,13 +5556,35 @@
   ]
  ]
 ]
+# Observe one set-1 byte before the normal decoder updates the E0/E1 prefix.
+# Keyboard decoding, AUX routing and global modifiers retain the original bytes.
+? (:load64[@console+2472]==89)*(:load64[@console+2416]==1)*(@c0<32)*(:load64[@console+168]==0) [
+ :bitand[@c1|127] -> @c2. 12 -> @c3.
+ ? :load64[@console+112]==0 [
+  ? @c2==17 [ 0 -> @c3. ] ? @c2==31 [ 1 -> @c3. ]
+  ? @c2==30 [ 2 -> @c3. ] ? @c2==32 [ 3 -> @c3. ]
+  ? @c2==23 [ 4 -> @c3. ] ? @c2==37 [ 5 -> @c3. ]
+  ? @c2==36 [ 6 -> @c3. ] ? @c2==38 [ 7 -> @c3. ]
+ ] ~ [
+  ? @c2==72 [ 8 -> @c3. ] ? @c2==80 [ 9 -> @c3. ]
+  ? @c2==75 [ 10 -> @c3. ] ? @c2==77 [ 11 -> @c3. ]
+ ]
+ ? @c3<12 [
+  :load64[@console+2888]+16448+@c3 -> @c4. @c1<128 -> @c5.
+  ? :load8[@c4]!=@c5 [
+   !store8[@c4|@c5].
+   ? :load8[:load64[@console+2888]+16461]==0 [ !store64[:load64[@console+2408]+72|1]. ]
+  ]
+ ]
+]
      # END MOUSE POLL
      # Discard auxiliary-port bytes and controller parity/timeout errors.
      ? @c0 < 32 [
       @c1 -> @c0.
       ? @c0 == 0xe0 [ !store64[@console + 112| 1]. ]
       ~ [
-       ? @c0 == 0xe1 [ !store64[@console + 168| 5]. ]
+       # The second E1 belongs to the five remaining bytes of Set 1 Pause.
+       ? (@c0 == 0xe1)*(:load64[@console + 168] == 0) [ !store64[@console + 168| 5]. ]
        ~ [
         ? :load64[@console + 168] [
          !store64[@console + 168| :load64[@console + 168] - 1].
@@ -6272,6 +6338,51 @@
 ]
 ]
    ] ~ [
+    ? :load64[@console+2472]==89 [
+:load64[@console+2888]+16448 -> @c5. 0 -> @ready.
+? @character==27 [
+ !store64[:load64[@console+2408]+16|0]. !store64[@console+2472|0].
+] ~ [
+ ? :load8[@c5+13]==0 [
+  ? (@character==49)+(@character==50) [
+   !store8[@c5+12|@character==49]. 1 -> @ready.
+  ]
+  ? (@character==13)+(@character==10) [
+   !store8[@c5+13|1]. !store64[@c5+24|:load64[@console+440]]. 1 -> @ready.
+  ]
+ ] ~ [
+  ? (@character==116)+(@character==84) [ !store8[@c5+13|0]. 1 -> @ready. ]
+ ]
+ ? (@character==114)+(@character==82) [
+  !store8[@c5+16|0]. !store8[@c5+17|2]. !store8[@c5+18|19]. !store8[@c5+19|4].
+  ? :load8[@c5+13]==2 [ !store8[@c5+13|1]. ]
+  !store64[@c5+24|:load64[@console+440]]. 1 -> @ready.
+ ]
+ ? (:load8[@c5+13]==1)*(:load64[@console+440]-:load64[@c5+24]>=2) [
+  !store64[@c5+24|:load64[@console+440]]. 0 -> @i.
+  ?? @i<2 [
+   @c5 -> @c4. ? @i [ @c5+4+:load8[@c5+12]*4 -> @c4. ]
+   @c5+16+@i*2 -> @c3. :load8[@c3] -> @j. :load8[@c3+1] -> @k.
+   ? :load8[@c4]!=:load8[@c4+1] [
+    ? :load8[@c4]*(@k>0) [ @k-1 -> @k. ]
+    ? :load8[@c4+1]*(@k<6) [ @k+1 -> @k. ]
+   ]
+   ? :load8[@c4+2]!=:load8[@c4+3] [
+    ? :load8[@c4+2]*(@j>0) [ @j-1 -> @j. ]
+    ? :load8[@c4+3]*(@j<19) [ @j+1 -> @j. ]
+   ]
+   ? (@j!=:load8[@c3])+(@k!=:load8[@c3+1]) [
+    !store8[@c3|@j]. !store8[@c3+1|@k]. 1 -> @ready.
+   ]
+   @i+1 -> @i.
+  ]
+  ? (:load8[@c5+16]==19)*(:load8[@c5+17]==2)*(:load8[@c5+18]==0)*(:load8[@c5+19]==4) [
+   !store8[@c5+13|2]. 1 -> @ready.
+  ]
+ ]
+ ? @ready [ !store64[:load64[@console+2408]+72|1]. ]
+]
+    ] ~ [
 # Left/right adjust only the selected program. Up/down select a row.
 ? :load64[@console+2472] == 17 [
  :load64[:load64[@console+2400]+848] -> @c5.
@@ -6787,6 +6898,7 @@
 ]
 ]
 ]
+    ]
    ]
   ]
  ]
@@ -7281,6 +7393,24 @@
  ? @i == 9 [ "Left / Right    Adjust level" -> @c3. ]
  ? @i == 10 [ "Esc             Close mixer" -> @c3. ]
 ]
+? :load64[@console+2472]==89 [
+ :load64[@console+2888]+16448 -> @c4. "" -> @c3.
+ ? @i==1 [ "DUO  /  KEYBOARD TEST" -> @c3. ]
+ ? @i==2 [ "Hold keys together; + means held." -> @c3. ]
+ ? @i==4 [ "Amber       W   S   A   D" -> @c3. ]
+ ? @i==5 [ "Blue        U   D   L   R    ARROWS" -> @c3. ? :load8[@c4+12]==0 [ "Blue        I   K   J   L    LETTERS" -> @c3. ] ]
+ ? @i==8 [ "1 Arrows    2 IJKL    Enter Play" -> @c3. ]
+ ? @i==9 [ "Release each key to check it clears." -> @c3. ]
+ ? @i==10 [ "Esc Close" -> @c3. ]
+ ? :load8[@c4+13] [
+  "" -> @c3.
+  ? @i==1 [ "DUO  /  CROSSING" -> @c3. ? :load8[@c4+13]==2 [ "DUO  /  BOTH HOME" -> @c3. ] ]
+  ? @i==2 [ "Move both figures to their colored goals." -> @c3. ]
+  ? @i==8 [ "Amber  WASD      Blue  Arrows" -> @c3. ? :load8[@c4+12]==0 [ "Amber  WASD      Blue  IJKL" -> @c3. ] ]
+  ? @i==9 [ "T Keyboard test    R Restart    Esc Close" -> @c3. ]
+  ? (@i==10)*(:load8[@c4+13]==2) [ "Both players reached their goals." -> @c3. ]
+ ]
+]
    0 -> @j.
    ?? (@j < 41) * (:load8[@c3 + @j] != 0) [ !store8[@c5 + @j| :load8[@c3 + @j]]. @j + 1 -> @j. ]
 ? :load64[@console+2472] [
@@ -7488,6 +7618,16 @@
  "stopped" -> @text. ? :load64[@pointer+8+@k*8] [ "playing" -> @text. ]
  0 -> @j. ?? :load8[@text+@j] [ !store8[@c5+31+@j|:load8[@text+@j]]. @j+1 -> @j. ]
 ]
+? :load64[@console+2472]==89 [
+ :load64[@console+2888]+16448 -> @c4.
+ ? (:load8[@c4+13]==0)*((@i==4)+(@i==5)) [
+  ? @i==5 [ @c4+4+:load8[@c4+12]*4 -> @c4. ]
+  0 -> @j. ?? @j<4 [
+   ? :load8[@c4+@j] [ !store8[@c5+13+@j*4|43]. ] ~ [ !store8[@c5+13+@j*4|45]. ]
+   @j+1 -> @j.
+  ]
+ ]
+]
    ? (@c2 == 1) * (@i >= 4) * (@i <= 7) [
     @i - 4 -> @c4.
     ? @c4 < :load64[@c0] [
@@ -7541,7 +7681,7 @@
     ]
    ]
   ]
-  ? (:load64[@console+2472]==9)+(:load64[@console+2472]==10)+(:load64[@console+2472]==11) [
+  ? (:load64[@console+2472]==9)+(:load64[@console+2472]==10)+(:load64[@console+2472]==11)+(:load64[@console+2472]==89) [
    @c0+4096+@i*46 -> @c4.
    ? (@i==0)+(@i==11) [ 0 -> @j. ?? @j<45 [ !store8[@c4+@j|32]. @j+1 -> @j. ] ] ~ [
     !store8[@c4|32]. !store8[@c4+44|32].
@@ -7564,6 +7704,20 @@
     ] @i+1 -> @i.
    ] !store8[@message+@k|0].
   ] ]
+ ]
+ # The status text does not change when a piece moves. Emit each play phase
+ # once. On repeated setup redraws, only the two tracked key rows change.
+ ? :load64[@console+2472]==89 [
+  :load64[@console+2888]+16448 -> @c4. :load8[@c4+13]+1 -> @c1.
+  ? :load8[@c4+32]==@c1 [
+   0 -> @message.
+   ? @c1==1 [
+    @c4+64 -> @message. @c0+4096+4*46 -> @text. 0 -> @j.
+    ?? @j<92 [ !store8[@message+@j|:load8[@text+@j]]. @j+1 -> @j. ]
+    !store8[@message+92|0].
+   ]
+  ]
+  !store8[@c4+32|@c1].
  ]
  !store64[@c0 + 72| 0].
 ]
@@ -10315,6 +10469,27 @@
   ]
  ] ~ [ "Brush needs a graphical display.\r\n" -> @message. ]
 ]
+# Duo owns 64 state bytes followed by 96 bytes for the two keyboard status rows.
+? :load32[@command]==0x006f7564 [
+ 0 -> @operation. 9 -> @state. "Use duo, duo setup or duo play.\r\n" -> @message.
+ 0 -> @valid. ? :load8[@arguments]==0 [ 1 -> @valid. ]
+ ? (:load32[@arguments]==:load32["setu"])*(:load16[@arguments+4]==112) [ 1 -> @valid. ]
+ ? (:load32[@arguments]==:load32["play"])*(:load8[@arguments+4]==0) [ 2 -> @valid. ]
+ ? @valid [
+  "Duo needs a graphical display and a PS/2 keyboard.\r\n" -> @message.
+  ? (:load64[@console]==2)*(:load64[@console+160]!=0)*(:load64[@console+2408]!=0)*(:load64[@console+2888]!=0) [
+   :load64[@console+2888]+16448 -> @c5.
+   0 -> @i. ?? @i<64 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+   !store8[@c5+12|1]. !store8[@c5+13|@valid==2].
+   !store8[@c5+16|0]. !store8[@c5+17|2]. !store8[@c5+18|19]. !store8[@c5+19|4].
+   !store64[@c5+24|:load64[@console+440]].
+   :load64[@console+2408] -> @c0. !store64[@console+2416|1]. !store64[@console+2424|:load64[@console+2064]].
+   !store64[@console+2448|0]. !store64[@console+2472|89]. !store64[@c0+16|8].
+   !store64[@c0+72|1]. !store64[@console+2088|:load64[@console+2088]+1]. 0 -> @line_length. 0 -> @overflow.
+   10 -> @state. 0 -> @message.
+  ]
+ ]
+]
 ? (@operation == 45)*(:load32[@arguments] == 0x6e696f70)*(:load32[@arguments+4] == 0x6c726574)*(:load16[@arguments+8] == 0x6261)*(:load8[@arguments+10] == 0) [
  @arguments+10 -> @arguments. 57 -> @operation.
  ? (:load64[@console] != 2)+(:load64[@console+2520] == 0)+(:load64[@console+2888] == 0) [
@@ -11777,7 +11952,7 @@
    ]
   ]
   ? @operation == 1 [
-   "help | info | devices | disks | tasks | windows | clear\r\ndisks errors [probes] - last ATA rejection this boot\r\nbrush - paint and measure tool footprints\r\nstoryboard [open V:|NAME.zpack / save V:|NAME.zpack] - six drawings and timed playback\r\nwave [FIRST] / wave save V:|NAME.zmedia - select and export audio\r\nmedia-player V:|STEM [FRAME] - Space play/pause, arrows seek\r\ncaptions V:|STEM FRAME - inspect a subtitle\r\ncaptions make V:|STEM FIRST-LAST TEXT|FIRST-LAST TEXT\r\nwindow record ID V:|NEW.zmedia / window status / window cancel\r\nsynth / wave-studio - draw a period and play Z or X\r\nlatch - mark the capture on a timing diagram\r\nadder / open B:|NAME.zlogic - logic patch board\r\nfractal [save A:|NAME / open V:|NAME] - Mandelbrot workshop\r\npathgame - find a file in a read-only lesson on Q:|\r\nmic - record, mark, play or save a microphone take\r\nmaze - draw walls and inspect a shortest route\r\nrhythm - mark and replay your recording\r\ntyping - Zero expression typing practice\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\ncontacts find NAME-PART / contacts pick PERSON ADDRESS MESSAGE\r\nmail - local notes; mail open shows your Ethernet address\r\npair - transfer a file by code on local Ethernet\r\nnotes B:|note-ID.ztext - drag a picture; S opens the file shelf\r\nshelf B:|note-ID.ztext - stage files and attach them together\r\ntaskboard [new] PATH.ztboard - open or create a task board\r\npanels [A:|FROM [B:|TO]] - open the two-pane file manager\r\nmix panel - program volume controls for player and game\r\nwifi - wireless connection interface\r\nsettings [pointer|pointerlab] - display, pointer weights and input tests\r\nsettings sample [A:|]NAME - save a Trail hit and pointer profile\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:|folder - open a directory; GO mark NAME PATH / GO NAME\r\ntimers start NAME SECONDS / pause NAME / resume NAME / status - countdown timers\r\nwatch changes [PATH] / watch changes next / watch changes stop - directory events\r\nwatch [B:|] - list the current/selected root\r\nfiles - select and rename a file on ZeroFS; copy copies its path\r\nclip [1-8|paste] - history; Studio Ctrl+G mark, Ctrl+C copy, Ctrl+V paste\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]]\r\ndel PATH - move a file to trash; trash [PATH] / restore PATH\r\nrename FILE NEWNAME / move FILE V:|FOLDER / undo; help journal\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nread NAME [# or FIRST[-LAST]] print - 80 columns, 60 rows per LPT1 page\r\nprint [B:|]NAME - LPT1\r\nfatfiles [capacity] / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch text PHRASE [--] [depth 1..8] [size BYTES] / search open RESULT\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
+   "help | info | devices | disks | tasks | windows | clear\r\ndisks errors [probes] - last ATA rejection this boot\r\nbrush - paint and measure tool footprints\r\nstoryboard [open V:|NAME.zpack / save V:|NAME.zpack] - six drawings and timed playback\r\nduo [setup / play] - test two key sets or play Duo Crossing\r\nwave [FIRST] / wave save V:|NAME.zmedia - select and export audio\r\nmedia-player V:|STEM [FRAME] - Space play/pause, arrows seek\r\ncaptions V:|STEM FRAME - inspect a subtitle\r\ncaptions make V:|STEM FIRST-LAST TEXT|FIRST-LAST TEXT\r\nwindow record ID V:|NEW.zmedia / window status / window cancel\r\nsynth / wave-studio - draw a period and play Z or X\r\nlatch - mark the capture on a timing diagram\r\nadder / open B:|NAME.zlogic - logic patch board\r\nfractal [save A:|NAME / open V:|NAME] - Mandelbrot workshop\r\npathgame - find a file in a read-only lesson on Q:|\r\nmic - record, mark, play or save a microphone take\r\nmaze - draw walls and inspect a shortest route\r\nrhythm - mark and replay your recording\r\ntyping - Zero expression typing practice\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\ncontacts find NAME-PART / contacts pick PERSON ADDRESS MESSAGE\r\nmail - local notes; mail open shows your Ethernet address\r\npair - transfer a file by code on local Ethernet\r\nnotes B:|note-ID.ztext - drag a picture; S opens the file shelf\r\nshelf B:|note-ID.ztext - stage files and attach them together\r\ntaskboard [new] PATH.ztboard - open or create a task board\r\npanels [A:|FROM [B:|TO]] - open the two-pane file manager\r\nmix panel - program volume controls for player and game\r\nwifi - wireless connection interface\r\nsettings [pointer|pointerlab] - display, pointer weights and input tests\r\nsettings sample [A:|]NAME - save a Trail hit and pointer profile\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:|folder - open a directory; GO mark NAME PATH / GO NAME\r\ntimers start NAME SECONDS / pause NAME / resume NAME / status - countdown timers\r\nwatch changes [PATH] / watch changes next / watch changes stop - directory events\r\nwatch [B:|] - list the current/selected root\r\nfiles - select and rename a file on ZeroFS; copy copies its path\r\nclip [1-8|paste] - history; Studio Ctrl+G mark, Ctrl+C copy, Ctrl+V paste\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]]\r\ndel PATH - move a file to trash; trash [PATH] / restore PATH\r\nrename FILE NEWNAME / move FILE V:|FOLDER / undo; help journal\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nread NAME [# or FIRST[-LAST]] print - 80 columns, 60 rows per LPT1 page\r\nprint [B:|]NAME - LPT1\r\nfatfiles [capacity] / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch text PHRASE [--] [depth 1..8] [size BYTES] / search open RESULT\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
   ]
   ? @operation == 2 [
    "x86-64 monolithic kernel, entirely Zero.\r\n3 cooperative native threads; private stacks.\r\nTerminal sessions share one command engine.\r\n32-bit pixel colors; animated status indicators.\r\nATA volumes: ZeroFS, ext4, NTFS, Btrfs.\r\nBounded file profiles; roots A:| through Z:|.\r\nSingle CPU; automatic PCnet IPv4 networking.\r\n" -> @message.
@@ -15876,7 +16051,8 @@
     :in8[0x60] -> @c1.
     ? @c0<32 [
      ? @c1==224 [ !store64[@console+112|1]. ] ~ [
-      ? @c1==225 [ !store64[@console+168|5]. ] ~ [
+      # Consume the embedded E1 of Pause with the rest of its sequence.
+      ? (@c1==225)*(:load64[@console+168]==0) [ !store64[@console+168|5]. ] ~ [
        ? :load64[@console+168] [ !store64[@console+168|:load64[@console+168]-1]. ] ~ [
         ? :load64[@console+112]==0 [
          ? @c1==57 [ ? :load64[@c5+104]==0 [ @ready+1 -> @ready. ] !store64[@c5+104|1]. ]

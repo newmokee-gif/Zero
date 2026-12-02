@@ -1,0 +1,58 @@
+# Independent reference for a complete RGB crop of the 20 by 7 Duo arena.
+# Usage: duo-frame-check BOARD.rgb AMBER_COLUMN AMBER_ROW BLUE_COLUMN BLUE_ROW
+# Coordinates begin at one. The crop is 320 by 112 pixels or twice that size.
+0 => @positions. 0 => @pixels. 0 => @fd. 0 => @size. 0 => @scale.
+0 => @i. 0 => @j. 0 => @arg. 0 => @value. 0 => @digit.
+0 => @limit. 0 => @readValue. 0 => @part. 0 => @xx. 0 => @yy. 0 => @x. 0 => @y.
+0 => @cellX. 0 => @cellY. 0 => @dx. 0 => @dy. 0 => @color. 0 => @actual.
+0 => @distanceX. 0 => @distanceY. 0 => @message.
+? :argcount[]!=5 [ !exit[64]. ]
+:reserve[32] -> @positions. 0 -> @i.
+?? @i<4 [
+ :argument[@i+2] -> @arg. 0 -> @j. 0 -> @value.
+ 20 -> @limit. ? :bitand[@i|1] [ 7 -> @limit. ]
+ ?? :load8[@arg+@j] [
+  :load8[@arg+@j] -> @digit. ? (@digit<48)+(@digit>57) [ !exit[64]. ]
+  @value*10+@digit-48 -> @value. ? @value>@limit [ !exit[64]. ] @j+1 -> @j.
+ ]
+ ? (@j==0)+(@value==0) [ !exit[64]. ]
+ !store64[@positions+@i*8|@value-1]. @i+1 -> @i.
+]
+:fileopen[:argument[1]|0] -> @fd. ? @fd==-1 [ !exit[66]. ]
+:filesize[@fd] -> @size. ? @size==107520 [ 1 -> @scale. ] ? @size==430080 [ 2 -> @scale. ]
+? @scale==0 [ :fileclose[@fd] -> @part. !exit[65]. ]
+:hostalloc[@size+1] -> @pixels. ? @pixels==0 [ :fileclose[@fd] -> @part. !exit[71]. ]
+?? @readValue<@size [
+ :fileread[@fd|@pixels+@readValue|@size-@readValue] -> @part.
+ ? @part!=-4 [
+  ? (@part==0)+(@part>@size-@readValue) [ :fileclose[@fd] -> @part. !exit[74]. ] @readValue+@part -> @readValue.
+ ]
+]
+-4 -> @part. ?? @part==-4 [ :fileread[@fd|@pixels+@size|1] -> @part. ]
+? (@part!=0)+(:filesize[@fd]!=@size) [ :fileclose[@fd] -> @part. !exit[74]. ]
+? :fileclose[@fd]!=0 [ !exit[74]. ]
+0 -> @readValue. 0 -> @yy.
+?? @yy<112*@scale [
+ 0 -> @xx. ?? @xx<320*@scale [
+  :shr[@xx|@scale-1] -> @x. :shr[@yy|@scale-1] -> @y.
+  :shr[@x|4] -> @cellX. :shr[@y|4] -> @cellY.
+  :bitand[@x|15] -> @dx. :bitand[@y|15] -> @dy.
+  0x223249 -> @color. ? :bitand[@cellX+@cellY|1] [ 0x293b52 -> @color. ]
+  ? (@dx==0)+(@dy==0) [ 0x18283c -> @color. ]
+  ? (@dx==1)+(@dy==1)+(@dx==14)+(@dy==14) [
+   ? (@cellX==19)*(@cellY==2) [ 0xffbd78 -> @color. ]
+   ? (@cellX==0)*(@cellY==4) [ 0x5ddbd9 -> @color. ]
+  ]
+  ? (@cellX==:load64[@positions])*(@cellY==:load64[@positions+8])*(@dx>=3)*(@dy>=3)*(@dx<=12)*(@dy<=12) [ 0xffbd78 -> @color. ]
+  ? (@cellX==:load64[@positions+16])*(@cellY==:load64[@positions+24]) [
+   @dx -> @distanceX. ? @dx>=8 [ 15-@dx -> @distanceX. ]
+   @dy -> @distanceY. ? @dy>=8 [ 15-@dy -> @distanceY. ]
+   ? @distanceX+@distanceY>=10 [ 0x5ddbd9 -> @color. ]
+  ]
+  :load8[@pixels+@readValue]*65536+:load8[@pixels+@readValue+1]*256+:load8[@pixels+@readValue+2] -> @actual.
+  ? @actual!=@color [ !exit[65]. ] @readValue+3 -> @readValue. @xx+1 -> @xx.
+ ] @yy+1 -> @yy.
+]
+"All board pixels agree with the two requested positions.\n" -> @message.
+0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+!exit[0].

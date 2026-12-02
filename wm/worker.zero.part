@@ -2,7 +2,7 @@
 # Only this worker owns framebuffer/VGA output while the window pool exists.
 # The renderer owns its own 64 KiB arena. Publish its cursor backing once.
 !store64[@console+2656|:reserve[8456]].
-!store64[@console+2888|:reserve[16448]]. !store64[:load64[@console+2888]+16384|0]. !store64[:load64[@console+2888]+14336|0]. !store64[:load64[@console+2888]+12384|0]. !store64[:load64[@console+2888]+12400|0]. !store64[:load64[@console+2888]+13024|0]. !store64[:load64[@console+2888]+11048|0].
+!store64[@console+2888|:reserve[16608]]. !store64[:load64[@console+2888]+16384|0]. !store64[:load64[@console+2888]+14336|0]. !store64[:load64[@console+2888]+12384|0]. !store64[:load64[@console+2888]+12400|0]. !store64[:load64[@console+2888]+13024|0]. !store64[:load64[@console+2888]+11048|0].
 # bank_b is private to the window worker. Up to 10x4 physical pixels of
 # the terminal underline are retained independently of the mouse save area.
 :reserve[224] -> @bank_b. !store64[@console+2936|@bank_b]. !store64[@bank_b+24|0].
@@ -190,6 +190,12 @@
        ? @ready==3 [ "S SWAP   G GO   P PLAY / PAUSE   ESC CLOSE" -> @message. ]
        ? @ready==4 [ "STORYBOARD" -> @message. ]
       ] ] ]
+     ]
+     ? (@io_ok==1)*(:load64[@console+2472]==89) [
+      ? @ready==0 [ "ZERO / DUO" -> @message. ]
+      ? @ready==2 [ "TWO PLAYERS" -> @message. ]
+      ? @ready==3 [ "WASD   ARROWS OR IJKL   ESC CLOSE" -> @message. ]
+      ? @ready==4 [ "SHARED KEYBOARD" -> @message. ]
      ]
      ? (@io_ok==1)*(:load64[@console+2472]==10) [
       ? @ready==0 [ "ZERO / TIMING" -> @message. ]
@@ -408,9 +414,8 @@
         ? @io_count > 404 [ @io_lba+:shr[@io_count-404|1] -> @io_lba. 404 -> @io_count. ]
         ? @io_write > 302 [ @io_buffer+:shr[@io_write-302|1] -> @io_buffer. 302 -> @io_write. ]
        ]
-       ? (@io_ok==1)*((:load64[@console+2472]==9)+(:load64[@console+2472]==10)+(:load64[@console+2472]==11)) [
-        # The circuit window owns its input while open. Keep its controls in
-        # view even if the focused terminal behind it is a narrow scroll tile.
+       ? (@io_ok==1)*((:load64[@console+2472]==9)+(:load64[@console+2472]==10)+(:load64[@console+2472]==11)+(:load64[@console+2472]==89)) [
+        # These modal tools keep their controls visible even when opened from a narrow tile.
         416 -> @io_count. ? @io_count>@wanted-16 [ @wanted-16 -> @io_count. ]
         304 -> @io_write. ? @io_write>@name-80 [ @name-80 -> @io_write. ]
         :shr[@wanted-@io_count|1] -> @io_lba. :shr[@name-@io_write|1]+10 -> @io_buffer. 0 -> @io_return.
@@ -651,6 +656,7 @@
       # INCLUDE ADDER paint.zero.part
       # INCLUDE LATCH paint.zero.part
       # INCLUDE BRUSH paint.zero.part
+# INCLUDE DUO paint.zero.part
       # A verified RGB thumbnail is private to this active modal. Keep its
       # integer magnification inside the same bounds as the owning window.
       # INCLUDE PICTURE pointer-samples.zero.part
@@ -710,6 +716,7 @@
         ? :load8[:load64[@console+2888]+16320] [ "TILE ROOM" -> @message. 9 -> @name_length. ]
         ? :load64[@console+2400] [ ? :load64[:load64[@console+2400]+864] [ ? :load8[:load64[:load64[@console+2400]+864]+3040] [ "STORYBOARD" -> @message. 10 -> @name_length. ] ] ]
        ]
+       ? (@io_ok==1)*(:load64[@console+2472]==89) [ "DUO CROSSING" -> @message. 12 -> @name_length. ]
        ? (@io_ok==1)*(:load64[@console+2472]==10) [ "LATCH SCOPE" -> @message. 11 -> @name_length. ]
        ? (@io_ok==1)*(:load64[@console+2472]==9) [ "CIRCUIT WORKSHOP" -> @message. 16 -> @name_length. ]
        ? @io_ok == 2 [ "ZERO BROWSER" -> @message. 12 -> @name_length. ]
@@ -735,7 +742,7 @@
         @overflow + @ready - 1 -> @i. ? @i >= @text_length [ @i - @text_length -> @i. ]
         @console + 3072 + @i * @line_length -> @message. @line_length -> @name_length.
         @io_buffer + 50 + (@ready - 1) * 16 -> @j. 0xdce3ef -> @checksum.
-        ? (@io_ok==1)*((:load64[@console+2472]==10)+(:load64[@console+2472]==11))*(@ready>=8) [ @j+36 -> @j. ]
+        ? (@io_ok==1)*((:load64[@console+2472]==10)+(:load64[@console+2472]==11)+(:load64[@console+2472]==89))*(@ready>=8) [ @j+36 -> @j. ]
         ? (@io_ok==5)*((@ready==3)+((@ready==6)*(:load8[:load64[@console+2944]+256]!=0))) [ @j-4 -> @j. ]
        ]
        ? @ready == @text_length + 1 [
@@ -748,6 +755,9 @@
         ? @io_ok==12 [
          :load64[:load64[@console+2400]+163848] -> @message. 0 -> @name_length. ?? (@name_length<100)*(:load8[@message+@name_length]>=32) [ @name_length+1 -> @name_length. ]
          ? (@io_count<360)+(@io_write<289) [ "Enlarge this pane to show all cards." -> @message. 36 -> @name_length. ]
+        ]
+        ? (@io_ok==1)*(:load64[@console+2472]==89)*((@io_count<350)+(@io_write<240)) [
+         "F11 CHANGE DISPLAY SCALE" -> @message. 24 -> @name_length.
         ]
         ? @io_ok==11 [
          :load64[:load64[@console+2400]+163848] -> @message. 0 -> @name_length.

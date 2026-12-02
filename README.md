@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.28
+
+**Play Duo Crossing with two players on one keyboard.** Enter `duo` in Zero OS. Try both players' keys together on the setup screen. Amber uses WASD. Blue uses the arrows, or IJKL after pressing `2`. Press Enter to play and move both pieces to their matching outlines.
+
+The native kits include the same game as `zero-duo` on Linux x64 and `zero-duo.exe` on Windows x64. [Guest controls](learn/DUO-GUEST.ztext) · [Desktop controls](learn/DUO.ztext) · [Download 0.44.28](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.28)
+
 ## Zero OS 0.44.27
 
 **Reorder a six-scene storyboard and play the new cut.** Enter `storyboard` in a graphical Zero OS terminal. Select scene 2 with `G` then `2`, press `=` to extend it by 250 ms, then `S` and `5` to swap it with scene 5. Press `P` to preview. The timing moves with the drawing.
