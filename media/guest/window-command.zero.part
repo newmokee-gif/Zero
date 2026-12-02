@@ -1,0 +1,70 @@
+# Accessible through the existing window command parser. Files go to an explicit ext4 root.
+? @operation==21 [
+ 0 -> @k.
+ ? (:load32[@arguments]==0x6f636572)*(:load16[@arguments+4]==0x6472)*((:load8[@arguments+6]==32)+(:load8[@arguments+6]==0)) [ 1 -> @k. ]
+ ? (:load32[@arguments]==0x636e6163)*(:load16[@arguments+4]==0x6c65)*(:load8[@arguments+6]==0) [ 2 -> @k. ]
+ ? (:load32[@arguments]==0x74617473)*(:load16[@arguments+4]==0x7375)*(:load8[@arguments+6]==0) [ 3 -> @k. ]
+ ? @k [
+  0 -> @operation. 9 -> @state. "Terminal recorder is unavailable on this boot.\r\n" -> @message.
+  0 -> @c5. ? :load64[@console+2400] [ :load64[:load64[@console+2400]+856] -> @c5. ]
+  ? @c5 [
+   !store64[@c5+6000|@work]. @c5 -> @work.
+   ? @k==3 [ :load64[@work+5032] -> @message. ]
+   ? @k==2 [
+    "No pending window recording.\r\n" -> @message.
+    ? (:load64[@work+5040]>0)*(:load64[@work+5040]!=4) [
+     2 -> @command.
+# INCLUDE RECORDER lease.zero.part
+
+     !store64[@work+5040|0]. !store64[@work+4840|0].
+     "Window recording cancelled.\r\n" -> @message. !store64[@work+5032|@message].
+    ]
+   ]
+   ? @k==1 [
+    "A window recording is already pending. Use window status or window cancel.\r\n" -> @message.
+    ? :load64[@work+5040]==0 [
+     "Use window record ID B:|NEW.zmedia with a writable ext4 root and a new name.\r\n" -> @message.
+     @arguments+6 -> @text. ?? :load8[@text]==32 [ @text+1 -> @text. ]
+     0 -> @wanted. 1 -> @valid.
+     ?? (:load8[@text]>=48)*(:load8[@text]<=57)*@valid [
+      @wanted*10+:load8[@text]-48 -> @wanted. @text+1 -> @text. ? @wanted>999 [ 0 -> @valid. ]
+     ]
+     ? (@wanted==0)+(:load8[@text]!=32) [ 0 -> @valid. ] ?? :load8[@text]==32 [ @text+1 -> @text. ]
+     0 -> @slot. ? @valid [
+      :load8[@text] -> @character. ? (@character>=97)*(@character<=122) [ @character-32 -> @character. ]
+      ? (@character<65)+(@character>90)+(:load16[@text+1]!=0x7c3a) [ 0 -> @valid. ]
+      @character-65 -> @slot. ? @slot>=:load64[@memory+24704] [ 0 -> @valid. ]
+     ]
+     ? @valid [
+      @text+3 -> @text. 0 -> @i. ?? (:load8[@text+@i]!=0)*(@i<32) [
+       :load8[@text+@i] -> @character. ? (@character<33)+(@character>126)+(@character==47)+(@character==124)+(@character==92)+(@character==58) [ 0 -> @valid. ]
+       @i+1 -> @i.
+      ]
+      ? (@i<8)+(@i>31) [ 0 -> @valid. ] ~ [
+       ? (:load32[@text+@i-7]!=0x656d7a2e)+(:load16[@text+@i-3]!=0x6964)+(:load8[@text+@i-1]!=97) [ 0 -> @valid. ]
+      ]
+     ]
+     ? @valid [
+      @memory+24832+@slot*24 -> @pointer.
+      ? (:load8[@pointer+17]==1)*(:load8[@pointer+19]==0) [
+       !store64[@work+5088|@slot]. !store64[@work+5096|:load64[@pointer]]. !store64[@work+5104|:load64[@pointer+8]].
+       !store64[@work+5112|:load8[@pointer+16]]. !store64[@work+5120|@i].
+       0 -> @j. ?? @j<@i [ !store8[@work+5128+@j|:load8[@text+@j]]. @j+1 -> @j. ] !store8[@work+5128+@i|0].
+       !store64[@work|@wanted]. 1 -> @command.
+# INCLUDE RECORDER lease.zero.part
+
+       "Selected terminal unavailable, busy or owned by an application.\r\n" -> @message.
+       ? :load64[@work+48]==0 [
+        !store64[@work+5064|0]. !store64[@work+5072|0]. !store64[@work+5040|1].
+        !store64[@work+5048|:load64[@console+440]+30]. !store64[@work+5056|0].
+        !store64[@pointer+64|:load64[@pointer+64]+1].
+        "Window recording armed. Use window status or window cancel.\r\n" -> @message. !store64[@work+5032|@message].
+       ]
+      ]
+     ]
+    ]
+   ]
+   :load64[@work+6000] -> @work.
+  ]
+ ]
+]

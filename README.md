@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.25
+
+**Record one window while another covers it.** In a graphical Zero OS terminal, use `windows` to find the terminal ID. Enter `window record 1 B:|take.zmedia` with that ID and a fresh ext4 root filename. Check `window status` after capture. The result contains three frames at two frames per second. [Guest commands and limits](media/WINDOW-GUEST.ztext)
+
+On Linux, select an X11 window with a Composite backing pixmap. On Windows, launch `zero-wave-studio.exe --share-window` to make its client image available for recording. The writer saves indexed Zmedia files on both desktops. [Desktop commands](media/WINDOW-RECORD.ztext) · [Window picker](media/PICK-WINDOW.ztext) · [Windows recording](media/WINDOW-WIN.ztext)
+
+[Download 0.44.25](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.25) · [Guest verification](verification/zero-0.44.25.ztext) · [Desktop verification](verification/zero-0.44.25-hosts.ztext) · [Sample recording](verification/window81-example.zmedia)
+
 ## Zero OS 0.44.24
 
 **Draw a wave and play an octave.** Enter `synth` in a graphical Zero OS terminal with AC97 audio. Use the arrow keys to edit a 64-point period. Z plays it at 187.5 Hz and X at 375 Hz. Press Esc to return to the terminal. [Guest controls](audio/SYNTH-GUEST.ztext)

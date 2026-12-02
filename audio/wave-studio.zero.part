@@ -28,7 +28,17 @@
   "--form" -> @b. ? @zi==2 [ "--capture" -> @b. ] ? @zi==3 [ "--pcm" -> @b. ]
   0 -> @zj. ?? (:load8[@b+@zj]!=0)*(:load8[@a+@zj]==:load8[@b+@zj]) [ @zj+1 -> @zj. ]
   ? (:load8[@b+@zj]==0)*(:load8[@a+@zj]==0) [ @zi -> @mode. ] @zi+1 -> @zi.
- ] ? @mode==0 [ ? (:argcount[]!=1)+(:load8[@a]==45) [ !exit[64]. ] !store64[@board+168|@a]. ]
+ ]
+ ? @mode==0 [
+  "--share-window" -> @b. 0 -> @zi.
+  ?? (:load8[@b+@zi]!=0)*(:load8[@a+@zi]==:load8[@b+@zi]) [ @zi+1 -> @zi. ]
+  ? (:load8[@b+@zi]==0)*(:load8[@a+@zi]==0) [
+   ? (@platform!=2)+(:argcount[]>2) [ !exit[64]. ] !store64[@e+5000|1].
+   ? :argcount[]==2 [ !store64[@board+168|:argument[2]]. ]
+  ] ~ [
+   ? (:argcount[]!=1)+(:load8[@a]==45) [ !exit[64]. ] !store64[@board+168|@a].
+  ]
+ ]
 ]
 ? (@mode==0)+(@mode==2) [
  :hostalloc[1536000] -> @pixels. ? @pixels==0 [ !exit[71]. ]
@@ -237,6 +247,42 @@
  :bitand[:load32[@e + 3148] - :load32[@e + 3140] | 0xffffffff] -> @b.
  :hostcall12[:load64[@api] | 0 | "STATIC" | "Zero Wave Studio" | 0x10ca0100 | 30 | 30 | @a | @b | 0 | 0 | 0 | 0] -> @window.
  ? @window == 0 [ !exit[22]. ]
+ ? :load64[@e+5000] [
+  # Publish only this opted-in client's canvas in a new session-local section.
+  :hostlibrary["kernel32.dll"] -> @d. :hostlibrary["user32.dll"] -> @a.
+ !store64[@api+160|:hostsymbol[@d|"GetCurrentProcessId"]].
+ !store64[@api+168|:hostsymbol[@d|"GetCurrentThreadId"]].
+ !store64[@api+176|:hostsymbol[@d|"GetTickCount"]].
+ !store64[@api+184|:hostsymbol[@d|"CreateFileMappingA"]].
+ !store64[@api+192|:hostsymbol[@d|"GetLastError"]].
+ !store64[@api+200|:hostsymbol[@d|"MapViewOfFile"]].
+ !store64[@api+208|:hostsymbol[@d|"UnmapViewOfFile"]].
+ !store64[@api+216|:hostsymbol[@d|"CloseHandle"]].
+ !store64[@api+224|:hostsymbol[@a|"SetPropA"]].
+ !store64[@api+232|:hostsymbol[@a|"RemovePropA"]].
+  160 -> @zi. ?? @zi<240 [ ? :load64[@api+@zi]==0 [ !exit[69]. ] @zi+8 -> @zi. ]
+  !store64[@e+5032|:hostcall12[:load64[@api+160]|0|0|0|0|0|0|0|0|0|0|0|0]]. !store64[@e+5040|:hostcall12[:load64[@api+168]|0|0|0|0|0|0|0|0|0|0|0|0]].
+  !store64[@e+5024|:hostcall12[:load64[@api+176]|0|0|0|0|0|0|0|0|0|0|0|0]]. !store64[@e+5024|:bitand[:load64[@e+5024]|2147483647]+1].
+ "Local\\ZeroWindowSurfaceV1-" -> @address. 0 -> @step.
+ ?? :load8[@address+@step] [ !store8[@e+4096+@step|:load8[@address+@step]]. @step+1 -> @step. ]
+ 0 -> @color. ?? @color<3 [
+  @window -> @total. 16 -> @playing.
+  ? @color==1 [ :load64[@e+5032] -> @total. 8 -> @playing. ]
+  ? @color==2 [ :load64[@e+5024] -> @total. 8 -> @playing. ]
+  ?? @playing [ @playing-1 -> @playing.
+   :bitand[:shr[@total|@playing*4]|15] -> @sample.
+   !store8[@e+4096+@step|:load8["0123456789abcdef"+@sample]]. @step+1 -> @step.
+  ] @color+1 -> @color.
+  ? @color<3 [ !store8[@e+4096+@step|45]. @step+1 -> @step. ]
+ ] !store8[@e+4096+@step|0].
+  !store64[@e+5008|:hostcall12[:load64[@api+184]|-1|0|4|0|1536064|@e+4096|0|0|0|0|0|0]].
+  :hostcall12[:load64[@api+192]|0|0|0|0|0|0|0|0|0|0|0|0] -> @b. ? (:load64[@e+5008]==0)+(@b==183) [ !exit[69]. ]
+  !store64[@e+5016|:hostcall12[:load64[@api+200]|:load64[@e+5008]|2|0|0|1536064|0|0|0|0|0|0|0]]. ? :load64[@e+5016]==0 [ !exit[69]. ]
+  !store64[:load64[@e+5016]|:load64["ZWSRF001"]]. !store64[:load64[@e+5016]+8|@window].
+  !store32[:load64[@e+5016]+16|:load64[@e+5032]]. !store32[:load64[@e+5016]+20|:load64[@e+5040]].
+  !store32[:load64[@e+5016]+24|800]. !store32[:load64[@e+5016]+28|480]. !store64[:load64[@e+5016]+40|:load64[@e+5024]].
+  :hostcall12[:load64[@api+224]|@window|"ZeroWindowSurfaceV1"|:load64[@e+5024]|0|0|0|0|0|0|0|0|0] -> @b. ? @b==0 [ !exit[69]. ]
+ ]
  :hostcall12[:load64[@api + 96] | @window | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @c.
  :hostcall12[:load64[@api + 104] | @window | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @c.
  :hostcall12[:load64[@api + 80] | 0 | 32512 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @gc.
@@ -636,6 +682,14 @@
   :hostcall12[:load64[@api + 40] | @window | @a | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @b.
  ]
  :hostcall12[:load64[@api + 48] | @window | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @b.
+ ? :load64[@e+5016] [
+  # The same top-down BGRX canvas supplies the client and its optional recording.
+  # Native x64 aligned sequence stores bracket the entire copy. Zero means unpublished.
+  !store64[@e+5048|:load64[@e+5048]+1]. !store64[:load64[@e+5016]+32|:load64[@e+5048]].
+  0 -> @zi. ?? @zi<1536000 [
+   !store64[:load64[@e+5016]+64+@zi|:load64[@pixels+@zi]]. @zi+8 -> @zi.
+  ] !store64[@e+5048|:load64[@e+5048]+1]. !store64[:load64[@e+5016]+32|:load64[@e+5048]].
+ ]
 ]
    ]
   0 -> @dirty.
@@ -644,6 +698,11 @@
 ]
 ? @mode == 0 [
  ? @platform==1 [ ? @sock<=2147483647 [ :hostsyscall[3|@sock|0|0|0|0|0] -> @a. ] ] ~ [
+  ? :load64[@e+5016] [
+   !store64[:load64[@e+5016]+32|0].
+   ? @window [ :hostcall12[:load64[@api+232]|@window|"ZeroWindowSurfaceV1"|0|0|0|0|0|0|0|0|0|0] -> @a. ]
+   :hostcall12[:load64[@api+208]|:load64[@e+5016]|0|0|0|0|0|0|0|0|0|0|0] -> @a. :hostcall12[:load64[@api+216]|:load64[@e+5008]|0|0|0|0|0|0|0|0|0|0|0] -> @a.
+  ]
   ? @window [ :hostcall12[:load64[@api+56]|@window|0|0|0|0|0|0|0|0|0|0|0] -> @a. ]
  ]
  ? @failed [ 0 -> @zi. ?? :load8[@status+@zi] [ !put[:load8[@status+@zi]]. @zi+1 -> @zi. ] !put[10]. ] !exit[@failed].

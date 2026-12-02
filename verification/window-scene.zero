@@ -1,0 +1,257 @@
+# Two real local X11 windows for the single-window recording check.
+# Start window-scene; type 1 (clear), 2 (covered), 3 (half), Q (quit).
+0 => @platform. 0 => @running. 0 => @e. 0 => @wire. -1 => @sock. -1 => @handle.
+0 => @a. 0 => @b. 0 => @c. 0 => @d. 0 => @i. 0 => @j. 0 => @n. 0 => @zj. 0 => @zs. 0 => @zr.
+0 => @failed. 0 => @status. 0 => @created. 0 => @base. 0 => @depth.
+0 => @window. 0 => @seq. 0 => @ext. 0 => @pixmap. 0 => @step. 0 => @expect.
+0 => @width. 0 => @height. 0 => @border. 0 => @xoff. 0 => @yoff. 0 => @pixels. 0 => @count.
+0 => @fps. 0 => @frames. 0 => @which. 0 => @ord. 0 => @q. 0 => @part. 0 => @tick.
+0 => @rem. 0 => @frac. 0 => @second. 0 => @nano. 0 => @written. 0 => @send.
+0 => @buf. 0 => @received. 0 => @limit. 0 => @extra. 0 => @event. 0 => @red. 0 => @green. 0 => @blue.
+
+0 => @x. 0 => @y. 0 => @p. 0 => @bar. 0 => @window2. 0 => @gc. 0 => @replyKind.
+:host[] -> @platform. ? (@platform!=1)+(:argcount[]!=0) [ !exit[64]. ]
+:hostalloc[458752] -> @e. :hostalloc[262144] -> @wire. ? (@e==0)+(@wire==0) [ !exit[71]. ]
+1 -> @running. "Window fixture requires a composited local X11 screen.\n" -> @status.
+# Original X11 wire protocol client. No Xlib, toolkit or external GUI process.
+# Local DISPLAY and MIT-MAGIC-COOKIE-1 are read from this process's environment.
+? @platform == 1 [
+ @e + 327680 -> @a. :fileopen["/proc/self/environ" | 0] -> @handle. 0 -> @n.
+ ? @handle != -1 [
+  1 -> @b. ?? (@n<65535)*@b [
+   :fileread[@handle|@a+@n|65535-@n] -> @c.
+   ? @c==0 [ 0 -> @b. ] ~ [ ? @c>65535-@n [ 0 -> @running. 0 -> @b. ] ~ [ @n+@c -> @n. ] ]
+  ] ? :fileclose[@handle]!=0 [ 0 -> @running. ] -1 -> @handle.
+ ]
+ ? @n > 65535 [ 0 -> @n. ] !store8[@a + @n | 0].
+ 0 -> @i. ?? @i < @n [
+  @i -> @j. ?? (@j < @n) * (:load8[@a + @j] != 0) [ @j + 1 -> @j. ]
+  ? @j - @i > 8 [ ? :load64[@a + @i] == 0x3d59414c50534944 [ !store64[@e + 32 | @a + @i + 8]. ] ]
+  ? @j - @i > 11 [
+   ? (:load64[@a + @i] == 0x49524f4854554158) * (:load16[@a + @i + 8] == 0x5954) * (:load8[@a + @i + 10] == 61) [ !store64[@e + 40 | @a + @i + 11]. ]
+  ]
+  ? @j - @i > 5 [ ? (:load32[@a + @i] == 0x454d4f48) * (:load8[@a + @i + 4] == 61) [ !store64[@e + 48 | @a + @i + 5]. ] ]
+  ? @j-@i>19 [ "XAUTHLOCALHOSTNAME=" -> @b. 0 -> @d.
+   ?? (@d<19)*(:load8[@b+@d]==:load8[@a+@i+@d]) [ @d+1 -> @d. ]
+   ? @d==19 [ !store64[@e+5480|@a+@i+19]. ]
+  ] @j + 1 -> @i.
+ ]
+ :load64[@e + 32] -> @a. "0" -> @b. 1 -> @d.
+ ? @a != 0 [
+  ? :load32[@a] == 0x78696e75 [ @a + 4 -> @a. ]
+  ? :load8[@a] != 58 [ "Window capture needs a local X11 DISPLAY (Xwayland is supported)." -> @status. 0 -> @running. 1 -> @failed. ] ~ [
+   @a + 1 -> @b. 0 -> @d. ?? (:load8[@b + @d] >= 48) * (:load8[@b + @d] <= 57) * (@d < 6) [ @d + 1 -> @d. ]
+   ? (@d == 0) + (@d > 5) [ 0 -> @running. 1 -> @failed. "Invalid DISPLAY number." -> @status. ]
+   ? :load8[@b + @d] != 0 [
+    ? (:load8[@b + @d] != 46) + (:load8[@b + @d + 1] != 48) + (:load8[@b + @d + 2] != 0) [ 0 -> @running. 1 -> @failed. "Only X11 screen zero is supported." -> @status. ]
+   ]
+  ]
+ ]
+ !store64[@e + 56 | @b]. !store64[@e + 64 | @d].
+ !store16[@e + 80 | 1]. "/tmp/.X11-unix/X" -> @a. 0 -> @i.
+ ?? :load8[@a + @i] [ !store8[@e + 82 + @i | :load8[@a + @i]]. @i + 1 -> @i. ]
+ 0 -> @j. ?? @j < @d [ !store8[@e + 82 + @i | :load8[@b + @j]]. @j + 1 -> @j. @i + 1 -> @i. ]
+ !store8[@e + 82 + @i | 0]. !store64[@e + 72 | @i + 3].
+ ? @running [
+  :hostsyscall[41 | 1 | 0x80001 | 0 | 0 | 0 | 0] -> @sock.
+  ? @sock > 2147483647 [ "Cannot create the X11 socket." -> @status. 0 -> @running. 1 -> @failed. ] ~ [
+   ? :hostsyscall[42 | @sock | @e + 80 | :load64[@e + 72] | 0 | 0 | 0] != 0 [ "Cannot connect to the local X11 display." -> @status. 0 -> @running. 1 -> @failed. ]
+  ]
+ ]
+ # Cookie source. An absent authority file also permits local access-controlled
+ # servers that explicitly grant this process's operating-system account access.
+ ? :load64[@e+5480]==0 [ ? :hostsyscall[63|@e+5500|0|0|0|0|0]==0 [ !store64[@e+5480|@e+5565]. ] ]
+ 0 -> @created. :load64[@e + 40] -> @a.
+ ? @a == 0 [
+  :load64[@e + 48] -> @b. ? @b != 0 [
+   @e + 300000 -> @a. 0 -> @i. ?? (:load8[@b + @i] != 0) * (@i < 4000) [ !store8[@a + @i | :load8[@b + @i]]. @i + 1 -> @i. ]
+   "/.Xauthority" -> @b. 0 -> @j. ?? :load8[@b + @j] [ !store8[@a + @i | :load8[@b + @j]]. @j + 1 -> @j. @i + 1 -> @i. ] !store8[@a + @i | 0].
+  ]
+ ]
+ ? @a != 0 [
+  :fileopen[@a | 0] -> @handle. ? @handle != -1 [
+   0 -> @n. 1 -> @b. ?? (@n<65536)*@b [
+    :fileread[@handle|@e+393216+@n|65536-@n] -> @c.
+    ? @c==0 [ 0 -> @b. ] ~ [ ? @c>65536-@n [ 0 -> @running. 0 -> @b. ] ~ [ @n+@c -> @n. ] ]
+   ] ? :fileclose[@handle]!=0 [ 0 -> @running. ] -1 -> @handle.
+   ? @n > 65536 [ 0 -> @n. ] 0 -> @i. @e + 393216 -> @a.
+   ?? @i + 2 <= @n [
+    :load8[@a+@i]*256+:load8[@a+@i+1] -> @d. 0 -> @zs.
+    ? @d==256 [ 2 -> @zs. ] ? @d==65535 [ 1 -> @zs. ]
+    @i + 2 -> @i. 0 -> @zj. 0 -> @zr.
+    ?? (@zj < 4) * (@i + 2 <= @n) [
+     :load8[@a + @i] * 256 + :load8[@a + @i + 1] -> @c. @i + 2 -> @i.
+     ? @i + @c > @n [ @n + 1 -> @i. 0 -> @zs. ] ~ [
+      # Prefer a FamilyLocal entry for this host. A matching FamilyWild entry is the fallback.
+      ? (@zj==0)*(@zs==2)*(@c!=0) [
+       :load64[@e+5480] -> @b. ? @b==0 [ 0 -> @zs. ] ~ [
+        0 -> @j. ?? (@j<@c)*(:load8[@b+@j]!=0)*(:load8[@a+@i+@j]==:load8[@b+@j]) [ @j+1 -> @j. ]
+        ? (@j!=@c)+(:load8[@b+@j]!=0) [ 0 -> @zs. ]
+       ]
+      ]
+      ? @zj == 1 [
+       ? @c != :load64[@e + 64] [ 0 -> @zs. ] ~ [
+        0 -> @j. ?? @j < @c [ ? :load8[@a + @i + @j] != :load8[:load64[@e + 56] + @j] [ 0 -> @zs. ] @j + 1 -> @j. ]
+       ]
+      ]
+      ? @zj == 2 [
+       ? @c != 18 [ 0 -> @zs. ] ~ [ "MIT-MAGIC-COOKIE-1" -> @b. 0 -> @j. ?? @j < 18 [ ? :load8[@a + @i + @j] != :load8[@b + @j] [ 0 -> @zs. ] @j + 1 -> @j. ] ]
+      ]
+      ? (@zj == 3) * (@c == 16) * @zs [ @a + @i -> @zr. ]
+      @i + @c -> @i.
+     ] @zj + 1 -> @zj.
+    ]
+    ? (@zr!=0)*(@zs>:load32[@e+5472]) [ !store32[@e+5472|@zs]. 0 -> @j. ?? @j < 16 [ !store8[@e + 256 + @j | :load8[@zr + @j]]. @j + 1 -> @j. ] 16 -> @created. ]
+    ? @zj < 4 [ @n + 1 -> @i. ]
+   ]
+  ]
+ ]
+ 0 -> @i. ?? @i < 64 [ !store8[@wire + @i | 0]. @i + 1 -> @i. ]
+ !store8[@wire | 108]. !store16[@wire + 2 | 11]. 12 -> @zr.
+ ? @created == 16 [
+  !store16[@wire + 6 | 18]. !store16[@wire + 8 | 16]. "MIT-MAGIC-COOKIE-1" -> @a.
+  0 -> @i. ?? @i < 18 [ !store8[@wire + 12 + @i | :load8[@a + @i]]. @i + 1 -> @i. ]
+  0 -> @i. ?? @i < 16 [ !store8[@wire + 32 + @i | :load8[@e + 256 + @i]]. @i + 1 -> @i. ] 48 -> @zr.
+ ]
+ # Exchange the connection setup and read the first screen description.
+ 0 -> @zj. ?? (@zj < 2) * @running [
+  ? @zj == 0 [
+   0 -> @n. ?? (@n < @zr) * @running [
+    :hostsyscall[44 | @sock | @wire + @n | @zr - @n | 16384 | 0 | 0] -> @c.
+    ? (@c == 0) + (@c > @zr - @n) [ 0 -> @running. 1 -> @failed. "X11 request failed." -> @status. ] ~ [ @n + @c -> @n. ]
+   ]
+   8 -> @zr.
+  ]
+  0 -> @n. ?? (@n < @zr) * @running [
+   !store32[@e + 240 | @sock]. !store16[@e + 244 | 1]. !store16[@e + 246 | 0].
+   :hostsyscall[7 | @e + 240 | 1 | 3000 | 0 | 0 | 0] -> @c.
+   ? @c != 1 [ 0 -> @running. 1 -> @failed. "X11 server did not complete startup." -> @status. ] ~ [
+    :hostsyscall[0 | @sock | @wire + @n | @zr - @n | 0 | 0 | 0] -> @c.
+    ? (@c == 0) + (@c > @zr - @n) [ 0 -> @running. 1 -> @failed. "X11 connection ended during startup." -> @status. ] ~ [ @n + @c -> @n. ]
+   ]
+  ]
+  ? @zj == 0 [
+   ? :load8[@wire] != 1 [ 0 -> @running. 1 -> @failed. "X11 authentication failed; check DISPLAY and XAUTHORITY." -> @status. ]
+   :load16[@wire + 6] * 4 -> @zr. ? (@zr < 32) + (@zr > 262144) [ 0 -> @running. 1 -> @failed. ]
+  ]
+  ? @zj == 1 [
+   :load32[@wire + 4] -> @base. :load32[@wire + 8] -> @zs.
+   ? (:bitand[@zs | 3] != 3) + (:load8[@wire + 22] != 0) + (:load8[@wire + 20] == 0) + (:load16[@wire + 18] < 3846) [ "Unsupported X11 pixel layout or request limit." -> @status. 0 -> @running. 1 -> @failed. ]
+   :load16[@wire + 16] -> @i. :bitand[@i + 3 | 0xfffffffffffffffc] + 32 -> @i.
+   0 -> @j. 0 -> @c.
+   ?? @j < :load8[@wire + 21] [
+    ? @i + @j * 8 + 8 <= @zr [
+     ? (:load8[@wire + @i + @j * 8] == 24) * (:load8[@wire + @i + @j * 8 + 1] == 32) * (:load8[@wire + @i + @j * 8 + 2] == 32) [ 1 -> @c. ]
+    ] @j + 1 -> @j.
+   ]
+   ? @c == 0 [ 0 -> @running. 1 -> @failed. "X11 screen needs 32-bit padded TrueColor pixels." -> @status. ]
+   @i + :load8[@wire + 21] * 8 -> @i.
+   ? @i + 40 > @zr [ 0 -> @running. 1 -> @failed. "Truncated X11 screen description." -> @status. ] ~ [
+    !store64[@e + 432 | :load32[@wire + @i]]. :load32[@wire + @i + 32] -> @d. :load8[@wire + @i + 38] -> @depth.
+    !store64[@e + 280 | @d].
+    ? @depth != 24 [ 0 -> @running. 1 -> @failed. "Window capture requires a 24-bit X11 TrueColor screen." -> @status. ]
+   ]
+
+   # Match the selected root visual's masks before reading any surface pixels.
+   ? @running [
+    :load8[@wire+@i+39] -> @part. @i+40 -> @j. 0 -> @extra.
+    ?? (@part>0)*@running [
+     ? @j+8>@zr [ 0 -> @running. ] ~ [
+      :load16[@wire+@j+2] -> @n. @j+8 -> @j.
+      ? @j+@n*24>@zr [ 0 -> @running. ] ~ [
+       0 -> @i. ?? @i<@n [
+        @wire+@j+@i*24 -> @a.
+        ? (:load32[@a]==:load64[@e+280])*(:load8[@a+4]==4)*(:load32[@a+8]==16711680)*(:load32[@a+12]==65280)*(:load32[@a+16]==255) [ 1 -> @extra. ]
+        @i+1 -> @i.
+       ] @j+@n*24 -> @j.
+      ]
+     ] @part-1 -> @part.
+    ] ? @extra==0 [ 0 -> @running. ]
+   ]
+  ] @zj+1 -> @zj.
+ ]
+]
+
+@base+1 -> @window. @base+2 -> @window2. @base+3 -> @gc.
+1 -> @step. 0 -> @which. 0 -> @seq.
+?? (@step<=12)*@running [
+ 0 -> @i. ?? @i<64 [ !store8[@wire+@i|0]. @i+1 -> @i. ]
+ 0 -> @expect. 4 -> @send.
+ ? @step==1 [ !store8[@wire|98]. !store16[@wire+4|9]. !store64[@wire+8|:load64["Composite"]]. !store8[@wire+16|101]. 20 -> @send. 1 -> @expect. ]
+ ? @step==2 [ !store8[@wire|@ext]. !store32[@wire+8|4]. 12 -> @send. 1 -> @expect. ]
+ ? (@step==3)+(@step==4) [
+  !store8[@wire|1]. !store8[@wire+1|24]. !store32[@wire+4|@window]. ? @step==4 [ !store32[@wire+4|@window2]. ]
+  !store32[@wire+8|:load64[@e+432]]. !store16[@wire+12|72]. !store16[@wire+14|64].
+  !store16[@wire+16|80]. !store16[@wire+18|48]. !store16[@wire+22|1]. !store32[@wire+24|:load64[@e+280]].
+  !store32[@wire+28|514]. !store32[@wire+32|0x142735]. ? @step==4 [ !store32[@wire+32|0xe41b89]. ]
+  !store32[@wire+36|1]. 40 -> @send.
+ ]
+ # Redirect the test target before its first map, even on a bare Xvfb server.
+ ? @step==5 [ !store8[@wire|@ext]. !store8[@wire+1|1]. !store32[@wire+4|@window]. 12 -> @send. ]
+ ? @step==6 [ !store8[@wire|55]. !store32[@wire+4|@gc]. !store32[@wire+8|@window]. 16 -> @send. ]
+ ? @step==7 [ !store8[@wire|8]. !store32[@wire+4|@window]. 8 -> @send. ]
+ ? @step==8 [
+  0 -> @y.
+?? @y<48 [
+ 0 -> @x. ?? @x<80 [
+  20 -> @red. 39 -> @green. 53 -> @blue.
+  ? @y<7 [ 38 -> @red. 88 -> @green. 108 -> @blue. ]
+  ? (@y>=2)*(@y<5)*(@x>=3)*(@x<7) [ 102 -> @red. 228 -> @green. 201 -> @blue. ]
+  ? (@y>=2)*(@y<5)*(@x>=10)*(@x<33) [ 213 -> @red. 229 -> @green. 232 -> @blue. ]
+  ? (@y>=12)*(@y<=40)*(@x>=4)*(@x<76) [
+   :shr[@x-4|3] -> @bar. :bitand[@bar*7+@which*5|15]+6 -> @height.
+   ? (:bitand[@x-4|7]<5)*(@y>=40-@height) [ 82 -> @red. 210 -> @green. 180 -> @blue. ]
+   ? @y==40 [ 78 -> @red. 108 -> @green. 125 -> @blue. ]
+   ? @x==12+@which*24 [ 251 -> @red. 192 -> @green. 100 -> @blue. ]
+  ]
+  @wire+24+(@y*80+@x)*4 -> @p. !store8[@p|@blue]. !store8[@p+1|@green]. !store8[@p+2|@red]. !store8[@p+3|0]. @x+1 -> @x.
+ ] @y+1 -> @y.
+]
+  !store8[@wire|72]. !store8[@wire+1|2]. !store32[@wire+4|@window]. !store32[@wire+8|@gc].
+  !store16[@wire+12|80]. !store16[@wire+14|48]. !store8[@wire+21|24]. 15384 -> @send.
+ ]
+ ? @step==9 [
+  !store8[@wire|12]. !store32[@wire+4|@window2]. !store16[@wire+8|67].
+  !store32[@wire+12|72]. ? @which==2 [ !store32[@wire+12|112]. ] !store32[@wire+16|64]. !store32[@wire+20|0]. 24 -> @send.
+ ]
+ ? @step==10 [ !store8[@wire|8]. ? @which==0 [ !store8[@wire|10]. ] !store32[@wire+4|@window2]. 8 -> @send. ]
+ ? @step==11 [ !store8[@wire|43]. 1 -> @expect. ]
+ !store16[@wire+2|:shr[@send|2]]. 0 -> @n.
+ ?? (@n<@send)*@running [
+  :hostsyscall[44|@sock|@wire+@n|@send-@n|16384|0|0] -> @c.
+  ? @c!=-4 [ ? (@c==0)+(@c>@send-@n) [ 0 -> @running. ] ~ [ @n+@c -> @n. ] ]
+ ] @seq+1 -> @seq.
+ ?? @expect*@running [
+  0 -> @n. ?? (@n<32)*@running [
+   !store32[@e+240|@sock]. !store16[@e+244|1]. !store16[@e+246|0].
+   :hostsyscall[7|@e+240|1|3000|0|0|0] -> @c.
+   ? @c!=-4 [ ? @c!=1 [ 0 -> @running. ] ~ [
+    :hostsyscall[0|@sock|@wire+@n|32-@n|0|0|0] -> @c.
+    ? @c!=-4 [ ? (@c==0)+(@c>32-@n) [ 0 -> @running. ] ~ [ @n+@c -> @n. ] ]
+   ] ]
+  ]
+  ? @running [ :load8[@wire] -> @c.
+   ? @c==1 [ 0 -> @expect. ? (:load16[@wire+2]!=@seq)+(:load32[@wire+4]!=0) [ 0 -> @running. ] ] ~ [
+    ? (@c==0)+(@c>=35) [ 0 -> @running. ]
+   ]
+  ]
+ ]
+ ? @step==1 [ :load8[@wire+9] -> @ext. ? (:load8[@wire+8]!=1)+(@ext<128) [ 0 -> @running. ] ]
+ ? @step==2 [ ? (:load32[@wire+8]!=0)+(:load32[@wire+12]<2) [ 0 -> @running. ] ]
+ ? (@step==11)*@running [
+  "Window 0x" -> @a. 0 -> @i. ?? :load8[@a+@i] [ !put[:load8[@a+@i]]. @i+1 -> @i. ]
+  "0123456789abcdef" -> @a. 8 -> @i. ?? @i [ @i-1 -> @i. !put[:load8[@a+:bitand[:shr[@window|@i*4]|15]]]. ]
+  " ready, scene " -> @a. 0 -> @i. ?? :load8[@a+@i] [ !put[:load8[@a+@i]]. @i+1 -> @i. ] !put[49+@which]. !put[10].
+  0 -> @d. ?? @d==0 [
+   :read[@e+1000|1] -> @n. ? @n>1 [ 0 -> @running. 2 -> @d. ] ~ [
+    ? @n==0 [ 2 -> @d. ] ~ [ :load8[@e+1000] -> @c.
+     ? (@c==113)+(@c==81) [ 2 -> @d. ]
+     ? (@c>=49)*(@c<=51) [ @c-49 -> @which. 1 -> @d. ]
+    ]
+   ]
+  ]
+  ? @d==2 [ 13 -> @step. ] ~ [ 8 -> @step. ]
+ ] ~ [ @step+1 -> @step. ]
+]
+? @sock!=-1 [ ? :hostsyscall[3|@sock|0|0|0|0|0]!=0 [ 0 -> @running. ] ]
+? @running==0 [ !exit[69]. ] !exit[0].

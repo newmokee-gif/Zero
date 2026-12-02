@@ -1,0 +1,119 @@
+# Zero window recorder. Stream a selected surface into an indexed ZMEDIAR1.
+# zero-window-source ... | zero-window-record NEW.zmedia
+# Input is packed top-down RGB8. Commit requires the producer's trailer and EOF.
+0 => @area. 0 => @raw. 0 => @image. 0 => @index. 0 => @entry.
+0 => @name. 0 => @stage. 0 => @created. -1 => @fd. 0 => @error.
+0 => @width. 0 => @height. 0 => @pixels. 0 => @fps. 0 => @frames.
+0 => @which. 0 => @phase. 0 => @position. 0 => @at. 0 => @n. 0 => @i. 0 => @j.
+0 => @k. 0 => @u. 0 => @v. 0 => @red. 0 => @green. 0 => @blue. 0 => @run.
+0 => @dst. 0 => @count. 0 => @hash. 0 => @filehash. 0 => @checkhash.
+0 => @offset. 0 => @take. 0 => @word. 0 => @tens. 0 => @ones.
+? :argcount[]!=1 [ !exit[64]. ] :argument[1] -> @name.
+:reserve[12288] -> @area. @area+256 -> @stage.
+0 -> @i. ?? (@i<4080)*(:load8[@name+@i]!=0) [ !store8[@stage+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+? (@i==0)+(@i>=4080) [ !exit[64]. ] @i -> @position.
+:fileopen[@name|0] -> @fd. ? @fd!=-1 [ :fileclose[@fd] -> @n. !exit[73]. ]
+0 -> @at. ?? @at<32 [
+ :read[@area+@at|32-@at] -> @n. ? @n==0 [ !exit[65]. ] ? @n>32-@at [ !exit[74]. ] @at+@n -> @at.
+]
+:load32[@area+8] -> @width. :load32[@area+12] -> @height. :load32[@area+16] -> @fps.
+:load32[@area+20] -> @frames.
+? (:load64[@area]!=:load64["ZWINRGB1"])+(:load32[@area+24]!=3)+(:load32[@area+28]!=0) [ !exit[65]. ]
+? (@width<1)+(@width>1920)+(@height<1)+(@height>1080)+(@fps<1)+(@fps>60)+(@frames<1)+(@frames>3600) [ !exit[65]. ]
+@width*@height -> @pixels.
+:hostalloc[@pixels*3] -> @raw. :hostalloc[64+@pixels*4] -> @image. :hostalloc[@frames*32] -> @index.
+? (@raw==0)+(@image==0)+(@index==0) [ !exit[71]. ]
+".zw-record-" -> @word. 0 -> @i. ?? :load8[@word+@i] [
+ !store8[@stage+@position+@i|:load8[@word+@i]]. @i+1 -> @i.
+] @position+@i -> @position.
+0 -> @i. ?? (@i<100)*(@created==0) [
+ !store8[@stage+@position|48+@tens]. !store8[@stage+@position+1|48+@ones].
+ !store8[@stage+@position+2|0]. :fileopen[@stage|1] -> @fd.
+ ? @fd!=-1 [ 1 -> @created. ] @i+1 -> @i. @ones+1 -> @ones. ? @ones==10 [ 0 -> @ones. @tens+1 -> @tens. ]
+] ? @created==0 [ !exit[73]. ]
+2166136261 -> @filehash. 0 -> @phase. 0 -> @which. 0 -> @offset.
+?? (@phase<4)*(@error==0) [
+ ? @phase==0 [ "ZMEDIAR1" -> @dst. 8 -> @count. ]
+ ? @phase==1 [
+  0 -> @at. ?? (@at<@pixels*3)*(@error==0) [
+   :read[@raw+@at|@pixels*3-@at] -> @n.
+   ? @n==0 [ 65 -> @error. ] ~ [ ? @n>@pixels*3-@at [ 74 -> @error. ] ~ [ @at+@n -> @at. ] ]
+  ]
+  ? @error==0 [
+   !store64[@image|:load64["ZPIX0001"]]. !store32[@image+8|@width]. !store32[@image+12|@height].
+   !store32[@image+16|3]. !store32[@image+20|1]. !store64[@image+24|@pixels].
+   !store32[@image+44|0]. !store64[@image+56|0].
+   0 -> @i. 64 -> @count. 2166136261 -> @hash.
+   ?? @i<@pixels [
+    @raw+@i*3 -> @u. :load8[@u] -> @red. :load8[@u+1] -> @green. :load8[@u+2] -> @blue.
+    1 -> @run. 1 -> @take. ?? (@run<255)*(@i+@run<@pixels)*@take [
+     @u+@run*3 -> @v.
+     ? (:load8[@v]!=@red)+(:load8[@v+1]!=@green)+(:load8[@v+2]!=@blue) [ 0 -> @take. ] ~ [ @run+1 -> @run. ]
+    ]
+    !store8[@image+@count|@run]. !store8[@image+@count+1|@red]. !store8[@image+@count+2|@green]. !store8[@image+@count+3|@blue].
+    @count+4 -> @count. @i+@run -> @i. 0 -> @j.
+    ?? @j<@run [
+     :bitand[:bitxor[@hash|@red]*16777619|4294967295] -> @hash.
+     :bitand[:bitxor[@hash|@green]*16777619|4294967295] -> @hash.
+     :bitand[:bitxor[@hash|@blue]*16777619|4294967295] -> @hash. @j+1 -> @j.
+    ]
+   ]
+   !store64[@image+32|@count-64]. !store32[@image+40|@hash]. !store64[@image+48|@count]. @image -> @dst.
+   @index+@which*32 -> @entry. !store32[@entry|@which+1]. !store32[@entry+4|0].
+   !store64[@entry+8|@offset]. !store64[@entry+16|@count].
+   2166136261 -> @hash. 0 -> @i. ?? @i<@count [
+    :bitand[:bitxor[@hash|:load8[@dst+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i.
+   ] !store32[@entry+24|@hash].
+   2166136261 -> @hash. 0 -> @i. ?? @i<28 [
+    :bitand[:bitxor[@hash|:load8[@entry+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i.
+   ] !store32[@entry+28|@hash].
+   ? @offset+@count+@frames*32+64>1073741824 [ 65 -> @error. ]
+  ]
+ ]
+ ? @phase==2 [
+  0 -> @at. ?? (@at<8)*(@error==0) [
+   :read[@area+@at|8-@at] -> @n. ? @n==0 [ 65 -> @error. ] ~ [ ? @n>8-@at [ 74 -> @error. ] ~ [ @at+@n -> @at. ] ]
+  ]
+  ? @error==0 [
+   ? :load64[@area]!=:load64["ZWINEND1"] [ 65 -> @error. ]
+   :read[@area+8|1] -> @n. ? @n==1 [ 65 -> @error. ] ? @n>1 [ 74 -> @error. ]
+  ]
+  @index -> @dst. @frames*32 -> @count.
+  !store64[@area|:load64["ZMEDIDX1"]]. !store32[@area+8|@frames]. !store32[@area+12|@fps].
+  !store32[@area+16|@width]. !store32[@area+20|@height]. !store64[@area+24|@offset].
+  !store64[@area+32|@offset+@count+64]. !store64[@area+40|0]. !store64[@area+48|0]. !store32[@area+60|0].
+  2166136261 -> @hash. 0 -> @i. ?? @i<56 [
+   :bitand[:bitxor[@hash|:load8[@area+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i.
+  ] !store32[@area+56|@hash].
+ ]
+ ? @phase==3 [ @area -> @dst. 64 -> @count. ]
+ 0 -> @at. ?? (@at<@count)*(@error==0) [
+  @count-@at -> @take. ? @take>65536 [ 65536 -> @take. ] :filewrite[@fd|@dst+@at|@take] -> @n.
+  ? (@n==0)+(@n>@take) [ 74 -> @error. ] ~ [
+   0 -> @i. ?? @i<@n [
+    :bitand[:bitxor[@filehash|:load8[@dst+@at+@i]]*16777619|4294967295] -> @filehash. @i+1 -> @i.
+   ] @at+@n -> @at.
+  ]
+ ] @offset+@at -> @offset.
+ ? @phase==1 [ @which+1 -> @which. ? @which==@frames [ 2 -> @phase. ] ] ~ [ @phase+1 -> @phase. ]
+]
+? @error==0 [ ? :filesync[@fd]!=0 [ 74 -> @error. ] ] ? :fileclose[@fd]!=0 [ 74 -> @error. ]
+? @error==0 [
+ :fileopen[@stage|0] -> @fd. ? @fd==-1 [ 74 -> @error. ] ~ [
+  ? :filesize[@fd]!=@offset [ 74 -> @error. ] 0 -> @at. 2166136261 -> @checkhash.
+  ?? (@at<@offset)*(@error==0) [
+   @offset-@at -> @take. ? @take>4096 [ 4096 -> @take. ] :fileread[@fd|@area+8192|@take] -> @n.
+   ? (@n==0)+(@n>@take) [ 74 -> @error. ] ~ [
+    0 -> @i. ?? @i<@n [
+     :bitand[:bitxor[@checkhash|:load8[@area+8192+@i]]*16777619|4294967295] -> @checkhash. @i+1 -> @i.
+    ] @at+@n -> @at.
+   ]
+  ]
+  ? (@checkhash!=@filehash)+(:filesize[@fd]!=@offset) [ 74 -> @error. ]
+  ? :fileread[@fd|@area+8192|1]!=0 [ 74 -> @error. ] ? :fileclose[@fd]!=0 [ 74 -> @error. ]
+ ]
+]
+? @error==0 [ ? :filemove[@stage|@name]!=0 [ 73 -> @error. ] ]
+? @error [ ? :filedelete[@stage]!=0 [ 74 -> @error. ] ]
+:hostfree[@raw|@pixels*3] -> @n. :hostfree[@image|64+@pixels*4] -> @n. :hostfree[@index|@frames*32] -> @n.
+!exit[@error].

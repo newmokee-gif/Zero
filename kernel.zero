@@ -428,6 +428,21 @@
   !store64[:load64[@console+2400]+872|@c1].
  ]
 ]
+# Reserve three free high window slots after the permanent network/filesystem allocations.
+# Keep ordinary windows and the optional microphone's sixteen-slot minimum available.
+? :load64[@console+2400] [
+ !store64[:load64[@console+2400]+856|0].
+ :load64[@console+2056] -> @i. :load64[@console+2048] -> @c0.
+ ? (@c0!=0)*(@i>=19)*(:load64[@console]==2) [
+  @c0+(@i-3)*8192 -> @c1.
+  ? (:load64[@c1]==0)*(:load64[@c1+8192]==0)*(:load64[@c1+16384]==0) [
+   !store64[@console+2056|@i-3]. 0 -> @j.
+   ?? @j<24576 [ !store64[@c1+@j|0]. @j+8 -> @j. ]
+   !store64[@c1+5032|"No window recording in this boot.\r\n"].
+   !store64[:load64[@console+2400]+856|@c1].
+  ]
+ ]
+]
 # END NET INIT
   :load64[@boot_information + 112] -> @c0.
   :load64[@boot_information + 120] -> @c1.
@@ -991,6 +1006,9 @@
       ]
       @overflow+1 -> @overflow.
      ]
+     # Keep the last rendered size on this ordinary terminal, including between repaints.
+     # A new slot clears this word. A single 32-bit store publishes width and height together.
+     ? (@io_ok==0)*(:load64[@console]==2) [ !store32[@pointer+984|@io_write*65536+@io_count]. ]
      # Replay the byte ring into a circular-row text grid, without yielding.
      # The maximum grid occupies exactly console+3072..+7679.
      0 -> @i.
@@ -4005,7 +4023,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.44.24 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.44.25 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -4603,6 +4621,507 @@
    ]
   ]
   !store64[@c5+888|0].
+ ]
+]
+  # Run only at the idle-shell boundary, after requested keyboard focus changes.
+# An active foreign modal can cover the source. The renderer never samples its pixels.
+? (@state==10)*(@message==0)*(:load64[@console+2400]!=0) [
+ ? :load64[:load64[@console+2400]+856] [
+  ? (:load64[:load64[:load64[@console+2400]+856]+5040]==1)+(:load64[:load64[:load64[@console+2400]+856]+5040]==5)+((:load64[:load64[:load64[@console+2400]+856]+5040]==2)*(:load64[@console+440]>=:load64[:load64[:load64[@console+2400]+856]+5056])) [
+   !store64[:load64[:load64[@console+2400]+856]+6000|@work]. :load64[:load64[@console+2400]+856] -> @work.
+!store64[@work+6008|@bank_a].
+!store64[@work+6016|@bank_b].
+!store64[@work+6024|@timeout].
+!store64[@work+6032|@pointer].
+!store64[@work+6040|@c1].
+!store64[@work+6048|@c2].
+!store64[@work+6056|@c3].
+!store64[@work+6064|@c4].
+!store64[@work+6072|@operation].
+!store64[@work+6080|@wanted].
+!store64[@work+6088|@io_count].
+!store64[@work+6096|@io_write].
+!store64[@work+6104|@command_status].
+!store64[@work+6112|@file].
+!store64[@work+6120|@c0].
+!store64[@work+6128|@io_lba].
+!store64[@work+6136|@io_buffer].
+!store64[@work+6144|@line_length].
+!store64[@work+6152|@text_length].
+!store64[@work+6160|@i].
+!store64[@work+6168|@overflow].
+!store64[@work+6176|@ignore_lf].
+!store64[@work+6184|@arguments].
+!store64[@work+6192|@command].
+!store64[@work+6200|@character].
+!store64[@work+6208|@j].
+!store64[@work+6216|@message].
+!store64[@work+6224|@name_length].
+!store64[@work+6232|@active_bank].
+!store64[@work+6240|@fs_ready].
+!store64[@work+6248|@equal].
+!store64[@work+6256|@k].
+!store64[@work+6264|@sector_index].
+!store64[@work+6272|@done].
+!store64[@work+6280|@word_index].
+!store64[@work+6288|@checksum].
+!store64[@work+6296|@slot].
+!store64[@work+6304|@ready].
+!store64[@work+6312|@temporary].
+!store64[@work+6320|@valid].
+!store64[@work+6328|@c5].
+   0 -> @bank_a. 0 -> @bank_b. :load64[@console+440] -> @timeout.
+   ? (:load64[@console+2048]!=0)*(:load64[@work]>0)*(:load64[@work]<=:load64[@console+2056]) [
+   # Sample the terminal's own dimensions, even when a foreign pane covers its pixels.
+   :load64[@console+2048]+(:load64[@work]-1)*8192 -> @pointer.
+   ? (:load64[@pointer]==1)*(:load64[@pointer+1000]==@work) [
+    :load32[@pointer+984] -> @c0. !store64[@work+5064|:bitand[@c0|65535]]. !store64[@work+5072|:shr[@c0|16]].
+   ]
+   ]
+   ? :load64[@work+5040]==1 [
+    ? (@timeout>=:load64[@work+5048])+(:load64[@console+2048]==0)+(:load64[@work]>:load64[@console+2056]) [
+     "No complete visible terminal geometry arrived in time.\r\n" -> @bank_a.
+    ] ~ [
+     :load64[@console+2048]+(:load64[@work]-1)*8192 -> @pointer.
+     ? (:load64[@pointer]!=1)+(:load64[@pointer+1000]!=@work) [ "Selected terminal closed or replaced.\r\n" -> @bank_a. ]
+     ? (:load64[@work+5064]!=0)*(:load64[@work+5072]!=0)*(@bank_a==0) [
+      :load64[@work+5064] -> @c1. :load64[@work+5072] -> @c2.
+      1 -> @c3. 0 -> @c4. ?? (@c3<64)*((:shr[@c1-2|@c4]+2>48)+(:shr[@c2-2|@c4]+2>32)) [ @c3*2 -> @c3. @c4+1 -> @c4. ]
+      !store64[@work+8|@c1]. !store64[@work+16|@c2]. !store64[@work+24|@c3].
+      !store64[@work+32|@work+8192]. !store64[@work+40|6400].
+      !store64[@work+88|@work+14800]. !store64[@work+96|4096]. !store64[@work+104|2]. !store64[@work+112|3].
+      1 -> @operation. 1 -> @bank_b.
+     ]
+    ]
+   ]
+   ? (:load64[@work+5040]==2)*(@timeout>=:load64[@work+5056]) [
+    ? @timeout>:load64[@work+5056]+1 [ "Recording stopped after a missed frame deadline.\r\n" -> @bank_a. ] ~ [ 2 -> @bank_b. ]
+   ]
+   ? :load64[@work+5040]==5 [ 3 -> @bank_b. ]
+   ? (@bank_b==2)*(@bank_a==0) [
+    ? (:load64[@work+8]!=:load64[@work+5064])+(:load64[@work+16]!=:load64[@work+5072]) [
+     "Selected terminal changed size. No recording saved.\r\n" -> @bank_a.
+    ] ~ [
+# Capture one ordinary terminal from its own byte ring before desktop composition.
+# work is private to this caller. Font and volume metadata are the guest's originals.
+# Only an explicit live lease from terminal-lease permits this non-yielding sample.
+# Offset 0 selects the 1-based ID, 8/16 are the whole logical tile width/height.
+# 24 is the sample step 1/2/4/8/16/32/64, 32/40 supply a disjoint output and its capacity.
+# 48 status, 56/64 dimensions, 72 returned RGB byte count. Workspace is 4800 bytes.
+!store64[@work+48|65]. !store64[@work+56|0]. !store64[@work+64|0]. !store64[@work+72|0].
+:load64[@work] -> @wanted. :load64[@work+8] -> @io_count. :load64[@work+16] -> @io_write.
+:load64[@work+24] -> @command_status. :load64[@work+32] -> @file.
+? (:load64[@console]==2)*(:load64[@console+2048]!=0)*(@wanted>0)*(@wanted<=:load64[@console+2056])*(@wanted<=999)*(@font!=0)*(@file!=0) [
+ :load64[@console+2048]+(@wanted-1)*8192 -> @pointer.
+ ? (:load64[@pointer]==1)*(:load64[@pointer+8]==@wanted)*(:load64[@pointer+1000]==@work)*(:load64[@pointer+176]==0)*(:load64[@pointer+248]==0)*(:load64[@pointer+976]==0)*(:load64[@pointer+1008]==0)*(:load64[@pointer+1016]==0)*((:load64[@console+2416]==0)+(:load64[@console+2424]!=@wanted-1)) [
+  ? (@io_count>=64)*(@io_count<=1920)*(@io_write>=92)*(@io_write<=1080)*((@command_status==1)+(@command_status==2)+(@command_status==4)+(@command_status==8)+(@command_status==16)+(@command_status==32)+(@command_status==64)) [
+   0 -> @c0. ? @command_status==2 [ 1 -> @c0. ] ? @command_status==4 [ 2 -> @c0. ] ? @command_status==8 [ 3 -> @c0. ] ? @command_status==16 [ 4 -> @c0. ] ? @command_status==32 [ 5 -> @c0. ] ? @command_status==64 [ 6 -> @c0. ]
+   :shr[@io_count-2|@c0]+2 -> @io_lba. :shr[@io_write-2|@c0]+2 -> @io_buffer.
+   ? @io_lba*@io_buffer*3<=:load64[@work+40] [
+    :shr[@io_count-32|3] -> @line_length. ? @line_length>96 [ 96 -> @line_length. ]
+    :shr[@io_write-76|4] -> @text_length. ? @text_length>48 [ 48 -> @text_length. ]
+    0 -> @i. ?? @i<@line_length*@text_length [ !store8[@work+192+@i|32]. @i+1 -> @i. ]
+    0 -> @overflow. 0 -> @ignore_lf. 0 -> @arguments.
+    :load64[@pointer+16] -> @command. :load64[@pointer+24] -> @operation.
+    ? @operation>7168 [ 7168 -> @operation. ] ? @command>=7168 [ 0 -> @command. ]
+    ? @command>=@operation [ @command-@operation -> @command. ] ~ [ @command+7168-@operation -> @command. ]
+    ?? @operation [
+     :load8[@pointer+1024+@command] -> @character.
+     ? @character==13 [ 0 -> @ignore_lf. ]
+     ? @character==8 [
+      ? @ignore_lf [ @ignore_lf-1 -> @ignore_lf. ] ~ [ ? @arguments [ @arguments-1 -> @arguments. @line_length-1 -> @ignore_lf. ] ]
+     ]
+     ? (@character==10)+((@character>=32)*(@character<=126)*(@ignore_lf>=@line_length)) [
+      0 -> @ignore_lf. @arguments+1 -> @arguments.
+      ? @arguments>=@text_length [
+       @text_length-1 -> @arguments. @overflow+1 -> @overflow.
+       ? @overflow>=@text_length [ 0 -> @overflow. ]
+       @overflow+@arguments -> @i. ? @i>=@text_length [ @i-@text_length -> @i. ]
+       0 -> @j. ?? @j<@line_length [ !store8[@work+192+@i*@line_length+@j|32]. @j+1 -> @j. ]
+      ]
+     ]
+     ? (@character>=32)*(@character<=126) [
+      @overflow+@arguments -> @i. ? @i>=@text_length [ @i-@text_length -> @i. ]
+      !store8[@work+192+@i*@line_length+@ignore_lf|@character]. @ignore_lf+1 -> @ignore_lf.
+     ]
+     @command+1 -> @command. ? @command>=7168 [ 0 -> @command. ] @operation-1 -> @operation.
+    ]
+    "TERMINAL 000" -> @message. 0 -> @i. ?? @i<12 [ !store8[@work+128+@i|:load8[@message+@i]]. @i+1 -> @i. ]
+    @wanted -> @i. 0 -> @j. ?? @i>=100 [ @i-100 -> @i. @j+1 -> @j. ] !store8[@work+137|48+@j].
+    0 -> @j. ?? @i>=10 [ @i-10 -> @i. @j+1 -> @j. ] !store8[@work+138|48+@j]. !store8[@work+139|48+@i].
+    12 -> @name_length. @wanted-1==:load64[@console+2064] -> @active_bank. :load64[@console+336] -> @fs_ready.
+    0x111a2a -> @equal. ? @active_bank [ 0x20263b -> @equal. ]
+    :load64[@pointer+56] -> @k. ? (@k<26)*(@k<:load64[@memory+24704]) [
+     16 -> @name_length. !store8[@work+140|32]. !store8[@work+141|65+@k]. !store16[@work+142|0x7c3a].
+     24+:bitand[@k|3]*17 -> @c0. 32+:bitand[@k*3+:shr[@k|2]|3]*13 -> @c1. 48+:bitand[@k*2+:shr[@k|4]|3]*11 -> @c2.
+     @c0*65536+@c1*256+@c2 -> @equal.
+    ]
+    # Use an interior sample inside the 5x14 glyph, including on strides divisible by 16.
+    # Keep the actual four outside borders in the first and last rows and columns.
+    :shr[@command_status|1] -> @c1. @c1 -> @c2. ? @c1>2 [ 2 -> @c1. ] ? @c2>6 [ 6 -> @c2. ]
+    0 -> @sector_index. 0 -> @done.
+    ?? @sector_index<@io_buffer [
+     @sector_index*@command_status -> @j. ? @sector_index [ @j+@c2 -> @j. ]
+     ? @j>=@io_write-1 [ @io_write-2 -> @j. ] ? @sector_index+1==@io_buffer [ @io_write-1 -> @j. ]
+     0 -> @word_index. ?? @word_index<@io_lba [
+      @word_index*@command_status -> @i. ? @word_index [ @i+@c1 -> @i. ]
+      ? @i>=@io_count-1 [ @io_count-2 -> @i. ] ? @word_index+1==@io_lba [ @io_count-1 -> @i. ]
+      0x101927 -> @checksum. ? @fs_ready [ 0x102427 -> @checksum. ]
+      ? @j<35 [ @equal -> @checksum. ] ? @j>=@io_write-25 [ 0x0e1522 -> @checksum. ]
+      ? (@i==0)+(@i==@io_count-1)+(@j==0)+(@j==34)+(@j==@io_write-1) [
+       0x2a374d -> @checksum. ? @active_bank [ 0xac9ae8 -> @checksum. ? @fs_ready [ 0x89d8cd -> @checksum. ] ]
+      ]
+      ? (@i>=16)*(@i<@io_count-8) [
+       0 -> @message. 0 -> @slot. 0 -> @ready.
+       ? (@j>=10)*(@j<24) [
+        @work+128 -> @message. @name_length -> @slot. @j-10 -> @ready.
+        0x8596af -> @temporary. ? @active_bank [ 0xdce3ef -> @temporary. ]
+       ]
+       ? (@j>=50)*(@j<50+@text_length*16) [
+        :shr[@j-50|4]+@overflow -> @c3. ? @c3>=@text_length [ @c3-@text_length -> @c3. ]
+        @work+192+@c3*@line_length -> @message. @line_length -> @slot. :bitand[@j-50|15] -> @ready. 0xdce3ef -> @temporary.
+       ]
+       ? (@j>=@io_write-19)*(@j<@io_write-5) [
+        "READY" -> @message. 5 -> @slot. ? @active_bank [ "FOCUSED" -> @message. 7 -> @slot. ]
+        @j+19-@io_write -> @ready. 0x89d8cd -> @temporary.
+       ]
+       :shr[@i-16|3] -> @c3. :bitand[@i-16|7] -> @c4.
+       ? (@message!=0)*(@c3<@slot)*(@c4<5)*(@ready<14) [
+        :load8[@message+@c3] -> @character.
+        ? (@character>=32)*(@character<=126) [
+         ? :bitand[:load8[@font+(@character-32)*7+:shr[@ready|1]]-48|:shr[16|@c4]] [ @temporary -> @checksum. ]
+        ]
+       ]
+      ]
+      !store8[@file+@done|:shr[@checksum|16]]. !store8[@file+@done+1|:shr[@checksum|8]]. !store8[@file+@done+2|@checksum].
+      @done+3 -> @done. @word_index+1 -> @word_index.
+     ] @sector_index+1 -> @sector_index.
+    ]
+    !store64[@work+48|0]. !store64[@work+56|@io_lba]. !store64[@work+64|@io_buffer]. !store64[@work+72|@done].
+   ]
+  ]
+ ]
+]
+
+     ? :load64[@work+48]!=0 [ "Selected terminal closed, changed or no longer has an ordinary surface.\r\n" -> @bank_a. ]
+    ]
+   ]
+   ? @bank_b*(@bank_a==0) [
+    @bank_b -> @operation.
+# Collect up to four sampled RGB frames as one canonical ZMEDIAR1 under the guest's ext4 file limit.
+# work+88 destination pointer, +96 capacity <=4096, +104 fps, +112 requested frames.
+# 4800 next offset, 4808/4816 dimensions, 4824 collected, 4832 state, 4840 final length,
+# 4864..4991 index, 4992..5023 bound destination metadata. All buffers are disjoint.
+# operation 1 begins, 2 accepts a successful terminal-surface, 3 commits the private buffer.
+# On refusal the length stays zero. Publish only state 2 with status 0 and nonzero final length.
+:load64[@work+88] -> @file. :load64[@work+96] -> @io_count.
+:load64[@work+104] -> @ready. :load64[@work+112] -> @wanted.
+? @operation!=1 [
+ :load64[@work+4992] -> @file. :load64[@work+5000] -> @io_count.
+ :load64[@work+5008] -> @ready. :load64[@work+5016] -> @wanted.
+]
+:load64[@work+48] -> @valid. !store64[@work+48|65]. !store64[@work+4840|0].
+? @operation==1 [
+ !store64[@work+4832|0]. !store64[@work+4824|0]. !store64[@work+4800|8].
+ ? (@file!=0)*(@io_count<=4096)*(@ready>0)*(@ready<=60)*(@wanted>0)*(@wanted<=4)*(@io_count>=72+100*@wanted) [
+  !store64[@work+4992|@file]. !store64[@work+5000|@io_count]. !store64[@work+5008|@ready]. !store64[@work+5016|@wanted].
+  !store64[@file|:load64["ZMEDIAR1"]]. !store64[@work+4832|1]. !store64[@work+48|0].
+ ]
+]
+? (@operation==2)*(:load64[@work+4832]==1) [
+ :load64[@work+56] -> @io_lba. :load64[@work+64] -> @io_buffer.
+ :load64[@work+32] -> @pointer. :load64[@work+4824] -> @k. :load64[@work+4800] -> @c5.
+ !store64[@work+4832|0].
+ ? (@valid==0)*(@k<@wanted)*(@pointer!=0)*(@io_lba>0)*(@io_lba<=1920)*(@io_buffer>0)*(@io_buffer<=1080) [
+  ? @k==0 [ !store64[@work+4808|@io_lba]. !store64[@work+4816|@io_buffer]. ]
+  @io_lba*@io_buffer -> @slot. @io_count-64-@wanted*32 -> @temporary.
+  ? (@io_lba==:load64[@work+4808])*(@io_buffer==:load64[@work+4816])*(:load64[@work+72]==@slot*3)*(@c5+68<=@temporary) [
+   @file+@c5 -> @message. !store64[@message|:load64["ZPIX0001"]]. !store32[@message+8|@io_lba].
+   !store32[@message+12|@io_buffer]. !store32[@message+16|3]. !store32[@message+20|1]. !store64[@message+24|@slot].
+   !store32[@message+44|0]. !store64[@message+56|0].
+   64 -> @done. 0 -> @i. 2166136261 -> @checksum. 1 -> @valid.
+   ?? (@i<@slot)*@valid [
+    ? @c5+@done+4>@temporary [ 0 -> @valid. ] ~ [
+     @pointer+@i*3 -> @c0. :load8[@c0] -> @c1. :load8[@c0+1] -> @c2. :load8[@c0+2] -> @c3.
+     1 -> @j. 1 -> @equal. ?? (@j<255)*(@i+@j<@slot)*@equal [
+      @c0+@j*3 -> @c4. ? (:load8[@c4]!=@c1)+(:load8[@c4+1]!=@c2)+(:load8[@c4+2]!=@c3) [ 0 -> @equal. ] ~ [ @j+1 -> @j. ]
+     ]
+     !store8[@message+@done|@j]. !store8[@message+@done+1|@c1]. !store8[@message+@done+2|@c2]. !store8[@message+@done+3|@c3].
+     @done+4 -> @done. @i+@j -> @i.
+     ?? @j [
+      :bitand[:bitxor[@checksum|@c1]*16777619|4294967295] -> @checksum.
+      :bitand[:bitxor[@checksum|@c2]*16777619|4294967295] -> @checksum.
+      :bitand[:bitxor[@checksum|@c3]*16777619|4294967295] -> @checksum. @j-1 -> @j.
+     ]
+    ]
+   ]
+   ? @valid [
+    !store64[@message+32|@done-64]. !store32[@message+40|@checksum]. !store64[@message+48|@done].
+    @work+4864+@k*32 -> @c0. !store32[@c0|@k+1]. !store32[@c0+4|0].
+    !store64[@c0+8|@c5]. !store64[@c0+16|@done].
+    2166136261 -> @checksum. 0 -> @i. ?? @i<@done [
+     :bitand[:bitxor[@checksum|:load8[@message+@i]]*16777619|4294967295] -> @checksum. @i+1 -> @i.
+    ] !store32[@c0+24|@checksum].
+    2166136261 -> @checksum. 0 -> @i. ?? @i<28 [
+     :bitand[:bitxor[@checksum|:load8[@c0+@i]]*16777619|4294967295] -> @checksum. @i+1 -> @i.
+    ] !store32[@c0+28|@checksum].
+    !store64[@work+4800|@c5+@done]. !store64[@work+4824|@k+1]. !store64[@work+4832|1]. !store64[@work+48|0].
+   ]
+  ]
+ ]
+]
+? (@operation==3)*(:load64[@work+4832]==1) [
+ !store64[@work+4832|0]. :load64[@work+4800] -> @c5.
+ ? (:load64[@work+4824]==@wanted)*(@c5+@wanted*32+64<=@io_count) [
+  0 -> @i. ?? @i<@wanted*32 [ !store8[@file+@c5+@i|:load8[@work+4864+@i]]. @i+1 -> @i. ]
+  @file+@c5+@wanted*32 -> @message. !store64[@message|:load64["ZMEDIDX1"]].
+  !store32[@message+8|@wanted]. !store32[@message+12|@ready].
+  !store32[@message+16|:load64[@work+4808]]. !store32[@message+20|:load64[@work+4816]].
+  !store64[@message+24|@c5]. !store64[@message+32|@c5+@wanted*32+64].
+  !store64[@message+40|0]. !store64[@message+48|0]. !store32[@message+60|0].
+  2166136261 -> @checksum. 0 -> @i. ?? @i<56 [
+   :bitand[:bitxor[@checksum|:load8[@message+@i]]*16777619|4294967295] -> @checksum. @i+1 -> @i.
+  ] !store32[@message+56|@checksum]. !store64[@work+4840|@c5+@wanted*32+64].
+  !store64[@work+4832|2]. !store64[@work+48|0].
+ ]
+]
+
+    ? :load64[@work+48]!=0 [ "Recording exceeds the checked file size or has inconsistent frames.\r\n" -> @bank_a. ] ~ [
+     ? @bank_b==1 [
+      !store64[@work+5056|@timeout]. !store64[@work+5040|2]. !store64[@work+5032|"Recording terminal at two frames per second.\r\n"].
+     ]
+     ? @bank_b==2 [
+      !store64[@work+5056|:load64[@work+5056]+5].
+      ? :load64[@work+4824]==3 [ !store64[@work+5040|5]. ]
+     ]
+     ? @bank_b==3 [
+      2 -> @command.
+# Pin one ordinary terminal's lifetime. All created window slots are zero-filled.
+# work is a distinct live kernel-owned descriptor. command 1 starts, 2 stops.
+# The caller must release on success and on every error. The token is its address.
+!store64[@work+48|65]. :load64[@work] -> @wanted.
+? (:load64[@console+2048]!=0)*(@wanted>0)*(@wanted<=:load64[@console+2056])*(@wanted<=999) [
+ :load64[@console+2048]+(@wanted-1)*8192 -> @pointer.
+ ? (:load64[@pointer]==1)*(:load64[@pointer+8]==@wanted) [
+  ? @command==1 [
+   ? (:load64[@console]==2)*(:load64[@pointer+176]==0)*(:load64[@pointer+248]==0)*(:load64[@pointer+976]==0)*(:load64[@pointer+1008]==0)*(:load64[@pointer+1016]==0)*((:load64[@console+2416]==0)+(:load64[@console+2424]!=@wanted-1)) [
+    !store64[@work+48|73].
+    ? :load64[@pointer+1000]==0 [ !store64[@pointer+1000|@work]. !store64[@work+48|0]. ]
+   ]
+  ]
+  ? (@command==2)*(:load64[@pointer+1000]==@work) [ !store64[@pointer+1000|0]. !store64[@work+48|0]. ]
+ ]
+]
+
+      !store64[@work+5040|3]. !store64[@work+5032|"Frames complete. Waiting for an idle writable destination.\r\n"].
+     ]
+    ]
+   ]
+   ? @bank_a [
+    !store64[@work+5032|@bank_a]. 2 -> @command.
+# Pin one ordinary terminal's lifetime. All created window slots are zero-filled.
+# work is a distinct live kernel-owned descriptor. command 1 starts, 2 stops.
+# The caller must release on success and on every error. The token is its address.
+!store64[@work+48|65]. :load64[@work] -> @wanted.
+? (:load64[@console+2048]!=0)*(@wanted>0)*(@wanted<=:load64[@console+2056])*(@wanted<=999) [
+ :load64[@console+2048]+(@wanted-1)*8192 -> @pointer.
+ ? (:load64[@pointer]==1)*(:load64[@pointer+8]==@wanted) [
+  ? @command==1 [
+   ? (:load64[@console]==2)*(:load64[@pointer+176]==0)*(:load64[@pointer+248]==0)*(:load64[@pointer+976]==0)*(:load64[@pointer+1008]==0)*(:load64[@pointer+1016]==0)*((:load64[@console+2416]==0)+(:load64[@console+2424]!=@wanted-1)) [
+    !store64[@work+48|73].
+    ? :load64[@pointer+1000]==0 [ !store64[@pointer+1000|@work]. !store64[@work+48|0]. ]
+   ]
+  ]
+  ? (@command==2)*(:load64[@pointer+1000]==@work) [ !store64[@pointer+1000|0]. !store64[@work+48|0]. ]
+ ]
+]
+
+    !store64[@work+5040|0]. !store64[@work+4840|0].
+   ]
+:load64[@work+6008] -> @bank_a.
+:load64[@work+6016] -> @bank_b.
+:load64[@work+6024] -> @timeout.
+:load64[@work+6032] -> @pointer.
+:load64[@work+6040] -> @c1.
+:load64[@work+6048] -> @c2.
+:load64[@work+6056] -> @c3.
+:load64[@work+6064] -> @c4.
+:load64[@work+6072] -> @operation.
+:load64[@work+6080] -> @wanted.
+:load64[@work+6088] -> @io_count.
+:load64[@work+6096] -> @io_write.
+:load64[@work+6104] -> @command_status.
+:load64[@work+6112] -> @file.
+:load64[@work+6120] -> @c0.
+:load64[@work+6128] -> @io_lba.
+:load64[@work+6136] -> @io_buffer.
+:load64[@work+6144] -> @line_length.
+:load64[@work+6152] -> @text_length.
+:load64[@work+6160] -> @i.
+:load64[@work+6168] -> @overflow.
+:load64[@work+6176] -> @ignore_lf.
+:load64[@work+6184] -> @arguments.
+:load64[@work+6192] -> @command.
+:load64[@work+6200] -> @character.
+:load64[@work+6208] -> @j.
+:load64[@work+6216] -> @message.
+:load64[@work+6224] -> @name_length.
+:load64[@work+6232] -> @active_bank.
+:load64[@work+6240] -> @fs_ready.
+:load64[@work+6248] -> @equal.
+:load64[@work+6256] -> @k.
+:load64[@work+6264] -> @sector_index.
+:load64[@work+6272] -> @done.
+:load64[@work+6280] -> @word_index.
+:load64[@work+6288] -> @checksum.
+:load64[@work+6296] -> @slot.
+:load64[@work+6304] -> @ready.
+:load64[@work+6312] -> @temporary.
+:load64[@work+6320] -> @valid.
+:load64[@work+6328] -> @c5.
+   :load64[@work+6000] -> @work.
+  ]
+ ]
+]
+# Start the ordinary exclusive-create / readback only when the command engine is idle.
+? (@state==10)*(@message==0)*(:load64[@console+2416]==0)*(:load64[@console+2400]!=0) [
+ ? :load64[:load64[@console+2400]+856] [
+  ? :load64[:load64[:load64[@console+2400]+856]+5040]==3 [
+   !store64[:load64[:load64[@console+2400]+856]+6656|@work]. :load64[:load64[@console+2400]+856] -> @work.
+!store64[@work+6664|@c0].
+!store64[@work+6672|@c1].
+!store64[@work+6680|@c2].
+!store64[@work+6688|@c3].
+!store64[@work+6696|@c4].
+!store64[@work+6704|@c5].
+!store64[@work+6712|@i].
+!store64[@work+6720|@j].
+!store64[@work+6728|@k].
+!store64[@work+6736|@pointer].
+!store64[@work+6744|@character].
+!store64[@work+6752|@valid].
+!store64[@work+6760|@bank_a].
+!store64[@work+6768|@bank_b].
+!store64[@work+6776|@line].
+!store64[@work+6784|@listing].
+!store64[@work+6792|@echo_byte].
+!store64[@work+6800|@text].
+!store64[@work+6808|@status].
+!store64[@work+6816|@temporary].
+!store64[@work+6824|@timeout].
+!store64[@work+6832|@ready].
+!store64[@work+6840|@done].
+!store64[@work+6848|@io_lba].
+!store64[@work+6856|@io_buffer].
+!store64[@work+6864|@io_count].
+!store64[@work+6872|@io_write].
+!store64[@work+6880|@io_return].
+!store64[@work+6888|@io_ok].
+!store64[@work+6896|@sector_index].
+!store64[@work+6904|@word_index].
+!store64[@work+6912|@command_status].
+!store64[@work+6920|@validate_ptr].
+!store64[@work+6928|@validate_return].
+!store64[@work+6936|@validate_good].
+!store64[@work+6944|@checksum].
+!store64[@work+6952|@good_a].
+!store64[@work+6960|@good_b].
+!store64[@work+6968|@active_bank].
+!store64[@work+6976|@fs_ready].
+!store64[@work+6984|@disk_ready].
+!store64[@work+6992|@disk_select].
+!store64[@work+7000|@line_length].
+!store64[@work+7008|@overflow].
+!store64[@work+7016|@ignore_lf].
+!store64[@work+7024|@arguments].
+!store64[@work+7032|@command].
+!store64[@work+7040|@operation].
+!store64[@work+7048|@wanted].
+!store64[@work+7056|@equal].
+!store64[@work+7064|@name].
+!store64[@work+7072|@name_length].
+!store64[@work+7080|@file].
+!store64[@work+7088|@free_file].
+!store64[@work+7096|@text_length].
+!store64[@work+7104|@slot].
+   0 -> @valid. :load64[@work+5088] -> @slot.
+   ? @slot<:load64[@memory+24704] [
+    @memory+24832+@slot*24 -> @pointer.
+    ? (:load8[@pointer+17]==1)*(:load8[@pointer+19]==0)*(:load64[@pointer]==:load64[@work+5096])*(:load64[@pointer+8]==:load64[@work+5104])*(:load8[@pointer+16]==:load64[@work+5112]) [ 1 -> @valid. ]
+   ]
+   ? @valid [
+    0 -> @i. ?? @i<128 [ !store64[@work+7296+@i|:load64[@memory+24576+@i]]. @i+8 -> @i. ]
+    !store64[@work+7424|:load64[@memory+26224]]. !store64[@work+7432|:load64[@memory+26232]].
+    !store64[@work+7440|:load64[@console+3056]]. !store64[@work+7448|:load64[@console+3064]].
+    !store64[@memory+24576|4]. !store64[@memory+24584|@work+5128]. !store64[@memory+24592|:load64[@work+5120]].
+    !store64[@memory+24600|@work+14800]. !store64[@memory+24608|:load64[@work+4840]].
+    !store64[@memory+24616|@work+19000]. !store64[@memory+24624|4097]. !store64[@memory+24632|0].
+    !store64[@memory+24648|767]. !store64[@memory+24656|:load64[@work+5096]]. !store64[@memory+24664|:load64[@work+5104]].
+    !store64[@memory+24696|@slot]. !store64[@memory+26224|1]. !store64[@memory+26232|0].
+    !store64[@console+3056|9861]. !store64[@work+5040|4].
+    :load64[@work+5112] -> @disk_select. 200 -> @state.
+   ] ~ [
+    !store64[@work+5032|"Destination volume changed or became read-only. No recording saved.\r\n"].
+    !store64[@work+5040|0].
+:load64[@work+6664] -> @c0.
+:load64[@work+6672] -> @c1.
+:load64[@work+6680] -> @c2.
+:load64[@work+6688] -> @c3.
+:load64[@work+6696] -> @c4.
+:load64[@work+6704] -> @c5.
+:load64[@work+6712] -> @i.
+:load64[@work+6720] -> @j.
+:load64[@work+6728] -> @k.
+:load64[@work+6736] -> @pointer.
+:load64[@work+6744] -> @character.
+:load64[@work+6752] -> @valid.
+:load64[@work+6760] -> @bank_a.
+:load64[@work+6768] -> @bank_b.
+:load64[@work+6776] -> @line.
+:load64[@work+6784] -> @listing.
+:load64[@work+6792] -> @echo_byte.
+:load64[@work+6800] -> @text.
+:load64[@work+6808] -> @status.
+:load64[@work+6816] -> @temporary.
+:load64[@work+6824] -> @timeout.
+:load64[@work+6832] -> @ready.
+:load64[@work+6840] -> @done.
+:load64[@work+6848] -> @io_lba.
+:load64[@work+6856] -> @io_buffer.
+:load64[@work+6864] -> @io_count.
+:load64[@work+6872] -> @io_write.
+:load64[@work+6880] -> @io_return.
+:load64[@work+6888] -> @io_ok.
+:load64[@work+6896] -> @sector_index.
+:load64[@work+6904] -> @word_index.
+:load64[@work+6912] -> @command_status.
+:load64[@work+6920] -> @validate_ptr.
+:load64[@work+6928] -> @validate_return.
+:load64[@work+6936] -> @validate_good.
+:load64[@work+6944] -> @checksum.
+:load64[@work+6952] -> @good_a.
+:load64[@work+6960] -> @good_b.
+:load64[@work+6968] -> @active_bank.
+:load64[@work+6976] -> @fs_ready.
+:load64[@work+6984] -> @disk_ready.
+:load64[@work+6992] -> @disk_select.
+:load64[@work+7000] -> @line_length.
+:load64[@work+7008] -> @overflow.
+:load64[@work+7016] -> @ignore_lf.
+:load64[@work+7024] -> @arguments.
+:load64[@work+7032] -> @command.
+:load64[@work+7040] -> @operation.
+:load64[@work+7048] -> @wanted.
+:load64[@work+7056] -> @equal.
+:load64[@work+7064] -> @name.
+:load64[@work+7072] -> @name_length.
+:load64[@work+7080] -> @file.
+:load64[@work+7088] -> @free_file.
+:load64[@work+7096] -> @text_length.
+:load64[@work+7104] -> @slot.
+   ]
+   :load64[@work+6656] -> @work.
+  ]
  ]
 ]
   # END WM SWITCH
@@ -10808,7 +11327,7 @@
    ]
   ]
   ? @operation == 1 [
-   "help | info | devices | disks | tasks | windows | clear\r\ndisks errors [probes] - last ATA rejection this boot\r\nbrush - paint and measure tool footprints\r\nwave [FIRST] / wave save V:|NAME.zmedia - select and export audio\r\nsynth / wave-studio - draw a period and play Z or X\r\nlatch - mark the capture on a timing diagram\r\nadder / open B:|NAME.zlogic - logic patch board\r\nfractal [save A:|NAME / open V:|NAME] - Mandelbrot workshop\r\npathgame - find a file in a read-only lesson on Q:|\r\nmic - record, mark, play or save a microphone take\r\nmaze - draw walls and inspect a shortest route\r\nrhythm - mark and replay your recording\r\ntyping - Zero expression typing practice\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\ncontacts find NAME-PART / contacts pick PERSON ADDRESS MESSAGE\r\nmail - local notes; mail open shows your Ethernet address\r\npair - transfer a file by code on local Ethernet\r\nnotes B:|note-ID.ztext - drag a picture; S opens the file shelf\r\nshelf B:|note-ID.ztext - stage files and attach them together\r\ntaskboard [new] PATH.ztboard - open or create a task board\r\npanels [A:|FROM [B:|TO]] - open the two-pane file manager\r\nmix panel - program volume controls for player and game\r\nwifi - wireless connection interface\r\nsettings [pointer|pointerlab] - display, pointer weights and input tests\r\nsettings sample [A:|]NAME - save a Trail hit and pointer profile\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:|folder - open a directory; GO mark NAME PATH / GO NAME\r\ntimers start NAME SECONDS / pause NAME / resume NAME / status - countdown timers\r\nwatch changes [PATH] / watch changes next / watch changes stop - directory events\r\nwatch [B:|] - list the current/selected root\r\nfiles - select and rename a file on ZeroFS; copy copies its path\r\nclip [1-8|paste] - history; Studio Ctrl+G mark, Ctrl+C copy, Ctrl+V paste\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]]\r\ndel PATH - move a file to trash; trash [PATH] / restore PATH\r\nrename FILE NEWNAME / move FILE V:|FOLDER / undo; help journal\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nread NAME [# or FIRST[-LAST]] print - 80 columns, 60 rows per LPT1 page\r\nprint [B:|]NAME - LPT1\r\nfatfiles [capacity] / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch text PHRASE [--] [depth 1..8] [size BYTES] / search open RESULT\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
+   "help | info | devices | disks | tasks | windows | clear\r\ndisks errors [probes] - last ATA rejection this boot\r\nbrush - paint and measure tool footprints\r\nwave [FIRST] / wave save V:|NAME.zmedia - select and export audio\r\nwindow record ID V:|NEW.zmedia / window status / window cancel\r\nsynth / wave-studio - draw a period and play Z or X\r\nlatch - mark the capture on a timing diagram\r\nadder / open B:|NAME.zlogic - logic patch board\r\nfractal [save A:|NAME / open V:|NAME] - Mandelbrot workshop\r\npathgame - find a file in a read-only lesson on Q:|\r\nmic - record, mark, play or save a microphone take\r\nmaze - draw walls and inspect a shortest route\r\nrhythm - mark and replay your recording\r\ntyping - Zero expression typing practice\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\ncontacts find NAME-PART / contacts pick PERSON ADDRESS MESSAGE\r\nmail - local notes; mail open shows your Ethernet address\r\npair - transfer a file by code on local Ethernet\r\nnotes B:|note-ID.ztext - drag a picture; S opens the file shelf\r\nshelf B:|note-ID.ztext - stage files and attach them together\r\ntaskboard [new] PATH.ztboard - open or create a task board\r\npanels [A:|FROM [B:|TO]] - open the two-pane file manager\r\nmix panel - program volume controls for player and game\r\nwifi - wireless connection interface\r\nsettings [pointer|pointerlab] - display, pointer weights and input tests\r\nsettings sample [A:|]NAME - save a Trail hit and pointer profile\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:|folder - open a directory; GO mark NAME PATH / GO NAME\r\ntimers start NAME SECONDS / pause NAME / resume NAME / status - countdown timers\r\nwatch changes [PATH] / watch changes next / watch changes stop - directory events\r\nwatch [B:|] - list the current/selected root\r\nfiles - select and rename a file on ZeroFS; copy copies its path\r\nclip [1-8|paste] - history; Studio Ctrl+G mark, Ctrl+C copy, Ctrl+V paste\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]]\r\ndel PATH - move a file to trash; trash [PATH] / restore PATH\r\nrename FILE NEWNAME / move FILE V:|FOLDER / undo; help journal\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nread NAME [# or FIRST[-LAST]] print - 80 columns, 60 rows per LPT1 page\r\nprint [B:|]NAME - LPT1\r\nfatfiles [capacity] / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch text PHRASE [--] [depth 1..8] [size BYTES] / search open RESULT\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
   ]
   ? @operation == 2 [
    "x86-64 monolithic kernel, entirely Zero.\r\n3 cooperative native threads; private stacks.\r\nTerminal sessions share one command engine.\r\n32-bit pixel colors; animated status indicators.\r\nATA volumes: ZeroFS, ext4, NTFS, Btrfs.\r\nBounded file profiles; roots A:| through Z:|.\r\nSingle CPU; automatic PCnet IPv4 networking.\r\n" -> @message.
@@ -11032,6 +11551,106 @@
   ]
   ? @operation == 20 [ 120 -> @state. ]
   # BEGIN WM COMMANDS
+# Accessible through the existing window command parser. Files go to an explicit ext4 root.
+? @operation==21 [
+ 0 -> @k.
+ ? (:load32[@arguments]==0x6f636572)*(:load16[@arguments+4]==0x6472)*((:load8[@arguments+6]==32)+(:load8[@arguments+6]==0)) [ 1 -> @k. ]
+ ? (:load32[@arguments]==0x636e6163)*(:load16[@arguments+4]==0x6c65)*(:load8[@arguments+6]==0) [ 2 -> @k. ]
+ ? (:load32[@arguments]==0x74617473)*(:load16[@arguments+4]==0x7375)*(:load8[@arguments+6]==0) [ 3 -> @k. ]
+ ? @k [
+  0 -> @operation. 9 -> @state. "Terminal recorder is unavailable on this boot.\r\n" -> @message.
+  0 -> @c5. ? :load64[@console+2400] [ :load64[:load64[@console+2400]+856] -> @c5. ]
+  ? @c5 [
+   !store64[@c5+6000|@work]. @c5 -> @work.
+   ? @k==3 [ :load64[@work+5032] -> @message. ]
+   ? @k==2 [
+    "No pending window recording.\r\n" -> @message.
+    ? (:load64[@work+5040]>0)*(:load64[@work+5040]!=4) [
+     2 -> @command.
+# Pin one ordinary terminal's lifetime. All created window slots are zero-filled.
+# work is a distinct live kernel-owned descriptor. command 1 starts, 2 stops.
+# The caller must release on success and on every error. The token is its address.
+!store64[@work+48|65]. :load64[@work] -> @wanted.
+? (:load64[@console+2048]!=0)*(@wanted>0)*(@wanted<=:load64[@console+2056])*(@wanted<=999) [
+ :load64[@console+2048]+(@wanted-1)*8192 -> @pointer.
+ ? (:load64[@pointer]==1)*(:load64[@pointer+8]==@wanted) [
+  ? @command==1 [
+   ? (:load64[@console]==2)*(:load64[@pointer+176]==0)*(:load64[@pointer+248]==0)*(:load64[@pointer+976]==0)*(:load64[@pointer+1008]==0)*(:load64[@pointer+1016]==0)*((:load64[@console+2416]==0)+(:load64[@console+2424]!=@wanted-1)) [
+    !store64[@work+48|73].
+    ? :load64[@pointer+1000]==0 [ !store64[@pointer+1000|@work]. !store64[@work+48|0]. ]
+   ]
+  ]
+  ? (@command==2)*(:load64[@pointer+1000]==@work) [ !store64[@pointer+1000|0]. !store64[@work+48|0]. ]
+ ]
+]
+
+     !store64[@work+5040|0]. !store64[@work+4840|0].
+     "Window recording cancelled.\r\n" -> @message. !store64[@work+5032|@message].
+    ]
+   ]
+   ? @k==1 [
+    "A window recording is already pending. Use window status or window cancel.\r\n" -> @message.
+    ? :load64[@work+5040]==0 [
+     "Use window record ID B:|NEW.zmedia with a writable ext4 root and a new name.\r\n" -> @message.
+     @arguments+6 -> @text. ?? :load8[@text]==32 [ @text+1 -> @text. ]
+     0 -> @wanted. 1 -> @valid.
+     ?? (:load8[@text]>=48)*(:load8[@text]<=57)*@valid [
+      @wanted*10+:load8[@text]-48 -> @wanted. @text+1 -> @text. ? @wanted>999 [ 0 -> @valid. ]
+     ]
+     ? (@wanted==0)+(:load8[@text]!=32) [ 0 -> @valid. ] ?? :load8[@text]==32 [ @text+1 -> @text. ]
+     0 -> @slot. ? @valid [
+      :load8[@text] -> @character. ? (@character>=97)*(@character<=122) [ @character-32 -> @character. ]
+      ? (@character<65)+(@character>90)+(:load16[@text+1]!=0x7c3a) [ 0 -> @valid. ]
+      @character-65 -> @slot. ? @slot>=:load64[@memory+24704] [ 0 -> @valid. ]
+     ]
+     ? @valid [
+      @text+3 -> @text. 0 -> @i. ?? (:load8[@text+@i]!=0)*(@i<32) [
+       :load8[@text+@i] -> @character. ? (@character<33)+(@character>126)+(@character==47)+(@character==124)+(@character==92)+(@character==58) [ 0 -> @valid. ]
+       @i+1 -> @i.
+      ]
+      ? (@i<8)+(@i>31) [ 0 -> @valid. ] ~ [
+       ? (:load32[@text+@i-7]!=0x656d7a2e)+(:load16[@text+@i-3]!=0x6964)+(:load8[@text+@i-1]!=97) [ 0 -> @valid. ]
+      ]
+     ]
+     ? @valid [
+      @memory+24832+@slot*24 -> @pointer.
+      ? (:load8[@pointer+17]==1)*(:load8[@pointer+19]==0) [
+       !store64[@work+5088|@slot]. !store64[@work+5096|:load64[@pointer]]. !store64[@work+5104|:load64[@pointer+8]].
+       !store64[@work+5112|:load8[@pointer+16]]. !store64[@work+5120|@i].
+       0 -> @j. ?? @j<@i [ !store8[@work+5128+@j|:load8[@text+@j]]. @j+1 -> @j. ] !store8[@work+5128+@i|0].
+       !store64[@work|@wanted]. 1 -> @command.
+# Pin one ordinary terminal's lifetime. All created window slots are zero-filled.
+# work is a distinct live kernel-owned descriptor. command 1 starts, 2 stops.
+# The caller must release on success and on every error. The token is its address.
+!store64[@work+48|65]. :load64[@work] -> @wanted.
+? (:load64[@console+2048]!=0)*(@wanted>0)*(@wanted<=:load64[@console+2056])*(@wanted<=999) [
+ :load64[@console+2048]+(@wanted-1)*8192 -> @pointer.
+ ? (:load64[@pointer]==1)*(:load64[@pointer+8]==@wanted) [
+  ? @command==1 [
+   ? (:load64[@console]==2)*(:load64[@pointer+176]==0)*(:load64[@pointer+248]==0)*(:load64[@pointer+976]==0)*(:load64[@pointer+1008]==0)*(:load64[@pointer+1016]==0)*((:load64[@console+2416]==0)+(:load64[@console+2424]!=@wanted-1)) [
+    !store64[@work+48|73].
+    ? :load64[@pointer+1000]==0 [ !store64[@pointer+1000|@work]. !store64[@work+48|0]. ]
+   ]
+  ]
+  ? (@command==2)*(:load64[@pointer+1000]==@work) [ !store64[@pointer+1000|0]. !store64[@work+48|0]. ]
+ ]
+]
+
+       "Selected terminal unavailable, busy or owned by an application.\r\n" -> @message.
+       ? :load64[@work+48]==0 [
+        !store64[@work+5064|0]. !store64[@work+5072|0]. !store64[@work+5040|1].
+        !store64[@work+5048|:load64[@console+440]+30]. !store64[@work+5056|0].
+        !store64[@pointer+64|:load64[@pointer+64]+1].
+        "Window recording armed. Use window status or window cancel.\r\n" -> @message. !store64[@work+5032|@message].
+       ]
+      ]
+     ]
+    ]
+   ]
+   :load64[@work+6000] -> @work.
+  ]
+ ]
+]
 # Launch two editions on the same sample. A pair owns two previously free
 # sessions. Validate all paths before publishing either window.
 ? (@operation == 21)*((:load64[@arguments] == 0x20657261706d6f63)+(:load64[@arguments] == 0x00657261706d6f63)) [
@@ -11140,7 +11759,7 @@
      ]
     ]
     ? @valid [ !store64[@console + 2096| @valid]. ]
-    ~ [ "Use window new|close|next|prev|tile|scroll|toggle|ID.\r\n" -> @message. ]
+    ~ [ "Use window new|close|next|prev|tile|scroll|toggle|ID|record|status|cancel.\r\n" -> @message. ]
    ] ~ [ "Window manager unavailable: no safe memory pool.\r\n" -> @message. ]
   ]
   ? @operation == 55 [
@@ -12690,6 +13309,80 @@
   ? (@current == 768)*(@status != 0)*(:load64[@console+3056] != 2053) * (:load64[@console+3056] != 9887) [ "Copy was published; destination read-back failed. Check the disk.\r\n" -> @message. ]
   ? ((@current==768)+((@current==767)*(@status!=0)))*(:load64[@console+3056]==9820) [ !store64[@console+3056|0]. ]
  ]
+
+# Intercept only this background operation after the existing create/compare callbacks.
+? ((@current==767)+(@current==768))*(:load64[@console+3056]==9861)*(:load64[@console+2400]!=0) [
+ ? :load64[:load64[@console+2400]+856] [
+  ? (:load64[:load64[:load64[@console+2400]+856]+5040]==4)*((@current==768)+(@status!=0)) [
+   :load64[:load64[@console+2400]+856] -> @work.
+   !store64[@work+5032|"Window recording write failed. Check the destination.\r\n"].
+   ? (@current==767)*(@status==5) [ !store64[@work+5032|"Recording filename already exists. Existing data preserved.\r\n"]. ]
+   ? (@current==768)*(@status==0)*@valid [ !store64[@work+5032|"Window recording saved and verified.\r\n"]. ]
+   ? (@current==768)*((@status!=0)+(@valid==0)) [ !store64[@work+5032|"Recording was published but readback failed. Check the volume.\r\n"]. ]
+   0 -> @i. ?? @i<128 [ !store64[@memory+24576+@i|:load64[@work+7296+@i]]. @i+8 -> @i. ]
+   !store64[@memory+26224|:load64[@work+7424]]. !store64[@memory+26232|:load64[@work+7432]].
+   !store64[@console+3056|:load64[@work+7440]]. !store64[@console+3064|:load64[@work+7448]].
+   !store64[@work+5040|0].
+:load64[@work+6664] -> @c0.
+:load64[@work+6672] -> @c1.
+:load64[@work+6680] -> @c2.
+:load64[@work+6688] -> @c3.
+:load64[@work+6696] -> @c4.
+:load64[@work+6704] -> @c5.
+:load64[@work+6712] -> @i.
+:load64[@work+6720] -> @j.
+:load64[@work+6728] -> @k.
+:load64[@work+6736] -> @pointer.
+:load64[@work+6744] -> @character.
+:load64[@work+6752] -> @valid.
+:load64[@work+6760] -> @bank_a.
+:load64[@work+6768] -> @bank_b.
+:load64[@work+6776] -> @line.
+:load64[@work+6784] -> @listing.
+:load64[@work+6792] -> @echo_byte.
+:load64[@work+6800] -> @text.
+:load64[@work+6808] -> @status.
+:load64[@work+6816] -> @temporary.
+:load64[@work+6824] -> @timeout.
+:load64[@work+6832] -> @ready.
+:load64[@work+6840] -> @done.
+:load64[@work+6848] -> @io_lba.
+:load64[@work+6856] -> @io_buffer.
+:load64[@work+6864] -> @io_count.
+:load64[@work+6872] -> @io_write.
+:load64[@work+6880] -> @io_return.
+:load64[@work+6888] -> @io_ok.
+:load64[@work+6896] -> @sector_index.
+:load64[@work+6904] -> @word_index.
+:load64[@work+6912] -> @command_status.
+:load64[@work+6920] -> @validate_ptr.
+:load64[@work+6928] -> @validate_return.
+:load64[@work+6936] -> @validate_good.
+:load64[@work+6944] -> @checksum.
+:load64[@work+6952] -> @good_a.
+:load64[@work+6960] -> @good_b.
+:load64[@work+6968] -> @active_bank.
+:load64[@work+6976] -> @fs_ready.
+:load64[@work+6984] -> @disk_ready.
+:load64[@work+6992] -> @disk_select.
+:load64[@work+7000] -> @line_length.
+:load64[@work+7008] -> @overflow.
+:load64[@work+7016] -> @ignore_lf.
+:load64[@work+7024] -> @arguments.
+:load64[@work+7032] -> @command.
+:load64[@work+7040] -> @operation.
+:load64[@work+7048] -> @wanted.
+:load64[@work+7056] -> @equal.
+:load64[@work+7064] -> @name.
+:load64[@work+7072] -> @name_length.
+:load64[@work+7080] -> @file.
+:load64[@work+7088] -> @free_file.
+:load64[@work+7096] -> @text_length.
+:load64[@work+7104] -> @slot.
+   :load64[@work+6656] -> @work. 0 -> @message. 10 -> @state.
+  ]
+ ]
+]
 
 # A selected application keeps a short checked launch reference on the two-bank
 # system volume. Resolve exactly one reference, exclusively to a flat .ezero

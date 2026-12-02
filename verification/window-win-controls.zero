@@ -1,0 +1,61 @@
+# Separate Win32 verifier. An opaque white client moves across the real Wave Studio client.
+# Start zero-wave-studio.exe --share-window, run this verifier, then record the title.
+0 => @mem. 0 => @user. 0 => @kernel. 0 => @i. 0 => @k. 0 => @word.
+0 => @handle. 0 => @selected. 0 => @cover. 0 => @v. 0 => @then. 0 => @now.
+0 => @phase. 0 => @next. 0 => @x. 0 => @error. 0 => @stamp. 0 => @first. 0 => @top. 0 => @left. 0 => @width. 0 => @height.
+? :host[]!=2 [ !exit[69]. ] ? :argcount[]!=0 [ !exit[64]. ]
+:hostalloc[4096] -> @mem. ? @mem==0 [ !exit[71]. ]
+:hostlibrary["user32.dll"] -> @user. :hostlibrary["kernel32.dll"] -> @kernel.
+? (@user==0)+(@kernel==0) [ !exit[69]. ]
+!store64[@mem+0|:hostsymbol[@user|"CreateWindowExW"]].
+!store64[@mem+8|:hostsymbol[@user|"SetWindowPos"]].
+!store64[@mem+16|:hostsymbol[@user|"ShowWindow"]].
+!store64[@mem+24|:hostsymbol[@user|"UpdateWindow"]].
+!store64[@mem+32|:hostsymbol[@user|"PeekMessageW"]].
+!store64[@mem+40|:hostsymbol[@user|"TranslateMessage"]].
+!store64[@mem+48|:hostsymbol[@user|"DispatchMessageW"]].
+!store64[@mem+56|:hostsymbol[@user|"DestroyWindow"]].
+!store64[@mem+64|:hostsymbol[@kernel|"GetTickCount64"]].
+!store64[@mem+72|:hostsymbol[@kernel|"Sleep"]].
+!store64[@mem+80|:hostsymbol[@kernel|"MultiByteToWideChar"]].
+!store64[@mem+88|:hostsymbol[@user|"FindWindowW"]].
+!store64[@mem+96|:hostsymbol[@user|"GetClientRect"]].
+!store64[@mem+104|:hostsymbol[@user|"ClientToScreen"]].
+0 -> @i. ?? @i<14 [ ? :load64[@mem+@i*8]==0 [ !exit[69]. ] @i+1 -> @i. ]
+0 -> @k. ?? @k<3 [
+ "STATIC" -> @word. ? @k==1 [ "Zero Wave Studio" -> @word. ] ? @k==2 [ "Zero 81 Cover" -> @word. ]
+ :hostcall12[:load64[@mem+80]|65001|8|@word|-1|@mem+256+@k*128|64|0|0|0|0|0|0] -> @v. ? @v==0 [ !exit[69]. ] @k+1 -> @k.
+]
+:hostcall12[:load64[@mem+88]|0|@mem+384|0|0|0|0|0|0|0|0|0|0] -> @selected. ? @selected==0 [ !exit[66]. ]
+:hostcall12[:load64[@mem+96]|@selected|@mem+704|0|0|0|0|0|0|0|0|0|0] -> @v. ? @v==0 [ !exit[69]. ]
+:load32[@mem+712] -> @width. :load32[@mem+716] -> @height.
+:hostcall12[:load64[@mem+104]|@selected|@mem+704|0|0|0|0|0|0|0|0|0|0] -> @v. ? @v==0 [ !exit[69]. ]
+:load32[@mem+704] -> @left. :load32[@mem+708] -> @top.
+:hostcall12[:load64[@mem+0]|0|@mem+256|@mem+512|0x90000006|@left|@top|@width|@height|0|0|0|0] -> @cover.
+? @cover==0 [ 69 -> @error. ]
+? @error==0 [
+ :hostcall12[:load64[@mem+16]|@cover|8|0|0|0|0|0|0|0|0|0|0] -> @v.
+ :hostcall12[:load64[@mem+24]|@cover|0|0|0|0|0|0|0|0|0|0|0] -> @v.
+ :hostcall12[:load64[@mem+64]|0|0|0|0|0|0|0|0|0|0|0|0] -> @then. 0 -> @phase. 0 -> @next.
+ # Cycle through full, partial and zero overlap until thirty seconds elapse.
+ ?? (@error==0)*(@next<30000) [
+  :hostcall12[:load64[@mem+32]|@mem+1024|0|0|0|1|0|0|0|0|0|0|0] -> @v.
+  ?? @v [
+   :hostcall12[:load64[@mem+40]|@mem+1024|0|0|0|0|0|0|0|0|0|0|0] -> @v. :hostcall12[:load64[@mem+48]|@mem+1024|0|0|0|0|0|0|0|0|0|0|0] -> @v.
+   :hostcall12[:load64[@mem+32]|@mem+1024|0|0|0|1|0|0|0|0|0|0|0] -> @v.
+  ]
+  :hostcall12[:load64[@mem+64]|0|0|0|0|0|0|0|0|0|0|0|0] -> @now. @now-@then -> @next.
+  ? @next>=@stamp [
+   @phase+1 -> @phase. ? @phase==4 [ 1 -> @phase. ]
+   @left -> @x. ? @phase==2 [ @left+:shr[@width|1] -> @x. ] ? @phase==3 [ @left+@width -> @x. ]
+   :hostcall12[:load64[@mem+8]|@cover|-1|@x|@top|@width|@height|80|0|0|0|0|0] -> @v. ? @v==0 [ 69 -> @error. ]
+   @stamp+2000 -> @stamp.
+   ? @first==0 [ "Fixture ready. The white cover cycles through full, partial and zero overlap.\n" -> @word.
+    0 -> @i. ?? :load8[@word+@i] [ !put[:load8[@word+@i]]. @i+1 -> @i. ] 1 -> @first.
+   ]
+  ]
+  :hostcall12[:load64[@mem+72]|5|0|0|0|0|0|0|0|0|0|0|0] -> @v.
+ ]
+]
+? @cover [ :hostcall12[:load64[@mem+56]|@cover|0|0|0|0|0|0|0|0|0|0|0] -> @v. ]
+!exit[@error].

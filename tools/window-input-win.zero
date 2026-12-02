@@ -1,0 +1,137 @@
+# Record an explicitly shared, uniquely selected Win32 client. See media/WINDOW-WIN.ztext.
+0 => @candidate. 0 => @matches. 0 => @found. 0 => @scan.
+0 => @nameText. 0 => @namePos. 0 => @nameField. 0 => @nameValue. 0 => @nameDigits. 0 => @nameDigit.
+0 => @mem. 0 => @user. 0 => @kernel. 0 => @v. 0 => @i. 0 => @j.
+0 => @k. 0 => @arg. 0 => @word. 0 => @n. 0 => @fps. 0 => @goal. 0 => @hwnd.
+0 => @thread. 0 => @pid. 0 => @width. 0 => @height. 0 => @pixels. 0 => @rgb.
+0 => @view. 0 => @mapping. 0 => @token. 0 => @sequence. 0 => @ready. 0 => @limit. 0 => @error.
+0 => @deadline. 0 => @tick. 0 => @base. 0 => @rem. 0 => @phase. 0 => @frame.
+0 => @pass. 0 => @src. 0 => @dst. 0 => @size. 0 => @pos. 0 => @titleUnits.
+? :host[] != 2 [ !exit[69]. ] ? :argcount[] != 4 [ !exit[64]. ]
+:argument[1] -> @arg. "--title" -> @word. 0 -> @i. ?? :load8[@word+@i] [
+ ? :load8[@word+@i]!=:load8[@arg+@i] [ !exit[64]. ] @i+1 -> @i.
+] ? :load8[@arg+@i]!=0 [ !exit[64]. ]
+3 -> @k. ?? @k<=4 [
+ :argument[@k] -> @arg. ? (:load8[@arg]<49)+(:load8[@arg]>57) [ !exit[64]. ]
+ 0 -> @i. 0 -> @n. ?? :load8[@arg+@i] [
+  :load8[@arg+@i] -> @v. ? (@v<48)+(@v>57)+(@i>=4) [ !exit[64]. ]
+  @n*10+@v-48 -> @n. @i+1 -> @i.
+ ] ? @k==3 [ ? @n>60 [ !exit[65]. ] @n -> @fps. ] ~ [ ? @n>3600 [ !exit[65]. ] @n -> @goal. ]
+ @k+1 -> @k.
+]
+:argument[2] -> @arg.
+:hostalloc[8192] -> @mem. ? @mem==0 [ !exit[71]. ]
+:hostlibrary["user32.dll"] -> @user. :hostlibrary["kernel32.dll"] -> @kernel.
+? (@user==0)+(@kernel==0) [ !exit[69]. ]
+ !store64[@mem+0|:hostsymbol[@user|"FindWindowExW"]].
+ !store64[@mem+8|:hostsymbol[@user|"GetAncestor"]].
+ !store64[@mem+16|:hostsymbol[@user|"IsWindowVisible"]].
+ !store64[@mem+24|:hostsymbol[@user|"IsIconic"]].
+ !store64[@mem+32|:hostsymbol[@user|"GetWindowThreadProcessId"]].
+ !store64[@mem+40|:hostsymbol[@user|"GetClientRect"]].
+ !store64[@mem+48|:hostsymbol[@user|"GetPropA"]].
+ !store64[@mem+56|:hostsymbol[@kernel|"OpenFileMappingA"]].
+ !store64[@mem+64|:hostsymbol[@kernel|"MapViewOfFile"]].
+ !store64[@mem+72|:hostsymbol[@kernel|"UnmapViewOfFile"]].
+ !store64[@mem+80|:hostsymbol[@kernel|"CloseHandle"]].
+ !store64[@mem+120|:hostsymbol[@kernel|"MultiByteToWideChar"]].
+ !store64[@mem+128|:hostsymbol[@kernel|"GetTickCount64"]].
+ !store64[@mem+136|:hostsymbol[@kernel|"Sleep"]].
+ !store64[@mem+144|:hostsymbol[@user|"GetWindowTextW"]].
+0 -> @i. ?? @i<=144 [ ? :load64[@mem+@i]==0 [ !exit[69]. ] @i+8 -> @i. ? @i==88 [ 120 -> @i. ] ]
+:hostcall12[:load64[@mem+120]|65001|8|@arg|-1|@mem+1024|1024|0|0|0|0|0|0] -> @n. ? (@n<2)+(@n>1024) [ !exit[64]. ] @n-1 -> @titleUnits.
+0 -> @base. 1000 -> @rem. ?? @rem>=@fps [ @base+1 -> @base. @rem-@fps -> @rem. ]
+:hostcall12[:load64[@mem+128]|0|0|0|0|0|0|0|0|0|0|0|0] -> @deadline.
+?? (@error==0)*(@frame<@goal) [
+ :hostcall12[:load64[@mem+128]|0|0|0|0|0|0|0|0|0|0|0|0] -> @tick.
+ ? @tick<@deadline [ :hostcall12[:load64[@mem+136]|@deadline-@tick|0|0|0|0|0|0|0|0|0|0|0] -> @v. :hostcall12[:load64[@mem+128]|0|0|0|0|0|0|0|0|0|0|0|0] -> @tick. ]
+ ? @tick>@deadline+@base+1 [ 75 -> @error. ]
+ 0 -> @pass. ?? (@pass<2)*(@error==0) [
+  # FindWindowExW is case-insensitive. Resolve every candidate to its full,
+  # case-sensitive UTF-16 caption before deciding that the selection is unique.
+  :hostcall12[:load64[@mem+128]|0|0|0|0|0|0|0|0|0|0|0|0]+350 -> @limit.
+  0 -> @candidate. 0 -> @found. 0 -> @matches. 1 -> @scan.
+  ?? @scan [
+   :hostcall12[:load64[@mem+0]|0|@candidate|0|@mem+1024|0|0|0|0|0|0|0|0] -> @candidate.
+   ? @candidate==0 [ 0 -> @scan. ] ~ [
+    :hostcall12[:load64[@mem+144]|@candidate|@mem+3072|1025|0|0|0|0|0|0|0|0|0] -> @v.
+    ? @v==@titleUnits [
+     0 -> @i. ?? (@i<@titleUnits)*(:load16[@mem+1024+@i*2]==:load16[@mem+3072+@i*2]) [ @i+1 -> @i. ]
+     ? @i==@titleUnits [ @candidate -> @found. @matches+1 -> @matches. ]
+     ? @matches>1 [ !exit[65]. ]
+    ]
+    :hostcall12[:load64[@mem+128]|0|0|0|0|0|0|0|0|0|0|0|0] -> @tick. ? @tick>=@limit [ !exit[69]. ]
+   ]
+  ]
+  ? @matches==0 [ !exit[66]. ]
+  ? @hwnd==0 [
+   @found -> @hwnd.
+   :hostcall12[:load64[@mem+32]|@hwnd|@mem+260|0|0|0|0|0|0|0|0|0|0] -> @thread. :load32[@mem+260] -> @pid.
+   ? (@thread==0)+(@pid==0) [ !exit[66]. ]
+   :hostcall12[:load64[@mem+40]|@hwnd|@mem+272|0|0|0|0|0|0|0|0|0|0] -> @v. ? @v==0 [ !exit[69]. ]
+   :load32[@mem+280] -> @width. :load32[@mem+284] -> @height.
+   ? (@width<1)+(@width>1920)+(@height<1)+(@height>1080)+(:load64[@mem+272]!=0) [ !exit[65]. ]
+   @width*@height -> @pixels. :hostalloc[@pixels*3] -> @rgb. ? @rgb==0 [ !exit[71]. ]
+   :hostcall12[:load64[@mem+48]|@hwnd|"ZeroWindowSurfaceV1"|0|0|0|0|0|0|0|0|0|0] -> @token. ? @token==0 [ !exit[69]. ]
+    "Local\\ZeroWindowSurfaceV1-" -> @nameText. 0 -> @namePos.
+    ?? :load8[@nameText+@namePos] [ !store8[@mem+5504+@namePos|:load8[@nameText+@namePos]]. @namePos+1 -> @namePos. ]
+    0 -> @nameField. ?? @nameField<3 [
+     @hwnd -> @nameValue. 16 -> @nameDigits.
+     ? @nameField==1 [ @pid -> @nameValue. 8 -> @nameDigits. ]
+     ? @nameField==2 [ @token -> @nameValue. 8 -> @nameDigits. ]
+     ?? @nameDigits [ @nameDigits-1 -> @nameDigits.
+      :bitand[:shr[@nameValue|@nameDigits*4]|15] -> @nameDigit.
+      !store8[@mem+5504+@namePos|:load8["0123456789abcdef"+@nameDigit]]. @namePos+1 -> @namePos.
+     ] @nameField+1 -> @nameField.
+     ? @nameField<3 [ !store8[@mem+5504+@namePos|45]. @namePos+1 -> @namePos. ]
+    ] !store8[@mem+5504+@namePos|0].
+   :hostcall12[:load64[@mem+56]|4|0|@mem+5504|0|0|0|0|0|0|0|0|0] -> @mapping. ? @mapping==0 [ !exit[69]. ]
+   :hostcall12[:load64[@mem+64]|@mapping|4|0|0|64+@pixels*4|0|0|0|0|0|0|0] -> @view. ? @view==0 [ !exit[69]. ]
+  ] ~ [ ? @found!=@hwnd [ !exit[66]. ] ]
+  :hostcall12[:load64[@mem+8]|@hwnd|2|0|0|0|0|0|0|0|0|0|0] -> @v. ? @v!=@hwnd [ 65 -> @error. ]
+  :hostcall12[:load64[@mem+16]|@hwnd|0|0|0|0|0|0|0|0|0|0|0] -> @v. ? @v==0 [ 69 -> @error. ]
+  :hostcall12[:load64[@mem+24]|@hwnd|0|0|0|0|0|0|0|0|0|0|0] -> @v. ? @v!=0 [ 69 -> @error. ]
+  :hostcall12[:load64[@mem+32]|@hwnd|@mem+260|0|0|0|0|0|0|0|0|0|0] -> @v. ? (@v!=@thread)+(:load32[@mem+260]!=@pid) [ 66 -> @error. ]
+  :hostcall12[:load64[@mem+40]|@hwnd|@mem+272|0|0|0|0|0|0|0|0|0|0] -> @v.
+  ? (@v==0)+(:load64[@mem+272]!=0)+(:load32[@mem+280]!=@width)+(:load32[@mem+284]!=@height) [ 69 -> @error. ]
+  :hostcall12[:load64[@mem+48]|@hwnd|"ZeroWindowSurfaceV1"|0|0|0|0|0|0|0|0|0|0] -> @v. ? @v!=@token [ 69 -> @error. ]
+  ? (:load64[@view]!=:load64["ZWSRF001"])+(:load64[@view+8]!=@hwnd)+(:load32[@view+16]!=@pid)+(:load32[@view+20]!=@thread)+(:load32[@view+24]!=@width)+(:load32[@view+28]!=@height)+(:load64[@view+40]!=@token) [ 69 -> @error. ]
+  ? (@pass==0)*(@error==0) [
+   :hostcall12[:load64[@mem+128]|0|0|0|0|0|0|0|0|0|0|0|0]+350 -> @limit. 0 -> @ready.
+   ?? (@ready==0)*(@error==0) [
+    :load64[@view+32] -> @sequence.
+    ? (@sequence!=0)*(:bitand[@sequence|1]==0) [
+     0 -> @i. ?? @i<@pixels [
+      @view+64+@i*4 -> @src. @rgb+@i*3 -> @dst.
+      !store8[@dst|:load8[@src+2]]. !store8[@dst+1|:load8[@src+1]]. !store8[@dst+2|:load8[@src]]. @i+1 -> @i.
+     ]
+     ? :load64[@view+32]==@sequence [ 1 -> @ready. ]
+    ]
+    ? @ready==0 [
+     :hostcall12[:load64[@mem+128]|0|0|0|0|0|0|0|0|0|0|0|0] -> @tick. ? @tick>=@limit [ 69 -> @error. ] ~ [ :hostcall12[:load64[@mem+136]|1|0|0|0|0|0|0|0|0|0|0|0] -> @v. ]
+    ]
+   ]
+  ] @pass+1 -> @pass.
+ ]
+ ? @error==0 [
+  ? @frame==0 [
+   !store64[@mem+512|:load64["ZWINRGB1"]]. !store32[@mem+520|@width]. !store32[@mem+524|@height].
+   !store32[@mem+528|@fps]. !store32[@mem+532|@goal]. !store32[@mem+536|3]. !store32[@mem+540|0].
+   0 -> @pos. ?? (@pos<32)*(@error==0) [
+    :write[@mem+512+@pos|32-@pos] -> @n. ? (@n==0)+(@n>32-@pos) [ 74 -> @error. ] ~ [ @pos+@n -> @pos. ]
+   ]
+  ]
+  @pixels*3 -> @size. 0 -> @pos. ?? (@pos<@size)*(@error==0) [
+   :write[@rgb+@pos|@size-@pos] -> @n. ? (@n==0)+(@n>@size-@pos) [ 74 -> @error. ] ~ [ @pos+@n -> @pos. ]
+  ]
+ ] @frame+1 -> @frame. @deadline+@base -> @deadline. @phase+@rem -> @phase.
+ ? @phase>=@fps [ @phase-@fps -> @phase. @deadline+1 -> @deadline. ]
+]
+:hostcall12[:load64[@mem+72]|@view|0|0|0|0|0|0|0|0|0|0|0] -> @v. ? @v==0 [ 74 -> @error. ]
+:hostcall12[:load64[@mem+80]|@mapping|0|0|0|0|0|0|0|0|0|0|0] -> @v. ? @v==0 [ 74 -> @error. ]
+:hostfree[@rgb|@pixels*3] -> @v. ? @v!=0 [ 74 -> @error. ] :hostfree[@mem|8192] -> @v. ? @v!=0 [ 74 -> @error. ]
+? @error==0 [
+ "ZWINEND1" -> @src. 0 -> @pos. ?? @pos<8 [
+  :write[@src+@pos|8-@pos] -> @n. ? (@n==0)+(@n>8-@pos) [ !exit[74]. ] @pos+@n -> @pos.
+ ]
+] !exit[@error].

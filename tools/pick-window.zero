@@ -1,0 +1,403 @@
+0 => @platform. 0 => @e. 0 => @wire. 0 => @sock. 0 => @handle.
+0 => @running. 0 => @status. 0 => @a. 0 => @n. 0 => @b.
+0 => @c. 0 => @i. 0 => @j. 0 => @d. 0 => @failed.
+0 => @created. 0 => @zs. 0 => @zj. 0 => @zr. 0 => @minKey.
+0 => @maxKey. 0 => @base. 0 => @depth. 0 => @part. 0 => @extra.
+0 => @root. 0 => @error. 0 => @endSec. 0 => @endNs. 0 => @stage.
+0 => @head. 0 => @tail. 0 => @matches. 0 => @chosen. 0 => @candidate.
+0 => @fallback. 0 => @node. 0 => @walk. 0 => @managed. 0 => @pathn.
+0 => @clicked. 0 => @listed. 0 => @normal. 0 => @send. 0 => @expect.
+0 => @maxReply. 0 => @name. 0 => @rx. 0 => @ry. 0 => @seq.
+0 => @need. 0 => @received. 0 => @limit. 0 => @event. 0 => @phase.
+0 => @cols. 0 => @pointerGrab. 0 => @keyboardGrab. 0 => @pressed. 0 => @child.
+0 => @parent.
+# Select a managed client from a click, without reading any drawable's pixels.
+# stdout is reserved for the selected XID. All prompts and errors go to stderr.
+:host[] -> @platform. ? @platform!=1 [ !exit[69]. ] ? :argcount[] [ !exit[64]. ]
+:hostalloc[458752] -> @e. :hostalloc[262176] -> @wire.
+? (@e==0)+(@wire==0) [ !exit[71]. ]
+-1 -> @sock. -1 -> @handle. 1 -> @running.
+"Cannot connect to a supported local X11 screen." -> @status.
+# Original X11 wire protocol client. No Xlib, toolkit or external GUI process.
+# Local DISPLAY and MIT-MAGIC-COOKIE-1 are read from this process's environment.
+? @platform == 1 [
+ @e + 327680 -> @a. :fileopen["/proc/self/environ" | 0] -> @handle. 0 -> @n.
+ ? @handle != -1 [
+  1 -> @b. ?? (@n<65535)*@b [
+   :fileread[@handle|@a+@n|65535-@n] -> @c.
+   ? @c==0 [ 0 -> @b. ] ~ [ ? @c>65535-@n [ 0 -> @running. 0 -> @b. ] ~ [ @n+@c -> @n. ] ]
+  ] ? :fileclose[@handle]!=0 [ 0 -> @running. ] -1 -> @handle.
+ ]
+ ? @n > 65535 [ 0 -> @n. ] !store8[@a + @n | 0].
+ 0 -> @i. ?? @i < @n [
+  @i -> @j. ?? (@j < @n) * (:load8[@a + @j] != 0) [ @j + 1 -> @j. ]
+  ? @j - @i > 8 [ ? :load64[@a + @i] == 0x3d59414c50534944 [ !store64[@e + 32 | @a + @i + 8]. ] ]
+  ? @j - @i > 11 [
+   ? (:load64[@a + @i] == 0x49524f4854554158) * (:load16[@a + @i + 8] == 0x5954) * (:load8[@a + @i + 10] == 61) [ !store64[@e + 40 | @a + @i + 11]. ]
+  ]
+  ? @j - @i > 5 [ ? (:load32[@a + @i] == 0x454d4f48) * (:load8[@a + @i + 4] == 61) [ !store64[@e + 48 | @a + @i + 5]. ] ]
+  ? @j-@i>19 [ "XAUTHLOCALHOSTNAME=" -> @b. 0 -> @d.
+   ?? (@d<19)*(:load8[@b+@d]==:load8[@a+@i+@d]) [ @d+1 -> @d. ]
+   ? @d==19 [ !store64[@e+5480|@a+@i+19]. ]
+  ] @j + 1 -> @i.
+ ]
+ :load64[@e + 32] -> @a. "0" -> @b. 1 -> @d.
+ ? @a != 0 [
+  ? :load32[@a] == 0x78696e75 [ @a + 4 -> @a. ]
+  ? :load8[@a] != 58 [ "Window capture needs a local X11 DISPLAY (Xwayland is supported)." -> @status. 0 -> @running. 1 -> @failed. ] ~ [
+   @a + 1 -> @b. 0 -> @d. ?? (:load8[@b + @d] >= 48) * (:load8[@b + @d] <= 57) * (@d < 6) [ @d + 1 -> @d. ]
+   ? (@d == 0) + (@d > 5) [ 0 -> @running. 1 -> @failed. "Invalid DISPLAY number." -> @status. ]
+   ? :load8[@b + @d] != 0 [
+    ? (:load8[@b + @d] != 46) + (:load8[@b + @d + 1] != 48) + (:load8[@b + @d + 2] != 0) [ 0 -> @running. 1 -> @failed. "Only X11 screen zero is supported." -> @status. ]
+   ]
+  ]
+ ]
+ !store64[@e + 56 | @b]. !store64[@e + 64 | @d].
+ !store16[@e + 80 | 1]. "/tmp/.X11-unix/X" -> @a. 0 -> @i.
+ ?? :load8[@a + @i] [ !store8[@e + 82 + @i | :load8[@a + @i]]. @i + 1 -> @i. ]
+ 0 -> @j. ?? @j < @d [ !store8[@e + 82 + @i | :load8[@b + @j]]. @j + 1 -> @j. @i + 1 -> @i. ]
+ !store8[@e + 82 + @i | 0]. !store64[@e + 72 | @i + 3].
+ ? @running [
+  :hostsyscall[41 | 1 | 0x80001 | 0 | 0 | 0 | 0] -> @sock.
+  ? @sock > 2147483647 [ "Cannot create the X11 socket." -> @status. 0 -> @running. 1 -> @failed. ] ~ [
+   ? :hostsyscall[42 | @sock | @e + 80 | :load64[@e + 72] | 0 | 0 | 0] != 0 [ "Cannot connect to the local X11 display." -> @status. 0 -> @running. 1 -> @failed. ]
+  ]
+ ]
+ # Cookie source. An absent authority file also permits local access-controlled
+ # servers that explicitly grant this process's operating-system account access.
+ ? :load64[@e+5480]==0 [ ? :hostsyscall[63|@e+5500|0|0|0|0|0]==0 [ !store64[@e+5480|@e+5565]. ] ]
+ 0 -> @created. :load64[@e + 40] -> @a.
+ ? @a == 0 [
+  :load64[@e + 48] -> @b. ? @b != 0 [
+   @e + 300000 -> @a. 0 -> @i. ?? (:load8[@b + @i] != 0) * (@i < 4000) [ !store8[@a + @i | :load8[@b + @i]]. @i + 1 -> @i. ]
+   "/.Xauthority" -> @b. 0 -> @j. ?? :load8[@b + @j] [ !store8[@a + @i | :load8[@b + @j]]. @j + 1 -> @j. @i + 1 -> @i. ] !store8[@a + @i | 0].
+  ]
+ ]
+ ? @a != 0 [
+  :fileopen[@a | 0] -> @handle. ? @handle != -1 [
+   0 -> @n. 1 -> @b. ?? (@n<65536)*@b [
+    :fileread[@handle|@e+393216+@n|65536-@n] -> @c.
+    ? @c==0 [ 0 -> @b. ] ~ [ ? @c>65536-@n [ 0 -> @running. 0 -> @b. ] ~ [ @n+@c -> @n. ] ]
+   ] ? :fileclose[@handle]!=0 [ 0 -> @running. ] -1 -> @handle.
+   ? @n > 65536 [ 0 -> @n. ] 0 -> @i. @e + 393216 -> @a.
+   ?? @i + 2 <= @n [
+    :load8[@a+@i]*256+:load8[@a+@i+1] -> @d. 0 -> @zs.
+    ? @d==256 [ 2 -> @zs. ] ? @d==65535 [ 1 -> @zs. ]
+    @i + 2 -> @i. 0 -> @zj. 0 -> @zr.
+    ?? (@zj < 4) * (@i + 2 <= @n) [
+     :load8[@a + @i] * 256 + :load8[@a + @i + 1] -> @c. @i + 2 -> @i.
+     ? @i + @c > @n [ @n + 1 -> @i. 0 -> @zs. ] ~ [
+      # Prefer a FamilyLocal entry for this host. A matching FamilyWild entry is the fallback.
+      ? (@zj==0)*(@zs==2)*(@c!=0) [
+       :load64[@e+5480] -> @b. ? @b==0 [ 0 -> @zs. ] ~ [
+        0 -> @j. ?? (@j<@c)*(:load8[@b+@j]!=0)*(:load8[@a+@i+@j]==:load8[@b+@j]) [ @j+1 -> @j. ]
+        ? (@j!=@c)+(:load8[@b+@j]!=0) [ 0 -> @zs. ]
+       ]
+      ]
+      ? @zj == 1 [
+       ? @c != :load64[@e + 64] [ 0 -> @zs. ] ~ [
+        0 -> @j. ?? @j < @c [ ? :load8[@a + @i + @j] != :load8[:load64[@e + 56] + @j] [ 0 -> @zs. ] @j + 1 -> @j. ]
+       ]
+      ]
+      ? @zj == 2 [
+       ? @c != 18 [ 0 -> @zs. ] ~ [ "MIT-MAGIC-COOKIE-1" -> @b. 0 -> @j. ?? @j < 18 [ ? :load8[@a + @i + @j] != :load8[@b + @j] [ 0 -> @zs. ] @j + 1 -> @j. ] ]
+      ]
+      ? (@zj == 3) * (@c == 16) * @zs [ @a + @i -> @zr. ]
+      @i + @c -> @i.
+     ] @zj + 1 -> @zj.
+    ]
+    ? (@zr!=0)*(@zs>:load32[@e+5472]) [ !store32[@e+5472|@zs]. 0 -> @j. ?? @j < 16 [ !store8[@e + 256 + @j | :load8[@zr + @j]]. @j + 1 -> @j. ] 16 -> @created. ]
+    ? @zj < 4 [ @n + 1 -> @i. ]
+   ]
+  ]
+ ]
+ 0 -> @i. ?? @i < 64 [ !store8[@wire + @i | 0]. @i + 1 -> @i. ]
+ !store8[@wire | 108]. !store16[@wire + 2 | 11]. 12 -> @zr.
+ ? @created == 16 [
+  !store16[@wire + 6 | 18]. !store16[@wire + 8 | 16]. "MIT-MAGIC-COOKIE-1" -> @a.
+  0 -> @i. ?? @i < 18 [ !store8[@wire + 12 + @i | :load8[@a + @i]]. @i + 1 -> @i. ]
+  0 -> @i. ?? @i < 16 [ !store8[@wire + 32 + @i | :load8[@e + 256 + @i]]. @i + 1 -> @i. ] 48 -> @zr.
+ ]
+ # Exchange the connection setup and read the first screen description.
+ 0 -> @zj. ?? (@zj < 2) * @running [
+  ? @zj == 0 [
+   0 -> @n. ?? (@n < @zr) * @running [
+    :hostsyscall[44 | @sock | @wire + @n | @zr - @n | 16384 | 0 | 0] -> @c.
+    ? (@c == 0) + (@c > @zr - @n) [ 0 -> @running. 1 -> @failed. "X11 request failed." -> @status. ] ~ [ @n + @c -> @n. ]
+   ]
+   8 -> @zr.
+  ]
+  0 -> @n. ?? (@n < @zr) * @running [
+   !store32[@e + 240 | @sock]. !store16[@e + 244 | 1]. !store16[@e + 246 | 0].
+   :hostsyscall[7 | @e + 240 | 1 | 3000 | 0 | 0 | 0] -> @c.
+   ? @c != 1 [ 0 -> @running. 1 -> @failed. "X11 server did not complete startup." -> @status. ] ~ [
+    :hostsyscall[0 | @sock | @wire + @n | @zr - @n | 0 | 0 | 0] -> @c.
+    ? (@c == 0) + (@c > @zr - @n) [ 0 -> @running. 1 -> @failed. "X11 connection ended during startup." -> @status. ] ~ [ @n + @c -> @n. ]
+   ]
+  ]
+  ? @zj == 0 [
+   ? :load8[@wire] != 1 [ 0 -> @running. 1 -> @failed. "X11 authentication failed; check DISPLAY and XAUTHORITY." -> @status. ]
+   :load16[@wire + 6] * 4 -> @zr. ? (@zr < 32) + (@zr > 262144) [ 0 -> @running. 1 -> @failed. ]
+  ]
+  ? @zj == 1 [
+   :load8[@wire+26] -> @minKey. :load8[@wire+27] -> @maxKey.
+   :load32[@wire + 4] -> @base. :load32[@wire + 8] -> @zs.
+   ? (:bitand[@zs | 1] != 1) + (:load8[@wire + 22] != 0) + (:load8[@wire + 20] == 0) + (:load16[@wire + 18] < 8) [ "Unsupported X11 pixel layout or request limit." -> @status. 0 -> @running. 1 -> @failed. ]
+   :load16[@wire + 16] -> @i. :bitand[@i + 3 | 0xfffffffffffffffc] + 32 -> @i.
+   0 -> @j. 0 -> @c.
+   ?? @j < :load8[@wire + 21] [
+    ? @i + @j * 8 + 8 <= @zr [
+     ? (:load8[@wire + @i + @j * 8] == 24) * (:load8[@wire + @i + @j * 8 + 1] == 32) * (:load8[@wire + @i + @j * 8 + 2] == 32) [ 1 -> @c. ]
+    ] @j + 1 -> @j.
+   ]
+   ? @c == 0 [ 0 -> @running. 1 -> @failed. "X11 screen needs 32-bit padded TrueColor pixels." -> @status. ]
+   @i + :load8[@wire + 21] * 8 -> @i.
+   ? @i + 40 > @zr [ 0 -> @running. 1 -> @failed. "Truncated X11 screen description." -> @status. ] ~ [
+    !store64[@e + 432 | :load32[@wire + @i]]. :load32[@wire + @i + 32] -> @d. :load8[@wire + @i + 38] -> @depth.
+    !store64[@e + 280 | @d].
+    ? @depth != 24 [ 0 -> @running. 1 -> @failed. "Window capture requires a 24-bit X11 TrueColor screen." -> @status. ]
+   ]
+
+   # Match the selected root visual's masks before reading any surface pixels.
+   ? @running [
+    :load8[@wire+@i+39] -> @part. @i+40 -> @j. 0 -> @extra.
+    ?? (@part>0)*@running [
+     ? @j+8>@zr [ 0 -> @running. ] ~ [
+      :load16[@wire+@j+2] -> @n. @j+8 -> @j.
+      ? @j+@n*24>@zr [ 0 -> @running. ] ~ [
+       0 -> @i. ?? @i<@n [
+        @wire+@j+@i*24 -> @a.
+        ? (:load32[@a]==:load64[@e+280])*(:load8[@a+4]==4)*(:load32[@a+8]==16711680)*(:load32[@a+12]==65280)*(:load32[@a+16]==255) [ 1 -> @extra. ]
+        @i+1 -> @i.
+       ] @j+@n*24 -> @j.
+      ]
+     ] @part-1 -> @part.
+    ] ? @extra==0 [ 0 -> @running. ]
+   ]
+  ] @zj+1 -> @zj.
+ ]
+]
+
+:load64[@e+432] -> @root. ? @running==0 [ 69 -> @error. ]
+? (@maxKey<@minKey)+(@minKey<8) [ 69 -> @error. ]
+# A single monotonic deadline covers both user selection and all validation requests.
+? :hostsyscall[228|1|@e+320|0|0|0|0] [ 69 -> @error. ]
+:load64[@e+320]+30 -> @endSec. :load64[@e+328] -> @endNs.
+1 -> @stage. ? @error==0 [ "Cannot select a window on this X11 screen." -> @status. ]
+?? (@stage!=0)*(@error==0) [
+ # Stages which do not issue a request may jump straight to the next operation.
+ ? (@stage==5)*(:load32[@e+1012]==0) [ 6 -> @stage. ]
+ ? @stage==12 [
+  ? @head==@tail [
+   ? (@matches==1)*(@chosen==0) [ @candidate -> @chosen. ]
+   ? (@matches==0)*(@chosen==0) [ @fallback -> @chosen. ]
+   ? @chosen==0 [ 66 -> @error. "No unambiguous application window at that point." -> @status. ]
+   @chosen -> @node. 0 -> @walk. 17 -> @stage.
+  ] ~ [ :load32[@e+48000+@head*4] -> @node. @head+1 -> @head. 13 -> @stage. ]
+ ]
+ ? (@stage==14)*(:load32[@e+1000]==0) [ 15 -> @stage. ]
+ ? @stage==15 [
+  ? @managed [
+   @matches+1 -> @matches. @node -> @candidate. 0 -> @i.
+   ?? @i<@pathn [ ? :load32[@e+46000+@i*4]==@node [ @node -> @chosen. ] @i+1 -> @i. ]
+   ? @chosen [ @chosen -> @node. 0 -> @walk. 17 -> @stage. ] ~ [ 12 -> @stage. ]
+  ] ~ [
+   ? (@node==@clicked)*(@listed==0)*(@normal!=0)*(:load32[@e+1004]!=0)*(:load32[@e+1008]!=0) [ 21 -> @stage. ] ~ [ 16 -> @stage. ]
+  ]
+ ]
+ ? (@error==0)*(@stage!=12) [
+  0 -> @i. ?? @i<64 [ !store8[@wire+@i|0]. @i+1 -> @i. ]
+  0 -> @send. 1 -> @expect. 0 -> @maxReply.
+  ? @stage<=4 [
+   "WM_STATE" -> @name. ? @stage==2 [ "WM_PROTOCOLS" -> @name. ]
+   ? @stage==3 [ "WM_DELETE_WINDOW" -> @name. ] ? @stage==4 [ "_NET_CLIENT_LIST" -> @name. ]
+   !store8[@wire|16]. !store8[@wire+1|1]. 0 -> @i.
+   ?? :load8[@name+@i] [ !store8[@wire+8+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+   !store16[@wire+4|@i]. :bitand[@i+11|0xfffffffffffffffc] -> @send.
+  ]
+  ? (@stage==5)+(@stage==14)+(@stage==21) [
+   !store8[@wire|20]. 24 -> @send.
+   @node -> @a. :load32[@e+1000] -> @b. @b -> @c. 2 -> @d.
+   ? @stage==5 [ @root -> @a. :load32[@e+1012] -> @b. 33 -> @c. 4096 -> @d. ]
+   ? @stage==21 [ :load32[@e+1004] -> @b. 4 -> @c. 256 -> @d. ]
+   !store32[@wire+4|@a]. !store32[@wire+8|@b]. !store32[@wire+12|@c]. !store32[@wire+20|@d]. @d*4 -> @maxReply.
+  ]
+  ? @stage==6 [
+   !store8[@wire|101]. !store8[@wire+4|@minKey]. !store8[@wire+5|@maxKey-@minKey+1]. 8 -> @send. 65536 -> @maxReply.
+  ]
+  ? @stage==7 [
+   !store8[@wire|26]. !store32[@wire+4|@root]. !store16[@wire+8|12]. !store8[@wire+10|1]. !store8[@wire+11|1]. 24 -> @send.
+  ]
+  ? @stage==8 [
+   !store8[@wire|31]. !store32[@wire+4|@root]. !store8[@wire+12|1]. !store8[@wire+13|1]. 16 -> @send.
+  ]
+  ? @stage==9 [ 0 -> @expect. ]
+  ? @stage==10 [
+   # Both releases are asynchronous; closing the owned socket also ends every grab.
+   !store8[@wire|27]. !store16[@wire+2|2]. !store8[@wire+8|32]. !store16[@wire+10|2]. 16 -> @send. 0 -> @expect.
+  ]
+  ? @stage==11 [
+   !store8[@wire|40]. !store32[@wire+4|@root]. !store32[@wire+8|@node]. !store16[@wire+12|@rx]. !store16[@wire+14|@ry]. 16 -> @send.
+  ]
+  ? (@stage==13)+(@stage==18) [ !store8[@wire|3]. !store32[@wire+4|@node]. 8 -> @send. 12 -> @maxReply. ]
+  ? (@stage==16)+(@stage==17) [ !store8[@wire|15]. !store32[@wire+4|@node]. 8 -> @send. 16384 -> @maxReply. ]
+  ? @stage==19 [ !store8[@wire|14]. !store32[@wire+4|@chosen]. 8 -> @send. ]
+  ? @send [
+   ? @stage!=10 [ !store16[@wire+2|:shr[@send|2]]. ]
+   0 -> @n. ?? (@n<@send)*(@error==0) [
+    :hostsyscall[44|@sock|@wire+@n|@send-@n|16384|0|0] -> @c.
+    ? @c!=-4 [ ? (@c==0)+(@c>@send-@n) [ 69 -> @error. ] ~ [ @n+@c -> @n. ] ]
+   ] @seq+1+(@stage==10) -> @seq.
+  ]
+  ? (@stage==9)+@expect [
+   1 -> @need. ?? @need*(@error==0) [
+    0 -> @received. 32 -> @limit.
+    ?? (@received<@limit)*(@error==0) [
+     ? :hostsyscall[228|1|@e+320|0|0|0|0] [ 69 -> @error. ]
+     :load64[@e+320] -> @a. :load64[@e+328] -> @b.
+     ? (@a>@endSec)+((@a==@endSec)*(@b>=@endNs)) [ 75 -> @error. "Window selection timed out." -> @status. ]
+     ? @error==0 [
+      !store32[@e+240|@sock]. !store16[@e+244|1]. !store16[@e+246|0].
+      :hostsyscall[7|@e+240|1|250|0|0|0] -> @c.
+      ? (@c!=0)*(@c!=-4) [
+       ? (@c!=1)+(:bitand[:load16[@e+246]|56]!=0) [ 69 -> @error. ] ~ [
+        :hostsyscall[0|@sock|@wire+@received|@limit-@received|0|0|0] -> @c.
+        ? @c!=-4 [ ? (@c==0)+(@c>@limit-@received) [ 69 -> @error. ] ~ [ @received+@c -> @received. ] ]
+       ]
+      ]
+      ? (@received==32)*(@limit==32)*(:load8[@wire]==1) [
+       :load32[@wire+4]*4 -> @extra.
+       ? (@stage==9)+(@extra>@maxReply)+(:load16[@wire+2]!=:bitand[@seq|65535]) [ 69 -> @error. ]
+       ~ [ @extra+32 -> @limit. ]
+      ]
+     ]
+    ]
+    :load8[@wire] -> @event.
+    ? (@error==0)*((@event==0)+(@event==35)) [ 69 -> @error. ]
+    ? @stage==9 [ 0 -> @need. ] ~ [ ? @event==1 [ 0 -> @need. ] ]
+   ]
+  ]
+  ? @error==0 [
+   @stage -> @phase.
+   ? @phase<=4 [ !store32[@e+1000+(@phase-1)*4|:load32[@wire+8]]. @phase+1 -> @stage. ]
+   ? @phase==5 [
+    ? :load32[@wire+8]!=0 [
+     :load32[@wire+16] -> @listed.
+     ? (:load32[@wire+8]!=33)+(:load8[@wire+1]!=32)+(:load32[@wire+12]!=0)+(@listed>4096)+(@limit!=32+@listed*4) [ 69 -> @error. ]
+     ~ [ 0 -> @i. ?? @i<@listed [ !store32[@e+16000+@i*4|:load32[@wire+32+@i*4]]. @i+1 -> @i. ] ]
+    ] 6 -> @stage.
+   ]
+   ? @phase==6 [
+    :load8[@wire+1] -> @cols.
+    ? (@cols==0)+(@limit!=32+(@maxKey-@minKey+1)*@cols*4) [ 69 -> @error. ] ~ [
+     @minKey -> @i. ?? @i<=@maxKey [ 0 -> @j. ?? @j<@cols [
+      ? :load32[@wire+32+((@i-@minKey)*@cols+@j)*4]==65307 [ !store8[@e+1200+@i|1]. ] @j+1 -> @j.
+     ] @i+1 -> @i. ]
+    ] 7 -> @stage.
+   ]
+   ? (@phase==7)+(@phase==8) [
+    ? :load8[@wire+1]!=0 [ 69 -> @error. "Window selection is busy." -> @status. ] ~ [
+     ? @phase==7 [ 1 -> @pointerGrab. ] ~ [
+      1 -> @keyboardGrab. "Click an application window. Right-click or press Esc to cancel.\n" -> @a.
+      0 -> @i. ?? :load8[@a+@i] [ @i+1 -> @i. ] 0 -> @n. ?? (@n<@i)*(@error==0) [
+       :hostsyscall[1|2|@a+@n|@i-@n|0|0|0] -> @c. ? @c!=-4 [ ? (@c==0)+(@c>@i-@n) [ 74 -> @error. ] ~ [ @n+@c -> @n. ] ]
+      ]
+     ] @phase+1 -> @stage.
+    ]
+   ]
+   ? @phase==9 [
+    ? (@event==2)*(:load8[@e+1200+:load8[@wire+1]]!=0)+((@event==4)*(:load8[@wire+1]==3)) [ 75 -> @error. "Window selection cancelled." -> @status. ]
+    ? (@event==4)*(:load8[@wire+1]==1)*(:load32[@wire+8]==@root)*(:load32[@wire+12]==@root)*(:load8[@wire+30]!=0) [
+     1 -> @pressed. :load32[@wire+16] -> @clicked. :load16[@wire+20] -> @rx. :load16[@wire+22] -> @ry.
+    ]
+    ? (@event==5)*(:load8[@wire+1]==1)*@pressed [
+     ? (@clicked==0)+(@clicked==@root) [ 66 -> @error. "The desktop is not an application window." -> @status. ]
+     ~ [ 10 -> @stage. ]
+    ]
+   ]
+   ? @phase==10 [ 0 -> @pointerGrab. 0 -> @keyboardGrab. @root -> @node. 11 -> @stage. ]
+   ? @phase==11 [
+    :load32[@wire+8] -> @child.
+    ? (:load8[@wire+1]!=1)+((@node==@root)*(@child!=@clicked)) [ 66 -> @error. "Window changed during selection." -> @status. ]
+    ? @child [
+     ? (@child==@node)+(@pathn>=32) [ 69 -> @error. ] ~ [
+      !store32[@e+46000+@pathn*4|@child]. @pathn+1 -> @pathn. @child -> @node.
+     ]
+    ] ~ [ !store32[@e+48000|@clicked]. 1 -> @tail. 12 -> @stage. ]
+   ]
+   ? @phase==13 [
+    ? @limit!=44 [ 69 -> @error. ] ~ [
+     0 -> @managed. 0 -> @normal.
+     ? (:load16[@wire+12]!=1)+(:load8[@wire+26]!=2) [ 12 -> @stage. ] ~ [
+      (:load8[@wire+27]==0)*(:load32[@wire+8]==:load64[@e+280]) -> @normal.
+      ? @normal [ 0 -> @i. ?? @i<@listed [ ? :load32[@e+16000+@i*4]==@node [ 1 -> @managed. ] @i+1 -> @i. ] ]
+      14 -> @stage. ? (@normal==0)+@managed [ 15 -> @stage. ]
+     ]
+    ]
+   ]
+   ? @phase==14 [
+    ? (:load32[@wire+8]==:load32[@e+1000])*(:load8[@wire+1]==32)*(:load32[@wire+12]==0)*(:load32[@wire+16]==2)*(@limit==40) [
+     ? :load32[@wire+32]==1 [ 1 -> @managed. ]
+    ] 15 -> @stage.
+   ]
+   ? @phase==21 [
+    :load32[@wire+16] -> @n.
+    ? (:load32[@wire+8]==4)*(:load8[@wire+1]==32)*(:load32[@wire+12]==0)*(@n<=256)*(@limit==32+@n*4) [
+     0 -> @i. ?? @i<@n [ ? :load32[@wire+32+@i*4]==:load32[@e+1008] [ @node -> @fallback. ] @i+1 -> @i. ]
+    ] 16 -> @stage.
+   ]
+   ? (@phase==16)+(@phase==17) [
+    :load16[@wire+16] -> @n. :load32[@wire+12] -> @parent.
+    ? (:load32[@wire+8]!=@root)+(@parent==0)+(@limit!=32+@n*4) [ 66 -> @error. ]
+    ? @phase==16 [
+     ? @tail+@n>1024 [ 69 -> @error. "Window tree exceeds the picker limit." -> @status. ] ~ [
+      0 -> @i. ?? @i<@n [
+       :load32[@wire+32+@i*4] -> @child. ? (@child==0)+(@child==@root)+(@child==@node) [ 69 -> @error. ] ~ [
+        !store32[@e+48000+@tail*4|@child]. @tail+1 -> @tail.
+       ] @i+1 -> @i.
+      ]
+     ] 12 -> @stage.
+    ] ~ [
+     # Confirm the client still descends from the root child that received the click.
+     ? @node==@clicked [
+      ? @parent!=@root [ 66 -> @error. ] ~ [ @chosen -> @node. 18 -> @stage. ]
+     ] ~ [ ? (@parent==@root)+(@parent==@node)+(@walk>=32) [ 66 -> @error. ]
+      ~ [ @walk+1 -> @walk. @parent -> @node. ] ]
+    ]
+   ]
+   ? @phase==18 [
+    ? (@limit!=44)+(:load16[@wire+12]!=1)+(:load8[@wire+26]!=2)+(:load8[@wire+27]!=0)+(:load32[@wire+8]!=:load64[@e+280]) [ 66 -> @error. ]
+    19 -> @stage.
+   ]
+   ? @phase==19 [
+    ? (:load32[@wire+8]!=@root)+(:load8[@wire+1]!=24)+(:load16[@wire+16]<1)+(:load16[@wire+16]>1920)+(:load16[@wire+18]<1)+(:load16[@wire+18]>1080) [
+     65 -> @error. "The recorder does not support this window's size or depth." -> @status.
+    ] 0 -> @stage.
+   ]
+  ]
+ ]
+]
+# Explicitly release both grabs on cancellation or a failed second grab. Connection close
+# is the server-side release guarantee, also when the server cannot acknowledge writes.
+? @sock<=2147483647 [
+ 0 -> @i. ?? @i<2 [
+  ? ((@i==0)*@pointerGrab)+((@i==1)*@keyboardGrab) [
+   !store64[@wire|0]. !store8[@wire|27]. ? @i [ !store8[@wire|32]. ]
+   !store16[@wire+2|2]. 0 -> @n. ?? @n<8 [
+    :hostsyscall[44|@sock|@wire+@n|8-@n|16384|0|0] -> @c. ? @c!=-4 [
+     ? (@c==0)+(@c>8-@n) [ 8 -> @n. ] ~ [ @n+@c -> @n. ]
+    ]
+   ]
+  ] @i+1 -> @i.
+ ] ? :hostsyscall[3|@sock|0|0|0|0|0]!=0 [ 69 -> @error. ]
+]
+? @error==0 [
+ "0123456789abcdef" -> @a. !store16[@wire|0x7830]. 0 -> @i.
+ ?? @i<8 [ !store8[@wire+2+@i|:load8[@a+:bitand[:shr[@chosen|(7-@i)*4]|15]]]. @i+1 -> @i. ]
+ !store8[@wire+10|10]. 0 -> @i. ?? @i<11 [
+  :write[@wire+@i|11-@i] -> @n. ? (@n==0)+(@n>11-@i) [ !exit[74]. ] @i+@n -> @i.
+ ] !exit[0].
+]
+0 -> @i. ?? :load8[@status+@i] [ @i+1 -> @i. ] 0 -> @n.
+?? @n<@i [ :hostsyscall[1|2|@status+@n|@i-@n|0|0|0] -> @c. ? @c!=-4 [ ? (@c==0)+(@c>@i-@n) [ !exit[74]. ] ~ [ @n+@c -> @n. ] ] ]
+:hostsyscall[1|2|"\n"|1|0|0|0] -> @c. !exit[@error].
