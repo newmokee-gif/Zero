@@ -1,0 +1,158 @@
+# Automatic local chapter position, used by --reader. All I/O is on the
+# sibling .zread file. The content is two checksummed 64-byte generations.
+# The final write checks the generation seen at open under an OS file lock.
+? @readerIO [
+ :hostalloc[131072] -> @readerIO. ? @readerIO [
+  ? :load64[@web+304] == 0 [
+   :hostalloc[7143424] -> @v0. ? @v0 [ !store64[@web+304|@v0]. !switch[@web+1024|@web+1664]. ]
+  ]
+  :fork[@readerIO|@readerIO+8192|122880] -> @v0.
+  ? @v0 == 1 [
+   # Persistent fields: input length 160, identity 168, logical identity
+   # 176, generation 136, its checksum 144, original scroll 200. The
+   # ordinary file handle is opened and closed inside each operation.
+   @readerIO -> @v30. @v30+512 -> @v27. :argument[2] -> @v0. 0 -> @v1.
+   ?? (@v1<4088)*(:load8[@v0+@v1]!=0) [ !store8[@v27+@v1|:load8[@v0+@v1]]. @v1+1 -> @v1. ]
+   ? (:load8[@v0+@v1]!=0)+(@v1==0) [ !store64[@v30+152|1]. ]
+   ".zread" -> @v0. 0 -> @v2. ?? @v2<7 [ !store8[@v27+@v1+@v2|:load8[@v0+@v2]]. @v2+1 -> @v2. ]
+   ?? 1 [
+    :load64[@v30+128] -> @v31. 0 -> @v26. -1 -> @v29. 0 -> @v24. 0 -> @v25.
+    !store64[@v30+192|0]. @web+1880000 -> @v0. :argument[2] -> @v1. 0 -> @v2.
+    # Never remember another tab, a private view, a remote page or an
+    # article with a different current path.
+    ?? (:load8[@v0+@v2]!=0)*(:load8[@v0+@v2]==:load8[@v1+@v2]) [ @v2+1 -> @v2. ]
+    ? (:load8[@v0+@v2]!=0)+(:load8[@v1+@v2]!=0)+:load64[@web+1419992]+:load64[@v30+152] [ 1 -> @v26. ]
+    :load64[@web+304] -> @v28. ? (@v28==0)+(:load64[@web+320]==0)+(:load64[@web+16]!=0) [ 1 -> @v26. ]
+    ? @v26==0 [
+     :load64[@web] -> @v0. :load64[@web+8] -> @v1. 0xcbf29ce484222325 -> @v2. 0 -> @v3.
+     ?? @v3<@v1 [ :bitxor[@v2|:load8[@v0+@v3]]*0x100000001b3 -> @v2. @v3+1 -> @v3. ]
+     # A size-independent logical fingerprint excludes inserted line breaks
+     # and whitespace between glyphs but includes each original UTF-8 cluster.
+     0xcbf29ce484222325 -> @v4. 0 -> @v3. ?? @v3<:load64[@web+320] [
+      @v28+@v3*24 -> @v5. @v28+6291456+:load32[@v5] -> @v6. 0 -> @v7.
+      ?? @v7<:load32[@v5+4] [ :bitxor[@v4|:load8[@v6+@v7]]*0x100000001b3 -> @v4. @v7+1 -> @v7. ]
+      @v3+1 -> @v3.
+     ]
+     ? @v31==1 [ !store64[@v30+160|@v1]. !store64[@v30+168|@v2]. !store64[@v30+176|@v4]. ] ~ [
+      ? (@v1!=:load64[@v30+160])+(@v2!=:load64[@v30+168])+(@v4!=:load64[@v30+176]) [ 1 -> @v26. ]
+     ]
+    ]
+    # At close, locate the first visible cluster of a real paragraph and
+    # expand to the sentence surrounding it. Keep its actual logical
+    # cluster in addition to the sentence endpoints for very long text.
+    ? (@v26==0)*(@v31==2) [
+     :load64[@web+80] -> @v0. 0 -> @v9. 0 -> @v10. 0 -> @v11.
+     ? @v0==:load64[@v30+200] [ 1 -> @v26. ] ~ [
+      ? @v0 [
+       0 -> @v1. ?? (@v1<:load64[@web+32])*(@v9==0) [
+        @web+4188704+@v1*8 -> @v2. :load32[@v2] -> @v3. :load32[@v2+4] -> @v4.
+        ? (@v3>0)*(@v4>=@v3)*(@v4<=:load64[@web+320]) [
+         @v3 -> @v5. ?? (@v5<=@v4)*(@v9==0) [
+          :load32[@v28+(@v5-1)*24+12] -> @v6.
+          ? (@v6>=@v0+:load64[@web+920])*(@v6<@v0+:load64[@web+48]) [ @v5 -> @v9. @v3 -> @v10. @v4 -> @v11. ]
+          @v5+1 -> @v5.
+         ]
+        ] @v1+1 -> @v1.
+       ]
+       ? @v9==0 [ 1 -> @v26. ] ~ [
+        # Work entirely inside the containing p. End punctuation must be
+        # followed by whitespace or the paragraph boundary.
+        @v10 -> @v2. @v10 -> @v3. 0 -> @v4. ?? (@v2<=@v11)*(@v4==0) [
+         @v28+(@v2-1)*24 -> @v5. @v28+6291456+:load32[@v5] -> @v6. :load8[@v6] -> @v7.
+         0 -> @v8. ? (@v7==46)+(@v7==33)+(@v7==63) [
+          ? @v2==@v11 [ 1 -> @v8. ] ~ [ ? :load32[@v5+24]>:load32[@v5]+:load32[@v5+4] [ 1 -> @v8. ] ]
+         ]
+         ? @v8+(@v2==@v11) [ ? @v2>=@v9 [ @v3 -> @v10. @v2 -> @v11. 1 -> @v4. ] ~ [ @v2+1 -> @v3. ] ]
+         @v2+1 -> @v2.
+        ]
+       ]
+      ]
+      !store32[@v30+216|@v9]. !store32[@v30+220|@v10]. !store32[@v30+224|@v11].
+     ]
+    ]
+    # Open the sidecar only. An ordinary close creates it exclusively if
+    # absent. Existing files are never truncated. Compare the generation
+    # loaded at startup while holding the exclusive writer lock.
+    ? @v26==0 [
+     ? @v31==1 [ :fileopen[@v27|0] -> @v29. ] ~ [
+      :fileopen[@v27|3] -> @v29. ? (@v29==-1)*(:load64[@v30+136]==0) [ :fileopen[@v27|1] -> @v29. ? @v29!=-1 [ 1 -> @v24. ] ]
+     ]
+     ? @v29==-1 [ 1 -> @v26. ? @v31==2 [ !store64[@v30+192|1]. ] ]
+    ]
+    ? @v26==0 [
+     ? :host[]==1 [
+      5 -> @v0. ? @v31==2 [ 6 -> @v0. ] :hostsyscall[73|@v29|@v0|0|0|0|0] -> @v1. ? @v1!=0 [ 1 -> @v26. ]
+     ] ~ [
+      :hostlibrary["kernel32.dll"] -> @v0. :hostsymbol[@v0|"LockFileEx"] -> @v1.
+      :hostsymbol[@v0|"SetFilePointerEx"] -> @v25. ? (@v1==0)+(@v25==0) [ 1 -> @v26. ] ~ [
+       1 -> @v0. ? @v31==2 [ 3 -> @v0. ] :hostcall12[@v1|@v29|@v0|0|128|0|@v30+256|0|0|0|0|0|0] -> @v1. ? @v1==0 [ 1 -> @v26. ]
+      ]
+     ]
+     ? (@v26!=0)*(@v31==2) [ !store64[@v30+192|1]. ]
+    ]
+    0 -> @v18. 0 -> @v19. 0 -> @v20.
+    ? @v26==0 [
+     0 -> @v0. ? @v24==0 [ :filesize[@v29] -> @v0. ]
+     ? (@v0>128)+((@v0<64)*(@v24==0)) [ 1 -> @v26. ] ~ [
+      0 -> @v1. ?? (@v1<@v0)*(@v26==0) [
+       :fileread[@v29|@v30+4640+@v1|@v0-@v1] -> @v2.
+       ? (@v2==0)+(@v2>@v0-@v1) [ 1 -> @v26. ] ~ [ @v1+@v2 -> @v1. ]
+      ]
+      0 -> @v1. ?? (@v1<2)*(@v26==0) [
+       @v30+4640+@v1*64 -> @v2.
+       ? @v0>=(@v1+1)*64 [
+        :load64[@v2+8] -> @v3. :load32[@v2+40] -> @v4. :load32[@v2+44] -> @v5.
+        :load32[@v2+48] -> @v6. :load32[@v2+52] -> @v7.
+        ? (:load64[@v2]==0x313050444145525a)*(@v3>@v18)*(@v3<0x7ffffffffffffffe)*(@v4>0)*(@v4<=262144)*(((@v5==0)*(@v6==0)*(@v7==0))+((@v6>0)*(@v5>=@v6)*(@v7>=@v5)*(@v7<=@v4))) [
+         0xcbf29ce484222325 -> @v8. 0 -> @v9. ?? @v9<56 [ :bitxor[@v8|:load8[@v2+@v9]]*0x100000001b3 -> @v8. @v9+1 -> @v9. ]
+         ? @v8==:load64[@v2+56] [ @v3 -> @v18. @v1 -> @v19. @v2 -> @v20. ]
+        ]
+       ] @v1+1 -> @v1.
+      ]
+      ? (@v24==0)*(@v18==0) [ 1 -> @v26. ]
+     ]
+     ? (@v26!=0)*(@v31==2) [ !store64[@v30+192|1]. ]
+    ]
+    ? (@v26==0)*(@v20!=0) [
+     # A mismatched edition is readable from its beginning; leave its old
+     # marker untouched so restoring the original file still works.
+     ? (:load64[@v20+16]!=:load64[@v30+168])+(:load64[@v20+24]!=:load64[@v30+160])+(:load64[@v20+32]!=:load64[@v30+176])+(:load32[@v20+40]!=:load64[@web+320]) [
+      1 -> @v26. !store64[@v30+152|1]. ? @v31==1 [ !store64[@web+2720|"Reading position belongs to a different edition."]. ]
+     ]
+    ]
+    ? (@v26==0)*(@v31==1)*(@v20!=0) [
+     !store64[@v30+136|@v18]. !store64[@v30+144|:load64[@v20+56]]. :load32[@v20+44] -> @v0.
+     ? @v0 [
+      !store64[@web+344|:load32[@v20+48]]. !store64[@web+352|:load32[@v20+52]].
+      :load32[@v28+(@v0-1)*24+12] -> @v1. :load64[@web+920] -> @v2. ? @v1>=@v2 [ @v1-@v2 -> @v1. ] ~ [ 0 -> @v1. ]
+      0 -> @v2. ? :load64[@web+88]>:load64[@web+48] [ :load64[@web+88]-:load64[@web+48] -> @v2. ]
+      ? @v1>@v2 [ @v2 -> @v1. ] !store64[@web+80|@v1].
+     ]
+    ]
+    ? (@v26==0)*(@v31==2) [
+     ? @v18!=:load64[@v30+136] [ 1 -> @v26. ] ~ [
+      ? @v20 [ ? :load64[@v20+56]!=:load64[@v30+144] [ 1 -> @v26. ] ]
+     ]
+     ? @v26 [ !store64[@v30+192|1]. ] ~ [
+      @v30+4800 -> @v2. !store64[@v2|0x313050444145525a]. !store64[@v2+8|@v18+1].
+      !store64[@v2+16|:load64[@v30+168]]. !store64[@v2+24|:load64[@v30+160]]. !store64[@v2+32|:load64[@v30+176]].
+      !store32[@v2+40|:load64[@web+320]]. !store32[@v2+44|:load32[@v30+216]]. !store32[@v2+48|:load32[@v30+220]]. !store32[@v2+52|:load32[@v30+224]].
+      0xcbf29ce484222325 -> @v0. 0 -> @v1. ?? @v1<56 [ :bitxor[@v0|:load8[@v2+@v1]]*0x100000001b3 -> @v0. @v1+1 -> @v1. ] !store64[@v2+56|@v0].
+      0 -> @v0. ? @v18 [ (1-@v19)*64 -> @v0. ]
+      ? :host[]==1 [
+       ? :hostsyscall[8|@v29|@v0|0|0|0|0]!=@v0 [ 1 -> @v26. ]
+      ] ~ [ :hostcall12[@v25|@v29|@v0|0|0|0|0|0|0|0|0|0|0] -> @v1. ? @v1==0 [ 1 -> @v26. ] ]
+      0 -> @v1. ?? (@v1<64)*(@v26==0) [
+       :filewrite[@v29|@v2+@v1|64-@v1] -> @v3.
+       ? (@v3==0)+(@v3>64-@v1) [ 1 -> @v26. ] ~ [ @v1+@v3 -> @v1. ]
+      ] ? @v26==0 [ ? :filesync[@v29]!=0 [ 1 -> @v26. ] ] ? @v26 [ !store64[@v30+192|1]. ]
+     ]
+    ]
+    ? @v29!=-1 [ ? :fileclose[@v29]!=0 [ ? @v31==2 [ !store64[@v30+192|1]. ] ] ]
+    ? @v31==1 [ !store64[@v30+200|:load64[@web+80]]. ]
+    !switch[@v30|@web+1024].
+   ]
+  ]
+  !store64[@readerIO+128|1]. !switch[@web+1024|@readerIO]. !switch[@web+1024|@web+1664].
+ ]
+]

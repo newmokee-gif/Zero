@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.17
+
+**Reopen a chapter at the sentence you were reading.** In the guest, open the sample with `chapter small B:|chapter.ztext`. Press Space or Enter to read on and Q or Escape to save. Reopen with `chapter large B:|chapter.ztext` to continue at the saved sentence in larger type. Keep the writable ZeroFS disk A across restarts. [Guest reader guide](reader/guest/GUIDE.ztext)
+
+On Linux and Windows, copy `reader/host/samples/chapter.ztext` to a writable directory. Run `zero-web --reader chapter.ztext normal`, scroll and close the window. Run it again with `large` to see the saved sentence highlighted. The position is stored next to the document. [Desktop reader guide](reader/host/GUIDE.ztext)
+
+[Download 0.44.17](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.17) · [Guest checks](verification/zero-0.44.17.ztext) · [Desktop checks](verification/zero-0.44.17-hosts.ztext)
+
 ## Zero OS 0.44.16
 
 **Find an item and see its photograph and drawer.** On Zero OS, type `items B:|ru.zitems` with the example program disk attached. Enter `кабель` in the search field and press Enter. The card shows the cable and its label `Ящик Б-12`. To save your own photographed items on a writable ext4 volume, use `items new` and `items add`. Both commands create a new file and check what was written. [Guest examples](items/guest/GUIDE.ztext)

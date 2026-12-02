@@ -1,3 +1,35 @@
+# A chapter is a checked, immutable document read by the ordinary pager. Its
+# position file lives in the native ZeroFS A: volume. No write touches the chapter.
+? @boot_information*(@current==20) [
+ :load64[@boot_information+144] -> @c1.
+ ? @c1*(:load64[@boot_information+152]==8388608) [ !store64[@c1+1618048|0]. ]
+ ? (:load32[@command]==0x70616863)*(:load32[@command+4]==0x00726574) [
+  9 -> @state. "Use chapter [small|large] B:|path.ztext.\r\n" -> @message.
+  ? @c1*(:load64[@boot_information+152]==8388608) [
+   @c1+1618048 -> @c0. @arguments -> @pointer. 0 -> @k.
+   ? (:load32[@pointer]==0x6c616d73)*(:load16[@pointer+4]==0x206c) [ 1 -> @k. @pointer+6 -> @pointer. ]
+   ? (:load32[@pointer]==0x6772616c)*(:load16[@pointer+4]==0x2065) [ 2 -> @k. @pointer+6 -> @pointer. ]
+   ?? :load8[@pointer]==32 [ @pointer+1 -> @pointer. ]
+   (:load8[@pointer]>=65)*(:load8[@pointer]<=90)*(:load16[@pointer+1]==0x7c3a) -> @valid.
+   0 -> @i. 2166136261 -> @checksum.
+   ?? (:load8[@pointer+@i]!=0)*(@i<241) [
+    :load8[@pointer+@i] -> @character. !store8[@c0+64+@i|@character].
+    ? (@character<=32)+(@character>126)+(@character==47) [ 0 -> @valid. ]
+    :bitand[:bitxor[@checksum|@character]*16777619|4294967295] -> @checksum. @i+1 -> @i.
+   ]
+   ? (@i<10)+(@i>240) [ 0 -> @valid. ] ~ [
+    ? (:load32[@pointer+@i-6]!=0x65747a2e)+(:load16[@pointer+@i-2]!=0x7478) [ 0 -> @valid. ]
+   ]
+   ? @valid [
+    !store8[@c0+64+@i|0]. !store64[@c0+8|@i]. !store64[@c0+16|0]. !store64[@c0+24|@k]. !store64[@c0+48|0].
+    !store64[@c0|1]. !store32[@c0+320|0x2d726472]. 8 -> @i.
+    ?? @i [ @i-1 -> @i. !store8[@c0+324+@i|:load8["0123456789abcdef"+:bitand[@checksum|15]]]. :shr[@checksum|4] -> @checksum. ]
+    !store8[@c0+332|0]. @c0+64 -> @arguments.
+    !store64[@console+3056|2048]. !store64[@console+3064|0]. 7 -> @operation. 0 -> @message.
+   ]
+  ] ~ [ "Chapter workspace unavailable.\r\n" -> @message. ]
+ ]
+]
 ? @boot_information*(@current==20)*(@operation==7) [
  ? :load64[@memory+24824] [
  # Resolve a relative name before the existing nested-file pager binds it.
@@ -104,6 +136,10 @@
   "Pager read failed; further writes blocked on this volume.\r\n" -> @message.
  ]
 ]
+? @boot_information*(@current==794)*(@state==791) [
+ :load64[@boot_information+144]+1618048 -> @c0.
+ ? :load64[@c0]==1 [ !store64[@c0+48|1]. 3670 -> @state. ]
+]
 # A page fits the active terminal, up to twelve rows and 72 cells. Keep its
 # last partially consumed sector for the next key. At most one sector is read
 # by each service call. Output staging is private to this client.
@@ -114,6 +150,32 @@
  ? :load64[@console+264] == 2 [ 0 -> @pointer. ]
  ? @pointer [ ? :load64[@pointer+168] != :load64[@console+2088] [ 1 -> @valid. ] ]
  ? @valid [ 791 -> @state. ] ~ [
+  # Reflow starts at the beginning of the sentence containing the page's
+  # first nonblank cell. Paragraph boundaries and punctuation followed by
+  # whitespace delimit sentences. Keep the last anchor on repeated End.
+  :load64[@boot_information+144]+1618048 -> @c0.
+  ? (:load64[@c0]==1)*(:load64[@c4+16]<:load64[@c4+8]) [
+   :load64[@c4+80] -> @text. :load64[@c4+16] -> @j.
+   ?? (@j<:load64[@c4+8])*(:load8[@text+@j]<=32) [ @j+1 -> @j. ]
+   # A blank page at the end of the chapter keeps the latest visible sentence.
+   ? @j<:load64[@c4+8] [
+    @j -> @i. 0 -> @done. ?? (@i!=0)*(@done==0) [
+     :load8[@text+@i-1] -> @character.
+     ? @character<=32 [
+      @i -> @k. 0 -> @ready.
+      ?? (@k!=0)*(:load8[@text+@k-1]<=32) [
+       @k-1 -> @k. :load8[@text+@k] -> @character.
+       ? (@character==13)+((@character==10)*((@k==0)+(:load8[@text+@k-1]!=13))) [ @ready+1 -> @ready. ]
+      ]
+      ? (@k==0)+(@ready>=2) [ 1 -> @done. ] ~ [
+       :load8[@text+@k-1] -> @character.
+       ? (@character==46)+(@character==33)+(@character==63) [ 1 -> @done. ] ~ [ @k -> @i. ]
+      ]
+     ] ~ [ @i-1 -> @i. ]
+    ]
+    !store64[@c0+16|@i].
+   ]
+  ]
   72 -> @i. 24 -> @k.
   ? @pointer [ :load64[@pointer+152] -> @i. :load64[@pointer+160] -> @k. ]
   ? @i > 72 [ 72 -> @i. ] ? @i < 1 [ 1 -> @i. ]
@@ -196,6 +258,11 @@
    "-- End --\r\n" -> @text. ? :load64[@c4+64] [ "-- End -- " -> @text. ]
    !store64[@c4+72|0]. 793 -> @state.
   ]
+  ? :load64[:load64[@boot_information+144]+1618048]==1 [
+   "Chapter: Space/Enter next - Q/Esc save and close\r\n" -> @text.
+   ? :load64[@c4+16]==:load64[@c4+8] [ "End of chapter - Q/Esc save and close\r\n" -> @text. ]
+   10 -> @state.
+  ]
   0 -> @i. ?? :load8[@text+@i] [ !store8[@c5+18432+@j|:load8[@text+@i]]. @j+1 -> @j. @i+1 -> @i. ]
   !store8[@c5+18432+@j|0]. @c5+18432 -> @message.
  ]
@@ -210,6 +277,98 @@
  ? :load64[@c5+16096] [ :load64[@c5+16080] -> @message. 12 -> @state. ]
  ? :load64[@console+2968]*(:load64[@c5+16096]!=0) [ 0 -> @message. 2034 -> @state. ]
  ? :load64[@c5+64] [ "Pager close failed.\r\n" -> @message. 9 -> @state. ]
+]
+
+# Only explicit pager close keys authorize saving a position. Errors and
+# automatic cleanup never replace a previously valid bookmark.
+? @boot_information*(@current==10)*(@state==793) [
+ :load64[@boot_information+144] -> @c0.
+ ? @c0*(:load64[@boot_information+152]==8388608) [
+  ? (:load64[@c0+1618048]==1)*(:load64[@c0+1618096]==1) [ !store64[@c0+1618096|4]. ]
+ ]
+]
+? @boot_information*(@current==793) [
+ :load64[@boot_information+144]+1618048 -> @c0. :load64[@console+2496] -> @c5.
+ ? (:load64[@c0]==1)*(:load64[@c0+48]==4)*(:load64[@c5+64]==0)*(@state==9) [
+  3670 -> @state. !store64[@c0+48|2]. 0 -> @message.
+ ]
+]
+# The file service has closed its handle before we enter the save path.
+# Descriptor at language workspace+1618048; its name, exact volume path,
+# buffered record and counters lie below the pager's pinned document.
+? @boot_information*(@current==3670) [
+ :load64[@boot_information+144]+1618048 -> @c0. :load64[@console+2496] -> @c5.
+ 0 -> @file. 0 -> @free_file. 0 -> @ready.
+ ? @fs_ready*(:load64[@memory+24704]!=0)*(:load8[@memory+24849]==4)*(:load8[@memory+24848]==0)*(:load64[@memory+24832]==0) [
+  1 -> @ready. 0 -> @slot. ?? @slot<8 [
+   @work+512+@slot*512 -> @pointer.
+   ? :load8[@pointer] [
+    ? (:load64[@pointer+1]==:load64[@c0+320])*(:load32[@pointer+9]==:load32[@c0+328])*(:load8[@pointer+13]==0) [ @pointer -> @file. ]
+   ] ~ [ ? @free_file==0 [ @pointer -> @free_file. ] ]
+   @slot+1 -> @slot.
+  ]
+ ]
+ # Validate the complete stored record before restoring or replacing it.
+ # Equal path hashes alone confer no ownership over a user's file.
+ 0 -> @valid. 0 -> @checksum. 0 -> @k.
+ ? @file [
+  @file+36 -> @text.
+  (:load16[@file+34]==29+:load64[@c0+8])*(:load64[@text]==:load64["ZRDR0001"]) -> @valid.
+  8 -> @i. ?? @valid*(@i<28) [
+   :load8[@text+@i] -> @character.
+   ? (@character>=48)*(@character<=57) [ @character-48 -> @character. ] ~ [
+    ? (@character>=97)*(@character<=102) [ @character-87 -> @character. ] ~ [ 0 -> @valid. ]
+   ]
+   ? @i>=24 [ @checksum*16+@character -> @checksum. ] @i+1 -> @i.
+  ]
+  :load8[@text+28] -> @k. ? (@k!=49)*(@k!=50) [ 0 -> @valid. ]
+  0 -> @i. ?? @valid*(@i<:load64[@c0+8]) [
+   ? :load8[@text+29+@i]!=:load8[@c0+64+@i] [ 0 -> @valid. ] @i+1 -> @i.
+  ]
+ ]
+ ? :load64[@c0+48]==1 [
+  791 -> @state. 0 -> @message. :load64[@c0+24] -> @j.
+  ? @valid [ @c5+1621760 -> @pointer.
+   # Empty documents still carry a real display preference at position zero.
+   (:load64[@c5+16008]==0)*(@checksum==0) -> @ready.
+   ? (:load64[@text+8]==:load64[@pointer+8])*(:load64[@text+16]==:load64[@pointer+16])*((@checksum<:load64[@c5+16008])+@ready) [
+    !store64[@c5+16016|@checksum]. ? @j==0 [ @k-48 -> @j. ]
+   ]
+  ]
+  # An explicit F11 choice since the last opened chapter takes priority
+  # over the cold default. A named small/large choice on the command wins.
+  ? (:load64[@c0+800]==:load64["ZRDKEY01"])*(:load64[@c0+24]==0) [ :load64[@console+2192] -> @j. ]
+  !store64[@c0+800|0].
+  ? (@j!=0)*(:load64[@console+2200]==2)*(@j!=:load64[@console+2192]) [
+   !store64[@console+2192|@j]. !store64[@console+2088|:load64[@console+2088]+1].
+  ]
+ ] ~ [
+  9 -> @state. "Chapter position unavailable: A needs a writable native ZeroFS.\r\n" -> @message.
+  ? @ready [
+   "Chapter position unavailable: the reserved name is occupied.\r\n" -> @message.
+   ? (@file==0)+@valid [
+    ? @file==0 [ @free_file -> @file. ]
+    "Chapter position unavailable: A is full.\r\n" -> @message.
+    ? @file [
+     @c0+352 -> @text. !store64[@text|:load64["ZRDR0001"]]. @c5+1621760 -> @pointer.
+     !store64[@text+8|:load64[@pointer+8]]. !store64[@text+16|:load64[@pointer+16]].
+     :load64[@c0+16] -> @checksum. 4 -> @i. ?? @i [
+      @i-1 -> @i. !store8[@text+24+@i|:load8["0123456789abcdef"+:bitand[@checksum|15]]]. :shr[@checksum|4] -> @checksum.
+     ]
+     49 -> @k. ? :load64[@console+2192]==2 [ 50 -> @k. ] !store8[@text+28|@k].
+     0 -> @i. ?? @i<:load64[@c0+8] [ !store8[@text+29+@i|:load8[@c0+64+@i]]. @i+1 -> @i. ]
+     !store8[@text+29+@i|0]. @c0+320 -> @name. 12 -> @name_length. 0 -> @disk_select.
+     31 -> @state. 46 -> @operation. 0 -> @message. !store64[@c0+48|3].
+    ]
+   ]
+  ]
+ ]
+]
+? @boot_information*(@current==74)*@io_ok*(@operation==46) [
+ :load64[@boot_information+144] -> @c0.
+ ? @c0*(:load64[@boot_information+152]==8388608) [ ? (:load64[@c0+1618048]==1)*(:load64[@c0+1618096]==3) [
+  "Chapter position and size saved.\r\n" -> @message. !store64[@c0+1618048|0].
+ ] ]
 ]
 
 # INCLUDE BOOKLET guest.zero.part
