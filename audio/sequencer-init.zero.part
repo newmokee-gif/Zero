@@ -1,0 +1,30 @@
+# Descriptors 0..7 keep their original 2048-byte payloads. The extra 24 need
+# a separate 48 KiB span that can be addressed by the AC97 PCI controller.
+? :load64[@console+2400] [
+ :load64[:load64[@console+2400]+848] -> @c5.
+ :load64[@console+2048] -> @c0. :load64[@console+2056] -> @i.
+ ? (@c5!=0)*(@c0!=0) [
+  0 -> @c1. 0 -> @ready.
+  ? @boot_information [
+   ? (:load64[@boot_information+96]==2)*(:load64[@boot_information+120]==1097728)*(@c0==:load64[@boot_information+112]+393216) [
+    # The EFI loader owns this span. wm/init excludes it from the window pool.
+    @c0+524288 -> @c1.
+   ]
+  ]
+  ? @c1==0 [
+   # Other loaders lend six unused high slots only when this preserves both
+   # the microphone/track allocation tier and its sixteen free window slots.
+   16 -> @j. ? @i>=48 [ 48 -> @j. ] ? @i>=80 [ 80 -> @j. ] ? @i>=144 [ 144 -> @j. ]
+   ? @i>=@j+6 [
+    @c0+(@i-6)*8192 -> @c1. 1 -> @ready. 0 -> @k.
+    ?? @k<6 [ ? :load64[@c1+@k*8192] [ 0 -> @ready. ] @k+1 -> @k. ]
+    ? @ready==0 [ 0 -> @c1. ]
+   ]
+  ]
+  ? (@c1!=0)*(:bitand[@c1|15]==0)*(@c1+49152>@c1)*(@c1+49152<=4294967296) [
+   ? @ready [ !store64[@console+2056|@i-6]. ]
+   !store64[@c5+192|@c1].
+   8 -> @k. ?? @k<32 [ !store32[@c5+256+@k*8|@c1+(@k-8)*2048]. @k+1 -> @k. ]
+  ]
+ ]
+]

@@ -1,0 +1,90 @@
+# Check one actual AC97 capture for a four-bar step sequencer.
+# zero-seq-check TEMPO PATTERN OUTPUT.wav
+# zero-seq-check --raw TEMPO PATTERN DMA.pcm
+# Input is the QEMU PCM device capture at 48000 Hz, stereo, signed 16-bit.
+# Compare every stereo sample with a separate analytic waveform oracle.
+# Keep the recording isolated from the mixer player/game and use a new file.
+0 => @bpm. 0 => @pattern. 0 => @s. 0 => @i. 0 => @value. 0 => @fd.
+0 => @bytes. 0 => @file. 0 => @n. 0 => @pos. 0 => @kind. 0 => @size.
+0 => @format. 0 => @samples. 0 => @frames. 0 => @p. 0 => @frame.
+0 => @left. 0 => @right. 0 => @drum. 0 => @start. 0 => @seen.
+0 => @step. 0 => @click. 0 => @want. 0 => @finished.
+0 => @raw. 0 => @base. 0 => @offset. 0 => @hasData. 0 => @result.
+? :argcount[] == 4 [
+ :argument[1] -> @s. "--raw" -> @p. 0 -> @i.
+ ?? :load8[@p+@i] [ ? :load8[@s+@i]!=:load8[@p+@i] [ !exit[64]. ] @i+1 -> @i. ]
+ ? :load8[@s+@i]!=0 [ !exit[64]. ] 1 -> @raw.
+] ~ [ ? :argcount[]!=3 [ !exit[64]. ] ]
+:argument[@raw+1] -> @s. 0 -> @i.
+?? :load8[@s+@i] [
+ :load8[@s+@i] -> @value. ? (@i>=3)+(@value<48)+(@value>57) [ !exit[64]. ]
+ @bpm*10+@value-48 -> @bpm. @i+1 -> @i.
+]
+? (@bpm<40)+(@bpm>240) [ !exit[64]. ]
+:argument[@raw+2] -> @pattern. 0 -> @i.
+?? @i<16 [ :load8[@pattern+@i] -> @value. ? (@value!=120)*(@value!=88)*(@value!=46) [ !exit[64]. ] @i+1 -> @i. ]
+? :load8[@pattern+16]!=0 [ !exit[64]. ]
+:fileopen[:argument[@raw+3]|0] -> @fd. ? @fd == -1 [ !exit[66]. ]
+:filesize[@fd] -> @bytes. ? @bytes == -1 [ :fileclose[@fd] -> @n. !exit[74]. ]
+? (@bytes<4)+(@bytes>33554432)+((@raw==0)*(@bytes<44)) [ :fileclose[@fd] -> @n. !exit[65]. ]
+:hostalloc[@bytes+1] -> @file. ? @file==0 [ :fileclose[@fd] -> @n. !exit[71]. ]
+0 -> @pos. ?? @pos<@bytes [ :fileread[@fd|@file+@pos|@bytes-@pos] -> @n.
+ ? (@n==0)+(@n>@bytes-@pos) [ :fileclose[@fd] -> @n. !exit[74]. ] @pos+@n -> @pos.
+]
+:fileread[@fd|@file+@bytes|1] -> @n. :fileclose[@fd] -> @result.
+? (@n!=0)+(@result!=0) [ !exit[74]. ]
+? @raw [
+ ? :bitand[@bytes|3] [ !exit[65]. ]
+ @file -> @samples. :shr[@bytes|2] -> @frames.
+] ~ [
+ ? (:load32[@file]!=0x46464952)+(:load32[@file+4]!=@bytes-8)+(:load32[@file+8]!=0x45564157) [ !exit[65]. ]
+ 12 -> @pos.
+ ?? @pos<@bytes [
+  ? @pos+8>@bytes [ !exit[65]. ] :load32[@file+@pos] -> @kind. :load32[@file+@pos+4] -> @size. @pos+8 -> @pos.
+  ? @size>@bytes-@pos [ !exit[65]. ]
+  ? @kind==0x20746d66 [
+   ? (@format!=0)+(@size<16) [ !exit[65]. ]
+   # PCM commonly omits the WAVEFORMATEX length field. When present,
+   # the field counts all extension bytes after the first eighteen.
+   ? @size!=16 [
+    ? @size<18 [ !exit[65]. ]
+    ? :load16[@file+@pos+16]!=@size-18 [ !exit[65]. ]
+   ] 1 -> @format.
+   ? (:load16[@file+@pos]!=1)+(:load16[@file+@pos+2]!=2)+(:load32[@file+@pos+4]!=48000) [ !exit[65]. ]
+   ? (:load32[@file+@pos+8]!=192000)+(:load16[@file+@pos+12]!=4)+(:load16[@file+@pos+14]!=16) [ !exit[65]. ]
+  ]
+  ? @kind==0x61746164 [
+   ? (@format==0)+@hasData+(:bitand[@size|3]!=0) [ !exit[65]. ] 1 -> @hasData.
+   @file+@pos -> @samples. :shr[@size|2] -> @frames.
+  ]
+  @pos+@size+:bitand[@size|1] -> @pos. ? @pos>@bytes [ !exit[65]. ]
+ ]
+ ? (@format==0)+(@hasData==0)+(@frames==0) [ !exit[65]. ]
+]
+# Establish the epoch at the first nonzero frame of an isolated recording.
+# Use multiplication for exact fractional tick boundaries, independently of
+# the synth's sample-by-sample accumulator. Every quarter includes a click.
+?? @frame<@frames [
+ @samples+@frame*4 -> @p. :load16[@p] -> @left. :load16[@p+2] -> @right.
+ ? @left!=@right [ !exit[65]. ]
+ ? (@seen==0)*(@left!=0) [ 1 -> @seen. @frame -> @start. @frame -> @base. ]
+ ? @seen [
+  ? (@step<64)*((@frame-@start)*@bpm>=(@step+1)*720000) [
+   @step+1 -> @step. @frame -> @base. ? @step==64 [ @frame -> @finished. ]
+  ]
+  0 -> @drum. 0 -> @click.
+  ? @step<64 [
+   @frame-@base -> @offset.
+   ? (@offset<576)*(:load8[@pattern+:bitand[@step|15]]!=46) [
+    (576-@offset)*8 -> @drum. ? :bitand[@offset|128] [ 0-@drum -> @drum. ]
+   ]
+   ? (@offset<144)*(:bitand[@step|3]==0) [
+    (144-@offset)*16 -> @click. ? :bitand[@offset|16] [ 0-@click -> @click. ]
+   ]
+  ]
+  :bitand[@drum+@click|65535] -> @want. ? @left!=@want [ !exit[65]. ]
+ ] @frame+1 -> @frame.
+]
+? (@seen==0)+(@step!=64)+(@frames<@finished+2048) [ !exit[65]. ]
+"PASS four bars; every stereo PCM sample matches." -> @result. 0 -> @i.
+?? :load8[@result+@i] [ !put[:load8[@result+@i]]. @i+1 -> @i. ] !put[10].

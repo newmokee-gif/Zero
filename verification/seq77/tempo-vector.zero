@@ -1,0 +1,67 @@
+# Emit a four-bar stereo S16LE fixture at 48 kHz.
+# TEMPO PATTERN [--late] adds one silence frame before bar three with --late.
+0 => @tempo. 0 => @pattern. 0 => @text. 0 => @option. 0 => @index.
+0 => @value. 0 => @late. 0 => @part. 0 => @step. 0 => @remainder.
+0 => @whole. 0 => @fraction. 0 => @frames. 0 => @age. 0 => @hit. 0 => @beat. 0 => @drum. 0 => @click.
+0 => @buffer. 0 => @data. 0 => @bytes. 0 => @written. 0 => @count.
+? (:argcount[]<2)+(:argcount[]>3) [ !exit[64]. ]
+:argument[1] -> @text.
+?? :load8[@text+@index] [
+ :load8[@text+@index] -> @value.
+ ? (@index>=3)+(@value<48)+(@value>57) [ !exit[64]. ]
+ @tempo*10+@value-48 -> @tempo. @index+1 -> @index.
+]
+? (@tempo<40)+(@tempo>240) [ !exit[64]. ]
+:argument[2] -> @pattern. 0 -> @index.
+?? @index<16 [
+ :load8[@pattern+@index] -> @value.
+ ? (@value!=46)*(@value!=88)*(@value!=120) [ !exit[64]. ]
+ @index+1 -> @index.
+]
+? :load8[@pattern+16] [ !exit[64]. ]
+? :argcount[]==3 [
+ :argument[3] -> @text. "--late" -> @option. 0 -> @index.
+ ?? :load8[@option+@index] [
+  ? :load8[@option+@index]!=:load8[@text+@index] [ !exit[64]. ]
+  @index+1 -> @index.
+ ]
+ ? :load8[@text+@index] [ !exit[64]. ] 1 -> @late.
+]
+# One step takes at most 18000 frames at 40 BPM. Allow a spare frame for the
+# injected delay. Only the first 576 frames need writing for each step.
+:reserve[72008] -> @buffer. 0 -> @index.
+?? @index<72008 [ !store64[@buffer+@index|0]. @index+8 -> @index. ]
+720000 -> @fraction.
+?? @fraction>=@tempo [ @fraction-@tempo -> @fraction. @whole+1 -> @whole. ]
+@tempo-1 -> @remainder.
+?? @part<66 [
+ @buffer+2304 -> @data. 11 -> @frames.
+ ? @part==65 [ 2048 -> @frames. ]
+ ? (@part>0)*(@part<65) [
+  @part-1 -> @step. @buffer -> @data.
+  # Distribute fractional frames across steps by carrying the division remainder.
+  @whole -> @frames. @remainder+@fraction -> @remainder.
+  ? @remainder>=@tempo [ @remainder-@tempo -> @remainder. @frames+1 -> @frames. ]
+  ? (@step==31)*@late [ @frames+1 -> @frames. ]
+  :load8[@pattern+:bitand[@step|15]]!=46 -> @hit.
+  :bitand[@step|3]==0 -> @beat. 0 -> @age.
+  ?? @age<576 [
+   (576-@age)*8*@hit -> @drum.
+   ? :bitand[:shr[@age|7]|1] [ 0-@drum -> @drum. ]
+   0 -> @click.
+   ? (@age<144)*@beat [
+    (144-@age)*16 -> @click.
+    ? :bitand[:shr[@age|4]|1] [ 0-@click -> @click. ]
+   ]
+   :bitand[@drum+@click|65535] -> @value.
+   !store32[@buffer+@age*4|@value*65537]. @age+1 -> @age.
+  ]
+ ]
+ @frames*4 -> @bytes. 0 -> @written.
+ ?? @written<@bytes [
+  :write[@data+@written|@bytes-@written] -> @count.
+  ? (@count==0)+(@count>@bytes-@written) [ !exit[74]. ]
+  @written+@count -> @written.
+ ]
+ @part+1 -> @part.
+]

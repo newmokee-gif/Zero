@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.33
+
+Play a four-bar drum pattern in the Zero OS terminal. Enter `seq 120 x...x...x...x...` to put a drum hit on every quarter note. Move a hit one character to the right to delay it by one sixteenth. The metronome keeps the beat. Use `seq stop` to stop playback.
+
+[Sequencer guide](audio/SEQUENCER.ztext) · [Reproduce the recording check](verification/seq77/reproduce.ztext) · [Download 0.44.33](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.33)
+
 ## Zero OS 0.44.32
 
 Draw a 5 by 7 bitmap letter and see the spacing change in a word. Run `fontstudio` in a graphical Zero OS terminal or `zero-font-studio` in a native SDK, press Tab and Delete, type AAB and press Tab again. With A selected, press Page Up twice. The B moves from column 13 to column 17 as both copies of A get wider.

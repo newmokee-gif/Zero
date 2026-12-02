@@ -3,15 +3,37 @@
 # Mixer workspace at c5: 0 I/O base, 8/16 player/game active, 24/32 gains,
 # 40 player phase, 48 song position, 56 game phase, 64 target, 72 score,
 # 80 last queued descriptor, 96 DMA running, 112 codec base, 120 silent
-# buffer count, 136 selected mixer row. BDL at 256, eight PCM buffers at 4096.
+# buffer count, 136 selected mixer row. The PCM-out BDL is at 256.
+# 144..176: sequencer tempo, pattern, fractional clock, step and sample age.
 # The player and tone-guessing game own independent transport and gain.
-# Keep five buffers queued ahead of CIV. Offsets 3264/3272/3280 hold the live
-# mapping, remaining test frames and mapping at the start of that test.
-? @c5 [ ? :load64[@c5+8]+:load64[@c5+16]+:load64[@c5+3272]+:load64[@c5+3096]+:load64[@c5+952]+:load64[@c5+96] [
- :load64[@c5] -> @c4. :in8[@c4+20] -> @c0. :bitand[@c0+5|31] -> @c3.
- ?? :load64[@c5+80] != @c3 [
-  ? :load64[@c5+8]+:load64[@c5+16]+:load64[@c5+3272]+:load64[@c5+3096]+:load64[@c5+952] [ !store64[@c5+120|0]. ] ~ [ !store64[@c5+120|:load64[@c5+120]+1]. ]
-  :bitand[:load64[@c5+80]+1|31] -> @c2. @c5+4096+:bitand[@c2|7]*2048 -> @pointer.
+# 184 marks a transport containing only sequencer PCM. Field 192 points to
+# the optional 24 extra DMA slots and 200 requests a solo stop or restart.
+# Calibration and all other voices keep their transports while the score changes.
+? @c5 [
+ :load64[@c5] -> @c4.
+ :load64[@c5+8]+:load64[@c5+16]+:load64[@c5+3272]+:load64[@c5+3096]+:load64[@c5+952] -> @valid.
+ ? @valid [ !store64[@c5+184|0]. ]
+ # Once the current descriptor is silent, the remaining queued tail is silent
+ # too. This condition applies even during the final, deeply buffered bar.
+ :bitand[:load64[@c5+80]-:in8[@c4+20]|31] -> @c0.
+ ? :load64[@c5+96]*((:load64[@c5+184]*:load64[@c5+200])+((:load64[@c5+120]>=14+:load64[@c5+240]*26)*(:load64[@c5+120]>@c0))) [
+  !out8[@c4+27|0]. !out8[@c4+27|2]. 0 -> @i. ?? (:bitand[:in8[@c4+27]|2]!=0)*(@i<10000) [ @i+1 -> @i. ]
+  !out32[@c4+16|@c5+256]. !store64[@c5+80|31]. !store64[@c5+96|0]. !store64[@c5+120|0]. !store64[@c5+184|0]. !store64[@c5+240|0].
+ ]
+ !store64[@c5+200|0].
+ ? @valid+:load64[@c5+144]+:load64[@c5+96] [
+ 5 -> @c3. ? :load64[@c5+144] [
+  7 -> @c3. ? :load64[@c5+192] [ 24 -> @c3. ]
+  ? (:load64[@c5+96]==0)*(@valid==0) [ !store64[@c5+184|1]. ]
+ ]
+ # Never walk LVI backwards around the ring when returning to five buffers.
+ ? :load64[@c5+96] [
+  :bitand[:load64[@c5+80]-:in8[@c4+20]|31] -> @c0.
+  ? @c0<@c3 [ @c3-@c0 -> @c3. ] ~ [ 0 -> @c3. ]
+ ] ~ [ @c3+1 -> @c3. ]
+ ?? @c3 [
+  ? :load64[@c5+8]+:load64[@c5+16]+:load64[@c5+144]+:load64[@c5+3272]+:load64[@c5+3096]+:load64[@c5+952] [ !store64[@c5+120|0]. ] ~ [ !store64[@c5+120|:load64[@c5+120]+1]. ]
+  :bitand[:load64[@c5+80]+1|31] -> @c2. :load32[@c5+256+@c2*8] -> @pointer.
   :load64[@c5+40] -> @valid. :load64[@c5+48] -> @ready. :load64[@c5+56] -> @done.
   :load64[@c5+24]*:load64[@c5+8] -> @status. :load64[@c5+32]*:load64[@c5+16] -> @timeout.
   1573 -> @c1. ? :load64[@c5+64] [ 2425 -> @c1. ]
@@ -28,6 +50,22 @@
     :bitand[@done+@c1|65535] -> @done.
     @done -> @temporary. ? @temporary >= 32768 [ 65535-@temporary -> @temporary. ]
     @j+(:shr[@temporary|4]-1024)*@timeout -> @j.
+   ]
+   # The drum and quarter-note click share the same sample clock.
+   ? :load64[@c5+144] [
+    :load64[@c5+168] -> @text. :load64[@c5+176] -> @k.
+    ? (@k<576)*:bitand[:shr[:load64[@c5+152]|:bitand[@text|15]]|1] [
+     (576-@k)*8 -> @temporary. ? :bitand[@k|128] [ 0-@temporary -> @temporary. ] @j+@temporary -> @j.
+    ]
+    ? (@k<144)*(:bitand[@text|3]==0) [
+     (144-@k)*16 -> @temporary. ? :bitand[@k|16] [ 0-@temporary -> @temporary. ] @j+@temporary -> @j.
+    ]
+    :load64[@c5+160]+:load64[@c5+144] -> @c0. @k+1 -> @k.
+    ? @c0>=720000 [
+     @c0-720000 -> @c0. 0 -> @k. @text+1 -> @text. !store64[@c5+168|@text].
+     ? @text==64 [ !store64[@c5+144|0]. ]
+    ]
+    !store64[@c5+160|@c0]. !store64[@c5+176|@k].
    ]
    # Mix the selected 64-point period into both channels. Its range is
    # -8192..8192, so the existing two program gains still fit in signed PCM.
@@ -69,12 +107,9 @@
    @i+1 -> @i.
   ]
   !store64[@c5+40|@valid]. !store64[@c5+48|@ready]. !store64[@c5+56|@done].
-  !store64[@c5+80|@c2]. !out8[@c4+21|@c2].
+  !store64[@c5+80|@c2]. !out8[@c4+21|@c2]. @c3-1 -> @c3.
  ]
- ? :load64[@c5+120] >= 14+:load64[@c5+240]*26 [
-  !out8[@c4+27|0]. !out8[@c4+27|2]. 0 -> @i. ?? (:bitand[:in8[@c4+27]|2] != 0)*(@i < 10000) [ @i+1 -> @i. ]
-  !out32[@c4+16|@c5+256]. !store64[@c5+80|31]. !store64[@c5+96|0]. !store64[@c5+120|0]. !store64[@c5+240|0].
- ] ~ [ ? :load64[@c5+96] == 0 [ !out8[@c4+27|1]. !store64[@c5+96|1]. ] ]
+ ? :load64[@c5+96]==0 [ !out8[@c4+27|1]. !store64[@c5+96|1]. ]
 ] ]
 ]
 # INCLUDE AUDIO microphone-step.zero.part

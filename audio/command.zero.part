@@ -5,6 +5,7 @@
 ? (:load16[@command] == 0x696d)*(:load16[@command+2] == 120) [ 1 -> @ready. ]
 ? (:load32[@command] == 0x79616c70)*(:load16[@command+4] == 0x7265)*(:load8[@command+6] == 0) [ 2 -> @ready. ]
 ? (:load32[@command] == 0x656d6167)*(:load8[@command+4] == 0) [ 3 -> @ready. ]
+? :load32[@command]==0x716573 [ 4 -> @ready. ]
 ? @ready [
  0 -> @operation. 9 -> @state. "Audio unavailable. Use an Intel 82801AA AC97 with assigned I/O ports.\r\n" -> @message.
  0 -> @c5. ? :load64[@console+2400] [ :load64[:load64[@console+2400]+848] -> @c5. ]
@@ -19,7 +20,7 @@
      24 -> @k. ? @i == 5 [ 32 -> @k. ] !store64[@c5+@k|@j-48]. 1 -> @valid.
     ]
    ]
-   "mix | mix panel | mix player 0..8 | mix game 0..8 | channels\r\n" -> @message.
+   "mix | mix panel | mix player 0..8 | mix game 0..8 | channels | seq\r\n" -> @message.
    ? @valid [
     "PROGRAM MIXER     AC97 / STEREO\r\n" -> @text. 0 -> @i. ?? :load8[@text+@i] [ !store8[@listing+@i|:load8[@text+@i]]. @i+1 -> @i. ]
     0 -> @j. ?? @j < 2 [
@@ -55,6 +56,34 @@
     0 -> @valid. ? :load32[@arguments] == 0x776f6c [ 1 -> @valid. ] ? (:load32[@arguments] == 0x68676968)*(:load8[@arguments+4] == 0) [ 2 -> @valid. ]
     ? @valid [ "Try the other pitch.\r\n" -> @message.
      ? @valid == :load64[@c5+64]+1 [ !store64[@c5+72|:load64[@c5+72]+1]. !store64[@c5+64|:bitxor[:load64[@c5+64]|1]]. "Correct! Listen to the next pitch.\r\n" -> @message. ]
+    ]
+   ]
+  ]
+  # Change the sequencer only after the complete pattern has been validated.
+  ? @ready==4 [
+   "seq BPM PATTERN | seq stop. Use 16 x or . steps, 40..240 BPM.\r\n" -> @message.
+   ? (:load32[@arguments]==:load32["stop"])*(:load8[@arguments+4]==0) [
+    !store64[@c5+200|1]. !store64[@c5+144|0]. "Sequencer stopped.\r\n" -> @message.
+   ] ~ [
+    0 -> @i. 0 -> @c0. :load8[@arguments] -> @c1.
+    ?? (@i<3)*(@c1>=48)*(@c1<=57) [
+     @c0*10+@c1-48 -> @c0. @i+1 -> @i. :load8[@arguments+@i] -> @c1.
+    ]
+    ? (@c0>=40)*(@c0<=240)*(@c1==32) [
+     ?? :load8[@arguments+@i]==32 [ @i+1 -> @i. ]
+     0 -> @j. 0 -> @c2. 1 -> @k. 1 -> @valid.
+     ?? (@j<16)*@valid [
+      :load8[@arguments+@i+@j] -> @c1.
+      ? (@c1==120)+(@c1==88) [ @c2+@k -> @c2. ] ~ [ ? @c1!=46 [ 0 -> @valid. ] ]
+      @j+1 -> @j. @k*2 -> @k.
+     ]
+     ? @valid [
+      @i+@j -> @i. ?? :load8[@arguments+@i]==32 [ @i+1 -> @i. ]
+      ? :load8[@arguments+@i]==0 [
+       !store64[@c5+152|@c2]. !store64[@c5+160|0]. !store64[@c5+168|0]. !store64[@c5+176|0].
+       !store64[@c5+200|1]. !store64[@c5+144|@c0]. "Playing four bars with metronome.\r\n" -> @message.
+      ]
+     ]
     ]
    ]
   ]

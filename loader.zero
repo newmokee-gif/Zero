@@ -242,9 +242,20 @@
 ]
 ? @status == 0 [
     9 -> @step.
-    !store64[@result|0].
-    :call[:load64[@services+40]|0|2|256|@result|0] -> @status.
-    :load64[@result] -> @stack.
+    # Reserve six extra 8 KiB slots below 4 GiB for the larger AC97 ring.
+    # Scratch+64 carries the actual pool size until it reaches the handoff.
+    !store64[@scratch+64|1097728].
+    !store64[@result|0xffffffff].
+    :call[:load64[@services+40]|1|2|268|@result|0] -> @status.
+    ? @status [
+        !store64[@scratch+64|1048576].
+        !store64[@result|0].
+        :call[:load64[@services+40]|0|2|256|@result|0] -> @status.
+    ]
+    ? @status == 0 [
+        :load64[@result] -> @stack.
+        ? (@stack == 0)+(:bitand[@stack|4095] != 0)+(@stack+:load64[@scratch+64] <= @stack) [ 0x8000000000000001 -> @status. ]
+    ]
 ]
 ? @status == 0 [
     10 -> @step.
@@ -260,7 +271,7 @@
     !store64[@handoff+96|2].
     !store64[@handoff+104|64].
     !store64[@handoff+112|@stack].
-    !store64[@handoff+120|1048576].
+    !store64[@handoff+120|:load64[@scratch+64]].
     !store64[@handoff+128|@bundle].
     !store64[@handoff+136|1048576].
     !store64[@handoff+144|@workspace].
@@ -644,7 +655,7 @@
         ] ~ [
             :call[:load64[@services+232]|@image|:load64[@handoff+32]|0|0|0] -> @status.
             ? @status == 0 [
-                !enter[@code|@handoff|@stack+1048576].
+                !enter[@code|@handoff|@stack+:load64[@handoff+120]].
             ]
             @attempts+1 -> @attempts.
             ? @status != 0x8000000000000002 [
