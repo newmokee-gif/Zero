@@ -1,0 +1,110 @@
+# Native verification entry: cue-probe SIDE MOVIE_FRAMES FPS SIZE INDEX_FNV FRAME ...
+# Each requested frame emits its UTF-8 text and LF, or one empty line in a gap.
+0 => @readFd. 0 => @readAt. 0 => @readN. 0 => @argNo. 0 => @argValue.
+0 => @argPtr. 0 => @argIx. 0 => @argByte. 0 => @scratchSpace. 0 => @emitIx.
+# Caller supplies the sidecar, recording identity and space for 256 descriptors.
+0 => @cueData. 0 => @cueSize. 0 => @cueFrames. 0 => @cueRate.
+0 => @cueMovieSize. 0 => @cueMovieIndexHash. 0 => @cueTable.
+0 => @cueFrame. 0 => @cueText. 0 => @cueLength. 0 => @cueCount. 0 => @cueError.
+0 => @cueTotal. 0 => @cueAt. 0 => @cueNumber. 0 => @cuePrevious.
+0 => @cueFirst. 0 => @cueLast. 0 => @cueBytes. 0 => @cueSlot.
+0 => @cueHash. 0 => @cueCursor. 0 => @cueEnd. 0 => @cueLead.
+0 => @cueExtra. 0 => @cueNext. 0 => @cueStep.
+0 => @cueLow. 0 => @cueHigh. 0 => @cueMid.
+? :argcount[]<6 [ !exit[64]. ]
+:reserve[68672] -> @scratchSpace. @scratchSpace -> @cueData. @scratchSpace+64560 -> @cueTable.
+:fileopen[:argument[1]|0] -> @readFd. ? @readFd==-1 [ !exit[66]. ] :filesize[@readFd] -> @cueSize.
+? @cueSize>64552 [ :fileclose[@readFd] -> @readN. !exit[65]. ]
+0 -> @readAt. ?? @readAt<@cueSize [
+ :fileread[@readFd|@cueData+@readAt|@cueSize-@readAt] -> @readN.
+ ? (@readN==0)+(@readN>@cueSize-@readAt) [ !exit[74]. ] @readAt+@readN -> @readAt.
+]
+? (:fileread[@readFd|@scratchSpace+68660|1]!=0)+(:filesize[@readFd]!=@cueSize) [ !exit[74]. ]
+? :fileclose[@readFd]!=0 [ !exit[74]. ]
+2 -> @argNo. ?? @argNo<=:argcount[] [
+ :argument[@argNo] -> @argPtr. 0 -> @argValue. 0 -> @argIx.
+ ?? :load8[@argPtr+@argIx] [
+  :load8[@argPtr+@argIx] -> @argByte.
+  ? (@argByte<48)+(@argByte>57)+(@argIx>=10) [ !exit[64]. ]
+  @argValue*10+@argByte-48 -> @argValue. @argIx+1 -> @argIx.
+ ] ? @argIx==0 [ !exit[64]. ]
+ ? @argNo==2 [ @argValue -> @cueFrames. ] ? @argNo==3 [ @argValue -> @cueRate. ]
+ ? @argNo==4 [ @argValue -> @cueMovieSize. ]
+ ? @argNo==5 [ @argValue -> @cueMovieIndexHash.
+# Validate the whole table before making any descriptor visible to callers.
+0 -> @cueError. 0 -> @cueCount. 0 -> @cueText. 0 -> @cueLength.
+? (@cueData==0)+(@cueTable==0)+(@cueSize<53)+(@cueSize>64552) [ 65 -> @cueError. ]
+? @cueError==0 [
+ :load32[@cueData+28] -> @cueTotal.
+ ? (:load64[@cueData]!=:load64["ZCUES001"])+(:load32[@cueData+32]!=@cueSize)+(@cueTotal<1)+(@cueTotal>256) [ 65 -> @cueError. ]
+ ? (@cueFrames<1)+(@cueFrames>65536)+(@cueRate<1)+(@cueRate>240)+(@cueMovieSize<172)+(@cueMovieSize>8589934592) [ 65 -> @cueError. ]
+ ? (:load32[@cueData+8]!=@cueFrames)+(:load32[@cueData+12]!=@cueRate)+(:load64[@cueData+16]!=@cueMovieSize)+(:load32[@cueData+24]!=@cueMovieIndexHash) [ 65 -> @cueError. ]
+]
+? @cueError==0 [
+ 2166136261 -> @cueHash. 40 -> @cueAt.
+ ?? @cueAt<@cueSize [
+  :bitand[:bitxor[@cueHash|:load8[@cueData+@cueAt]]*16777619|4294967295] -> @cueHash.
+  @cueAt+1 -> @cueAt.
+ ]
+ ? @cueHash!=:load32[@cueData+36] [ 65 -> @cueError. ]
+]
+40 -> @cueAt. 0 -> @cueNumber. 0 -> @cuePrevious.
+?? (@cueNumber<@cueTotal)*(@cueError==0) [
+ ? @cueSize-@cueAt<12 [ 65 -> @cueError. ] ~ [
+  :load32[@cueData+@cueAt] -> @cueFirst. :load32[@cueData+@cueAt+4] -> @cueLast.
+  :load32[@cueData+@cueAt+8] -> @cueBytes. @cueAt+12 -> @cueAt.
+  ? (@cueFirst<=@cuePrevious)+(@cueLast<@cueFirst)+(@cueLast>@cueFrames)+(@cueBytes<1)+(@cueBytes>240)+(@cueBytes>@cueSize-@cueAt) [ 65 -> @cueError. ]
+ ]
+ ? @cueError==0 [
+  @cueAt -> @cueCursor. @cueAt+@cueBytes -> @cueEnd.
+  ?? (@cueCursor<@cueEnd)*(@cueError==0) [
+   :load8[@cueData+@cueCursor] -> @cueLead. 0 -> @cueExtra.
+   ? (@cueLead<32)+(@cueLead==127) [ 65 -> @cueError. ]
+   ? @cueLead>=128 [
+    ? (@cueLead>=194)*(@cueLead<=223) [ 1 -> @cueExtra. ] ~ [
+     ? (@cueLead>=224)*(@cueLead<=239) [ 2 -> @cueExtra. ] ~ [
+      ? (@cueLead>=240)*(@cueLead<=244) [ 3 -> @cueExtra. ] ~ [ 65 -> @cueError. ]
+     ]
+    ]
+    ? @cueExtra>=@cueEnd-@cueCursor [ 65 -> @cueError. ]
+    ? @cueError==0 [
+     :load8[@cueData+@cueCursor+1] -> @cueNext.
+     ? ((@cueLead==194)*(@cueNext<160))+((@cueLead==224)*(@cueNext<160))+((@cueLead==237)*(@cueNext>=160))+((@cueLead==240)*(@cueNext<144))+((@cueLead==244)*(@cueNext>=144)) [ 65 -> @cueError. ]
+     1 -> @cueStep. ?? @cueStep<=@cueExtra [
+      :load8[@cueData+@cueCursor+@cueStep] -> @cueNext. ? (@cueNext<128)+(@cueNext>191) [ 65 -> @cueError. ]
+      @cueStep+1 -> @cueStep.
+     ]
+    ]
+   ]
+   @cueCursor+@cueExtra+1 -> @cueCursor.
+  ]
+  ? @cueError==0 [
+   @cueTable+@cueNumber*16 -> @cueSlot.
+   !store32[@cueSlot|@cueFirst]. !store32[@cueSlot+4|@cueLast]. !store32[@cueSlot+8|@cueAt]. !store32[@cueSlot+12|@cueBytes].
+   @cueEnd -> @cueAt. @cueLast -> @cuePrevious. @cueNumber+1 -> @cueNumber.
+  ]
+ ]
+]
+? @cueAt!=@cueSize [ 65 -> @cueError. ]
+? @cueError==0 [ @cueTotal -> @cueCount. ]
+ ? @cueError [ !exit[@cueError]. ]
+ ]
+ ? @argNo>=6 [ @argValue -> @cueFrame.
+# Recompute from this one-based frame on every seek, including backwards.
+0 -> @cueText. 0 -> @cueLength. 0 -> @cueLow. @cueCount -> @cueHigh.
+? (@cueError==0)*(@cueFrame>=1)*(@cueFrame<=@cueFrames) [
+ ?? @cueLow<@cueHigh [
+  @cueLow+:shr[@cueHigh-@cueLow|1] -> @cueMid. @cueTable+@cueMid*16 -> @cueSlot.
+  ? :load32[@cueSlot+4]<@cueFrame [ @cueMid+1 -> @cueLow. ] ~ [ @cueMid -> @cueHigh. ]
+ ]
+ ? @cueLow<@cueCount [
+  @cueTable+@cueLow*16 -> @cueSlot.
+  ? :load32[@cueSlot]<=@cueFrame [
+   @cueData+:load32[@cueSlot+8] -> @cueText. :load32[@cueSlot+12] -> @cueLength.
+  ]
+ ]
+]
+ 0 -> @emitIx. ?? @emitIx<@cueLength [ !put[:load8[@cueText+@emitIx]]. @emitIx+1 -> @emitIx. ] !put[10].
+ ]
+ @argNo+1 -> @argNo.
+] !exit[0].

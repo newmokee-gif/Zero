@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.26
+
+**Add subtitles to a recording and seek between lines.** For a seven-frame `range.zmedia` on a writable ext4 root, enter `captions make B:|range 1-2 Tide in|5-7 Tide out` in Zero OS. Open `media-player B:|range 4`. Frame 4 has no subtitle. Press E to jump to frame 7 and see “Tide out”, or H to return to “Tide in”.
+
+On Linux x64 and Windows x64, run `zero-captions range.zmedia range.zcues 1 2 "Tide in" 5 7 "Tide out"`, then `zero-media-player range.zmedia range.zcues`. The same movie and subtitle file can move between the guest and desktop players. [Guest commands](media/CAPTIONS-GUEST.ztext) · [Desktop player](media/MEDIA-PLAYER.ztext) · [Caption format and authoring](media/CAPTIONS.ztext)
+
+[Download 0.44.26](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.26) · [Guest verification](verification/zero-0.44.26.ztext) · [Desktop verification](verification/zero-0.44.26-hosts.ztext) · [Interoperability check](verification/captions82-interop.ztext) · [Example movie](verification/captions82-example.zmedia) · [Matching subtitles](verification/captions82-example.zcues)
+
 ## Zero OS 0.44.25
 
 **Record one window while another covers it.** In a graphical Zero OS terminal, use `windows` to find the terminal ID. Enter `window record 1 B:|take.zmedia` with that ID and a fresh ext4 root filename. Check `window status` after capture. The result contains three frames at two frames per second. [Guest commands and limits](media/WINDOW-GUEST.ztext)

@@ -1,0 +1,34 @@
+# Native verification entry: cue-probe SIDE MOVIE_FRAMES FPS SIZE INDEX_FNV FRAME ...
+# Each requested frame emits its UTF-8 text and LF, or one empty line in a gap.
+0 => @readFd. 0 => @readAt. 0 => @readN. 0 => @argNo. 0 => @argValue.
+0 => @argPtr. 0 => @argIx. 0 => @argByte. 0 => @scratchSpace. 0 => @emitIx.
+# INCLUDE CUES variables.zero.part
+? :argcount[]<6 [ !exit[64]. ]
+:reserve[68672] -> @scratchSpace. @scratchSpace -> @cueData. @scratchSpace+64560 -> @cueTable.
+:fileopen[:argument[1]|0] -> @readFd. ? @readFd==-1 [ !exit[66]. ] :filesize[@readFd] -> @cueSize.
+? @cueSize>64552 [ :fileclose[@readFd] -> @readN. !exit[65]. ]
+0 -> @readAt. ?? @readAt<@cueSize [
+ :fileread[@readFd|@cueData+@readAt|@cueSize-@readAt] -> @readN.
+ ? (@readN==0)+(@readN>@cueSize-@readAt) [ !exit[74]. ] @readAt+@readN -> @readAt.
+]
+? (:fileread[@readFd|@scratchSpace+68660|1]!=0)+(:filesize[@readFd]!=@cueSize) [ !exit[74]. ]
+? :fileclose[@readFd]!=0 [ !exit[74]. ]
+2 -> @argNo. ?? @argNo<=:argcount[] [
+ :argument[@argNo] -> @argPtr. 0 -> @argValue. 0 -> @argIx.
+ ?? :load8[@argPtr+@argIx] [
+  :load8[@argPtr+@argIx] -> @argByte.
+  ? (@argByte<48)+(@argByte>57)+(@argIx>=10) [ !exit[64]. ]
+  @argValue*10+@argByte-48 -> @argValue. @argIx+1 -> @argIx.
+ ] ? @argIx==0 [ !exit[64]. ]
+ ? @argNo==2 [ @argValue -> @cueFrames. ] ? @argNo==3 [ @argValue -> @cueRate. ]
+ ? @argNo==4 [ @argValue -> @cueMovieSize. ]
+ ? @argNo==5 [ @argValue -> @cueMovieIndexHash.
+# INCLUDE CUES check.zero.part
+ ? @cueError [ !exit[@cueError]. ]
+ ]
+ ? @argNo>=6 [ @argValue -> @cueFrame.
+# INCLUDE CUES seek.zero.part
+ 0 -> @emitIx. ?? @emitIx<@cueLength [ !put[:load8[@cueText+@emitIx]]. @emitIx+1 -> @emitIx. ] !put[10].
+ ]
+ @argNo+1 -> @argNo.
+] !exit[0].

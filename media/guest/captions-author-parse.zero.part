@@ -1,0 +1,50 @@
+# @text begins at the first range. Stage records in the caption reader's input buffer.
+# One bar separates ranges. A doubled bar represents one literal bar in the cue.
+:load64[@console+2400]+204800+5120 -> @c5.
+40 -> @j. 0 -> @done. 0 -> @wanted. 1 -> @ready. 1 -> @valid.
+"Use captions make V:|NAME FIRST-LAST TEXT|FIRST-LAST TEXT. Use ordered nonempty ranges.\r\n" -> @message.
+?? @ready*@valid [
+ 0 -> @c4.
+ ?? (@c4<2)*@valid [
+  0 -> @c0. 0 -> @i.
+  ? (:load8[@text]<49)+(:load8[@text]>57) [ 0 -> @valid. ]
+  ?? @valid*(:load8[@text]>=48)*(:load8[@text]<=57) [
+   @c0*10+:load8[@text]-48 -> @c0. @text+1 -> @text. @i+1 -> @i.
+   ? (@i>5)+(@c0>65536) [ 0 -> @valid. ]
+  ]
+  ? @valid [
+   ? @c4==0 [
+    @c0 -> @c1. ? (:load8[@text]!=45)+(@c1<=@wanted) [ 0 -> @valid. ]
+   ] ~ [
+    @c0 -> @c2. ? (:load8[@text]!=32)+(@c2<@c1) [ 0 -> @valid. ]
+   ]
+   ? @valid [ @text+1 -> @text. ]
+  ] @c4+1 -> @c4.
+ ]
+ ? @valid [
+  ? (@done>=256)+(@j+12>=4096) [ 0 -> @valid. ] ~ [
+   @c5+@j -> @pointer. !store32[@pointer|@c1]. !store32[@pointer+4|@c2]. 0 -> @k. 1 -> @c3.
+   ?? @c3*@valid [
+    :load8[@text] -> @character.
+    ? @character==0 [ 0 -> @ready. 0 -> @c3. ] ~ [
+     @text+1 -> @text.
+     ? @character==124 [
+      ? :load8[@text]==124 [ @text+1 -> @text. ] ~ [ 0 -> @c3. ]
+     ]
+     ? @c3 [
+      ? (@k>=240)+(@j+12+@k>=4096)+(@character<32)+(@character>126) [ 0 -> @valid. ] ~ [
+       !store8[@pointer+12+@k|@character]. @k+1 -> @k.
+      ]
+     ]
+    ]
+   ]
+   ? @k==0 [ 0 -> @valid. ]
+   ? @valid [
+    !store32[@pointer+8|@k]. @j+12+@k -> @j. @done+1 -> @done. @c2 -> @wanted.
+   ]
+  ]
+ ]
+]
+? @valid [
+ !store32[@c5+28|@done]. !store32[@c5+32|@j].
+] ~ [ 0 -> @wanted. ]
