@@ -1,0 +1,54 @@
+# Accept two native Tile Room exports with the documented 8 by 3 test map.
+# The first six repeated 4x4 tiles are solid ink 1. The second export changes
+# only their top-left pixels to ink 5. Compare every decoded RGBA value.
+0 => @trial. 0 => @file. 0 => @length. 0 => @pos. 0 => @count.
+0 => @pixel. 0 => @run. 0 => @color. 0 => @want. 0 => @x. 0 => @y.
+0 => @hash. 0 => @shift. 0 => @changed. 0 => @message.
+:reserve[1984] => @bytes.
+? :argcount[] != 2 [ !exit[64]. ]
+1 -> @trial.
+?? @trial <= 2 [
+ :fileopen[:argument[@trial]|0] -> @file. ? @file == -1 [ !exit[66]. ]
+ :filesize[@file] -> @length.
+ ? (@length < 69)+(@length > 1984) [ !exit[65]. ]
+ 0 -> @pos.
+ ?? @pos < @length [
+  :fileread[@file|@bytes+@pos|@length-@pos] -> @count.
+  ? (@count == 0)+(@count > @length-@pos) [ !exit[74]. ] @pos+@count -> @pos.
+ ]
+ :fileclose[@file] -> @count. ? @count != 0 [ !exit[74]. ]
+ ? (:load64[@bytes] != 0x323030305849505a)+(:load32[@bytes+8] != 32)+(:load32[@bytes+12] != 12) [ !exit[65]. ]
+ ? (:load32[@bytes+16] != 4)+(:load32[@bytes+20] != 2)+(:load64[@bytes+24] != 384) [ !exit[65]. ]
+ ? (:load64[@bytes+32] != @length-64)+(:load64[@bytes+48] != @length)+(:load64[@bytes+56] != 0) [ !exit[65]. ]
+ 0 -> @pixel. 64 -> @pos. 2166136261 -> @hash.
+ ?? @pos < @length [
+  ? @length-@pos < 5 [ !exit[65]. ]
+  :load8[@bytes+@pos] -> @run. :load32[@bytes+@pos+1] -> @color.
+  ? (@run == 0)+(@run > 384-@pixel) [ !exit[65]. ]
+  ?? @run [
+   :bitand[@pixel|31] -> @x. :shr[@pixel|5] -> @y.
+   0xff977655 -> @want.
+   ? (@y >= 4)*(@y < 8)*(@x >= 4)*(@x < 28) [
+    0xff392d27 -> @want.
+    ? (@trial == 2)*(@y == 4)*(:bitand[@x|3] == 0) [ 0xffe2eff7 -> @want. @changed+1 -> @changed. ]
+   ]
+   ? (@y >= 8)*(@x >= 12)*(@x < 20) [ 0 -> @want. ]
+   ? @color != @want [ !exit[65]. ]
+   0 -> @shift. ?? @shift < 4 [
+    :bitand[:bitxor[@hash|:load8[@bytes+@pos+1+@shift]]*16777619|4294967295] -> @hash.
+    @shift+1 -> @shift.
+   ]
+   @pixel+1 -> @pixel. @run-1 -> @run.
+  ]
+  @pos+5 -> @pos.
+ ]
+ ? (@pixel != 384)+(:load64[@bytes+40] != @hash) [ !exit[65]. ]
+ @trial+1 -> @trial.
+]
+? @changed != 6 [ !exit[65]. ]
+"768 RGBA pixels match the map. All six references changed.\n" -> @message.
+0 -> @length. ?? :load8[@message+@length] [ @length+1 -> @length. ] 0 -> @pos.
+?? @pos < @length [
+ :write[@message+@pos|@length-@pos] -> @count.
+ ? @count != -4 [ ? (@count == 0)+(@count > @length-@pos) [ !exit[74]. ] @pos+@count -> @pos. ]
+]

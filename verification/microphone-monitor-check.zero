@@ -1,0 +1,64 @@
+# Compare AC97 playback from a selected voice mark through the last frame.
+# Input 1 is an exported guest ZVOICE01. Input 2 is an external raw stereo
+# S16LE monitor at 48000 Hz, with the other mixer streams stopped. An optional
+# third argument selects a one-based mark; the first mark is the default.
+0 => @file. 0 => @size. 0 => @source. 0 => @monitor. 0 => @voiceBytes.
+0 => @mono. 0 => @frames. 0 => @mark. 0 => @samples. 0 => @at.
+0 => @bytes. 0 => @n. 0 => @index. 0 => @offset. 0 => @first. 0 => @floor.
+0 => @actual. 0 => @expected. 0 => @left. 0 => @right. 0 => @which. 0 => @number.
+1 -> @number.
+? :argcount[]==3 [
+ :argument[3] -> @at. :load8[@at] -> @number.
+ ? (@number<49)+(@number>56) [ !exit[64]. ]
+ ? :load8[@at+1]!=0 [ !exit[64]. ] @number-48 -> @number.
+] ~ [ ? :argcount[]!=2 [ !exit[64]. ] ]
+1 -> @which. ?? @which<=2 [
+ :fileopen[:argument[@which]|0] -> @file. ? @file==-1 [ !exit[66]. ]
+ :filesize[@file] -> @size. ? (@size<4)+(@size>16777216) [ !exit[65]. ]
+ :hostalloc[@size] -> @at. ? @at==0 [ !exit[71]. ]
+ 0 -> @bytes. ?? @bytes<@size [
+  :fileread[@file|@at+@bytes|@size-@bytes] -> @n.
+  ? (@n==0)+(@n>@size-@bytes) [ !exit[74]. ] @bytes+@n -> @bytes.
+ ]
+ ? :fileclose[@file]!=0 [ !exit[74]. ]
+ ? @which==1 [ @at -> @source. @size -> @voiceBytes. ] ~ [ @at -> @monitor. ]
+ @which+1 -> @which.
+]
+? (@voiceBytes<114)+(:bitand[@size|3]!=0) [ !exit[65]. ]
+? (:load64[@source]!=:load64["ZVOICE01"])+(:load32[@source+8]!=64)+(:load32[@source+12]!=48000)+(:load16[@source+16]!=1)+(:load16[@source+18]!=16)+(:load32[@source+20]!=48) [ !exit[65]. ]
+:load64[@source+24] -> @frames. :load32[@source+32] -> @n.
+? (@frames==0)+(@frames>262144)+(@n<@number)+(@n>8) [ !exit[65]. ]
+64+@n*48 -> @offset.
+? (:load64[@source+40]!=@offset)+(:load64[@source+48]!=@voiceBytes)+(@offset+@frames*2!=@voiceBytes) [ !exit[65]. ]
+:load64[@source+64+(@number-1)*48] -> @mark. ? (@mark<1)+(@mark>@frames) [ !exit[65]. ]
+@source+@offset+(@mark-1)*2 -> @mono. @frames-@mark+1 -> @samples.
+0 -> @first. 0 -> @n. ?? (@first<@samples)*(@n==0) [
+ ? :load16[@mono+@first*2] [ 1 -> @n. ] ~ [ @first+1 -> @first. ]
+]
+? @first==@samples [ !exit[65]. ]
+# Leading silence locates the beginning without treating an all-zero prefix as data.
+:shr[@size|2] -> @frames. @frames -> @floor. 0 -> @index.
+?? @index<@frames [
+ :bitxor[:load16[@monitor+@index*4]|32768] -> @left.
+ :bitxor[:load16[@monitor+@index*4+2]|32768] -> @right.
+ :bitxor[:shr[@left+@right|1]|32768] -> @actual.
+ ? (@floor==@frames)*(@actual!=0) [
+  ? @index<@first [ !exit[65]. ] @index-@first -> @floor.
+  ? @floor+@samples>@frames [ !exit[65]. ]
+ ]
+ 0 -> @expected. ? (@index>=@floor)*(@index<@floor+@samples) [ :load16[@mono+(@index-@floor)*2] -> @expected. ]
+ ? @expected!=@actual [ !exit[65]. ] @index+1 -> @index.
+]
+? @floor==@frames [ !exit[65]. ]
+# The monitor must be silent in each channel outside the matched section.
+0 -> @index. ?? @index<@frames [
+ ? @index==@floor [ @index+@samples -> @index. ] ~ [
+  ? :load32[@monitor+@index*4]!=0 [ !exit[65]. ] @index+1 -> @index.
+ ]
+]
+"Every monitored frame matches the marked recording and its surrounding silence.\n" -> @at.
+0 -> @n. ?? :load8[@at+@n] [ @n+1 -> @n. ] 0 -> @bytes. ?? @bytes<@n [
+ :write[@at+@bytes|@n-@bytes] -> @size. ? @size!=-4 [
+  ? (@size==0)+(@size>@n-@bytes) [ !exit[74]. ] @bytes+@size -> @bytes.
+ ]
+] !exit[0].

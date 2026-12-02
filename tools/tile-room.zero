@@ -1,0 +1,151 @@
+# Draw a room from shared 4 by 4 tiles. Each row uses one-based tile numbers.
+# zero-tile-room TILE [TILE ...] -- ROW [ROW ...] > room.zpix
+# Or put those arguments on separate lines in a Ztext document and pass its path.
+# Tile pixels: . transparent, 1 ink, 2 slate, 3 sand, 4 moss, 5 light.
+0 => @argc. 0 => @argno. 0 => @argp. 0 => @tiles. 0 => @rows. 0 => @cols.
+0 => @x. 0 => @y. 0 => @ch. 0 => @n. 0 => @px. 0 => @py. 0 => @id.
+0 => @color. 0 => @previous. 0 => @run. 0 => @hash. 0 => @shift.
+0 => @bank. 0 => @map. 0 => @image. 0 => @length. 0 => @sent. 0 => @got.
+0 => @args. 0 => @invalid. 0 => @doc. 0 => @input. 0 => @total.
+0 => @z. 0 => @pos. 0 => @nibble. 0 => @value. 0 => @size. 0 => @sum. 0 => @edition. 0 => @declared.
+:argcount[] -> @argc.
+? (@argc == 0)+(@argc > 42) [ !exit[64]. ]
+:reserve[336] -> @args. 64 -> @invalid.
+? @argc == 1 [
+ 65 -> @invalid. :reserve[2081] -> @doc.
+ :fileopen[:argument[1]|0] -> @input. ? @input == -1 [ !exit[66]. ]
+ :filesize[@input] -> @total.
+ ? @total == -1 [ :fileclose[@input] -> @z. !exit[74]. ]
+ ? (@total < 33)+(@total > 2080) [ :fileclose[@input] -> @z. !exit[65]. ]
+ 0 -> @pos.
+ ?? @pos < @total [
+  :fileread[@input|@doc+@pos|@total-@pos] -> @z.
+  ? (@z == 0)+(@z > @total-@pos) [ :fileclose[@input] -> @z. !exit[74]. ]
+  @pos+@z -> @pos.
+ ]
+ :fileread[@input|@doc+@total|1] -> @n. :fileclose[@input] -> @z.
+ ? (@n != 0)+(@z != 0) [ !exit[74]. ]
+ :load64[@doc] -> @edition.
+ ? (@edition != 0x313030545845545a)*(@edition != 0x323030545845545a) [ !exit[65]. ]
+ ? :load8[@doc+31] != 10 [ !exit[65]. ]
+ 8 -> @pos.
+ ?? @pos < 31 [
+  :load8[@doc+@pos] -> @ch. 16 -> @nibble.
+  ? (@ch >= 48)*(@ch <= 57) [ @ch-48 -> @nibble. ]
+  ? (@ch >= 97)*(@ch <= 102) [ @ch-87 -> @nibble. ]
+  ? @nibble > 15 [ !exit[65]. ]
+  @value*16+@nibble -> @value. @pos+1 -> @pos.
+  ? @pos == 16 [ @value -> @size. 0 -> @value. ]
+  ? @pos == 24 [ @value -> @sum. 0 -> @value. ]
+ ]
+ @value -> @declared. @sum -> @value.
+ ? (@edition == 0x313030545845545a)*@declared [ !exit[65]. ]
+ ? @size != @total-32 [ !exit[65]. ]
+ 2166136261 -> @sum. 32 -> @pos.
+ ?? @pos < @total [
+  :bitand[:bitxor[@sum|:load8[@doc+@pos]]*16777619|4294967295] -> @sum.
+  @pos+1 -> @pos.
+ ]
+ ? @sum != @value [ !exit[65]. ]
+ 0 -> @argc. 32 -> @pos. !store8[@doc+@total|0].
+ ?? @pos < @total [
+  ? @argc == 42 [ !exit[65]. ]
+  !store64[@args+@argc*8|@doc+@pos]. @argc+1 -> @argc.
+  :load8[@doc+@pos] -> @ch.
+  ?? (@pos < @total)*(@ch != 10)*(@ch != 13) [
+   ? (@ch < 32)+(@ch > 126) [ !exit[65]. ]
+   @pos+1 -> @pos. :load8[@doc+@pos] -> @ch.
+  ]
+  ? @pos < @total [
+   !store8[@doc+@pos|0]. @pos+1 -> @pos.
+   ? (@ch == 13)*(@pos < @total) [
+    ? :load8[@doc+@pos] == 10 [ !store8[@doc+@pos|0]. @pos+1 -> @pos. ]
+   ]
+  ]
+ ]
+ ? (@edition == 0x323030545845545a)*(@argc != @declared) [ !exit[65]. ]
+] ~ [
+ 1 -> @argno.
+ ?? @argno <= @argc [
+  !store64[@args+(@argno-1)*8|:argument[@argno]]. @argno+1 -> @argno.
+ ]
+]
+? @argc < 3 [ !exit[@invalid]. ]
+:reserve[576] -> @bank. :reserve[1536] -> @map.
+1 -> @argno.
+?? @argno <= @argc [
+ :load64[@args+(@argno-1)*8] -> @argp.
+ ? :load8[@argp] == 45 [
+  ? :load8[@argp+1] != 45 [ !exit[@invalid]. ]
+  ? :load8[@argp+2] != 0 [ !exit[@invalid]. ]
+  @argno+1 -> @argno.
+  ? (@tiles == 0)+(@argno > @argc) [ !exit[@invalid]. ]
+  ?? @argno <= @argc [
+   ? @rows == 32 [ !exit[@invalid]. ]
+   :load64[@args+(@argno-1)*8] -> @argp. 0 -> @x.
+   ?? :load8[@argp+@x] != 0 [
+    :load8[@argp+@x] -> @ch.
+    ? (@x == 48)+(@ch < 49)+(@ch > 48+@tiles) [ !exit[@invalid]. ]
+    !store8[@map+@rows*48+@x|@ch-48].
+    @x+1 -> @x.
+   ]
+   ? @rows == 0 [ @x -> @cols. ]
+   ? (@x == 0)+(@x != @cols) [ !exit[@invalid]. ]
+   @rows+1 -> @rows. @argno+1 -> @argno.
+  ]
+ ] ~ [
+  ? @tiles == 9 [ !exit[@invalid]. ]
+  0 -> @n.
+  ?? @n < 16 [
+   :load8[@argp+@n] -> @ch. 0 -> @color.
+   ? @ch != 46 [
+    ? (@ch < 49)+(@ch > 53) [ !exit[@invalid]. ]
+    ? @ch == 49 [ 0xff392d27 -> @color. ]
+    ? @ch == 50 [ 0xff977655 -> @color. ]
+    ? @ch == 51 [ 0xff85bae5 -> @color. ]
+    ? @ch == 52 [ 0xff83a25e -> @color. ]
+    ? @ch == 53 [ 0xffe2eff7 -> @color. ]
+   ]
+   !store32[@bank+@tiles*64+@n*4|@color]. @n+1 -> @n.
+  ]
+  ? :load8[@argp+16] != 0 [ !exit[@invalid]. ]
+  @tiles+1 -> @tiles. @argno+1 -> @argno.
+ ]
+]
+? @rows == 0 [ !exit[@invalid]. ]
+:reserve[64+@cols*@rows*80] -> @image.
+!store64[@image|0x323030305849505a]. !store32[@image+8|@cols*4]. !store32[@image+12|@rows*4].
+!store32[@image+16|4]. !store32[@image+20|2]. !store64[@image+24|@rows*@cols*16].
+!store64[@image+40|0]. !store64[@image+56|0]. 64 -> @length. 2166136261 -> @hash.
+0 -> @y.
+?? @y < @rows [
+ 0 -> @py.
+ ?? @py < 4 [
+  0 -> @x.
+  ?? @x < @cols [
+   :load8[@map+@y*48+@x] -> @id. 0 -> @px.
+   ?? @px < 4 [
+    :load32[@bank+(@id-1)*64+@py*16+@px*4] -> @color.
+    ? (@run == 0)+(@run == 255)+(@color != @previous) [
+     !store8[@image+@length|1]. !store32[@image+@length+1|@color].
+     @length+5 -> @length. 1 -> @run. @color -> @previous.
+    ] ~ [ @run+1 -> @run. !store8[@image+@length-5|@run]. ]
+    0 -> @shift.
+    ?? @shift < 4 [
+     :bitand[:bitxor[@hash|:load8[@image+@length-4+@shift]]*16777619|4294967295] -> @hash.
+     @shift+1 -> @shift.
+    ]
+    @px+1 -> @px.
+   ]
+   @x+1 -> @x.
+  ]
+  @py+1 -> @py.
+ ]
+ @y+1 -> @y.
+]
+!store64[@image+32|@length-64]. !store32[@image+40|@hash]. !store64[@image+48|@length].
+?? @sent < @length [
+ :write[@image+@sent|@length-@sent] -> @got.
+ ? (@got == 0)+(@got > @length-@sent) [ !exit[74]. ]
+ @sent+@got -> @sent.
+]

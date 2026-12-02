@@ -1,0 +1,226 @@
+# PCM-in owns only its finite descriptor list (512..767) and capture state
+# (768..943) inside the mixer's already reserved allocation. It never writes
+# the PCM-out or mic-in engine. Each capture descriptor owns distinct bytes.
+? (@state==10)*(@message==0)*(:load64[@console+2400]!=0) [
+ :load64[:load64[@console+2400]+848] -> @c5.
+ ? @c5 [
+  :load64[@c5+888] -> @wanted. :load64[@c5] -> @c4. 0 -> @ready.
+  ? @wanted [ 9 -> @state. ]
+  ? @wanted==1 [
+   "Keep or clear the current take before starting another.\r\n" -> @message.
+   ? :load64[@c5+768]==1 [ "Recording is active. Use mic mark or mic stop.\r\n" -> @message. ]
+   ? :load64[@c5+768]==0 [
+    "AC97 PCM input already busy.\r\n" -> @message.
+    ? (:in8[@c4+11]==0)*(:bitand[:in16[@c4+6]|29]==1)*(:in8[@c4+4]==0)*(:in16[@c4+8]==0)*(:in8[@c4+10]==0) [
+     # Borrow only contiguous inactive slots at the high end of the live pool.
+     # Keep sixteen slots and preserve every active pane. No yield until commit.
+     :load64[@console+2056] -> @j. :load64[@console+2048] -> @pointer. 0 -> @i. 0 -> @done.
+     ?? (@i<128)*(@j>@i+16)*(@done==0)*(@pointer!=0) [
+      ? :load64[@pointer+(@j-@i-1)*8192] [ 1 -> @done. ] ~ [ @i+1 -> @i. ]
+     ]
+     0 -> @k. ? @i>=32 [ 32 -> @k. ] ? @i>=64 [ 64 -> @k. ] ? @i>=128 [ 128 -> @k. ]
+     @pointer+(@j-@k)*8192 -> @c0.
+     "Insufficient free low memory for microphone capture.\r\n" -> @message.
+     ? (@k!=0)*(@c0!=0)*(:bitand[@c0|15]==0)*(@c0+@k*8192>@c0)*(@c0+@k*8192<=4294967296) [
+      :load64[@c5+112] -> @c1. :in16[@c1+40] -> @c2. 0 -> @valid.
+      # A fixed-rate codec records at 48000 Hz. On a variable-rate codec
+      # touch only the stereo ADC rate if VRA is already enabled.
+      ? :bitand[@c2|1]==0 [ 1 -> @valid. ]
+      ? @c2!=65535 [ ? :bitand[@c2|1] [ ? :bitand[:in16[@c1+42]|1] [ 2 -> @valid. ] ~ [ 1 -> @valid. ] ] ]
+      "Cannot confirm a 48000 Hz AC97 stereo input.\r\n" -> @message.
+      ? @valid [
+       !store64[@c5+776|@c0]. !store64[@c5+784|@k]. !store64[@c5+792|@k*64].
+       !store64[@console+2056|@j-@k]. !store64[@c5+768|3].
+       !store64[@c5+912|0]. !store64[@c5+944|0]. !store64[@c5+952|0]. !store64[@c5+800|0]. !store64[@c5+808|0]. !store64[@c5+816|0].
+       !store64[@c5+824|:in16[@c1+26]]. !store64[@c5+832|:in16[@c1+28]].
+       !store64[@c5+904|@valid==2]. !store64[@c5+840|0]. ? @valid==2 [ !store64[@c5+840|:in16[@c1+50]]. ]
+       !store64[@c5+856|:in32[@c4]]. !store64[@c5+864|:in8[@c4+5]]. !store64[@c5+848|1].
+       0 -> @i. ?? @i<@k*8192 [ !store64[@c0+@i|0]. @i+8 -> @i. ]
+       !out8[@c4+11|2]. 0 -> @i. ?? (@i<10000)*(:bitand[:in8[@c4+11]|2]!=0) [ @i+1 -> @i. ]
+       ? (@i<10000)*(:bitand[:in16[@c4+6]|1]!=0) [
+        ? @valid==2 [ !out16[@c1+50|48000]. ? :in16[@c1+50]!=48000 [ 0 -> @valid. ] ]
+        !out16[@c1+26|0]. :bitand[:load64[@c5+832]|3855] -> @i. ? @i==0 [ 2056 -> @i. ]
+        !out16[@c1+28|@i].
+        ? (@valid!=0)*(:bitand[:in16[@c1+26]|1799]==0)*(:bitand[:in16[@c1+28]|36623]==@i) [
+         0 -> @i. ?? @i<32 [
+          !store32[@c5+512+@i*8|@c0+@i*@k*256].
+          !store32[@c5+516+@i*8|@k*128]. @i+1 -> @i.
+         ]
+         !out16[@c4+6|28]. !out32[@c4|@c5+512]. !out8[@c4+5|31].
+         ? (:in32[@c4]==@c5+512)*(:in8[@c4+5]==31) [
+          !store64[@c5+768|1]. !out8[@c4+11|1].
+          "Microphone recording at 48000 Hz stereo. Use mic mark or mic stop.\r\n" -> @message.
+         ]
+        ]
+       ]
+       ? :load64[@c5+768]==3 [ "Microphone setup failed. Use mic clear after checking the device.\r\n" -> @message. ]
+      ]
+     ]
+    ]
+   ]
+  ]
+  # Read a stable index plus word countdown. No ring wrap is possible. A
+  # transient zero countdown on a moving descriptor cannot publish its tail.
+  ? :load64[@c5+768]==1 [
+   :in16[@c4+6] -> @status. ? :bitand[@status|1]==0 [ !store64[@c5+912|1]. ]
+   ? (@wanted==2)+(@wanted==3)+(@wanted==4)+:bitand[@status|17] [
+    0 -> @done. ? @wanted==3 [ !out8[@c4+11|0]. 0 -> @i.
+     ?? (@i<10000)*(:bitand[:in16[@c4+6]|1]==0) [ @i+1 -> @i. ]
+     ? @i==10000 [ 2 -> @done. ] ]
+    0 -> @i. 0 -> @valid.
+    ?? (@i<64)*(@valid==0)*(@done!=2) [
+     :in16[@c4+6] -> @status. :in8[@c4+4] -> @c0. :in16[@c4+8] -> @c1.
+     :load64[@c5+792] -> @c2.
+     ? (:in8[@c4+4]==@c0)*(:bitand[:bitxor[:in16[@c4+6]|@status]|21]==0)*(@c0<32)*(@c1<=@c2*2) [
+      @c0*@c2 -> @k.
+      ? @c1 [ @k+:shr[@c2*2-@c1|1] -> @k. ]
+      ? :bitand[@status|16] [ 2 -> @done. ]
+      ? :bitand[@status|1] [
+       ? (@c0==31)*(@c1==0)*(:bitand[@status|4]!=0) [ @c2*32 -> @k. ? @done!=2 [ 1 -> @done. ] ]
+       ~ [ ? (@wanted!=3)*(:load64[@c5+912]!=0) [ 2 -> @done. ] ]
+      ]
+      ? (@k>=:load64[@c5+800])*(@k<=@c2*32) [ 1 -> @valid. ]
+     ]
+     @i+1 -> @i.
+    ]
+    ? @valid [ !store64[@c5+800|@k]. ]
+    ? (@wanted==3)*(@valid==0) [ 2 -> @done. ]
+    ? @done==2 [ !store64[@c5+768|3]. 1 -> @ready. ] ~ [
+     ? (@done==1)+(@wanted==3) [ !store64[@c5+768|2]. 1 -> @ready. ]
+    ]
+    ? @wanted==2 [
+     "Set a mark while the microphone is recording.\r\n" -> @message.
+     ? @valid*(:load64[@c5+768]==1) [
+      :load64[@c5+816] -> @i. "All eight recording marks are in use.\r\n" -> @message.
+      ? @i<8 [
+       "The preceding mark already names this frame.\r\n" -> @message.
+       ? (@i==0)+(:load64[@c5+808]!=:load64[@c5+800]) [
+        !store64[@c5+808|:load64[@c5+800]]. !store64[@c5+960+@i*8|:load64[@c5+808]].
+        @c5+2048+@i*32 -> @pointer. !store64[@pointer|0]. !store64[@pointer+8|0].
+        !store64[@pointer+16|0]. !store64[@pointer+24|0].
+        ? :load8[@c5+2304] [ 0 -> @j. ?? :load8[@c5+2304+@j] [
+         !store8[@pointer+@j|:load8[@c5+2304+@j]]. @j+1 -> @j.
+        ] ] ~ [ !store32[@pointer|:load32["Mark"]]. !store8[@pointer+4|32]. !store8[@pointer+5|49+@i]. ]
+        !store64[@c5+816|@i+1]. "Mark set. Use mic marks for names and frames.\r\n" -> @message.
+       ]
+      ]
+     ]
+    ]
+   ]
+  ] ~ [ ? @wanted==2 [ "Start recording before setting a mark.\r\n" -> @message. ] ]
+  # A mark selects the next complete frame. If recording stops before it
+  # arrives, remove that final pending mark rather than seek past the take.
+  ? (:load64[@c5+768]==2)*(:load64[@c5+816]!=0) [
+   ? :load64[@c5+808]>=:load64[@c5+800] [
+    :load64[@c5+816]-1 -> @i. !store64[@c5+816|@i]. !store64[@c5+808|0].
+    ? @i [ !store64[@c5+808|:load64[@c5+960+(@i-1)*8]]. ]
+   ]
+  ]
+  # Finish or fail closed. Disable the host capture source and restore codec
+  # and input descriptor settings only after this engine confirms a halt.
+  ? (@ready+(@wanted!=0))*(:load64[@c5+768]>=2)*(:load64[@c5+848]!=0) [
+   !out8[@c4+11|0]. 0 -> @i.
+   ?? (@i<10000)*(:bitand[:in16[@c4+6]|1]==0) [ @i+1 -> @i. ]
+   ? @i<10000 [
+    !out8[@c4+11|2]. 0 -> @i. ?? (@i<10000)*(:bitand[:in8[@c4+11]|2]!=0) [ @i+1 -> @i. ]
+   ]
+   ? (@i<10000)*(:bitand[:in16[@c4+6]|1]!=0) [
+    :load64[@c5+112] -> @c1. !out16[@c1+26|:load64[@c5+824]]. !out16[@c1+28|:load64[@c5+832]].
+    ? :load64[@c5+904] [ !out16[@c1+50|:load64[@c5+840]]. ]
+    !out32[@c4|:load64[@c5+856]]. !out8[@c4+5|:load64[@c5+864]].
+    ? (:in32[@c4]==:load64[@c5+856])*(:in8[@c4+5]==:load64[@c5+864])*(:in16[@c1+26]==:load64[@c5+824])*(:in16[@c1+28]==:load64[@c5+832]) [
+     1 -> @valid. ? :load64[@c5+904] [ ? :in16[@c1+50]!=:load64[@c5+840] [ 0 -> @valid. ] ]
+     ? @valid [ !store64[@c5+848|0]. ]
+    ]
+   ]
+   ? :load64[@c5+848] [ !store64[@c5+768|3]. ]
+  ]
+  ? @wanted==3 [
+   "No microphone recording is active.\r\n" -> @message.
+   ? :load64[@c5+768]==2 [ "Microphone stopped. Frames are ready in memory.\r\n" -> @message.
+    ? :load64[@c5+800]==0 [ "Microphone stopped before a frame arrived.\r\n" -> @message. ] ]
+   ? :load64[@c5+768]==3 [ "Microphone capture failed. No samples released.\r\n" -> @message. ]
+  ]
+  ? @wanted==7 [
+   "Stop recording before playback. An existing mark is required for mic play mark N.\r\n" -> @message.
+   ? (:load64[@c5+768]==2)*(:load64[@c5+848]==0)*(:load64[@c5+800]>0)*(:load64[@c5+896]<=:load64[@c5+816]) [
+    0 -> @i. ? :load64[@c5+896] [ :load64[@c5+960+(:load64[@c5+896]-1)*8] -> @i. ]
+    ? @i==:load64[@c5+800] [ "Mark is at the end of the recording.\r\n" -> @message. ]
+    ? @i<:load64[@c5+800] [ !store64[@c5+944|@i]. !store64[@c5+952|1].
+     # A waking codec may accept its first DMA burst before the output is audible.
+     # Queue silence around the take; other mixer programs keep their sample clock.
+     !store64[@c5+232|0]. ? :load64[@c5+96]==0 [ !store64[@c5+232|16384]. ]
+     !store64[@c5+240|1].
+     "Microphone take queued at the selected frame, alongside the other programs.\r\n" -> @message. ]
+   ]
+  ]
+  ? (@wanted==3)*(:load64[@c5+952]!=0) [
+   !store64[@c5+952|0]. "Take playback stopped. The mixer will finish its queued audio.\r\n" -> @message.
+  ]
+  ? @wanted==5 [
+   "Stop capture and take playback before clearing these buffers.\r\n" -> @message.
+   ? :load64[@c5+768]==0 [ "Microphone is empty.\r\n" -> @message. ]
+   ? (:load64[@c5+768]>=2)*(:load64[@c5+848]==0)*(:load64[@c5+952]==0) [
+    :load64[@console+2056] -> @j. :load64[@c5+776] -> @c0. :load64[@c5+784] -> @k.
+    "Microphone buffers cannot be released safely.\r\n" -> @message.
+    ? (:load64[@console+2048]+@j*8192==@c0)*((@k==32)+(@k==64)+(@k==128)) [
+     0 -> @i. ?? @i<@k*8192 [ !store64[@c0+@i|0]. @i+8 -> @i. ]
+     !store64[@console+2056|@j+@k]. 768 -> @i. ?? @i<2336 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+     "Microphone cleared; memory returned.\r\n" -> @message.
+    ]
+   ]
+  ]
+  ? @wanted==8 [
+   "No recording marks.\r\n" -> @message.
+   ? (:load64[@c5+816]!=0)*(:load64[@c5+768]!=3) [
+    0 -> @i. 0 -> @c0. ?? @c0<:load64[@c5+816] [
+     "Mark " -> @text. 0 -> @j. ?? :load8[@text+@j] [ !store8[@listing+@i|:load8[@text+@j]]. @j+1 -> @j. @i+1 -> @i. ]
+     !store8[@listing+@i|49+@c0]. @i+1 -> @i. " frame " -> @text. 0 -> @j.
+     ?? :load8[@text+@j] [ !store8[@listing+@i|:load8[@text+@j]]. @j+1 -> @j. @i+1 -> @i. ]
+     :load64[@c5+960+@c0*8]+1 -> @c1. 0 -> @c2.
+     ?? @c2<6 [ 1 -> @j. ? @c2==0 [ 100000 -> @j. ] ? @c2==1 [ 10000 -> @j. ]
+      ? @c2==2 [ 1000 -> @j. ] ? @c2==3 [ 100 -> @j. ] ? @c2==4 [ 10 -> @j. ]
+      48 -> @k. ?? @c1>=@j [ @c1-@j -> @c1. @k+1 -> @k. ]
+      !store8[@listing+@i|@k]. @i+1 -> @i. @c2+1 -> @c2.
+     ]
+     !store8[@listing+@i|32]. @i+1 -> @i. 0 -> @j. @c5+2048+@c0*32 -> @pointer.
+     ?? :load8[@pointer+@j] [ !store8[@listing+@i|:load8[@pointer+@j]]. @i+1 -> @i. @j+1 -> @j. ]
+     !store16[@listing+@i|0x0a0d]. @i+2 -> @i. @c0+1 -> @c0.
+    ]
+    !store8[@listing+@i|0]. @listing -> @message.
+   ]
+  ]
+  ? (@wanted==4)+(@wanted==6) [
+   0 -> @valid. "No completed frame at that one-based position.\r\n" -> @message.
+   ? @wanted==4 [
+    1 -> @valid. "Microphone idle. Frames, limit, mark: " -> @text.
+    ? :load64[@c5+768]==1 [ "Recording 48000 Hz. Frames, limit, mark: " -> @text. ]
+    ? :load64[@c5+768]==2 [ "Stopped 48000 Hz. Frames, limit, last mark: " -> @text.
+     ? :load64[@c5+952] [ "Playing 48000 Hz. Frames, limit, last mark: " -> @text. ] ]
+    ? :load64[@c5+768]==3 [ "Capture failed. No samples released. Use mic clear.\r\n" -> @message. 0 -> @valid. ]
+    !store64[@c5+920|:load64[@c5+800]]. !store64[@c5+928|:load64[@c5+792]*32].
+    !store64[@c5+936|0]. ? :load64[@c5+816] [ !store64[@c5+936|:load64[@c5+808]+1]. ]
+   ]
+   ? (@wanted==6)*(:load64[@c5+768]==2)*(:load64[@c5+848]==0)*(:load64[@c5+896]>0)*(:load64[@c5+896]<=:load64[@c5+800]) [
+    :load64[@c5+776]+(:load64[@c5+896]-1)*4 -> @pointer.
+    !store64[@c5+920|:load64[@c5+896]]. !store64[@c5+928|:load16[@pointer]]. !store64[@c5+936|:load16[@pointer+2]].
+    "Frame, left and right S16 words: " -> @text. 1 -> @valid.
+   ]
+   ? @valid [
+    0 -> @i. ?? :load8[@text+@i] [ !store8[@listing+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+    0 -> @c0. ?? @c0<3 [
+     ? @c0 [ !store8[@listing+@i|32]. @i+1 -> @i. ]
+     :load64[@c5+920+@c0*8] -> @c1. 0 -> @c2.
+     ?? @c2<6 [ 1 -> @j. ? @c2==0 [ 100000 -> @j. ] ? @c2==1 [ 10000 -> @j. ]
+      ? @c2==2 [ 1000 -> @j. ] ? @c2==3 [ 100 -> @j. ] ? @c2==4 [ 10 -> @j. ]
+      48 -> @k. ?? @c1>=@j [ @c1-@j -> @c1. @k+1 -> @k. ]
+      !store8[@listing+@i|@k]. @i+1 -> @i. @c2+1 -> @c2.
+     ]
+     @c0+1 -> @c0.
+    ]
+    !store32[@listing+@i|0x0a0d]. @listing -> @message.
+   ]
+  ]
+  !store64[@c5+888|0].
+ ]
+]

@@ -1,0 +1,152 @@
+# Bounded export of a stopped AC97 take as ZVOICE01 on a checked ext4 root.
+# Metadata and filename occupy private mixer bytes below the playback arena.
+? @boot_information*(@current==9700) [
+ :load64[:load64[@console+2400]+848] -> @c5. :load64[@c5+800] -> @c0. :load64[@c5+816] -> @c1.
+ "Voice take is outside the export profile.\r\n" -> @message. 9 -> @state.
+ ? (@c0>0)*(@c0<=262144)*(@c1<=8)*(:load64[@c5+768]==2)*(:load64[@c5+848]==0) [
+  @c5+1536 -> @text. 0 -> @i. ?? @i<448 [ !store64[@text+@i|0]. @i+8 -> @i. ]
+  64+@c1*48 -> @c2. @c2+@c0*2 -> @c3.
+  !store64[@c5+1072|@c3]. !store64[@c5+1080|@c2]. !store64[@c5+1088|:shr[@c3+4095|12]].
+  !store64[@text|:load64["ZVOICE01"]]. !store32[@text+8|64]. !store32[@text+12|48000].
+  !store16[@text+16|1]. !store16[@text+18|16]. !store32[@text+20|48]. !store64[@text+24|@c0].
+  !store32[@text+32|@c1]. !store64[@text+40|@c2]. !store64[@text+48|@c3].
+  0 -> @i. ?? @i<@c1 [
+   @text+64+@i*48 -> @pointer. !store64[@pointer|:load64[@c5+960+@i*8]+1].
+   0 -> @j. ?? @j<32 [ !store8[@pointer+8+@j|:load8[@c5+2048+@i*32+@j]]. @j+1 -> @j. ] @i+1 -> @i.
+  ]
+  2166136261 -> @checksum. 64 -> @i. ?? @i<@c2 [
+   :bitand[:bitxor[@checksum|:load8[@text+@i]]*16777619|4294967295] -> @checksum. @i+1 -> @i.
+  ] !store32[@text+36|@checksum].
+  2166136261 -> @checksum. 0 -> @i. :load64[@c5+776] -> @pointer.
+  ?? @i<@c0 [
+   :bitxor[:load16[@pointer+@i*4]|32768]+:bitxor[:load16[@pointer+@i*4+2]|32768] -> @k.
+   :bitxor[:shr[@k|1]|32768] -> @k.
+   :bitand[:bitxor[@checksum|:bitand[@k|255]]*16777619|4294967295] -> @checksum.
+   :bitand[:bitxor[@checksum|:shr[@k|8]]*16777619|4294967295] -> @checksum.
+   @i+1 -> @i.
+  ] !store32[@text+56|@checksum].
+  2166136261 -> @checksum. 0 -> @i. ?? @i<60 [
+   :bitand[:bitxor[@checksum|:load8[@text+@i]]*16777619|4294967295] -> @checksum. @i+1 -> @i.
+  ] !store32[@text+60|@checksum].
+  !store64[@c5+1120|1]. 9701 -> @state. 0 -> @message.
+ ]
+]
+? @boot_information*(@current==9701) [
+ :load64[:load64[@console+2400]+848] -> @c5. :load64[@c5+1056] -> @slot. @memory+24832+24*@slot -> @pointer.
+ :load8[@pointer+16] -> @disk_select. !store64[@memory+24696|@slot].
+ !store64[@memory+24656|:load64[@pointer]]. !store64[@memory+24664|:load64[@pointer+8]].
+ !store64[@memory+24672|1]. !store64[@memory+24680|0]. !store64[@memory+24712|0].
+ !store64[@memory+24584|@c5+1280]. !store64[@memory+24592|:load64[@c5+1064]].
+ !store64[@memory+24600|0]. !store64[@memory+24608|:load64[@c5+1072]].
+ !store64[@memory+24616|0]. !store64[@memory+24624|0]. !store64[@memory+26224|1].
+ !store64[@memory+24576|4]. !store64[@memory+24648|767].
+ ? :load64[@c5+1120]==2 [ !store64[@memory+24576|2]. !store64[@memory+24648|724]. !store64[@memory+24608|0]. ]
+ !store64[@console+3056|9700]. 200 -> @state. 0 -> @message.
+]
+# Existing ext4 found the name absent, selected an inode and validated every
+# allocated map against the bitmap. Choose one continuous free extent.
+? @boot_information*(@current==9702) [
+ :load64[:load64[@console+2400]+848] -> @c5. :load64[@c5+1088] -> @wanted.
+ 0 -> @ready. 0 -> @done. 2 -> @i.
+ ? (:load32[@memory+33888]==66)*(:load64[@memory+25736]==1)*(:load64[@memory+32128]==1)*(:load64[@memory+32200]==1)*(:load64[@memory+26240]==2)*(@wanted>=1)*(@wanted<=129)*(:load32[@memory+33804]>=@wanted)*(:load32[@memory+33808]>0)*(:load64[@memory+25688]<4096) [
+  ?? (@i<:load64[@memory+25600])*(@ready==0) [
+   :shr[128|7-:bitand[@i|7]] -> @k.
+   ? :bitand[:load8[@memory+40960+:shr[@i|3]]|@k] [ 0 -> @done. ] ~ [
+    @done+1 -> @done. ? @done==@wanted [ @i+1-@wanted -> @ready. ]
+   ] @i+1 -> @i.
+  ]
+ ]
+ ? @ready [
+  !store64[@c5+1096|@ready]. 0 -> @j. ?? @j<@wanted [
+   @ready+@j -> @i. @memory+40960+:shr[@i|3] -> @pointer.
+   !store8[@pointer|:load8[@pointer]+:shr[128|7-:bitand[@i|7]]]. @j+1 -> @j.
+  ]
+  !store32[@memory+33804|:load32[@memory+33804]-@wanted]. !store16[@memory+36876|:load16[@memory+36876]-@wanted].
+  :load64[@memory+25656]-1 -> @i. @memory+45056+:shr[@i|3] -> @pointer.
+  !store8[@pointer|:load8[@pointer]+:shr[128|7-:bitand[@i|7]]].
+  !store32[@memory+33808|:load32[@memory+33808]-1]. !store16[@memory+36878|:load16[@memory+36878]-1].
+  @memory+57344+:load64[@memory+25672] -> @pointer.
+  !store32[@pointer+4|:load64[@c5+1072]]. !store32[@pointer+28|@wanted*8].
+  !store16[@pointer+42|1]. !store16[@pointer+56|@wanted]. !store32[@pointer+60|@ready].
+  @memory+53248+:load64[@memory+25688] -> @pointer. :load16[@pointer+4] -> @c0. :load64[@memory+25696] -> @c1.
+  ? @c1 [ !store16[@pointer+4|@c1]. @pointer+@c1 -> @pointer. ]
+  !store32[@pointer|:load64[@memory+25656]]. !store16[@pointer+4|@c0-@c1].
+  !store8[@pointer+6|:load64[@c5+1064]]. !store8[@pointer+7|1].
+  0 -> @i. ?? @i<:load64[@c5+1064] [ !store8[@pointer+8+@i|:load8[@c5+1280+@i]]. @i+1 -> @i. ]
+  !store64[@c5+1104|0]. !store64[@c5+1112|0]. !store16[@memory+33850|0].
+  :load64[@memory+24656] -> @io_lba. @memory+32768 -> @io_buffer.
+  8 -> @io_count. 1 -> @io_write. 287 -> @io_return. 90 -> @state.
+ ] ~ [ !store64[@memory+24640|6]. 299 -> @state. ]
+]
+? @boot_information*(@current==287) [
+ ? @io_ok [ 0 -> @io_count. 2 -> @io_write. 288 -> @io_return. 90 -> @state. ]
+ ~ [ !store64[@memory+24640|3]. 299 -> @state. ]
+]
+# The ext4 ATA continuations 287..290 keep reads and writes inside the selected volume.
+# Generate exactly one file block. On the second and final pass compare it
+# with an independent sector read. The stereo take is never modified.
+? @boot_information*(@current==288) [
+ ? @io_ok [
+  :load64[:load64[@console+2400]+848] -> @c5. :load64[@c5+1104] -> @j.
+  ? @j<:load64[@c5+1088] [
+   @j*4096 -> @c0. 0 -> @i. @memory+61440 -> @pointer.
+   ?? @i<4096 [
+    @c0+@i -> @k. 0 -> @c1.
+    ? @k<:load64[@c5+1080] [ :load16[@c5+1536+@k] -> @c1. ] ~ [
+     ? @k<:load64[@c5+1072] [
+      :load64[@c5+776]+(@k-:load64[@c5+1080])*2 -> @text.
+      :bitxor[:load16[@text]|32768]+:bitxor[:load16[@text+2]|32768] -> @c1.
+      :bitxor[:shr[@c1|1]|32768] -> @c1.
+     ]
+    ]
+    !store16[@pointer+@i|@c1]. @i+2 -> @i.
+   ]
+   :load64[@memory+24656]+(:load64[@c5+1096]+@j)*8 -> @io_lba. 8 -> @io_count.
+   1 -> @io_write. @memory+61440 -> @io_buffer. 289 -> @io_return.
+   ? :load64[@c5+1112] [ 0 -> @io_write. @memory+49152 -> @io_buffer. 290 -> @io_return. ]
+   90 -> @state.
+  ] ~ [
+   ? :load64[@c5+1112]==0 [
+    1 -> @i. !store64[@c5+1112|@i]. !store64[@c5+1104|0].
+    0 -> @io_count. 2 -> @io_write. 288 -> @io_return. 90 -> @state.
+   ] ~ [ ? :load64[@c5+1120]==1 [
+    # Existing ext4 commit path writes the allocation maps, inode, directory,
+    # then restores the clean bit and flushes. The data pass is already durable.
+    234 -> @state.
+   ] ~ [
+    !store64[@console+3056|0]. 9 -> @state.
+    "Voice take saved and reopened; all marked PCM bytes verified.\r\n" -> @message.
+   ] ]
+  ]
+ ] ~ [ !store64[@memory+24640|3]. 299 -> @state. ]
+]
+? @boot_information*(@current==289) [
+ ? @io_ok [ :load64[:load64[@console+2400]+848] -> @c5. !store64[@c5+1104|:load64[@c5+1104]+1]. 288 -> @state. ]
+ ~ [ !store64[@memory+24640|3]. 299 -> @state. ]
+]
+? @boot_information*(@current==290) [
+ @io_ok -> @valid. 0 -> @i.
+ ?? (@i<4096)*@valid [
+  ? :load64[@memory+49152+@i]!=:load64[@memory+61440+@i] [ 0 -> @valid. ] @i+8 -> @i.
+ ]
+ ? @valid [ :load64[:load64[@console+2400]+848] -> @c5. !store64[@c5+1104|:load64[@c5+1104]+1]. 288 -> @state. ]
+ ~ [ !store64[@memory+24640|3]. 299 -> @state. ]
+]
+? @boot_information*(@current==299)*(:load64[@console+3056]==9700) [
+ :load64[:load64[@console+2400]+848] -> @c5. :load64[@memory+24640] -> @status.
+ 9 -> @state. "Could not export the take to this ext4 volume. The take stays in memory.\r\n" -> @message.
+ ? @status==5 [ "The voice destination already exists. The take stays in memory.\r\n" -> @message. ]
+ ? @status==6 [ "No suitable free extent, inode, or directory entry. The take stays in memory.\r\n" -> @message. ]
+ ? @status==0 [
+  ? :load64[@c5+1120]==1 [ !store64[@c5+1120|2]. 9701 -> @state. 0 -> @message. ] ~ [
+   ? (:load64[@memory+25704]==:load64[@c5+1096])*(:load64[@memory+25712]==:load64[@c5+1072])*(:load64[@memory+26928]==0) [
+    !store64[@c5+1104|0]. !store64[@c5+1112|1]. 1 -> @io_ok. 288 -> @state. 0 -> @message.
+   ] ~ [ 3 -> @status. ]
+  ]
+ ]
+ ? @message [
+  !store64[@console+3056|0]. @memory+24832+:load64[@c5+1056]*24 -> @pointer.
+  ? (@status==2)+(@status==3)+(@status==9) [ !store8[@pointer+18|@status]. !store8[@pointer+19|1]. ]
+  ? @status==3 [ "Voice export verification failed. Further writes are blocked on this volume.\r\n" -> @message. ]
+ ]
+]

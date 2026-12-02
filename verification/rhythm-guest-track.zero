@@ -1,0 +1,32 @@
+# Print one second of 48 kHz mono S16LE audio with pulse starts at 12001
+# and 36001. A quiet square wave fills other frames so files created on a
+# disposable ext4 volume have initialized blocks throughout.
+:hostalloc[96064] => @audio.
+? @audio==0 [ !exit[71]. ]
+0 => @sample. 0 => @beat. 0 => @phase. 0 => @value.
+0 => @area. 0 => @length. 0 => @hash. 0 => @i. 0 => @n.
+!store64[@audio|:load64["ZMEDIAA1"]]. !store32[@audio+8|64].
+!store32[@audio+12|48000]. !store16[@audio+16|1]. !store16[@audio+18|16].
+!store32[@audio+20|2]. !store64[@audio+24|48000].
+!store64[@audio+32|64]. !store64[@audio+40|96064]. !store64[@audio+56|0].
+?? @sample<48000 [
+ 32 -> @value. ? (@beat>=12000)*(@beat<13920) [ 4800 -> @value. ]
+ ? @phase>=48 [ 65536-@value -> @value. ]
+ !store16[@audio+64+@sample*2|@value].
+ @sample+1 -> @sample. @beat+1 -> @beat. @phase+1 -> @phase.
+ ? @phase==96 [ 0 -> @phase. ] ? @beat==24000 [ 0 -> @beat. ]
+]
+64 -> @area. 96000 -> @length. 0 -> @beat.
+?? @beat<2 [
+ 2166136261 -> @hash. 0 -> @i.
+ ?? @i<@length [
+  :bitand[:bitxor[@hash|:load8[@audio+@area+@i]]*16777619|4294967295] -> @hash. @i+1 -> @i.
+ ]
+ ? @beat==0 [ !store32[@audio+48|@hash]. 0 -> @area. 52 -> @length. ] ~ [ !store32[@audio+52|@hash]. ]
+ @beat+1 -> @beat.
+]
+0 -> @i. ?? @i<96064 [
+ :write[@audio+@i|96064-@i] -> @n. ? @n!=-4 [
+  ? (@n==0)+(@n>96064-@i) [ !exit[74]. ] @i+@n -> @i.
+ ]
+] !exit[0].

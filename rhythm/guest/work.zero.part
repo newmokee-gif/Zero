@@ -1,0 +1,124 @@
+# Guest rhythm game. Marks, saved presses and incoming events stay in separate arrays.
+? @boot_information*(@state==9868) [
+ 9 -> @state. "rhythm mark | play | replay | chart SAMPLE... | taps [SAMPLE...] | track V:|FILE | save/open V:|FILE.zbeat/.ztake | clear\r\n" -> @message.
+ 0 -> @c5. 0 -> @file. ? :load64[@console+2400] [
+  :load64[:load64[@console+2400]+872] -> @c5. :load64[:load64[@console+2400]+848] -> @file.
+ ]
+ 0 -> @wanted.
+ ? (:load32[@arguments]==:load32["mark"])*(:load8[@arguments+4]==0) [ 1 -> @wanted. ]
+ ? (:load32[@arguments]==:load32["play"])*(:load8[@arguments+4]==0) [ 2 -> @wanted. ]
+ ? (:load32[@arguments]==:load32["repl"])*((:load16[@arguments+4]==0x7961)*(:load8[@arguments+6]==0)) [ 3 -> @wanted. ]
+ ? (:load32[@arguments]==:load32["char"])*(:load8[@arguments+4]==116)*((:load8[@arguments+5]==32)+(:load8[@arguments+5]==0)) [ 4 -> @wanted. ]
+ ? (:load32[@arguments]==:load32["taps"])*((:load8[@arguments+4]==32)+(:load8[@arguments+4]==0)) [ 5 -> @wanted. ]
+ ? (:load32[@arguments]==:load32["clea"])*(:load16[@arguments+4]==114) [ 6 -> @wanted. ]
+ ? ((:load32[@arguments]==:load32["save"])+(:load32[@arguments]==:load32["open"]))*(:load8[@arguments+4]==32) [ 7 -> @wanted. ]
+ ? (:load32[@arguments]==:load32["trac"])*(:load16[@arguments+4]==:load16["k "]) [ 8 -> @wanted. ]
+ ? @wanted [
+  "Rhythm needs AC97 audio and one free session page.\r\n" -> @message.
+  ? (@c5!=0)*(@file!=0) [
+   ? @wanted==8 [ 9888 -> @state. 0 -> @message. ] ~ [
+   ? @wanted==6 [
+    !store64[@c5+256|0]. !store64[@c5+264|0]. !store64[@c5+288|0].
+    "Rhythm chart and take cleared.\r\n" -> @message.
+   ] ~ [
+    "Load a recording with rhythm track, or record with mic start and mic stop.\r\n" -> @message.
+    ? (:load64[@file+768]==2)*(:load64[@file+848]==0)*(:load64[@file+776]!=0)*(:load64[@file+800]>0)*(:load64[@file+800]<=262144) [
+     :load64[@file+776] -> @pointer. :load64[@file+800] -> @k.
+     # Identity covers the same downmixed S16LE PCM as mic save and the native game.
+     14695981039346656037 -> @checksum. 0 -> @i.
+     ?? @i<@k [
+      :bitxor[:load16[@pointer+@i*4]|32768]+:bitxor[:load16[@pointer+@i*4+2]|32768] -> @j.
+      :bitxor[:shr[@j|1]|32768] -> @j.
+      :bitxor[@checksum|:bitand[@j|255]]*1099511628211 -> @checksum.
+      :bitxor[@checksum|:shr[@j|8]]*1099511628211 -> @checksum. @i+1 -> @i.
+     ]
+     !store64[@c5+296|@checksum]. 1 -> @valid.
+     ? (@wanted==2)+(@wanted==3)+(@wanted==5) [
+      "Make a chart for this recording first.\r\n" -> @message.
+      ? (:load64[@c5+256]==0)+(:load64[@c5+272]!=@k)+(:load64[@c5+280]!=@checksum) [ 0 -> @valid. ]
+     ]
+     ? @valid [
+      !store64[@c5+8|@pointer]. !store64[@c5+16|@k]. !store64[@c5+24|@c5+4608].
+      !store64[@c5+40|@c5+512]. !store64[@c5+48|:load64[@c5+256]].
+      ? @wanted==7 [ 9886 -> @state. 0 -> @message. ]
+      ? @wanted<=2 [
+       !store64[@c5|@wanted]. !store64[@c5+32|0]. 9870 -> @state. 0 -> @message.
+      ]
+      ? @wanted==3 [
+       "Play before replaying the recorded take.\r\n" -> @message.
+       ? :load64[@c5+288] [ 9884 -> @state. 0 -> @message. ]
+      ]
+      ? (@wanted==4)+(@wanted==5) [
+       @wanted-3 -> @done. 4 -> @i. ? @done==1 [ 5 -> @i. ]
+       0 -> @j. 0 -> @ready. 1 -> @valid.
+       ?? (:load8[@arguments+@i]!=0)*@valid [
+        ?? :load8[@arguments+@i]==32 [ @i+1 -> @i. ]
+        ? :load8[@arguments+@i] [
+         0 -> @c1. @i -> @c2. :load8[@arguments+@i] -> @c0.
+         ?? (@c0>=48)*(@c0<=57)*@valid [
+          @c1*10+@c0-48 -> @c1. @i+1 -> @i.
+          ? @c1>@k [ 0 -> @valid. ] :load8[@arguments+@i] -> @c0.
+         ]
+         ? (@c2==@i)+(@c1==0)+(@c1<@ready)+((@done==1)*(@ready==@c1))+((@c0!=0)*(@c0!=32))+(@j>=512) [ 0 -> @valid. ]
+         ? @valid [ !store32[@c5+4608+@j*4|@c1]. @j+1 -> @j. @c1 -> @ready. ]
+        ]
+       ]
+       "Invalid sample list. Use ordered one-based frame numbers.\r\n" -> @message.
+       ? @valid*((@done==2)+(@j>0)) [ !store64[@c5|@done]. !store64[@c5+32|@j]. 9873 -> @state. 0 -> @message. ]
+      ]
+     ]
+    ]
+   ]
+   ]
+  ]
+ ]
+]
+? @boot_information*(@state==9873) [
+ :load64[:load64[@console+2400]+872] -> @c5. :load64[@c5+32] -> @k.
+ 9 -> @state. "No notes recorded. Previous chart kept.\r\n" -> @message.
+ ? ((:load64[@c5]==2)+(@k>0))*(@k<=512) [
+  @c5+512 -> @pointer. ? :load64[@c5]==2 [ @c5+2560 -> @pointer. ]
+  0 -> @i. ?? @i<@k [ !store32[@pointer+@i*4|:load32[@c5+4608+@i*4]]. @i+1 -> @i. ]
+  ? :load64[@c5]==1 [
+   14695981039346656037 -> @checksum. 0 -> @j. ?? @j<@k*4 [ :bitxor[@checksum|:load8[@c5+512+@j]]*1099511628211 -> @checksum. @j+1 -> @j. ] !store64[@c5+360|@checksum].
+   !store64[@c5+256|@k]. !store64[@c5+272|:load64[@c5+16]]. !store64[@c5+280|:load64[@c5+296]].
+   !store64[@c5+288|0]. !store64[@c5+264|0]. 9875 -> @state. 0 -> @message.
+  ] ~ [
+   !store64[@c5+264|@k]. !store64[@c5+288|1]. 9884 -> @state. 0 -> @message.
+  ]
+ ]
+]
+? @boot_information*((@state==9884)+(@state==9875)) [
+ :load64[:load64[@console+2400]+872] -> @c5. :load64[@c5+256] -> @c4. 0 -> @k.
+ ? @state==9884 [
+  0 -> @i. 0 -> @j. 0 -> @c0. 0 -> @c1. 0 -> @c2.
+  ?? @j<:load64[@c5+264] [
+   :load32[@c5+2560+@j*4] -> @c3.
+   ?? (@i<@c4)*(:load32[@c5+512+@i*4]+4800<@c3) [ @i+1 -> @i. ]
+   ? (@i<@c4)*(:load32[@c5+512+@i*4]<=@c3+4800) [
+    :load32[@c5+512+@i*4] -> @k.
+    ? @k>=@c3 [ @k-@c3 -> @k. ] ~ [ @c3-@k -> @k. ]
+    40 -> @ready. ? @k<=2400 [ 70 -> @ready. ] ? @k<=960 [ 100 -> @ready. ]
+    @c0+@ready -> @c0. @c1+1 -> @c1. @i+1 -> @i.
+   ] ~ [ @c2+1 -> @c2. ] @j+1 -> @j.
+  ]
+  !store64[@c5+320|@c0]. !store64[@c5+328|@c1]. !store64[@c5+336|@c4]. !store64[@c5+344|@c4-@c1]. !store64[@c5+352|@c2].
+ ] ~ [ !store64[@c5+320|@c4]. ]
+ 6 -> @done. ? @state==9875 [ 2 -> @done. ]
+ 0 -> @ready. 0 -> @i. ?? @i<@done [
+  "Score " -> @text. ? @i==1 [ " | Hits " -> @text. ] ? @i==2 [ "/" -> @text. ]
+  ? @i==3 [ " | Missed " -> @text. ] ? @i==4 [ " | Extra taps " -> @text. ] ? @i==5 [ "\r\n" -> @text. ]
+  ? @done==2 [ "Chart saved: " -> @text. ? @i==1 [ " notes.\r\n" -> @text. ] ]
+  0 -> @j. ?? :load8[@text+@j] [ !store8[@listing+@ready|:load8[@text+@j]]. @ready+1 -> @ready. @j+1 -> @j. ]
+  ? @i+1<@done [
+   :load64[@c5+320+@i*8] -> @k. 0 -> @valid. 10000 -> @c0.
+   ?? @c0 [
+    0 -> @c1. ?? @k>=@c0 [ @k-@c0 -> @k. @c1+1 -> @c1. ]
+    ? @c1+@valid+(@c0==1) [ !store8[@listing+@ready|48+@c1]. @ready+1 -> @ready. 1 -> @valid. ]
+    ? @c0==1 [ 0 -> @c0. ] ~ [ ? @c0==10 [ 1 -> @c0. ] ~ [ ? @c0==100 [ 10 -> @c0. ] ~ [ ? @c0==1000 [ 100 -> @c0. ] ~ [ 1000 -> @c0. ] ] ] ]
+   ]
+  ]
+  @i+1 -> @i.
+ ]
+ !store8[@listing+@ready|0]. @listing -> @message. 9 -> @state.
+]

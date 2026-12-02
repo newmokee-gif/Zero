@@ -1,0 +1,57 @@
+# Reproduce the rhythm game timing boundaries with the one-second marked take
+# from verification/voice-example.zero and tools/voice.zero.
+# chart/early/late/outer/near-chart/near supply one-based sample numbers.
+# check-* compares the entire terminal score. A second run can use the saved take.
+0 => @arg. 0 => @word. 0 => @mode. 0 => @k. 0 => @i. 0 => @size.
+0 => @bytes. 0 => @pos. 0 => @buf. 0 => @n. 0 => @until.
+? :argcount[]!=1 [ !exit[64]. ]
+:argument[1] -> @arg. 1 -> @k.
+?? @k<=15 [
+ "chart" -> @word.
+ ? @k==2 [ "early" -> @word. ] ? @k==3 [ "late" -> @word. ]
+ ? @k==4 [ "outer" -> @word. ] ? @k==5 [ "near-chart" -> @word. ]
+ ? @k==6 [ "near" -> @word. ] ? @k==7 [ "silent" -> @word. ]
+ ? @k==8 [ "check-early" -> @word. ] ? @k==9 [ "check-late" -> @word. ]
+ ? @k==10 [ "check-outer" -> @word. ] ? @k==11 [ "check-near" -> @word. ]
+ ? @k==12 [ "check-silent" -> @word. ] ? @k==13 [ "duplicates" -> @word. ]
+ ? @k==14 [ "check-duplicates" -> @word. ] ? @k==15 [ "check-chart" -> @word. ]
+ 0 -> @i. ?? (:load8[@word+@i]!=0)*(:load8[@word+@i]==:load8[@arg+@i]) [ @i+1 -> @i. ]
+ ? :load8[@word+@i]==:load8[@arg+@i] [ @k -> @mode. ] @k+1 -> @k.
+]
+? @mode==0 [ !exit[64]. ]
+"5001\n16001\n27001\n38001\n" -> @bytes.
+? @mode==2 [ "200\r\n2601\r\n13600\r\n27001\r\n40401\r\n" -> @bytes. ]
+? @mode==3 [ "5962\n16961\n29401\n42801\n" -> @bytes. ]
+? @mode==4 [ "201\n15041\n29402\n42802\n" -> @bytes. ]
+? @mode==5 [ "5001\n7401\n" -> @bytes. ]
+? @mode==6 [ "7401\n12201\n" -> @bytes. ]
+? @mode==7 [ "" -> @bytes. ]
+? @mode==13 [ "5001\n5001\n" -> @bytes. ]
+? @mode==8 [ "Score 280 | Hits 4/4 | Missed 0 | Extra taps 1\n" -> @bytes. ]
+? @mode==9 [ "Score 280 | Hits 4/4 | Missed 0 | Extra taps 0\n" -> @bytes. ]
+? @mode==10 [ "Score 180 | Hits 3/4 | Missed 1 | Extra taps 1\n" -> @bytes. ]
+? @mode==11 [ "Score 110 | Hits 2/2 | Missed 0 | Extra taps 0\n" -> @bytes. ]
+? @mode==12 [ "Score 0 | Hits 0/4 | Missed 4 | Extra taps 0\n" -> @bytes. ]
+? @mode==14 [ "Score 100 | Hits 1/4 | Missed 3 | Extra taps 1\n" -> @bytes. ]
+? @mode==15 [ "Chart saved: 4 notes.\n" -> @bytes. ]
+0 -> @size. ?? :load8[@bytes+@size] [ @size+1 -> @size. ]
+? (@mode>=8)*(@mode!=13) [
+ :reserve[128] -> @buf. 0 -> @pos. 0 -> @until.
+ ?? @until==0 [
+  :read[@buf|128] -> @n. ? @n!=-4 [
+   ? @n>128 [ !exit[74]. ] ? @n==0 [ 1 -> @until. ] ~ [
+    ? @n>@size-@pos [ !exit[65]. ] 0 -> @i. ?? @i<@n [
+     ? :load8[@buf+@i]!=:load8[@bytes+@pos+@i] [ !exit[65]. ] @i+1 -> @i.
+    ] @pos+@n -> @pos.
+   ]
+  ]
+ ] ? @pos!=@size [ !exit[65]. ]
+ "Rhythm output matches every expected byte.\n" -> @bytes.
+ 0 -> @size. ?? :load8[@bytes+@size] [ @size+1 -> @size. ]
+]
+0 -> @pos. ?? @pos<@size [
+ :write[@bytes+@pos|@size-@pos] -> @n. ? @n!=-4 [
+  ? (@n==0)+(@n>@size-@pos) [ !exit[74]. ] @pos+@n -> @pos.
+ ]
+]
+!exit[0].

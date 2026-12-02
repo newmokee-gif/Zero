@@ -1,0 +1,75 @@
+# Test-only Win32 anonymous pipe driver. All input comes through keyboard bytes.
+:hostalloc[4096] => @buf. :hostlibrary["kernel32.dll"] => @lib.
+:hostsymbol[@lib|"CreatePipe"] => @pipe. :hostsymbol[@lib|"CreateProcessA"] => @spawn.
+:hostsymbol[@lib|"ReadFile"] => @readf. :hostsymbol[@lib|"WriteFile"] => @writef.
+:hostsymbol[@lib|"PeekNamedPipe"] => @peek. :hostsymbol[@lib|"GetTickCount64"] => @clock.
+:hostsymbol[@lib|"WaitForSingleObject"] => @wait. :hostsymbol[@lib|"CloseHandle"] => @close.
+:hostsymbol[@lib|"GetExitCodeProcess"] => @exitcode. :hostsymbol[@lib|"SetHandleInformation"] => @flags.
+0 => @k. 0 => @a. 0 => @b. 0 => @n. 0 => @i. 0 => @j. 0 => @index. 0 => @time. 0 => @start. 0 => @rc.
+0 => @cmd. 0 => @args. 0 => @key. 0 => @mode. 0 => @used. 0 => @done.
+!store32[@buf|24]. !store32[@buf+16|1].
+:hostcall12[@pipe|@buf+32|@buf+40|@buf|0|0|0|0|0|0|0|0|0] -> @rc. ? @rc==0 [ !exit[80]. ]
+:hostcall12[@pipe|@buf+48|@buf+56|@buf|0|0|0|0|0|0|0|0|0] -> @rc. ? @rc==0 [ !exit[81]. ]
+:hostcall12[@flags|:load64[@buf+40]|1|0|0|0|0|0|0|0|0|0|0] -> @rc.
+:hostcall12[@flags|:load64[@buf+48]|1|0|0|0|0|0|0|0|0|0|0] -> @rc.
+!store32[@buf+128|104]. !store32[@buf+188|256].
+!store64[@buf+208|:load64[@buf+32]]. !store64[@buf+216|:load64[@buf+56]]. !store64[@buf+224|:load64[@buf+56]].
+"zero-rhythm.exe" -> @cmd.
+"zero-rhythm.exe mark four.zmedia finite.zbeat" -> @args.
+? :argcount[] [
+ :argument[1] -> @a.
+ ? :load8[@a]==112 [ "zero-rhythm.exe play four.zmedia finite.zbeat finite.ztake" -> @args. 1 -> @mode. ]
+ ? :load8[@a]==99 [ "zero-rhythm.exe mark four.zmedia cancel.zbeat" -> @args. 2 -> @mode. ]
+ ? :load8[@a]==101 [ "zero-rhythm.exe play four.zmedia four.zbeat empty.ztake" -> @args. 3 -> @mode. ]
+ ? :load8[@a]==122 [ "zero-rhythm.exe mark four.zmedia absent.zbeat" -> @args. 4 -> @mode. ]
+ ? :load8[@a]==108 [ "zero-rhythm.exe play four.zmedia four.zbeat long.ztake" -> @args. 5 -> @mode. ]
+]
+0 -> @i. ?? :load8[@args+@i] [ !store8[@buf+512+@i|:load8[@args+@i]]. @i+1 -> @i. ]
+:hostcall12[@spawn|@cmd|@buf+512|0|0|1|0|0|0|@buf+128|@buf+256|0|0] -> @rc. ? @rc==0 [ !exit[82]. ]
+:hostcall12[@close|:load64[@buf+32]|0|0|0|0|0|0|0|0|0|0|0] -> @rc.
+:hostcall12[@close|:load64[@buf+56]|0|0|0|0|0|0|0|0|0|0|0] -> @rc.
+:hostcall12[@clock|0|0|0|0|0|0|0|0|0|0|0|0] -> @time.
+0 -> @start. 0 -> @index. 0 -> @i. 0 -> @used. 0 -> @done.
+?? @done==0 [
+ :hostcall12[@peek|:load64[@buf+48]|0|0|0|@buf+1504|0|0|0|0|0|0|0] -> @rc.
+ ? @rc [
+  :load32[@buf+1504] -> @n. ? @n>64 [ 64 -> @n. ]
+  ? @n [
+   :hostcall12[@readf|:load64[@buf+48]|@buf+1600|@n|@buf+1504|0|0|0|0|0|0|0|0] -> @rc.
+   :load32[@buf+1504] -> @n. 0 -> @j. ?? @j<@n [
+    :load8[@buf+1600+@j] -> @a. !put[@a].
+    ? (@start==0)*(@a==10) [
+     :hostcall12[@clock|0|0|0|0|0|0|0|0|0|0|0|0] -> @start.
+    ] @j+1 -> @j.
+   ]
+  ]
+ ]
+ :hostcall12[@clock|0|0|0|0|0|0|0|0|0|0|0|0] -> @a.
+ ? @a-@time>12000 [ !exit[83]. ]
+ ? @start [
+  @a-@start -> @b.
+  ? ((@mode==3)+(@mode==4))*(@index==0) [
+   :hostcall12[@close|:load64[@buf+40]|0|0|0|0|0|0|0|0|0|0|0] -> @rc. 4 -> @index.
+  ]
+  ? (@mode==5)*(@index==0) [
+   0 -> @k. ?? @k<130 [ !store8[@buf+1700+@k|32]. @k+1 -> @k. ]
+   :hostcall12[@writef|:load64[@buf+40]|@buf+1700|130|@buf+1504|0|0|0|0|0|0|0|0] -> @rc.
+   :hostcall12[@close|:load64[@buf+40]|0|0|0|0|0|0|0|0|0|0|0] -> @rc. 4 -> @index.
+  ]
+  ? (@index<3)*(@b>=350+@index*450) [
+   32 -> @key. ? (@mode==2)*(@index==1) [ 27 -> @key. ]
+   !store8[@buf+1496|@key].
+   :hostcall12[@writef|:load64[@buf+40]|@buf+1496|1|@buf+1504|0|0|0|0|0|0|0|0] -> @rc.
+   @index+1 -> @index.
+   ? (@index==3)+(@key==27) [
+    :hostcall12[@close|:load64[@buf+40]|0|0|0|0|0|0|0|0|0|0|0] -> @rc. 4 -> @index.
+   ]
+  ]
+ ]
+ :hostcall12[@wait|:load64[@buf+256]|5|0|0|0|0|0|0|0|0|0|0] -> @rc.
+ ? @rc==0 [ :hostcall12[@peek|:load64[@buf+48]|0|0|0|@buf+1504|0|0|0|0|0|0|0] -> @a.
+  ? (@a==0)+(:load32[@buf+1504]==0) [ 1 -> @done. ]
+ ]
+]
+:hostcall12[@exitcode|:load64[@buf+256]|@buf+1504|0|0|0|0|0|0|0|0|0|0] -> @rc.
+!exit[:load32[@buf+1504]].

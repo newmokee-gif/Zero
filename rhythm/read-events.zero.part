@@ -1,0 +1,82 @@
+? @error [
+ "Cannot read this Zero recording. Check its path, format and checksum.\n" -> @message.
+ 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[@error].
+]
+# Use PCM identity so a Voice recording and its lossless Media audio export can share a chart.
+14695981039346656037 -> @songId. 0 -> @i.
+?? @i<@frames*2 [ :bitxor[@songId|:load8[@input+@i]]*1099511628211 -> @songId. @i+1 -> @i. ]
+# Read the chart, and also the take for a replay. Records contain one-based sample numbers.
+1 -> @zk. ?? @zk<@mode [
+ @work -> @zp. :load64["ZBEAT001"] -> @wanted.
+ ? @zk==2 [ @work+8384 -> @zp. :load64["ZTAKE001"] -> @wanted. ]
+ :fileopen[:argument[@zk+2]|0] -> @handle.
+ ? @handle==-1 [ 66 -> @error. ] ~ [
+  :filesize[@handle] -> @size. ? @size==-1 [ 74 -> @error. ] ~ [
+   ? (@size<64)+(@size>8256) [ 65 -> @error. ]
+  ]
+  0 -> @zi. ?? (@zi<@size)*(@error==0) [
+   :fileread[@handle|@zp+@zi|@size-@zi] -> @n. ? @n!=-4 [
+    ? (@n==0)+(@n>@size-@zi) [ 74 -> @error. ] ~ [ @zi+@n -> @zi. ]
+   ]
+  ]
+  ? @error==0 [
+   -4 -> @n. ?? @n==-4 [ :fileread[@handle|@work+16800|1] -> @n. ]
+   ? (@n!=0)+(:filesize[@handle]!=@size) [ 74 -> @error. ]
+  ]
+  ? :fileclose[@handle]!=0 [ 74 -> @error. ]
+ ]
+ ? @error==0 [
+  :load32[@zp+40] -> @zr.
+  ? (:load64[@zp]!=@wanted)+(:load32[@zp+8]!=64)+(:load32[@zp+12]!=48000)+(:load64[@zp+16]!=@frames)+(:load64[@zp+24]!=@songId)+(:load64[@zp+32]!=@chartId)+(@zr>2048)+(@size!=64+@zr*4)+(:load32[@zp+44]!=4800)+(:load64[@zp+48]!=0)+((@zk==1)*(@zr==0)) [ 65 -> @error. ]
+ ]
+ ? @error==0 [
+  14695981039346656037 -> @zu. 0 -> @i. ?? @i<@zr*4 [
+   :bitxor[@zu|:load8[@zp+64+@i]]*1099511628211 -> @zu. @i+1 -> @i.
+  ]
+  ? @zu!=:load64[@zp+56] [ 65 -> @error. ]
+  0 -> @i. 0 -> @zs. ?? (@i<@zr)*(@error==0) [
+   :load32[@zp+64+@i*4] -> @n.
+   ? (@n<1)+(@n>@frames)+(@n<@zs)+((@zk==1)*(@n==@zs)) [ 65 -> @error. ]
+   @n -> @zs. @i+1 -> @i.
+  ]
+  ? @zk==1 [ @zr -> @noteCount. @zu -> @chartId. ] ~ [ @zr -> @eventsCount. ]
+ ]
+ ? @error [
+  "Invalid chart or take, file read failure, or recording mismatch.\n" -> @message.
+  0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[@error].
+ ]
+ @zk+1 -> @zk.
+]
+? @typed [
+ # Consume decimal sample numbers from a controller or saved input. A trailing LF is optional.
+ 0 -> @zt. 0 -> @zi. 0 -> @zr. 0 -> @zs. 0 -> @zw.
+ ?? @zw==0 [
+  :read[@work+16800|512] -> @size.
+  ? @size!=-4 [
+   ? @size>512 [ !exit[74]. ]
+   ? @size==0 [ 1 -> @zw. ? @zr [ 65 -> @error. ] ? @zt [ 1 -> @size. !store8[@work+16800|10]. ] ]
+   0 -> @i. ?? (@i<@size)*(@error==0) [
+    :load8[@work+16800+@i] -> @n.
+    ? @n==10 [
+     ? (@zt==0)+(@zi<1)+(@zi>@frames)+(@eventsCount>=2048)+(@zi<@zs)+((@mode==1)*(@zi==@zs)) [ 65 -> @error. ] ~ [
+      !store32[@events+@eventsCount*4|@zi]. @eventsCount+1 -> @eventsCount. @zi -> @zs.
+     ]
+     0 -> @zt. 0 -> @zi. 0 -> @zr.
+    ] ~ [
+     ? @n==13 [ ? @zr [ 65 -> @error. ] 1 -> @zr. ] ~ [
+      ? (@n<48)+(@n>57)+@zr+(@zt>=7) [ 65 -> @error. ] ~ [
+       @zi*10+@n-48 -> @zi. @zt+1 -> @zt. ? @zi>@frames [ 65 -> @error. ]
+      ]
+     ]
+    ] @i+1 -> @i.
+   ]
+   ? @error [ 1 -> @zw. ]
+  ]
+ ]
+ ? (@mode==1)*(@eventsCount==0) [ 65 -> @error. ]
+ ? @error [
+  "Invalid sample list. Use ordered sample numbers within the recording, one per line.\n" -> @message.
+  0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[@error].
+ ]
+]
+? (@mode<3)*(@typed==0) [

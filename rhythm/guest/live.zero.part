@@ -1,0 +1,157 @@
+# The foreground game borrows an idle AC97 stereo PCM-out engine. Its finite
+# buffer list points into the selected microphone take. Never write the take.
+? @boot_information*(@current==9870) [
+ :load64[:load64[@console+2400]+872] -> @c5.
+ :load64[:load64[@console+2400]+848] -> @c4.
+ 9 -> @state. "Rhythm needs AC97 playback and its working memory.\r\n" -> @message.
+ ? (@c5!=0)*(@c4!=0) [
+  "Rhythm needs a stopped microphone recording.\r\n" -> @message.
+  :load64[@c5+16] -> @k. :load64[@c5+8] -> @pointer.
+  ? (@pointer!=0)*(@k>=1)*(@k<=262144)*(:load64[@c4+768]==2)*(:load64[@c4+848]==0)*(@pointer==:load64[@c4+776])*(@k==:load64[@c4+800]) [
+   "Close other audio programs and wait for playback to drain.\r\n" -> @message.
+   :load64[@c4] -> @c3.
+   ? (:load64[@c4+8]+:load64[@c4+16]+:load64[@c4+144]+:load64[@c4+952]+:load64[@c4+96]==0)*(:in8[@c3+27]==0)*(:bitand[:in16[@c3+22]|1]!=0) [
+    "Rhythm needs a 48000 Hz AC97 stereo output.\r\n" -> @message.
+    :load64[@c4+112] -> @c2. :in16[@c2+40] -> @c1. 1 -> @valid.
+    ? @c1==65535 [ 0 -> @valid. ]
+    ? :bitand[@c1|1]*:bitand[:in16[@c2+42]|1] [ ? :in16[@c2+44]!=48000 [ 0 -> @valid. ] ]
+    ? @valid [
+     # All capture slots and the descriptor list are physical low-memory pages.
+     56 -> @i. ?? @i<192 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+     !store64[@c5+32|0]. !store64[@c5+56|@c3].
+     !store64[@c5+64|:in32[@c3+16]]. !store64[@c5+72|:in8[@c3+21]].
+     # A real mixer may accept a small first burst, sleep on device startup,
+     # and only then continue. Prime it with silence before the song clock.
+     # The idle mixer's eight sample buffers are scratch until it restarts.
+     0 -> @i. ?? @i<16384 [ !store64[@c4+4096+@i|0]. @i+8 -> @i. ]
+     # Four more silent descriptors let the codec and host output queue drain
+     # before resetting PCM-out. At maximum length the table uses 24 entries.
+     :shr[@k+16383|14]+4 -> @c2. !store64[@c5+152|@c2]. !store64[@c5+80|@c2+4].
+     0 -> @i. ?? @i<32 [
+      0 -> @c0. @c4+4096 -> @c1.
+      ? @i<@c2+4 [
+       8192 -> @c0.
+       ? (@i>=4)*(@i<@c2) [
+        (@i-4)*16384 -> @j. @k-@j -> @c0. ? @c0>16384 [ 16384 -> @c0. ]
+        @c0*2 -> @c0. @pointer+@j*4 -> @c1.
+       ]
+      ]
+      !store32[@c5+7168+@i*8|@c1]. !store32[@c5+7172+@i*8|@c0]. @i+1 -> @i.
+     ]
+     9871 -> @state. "Starting rhythm audio. Esc to cancel.\r\n" -> @message.
+    ]
+   ]
+  ]
+ ]
+]
+? @boot_information*(@current==9871) [
+ :load64[:load64[@console+2400]+872] -> @c5. :load64[@c5+56] -> @c4.
+ !out8[@c4+27|2]. 0 -> @i. ?? (@i<10000)*(:bitand[:in8[@c4+27]|2]!=0) [ @i+1 -> @i. ]
+ ? (@i<10000)*(:bitand[:in16[@c4+22]|1]!=0) [
+  !out16[@c4+22|28]. !out32[@c4+16|@c5+7168]. !out8[@c4+21|:load64[@c5+80]-1].
+  ? (:in32[@c4+16]==@c5+7168)*(:in8[@c4+21]==:load64[@c5+80]-1) [
+   !out8[0x43|0]. :in8[0x40] -> @i. :in8[0x40]*256+@i -> @i. !store64[@c5+128|@i].
+   !out8[@c4+27|1]. 9872 -> @state.
+  ] ~ [ !store64[@c5+88|74]. 9874 -> @state. ]
+ ] ~ [ !store64[@c5+88|74]. 9874 -> @state. ]
+]
+? @boot_information*(@current==9872) [
+ :load64[:load64[@console+2400]+872] -> @c5. :load64[@c5+56] -> @c4.
+ :load64[@c5+96] -> @c2. 0 -> @done. 0 -> @valid. 0 -> @i.
+ # Read a stable descriptor and sample-word countdown. PICB can transiently
+ # be zero between buffers; only the final halted descriptor publishes its end.
+ ?? (@i<8)*(@valid==0) [
+  :in16[@c4+22] -> @status. :in8[@c4+20] -> @c0. :in16[@c4+24] -> @c1.
+  ? (@c0<:load64[@c5+80])*(:in8[@c4+20]==@c0)*(:bitand[:bitxor[:in16[@c4+22]|@status]|21]==0) [
+   :load32[@c5+7172+@c0*8] -> @k.
+   ? @c1<=@k [
+    0 -> @j. ? @c0>=4 [
+     ? @c0>=:load64[@c5+152] [ :load64[@c5+16] -> @j. ] ~ [
+      (@c0-4)*16384 -> @j. ? @c1 [ @j+:shr[@k-@c1|1] -> @j. ]
+     ]
+    ]
+    ? :bitand[@status|16] [ !store64[@c5+88|74]. ]
+    ? :bitand[@status|1] [
+     ? (@c0+1==:load64[@c5+80])*(@c1==0)*(:bitand[@status|4]!=0) [
+      :load64[@c5+16] -> @j. 1 -> @done.
+     ]
+    ]
+    ? (@j>=@c2)*(@j<=:load64[@c5+16]) [ 1 -> @valid. @j -> @c2. ]
+   ]
+  ]
+  @i+1 -> @i.
+ ]
+ # Hardware cursor determines taps. The latched PIT is only a stall watchdog.
+ !out8[0x43|0]. :in8[0x40] -> @i. :in8[0x40]*256+@i -> @i.
+ :load64[@c5+136]+:bitand[:load64[@c5+128]+65536-@i|65535] -> @j. !store64[@c5+128|@i].
+ ? @c2>:load64[@c5+96] [ 0 -> @j. ] !store64[@c5+136|@j]. !store64[@c5+96|@c2].
+ ? @j>=5965910 [ !store64[@c5+88|74]. ]
+ ? (@done==0)*(:load64[@c5+88]==0) [
+  ? (@c2>0)*(@c2<:load64[@c5+16])*(:load64[@c5+144]==0) [
+   !store64[@c5+144|1]. "Space to tap. Esc to cancel.\r\n" -> @message.
+  ]
+  0 -> @ready.
+  ? :load64[@console+80] [
+   :in8[0x3fd] -> @c0. ? (@c0!=255)*:bitand[@c0|1] [
+    :in8[0x3f8] -> @c1. ? @c1==32 [ @ready+1 -> @ready. ]
+    ? (@c1==27)+(@c1==3) [ !store64[@c5+88|130]. ]
+   ]
+  ]
+  ? :load64[@console+160] [
+   :in8[0x64] -> @c0. ? (@c0!=255)*:bitand[@c0|1] [
+    :in8[0x60] -> @c1.
+    ? @c0<32 [
+     ? @c1==224 [ !store64[@console+112|1]. ] ~ [
+      ? @c1==225 [ !store64[@console+168|5]. ] ~ [
+       ? :load64[@console+168] [ !store64[@console+168|:load64[@console+168]-1]. ] ~ [
+        ? :load64[@console+112]==0 [
+         ? @c1==57 [ ? :load64[@c5+104]==0 [ @ready+1 -> @ready. ] !store64[@c5+104|1]. ]
+         ? @c1==185 [ !store64[@c5+104|0]. ] ? @c1==1 [ !store64[@c5+88|130]. ]
+         ? (@c1==42)+(@c1==170) [ !store64[@console+88|@c1==42]. ]
+         ? (@c1==54)+(@c1==182) [ !store64[@console+96|@c1==54]. ]
+         ? @c1==58 [ ? :load64[@console+176]==0 [ !store64[@console+104|1-:load64[@console+104]]. ] !store64[@console+176|1]. ]
+         ? @c1==186 [ !store64[@console+176|0]. ]
+        ]
+        ? (@c1==29)+(@c1==157) [ !store64[@console+2208+(:load64[@console+112]!=0)*8|@c1==29]. ]
+        !store64[@console+112|0].
+       ]
+      ]
+     ]
+    ] ~ [ ? :bitand[@c0|32] [ !store64[@console+2528|0]. ] ]
+   ]
+  ]
+  @c2+1 -> @c0. ? @c0>:load64[@c5+16] [ :load64[@c5+16] -> @c0. ]
+  ?? (@ready>0)*(:load64[@c5+88]==0)*:load64[@c5+144]*(@c2<:load64[@c5+16]) [
+   :load64[@c5+32] -> @i. :load64[@c5+24] -> @pointer. 1 -> @valid.
+   ? (:load64[@c5]==1)*(@i>0) [ ? :load32[@pointer+(@i-1)*4]==@c0 [ 0 -> @valid. ] ]
+   ? @valid [
+    ? @i<512 [ !store32[@pointer+@i*4|@c0]. !store64[@c5+32|@i+1]. ] ~ [ !store64[@c5+88|65]. ]
+   ] @ready-1 -> @ready.
+  ]
+ ]
+ ? (:load64[@c5]==2)*(:load64[@c5+88]==0)*(:load64[@c5+144]!=0)*(@message==0) [
+  @c2+1 -> @c0. :load64[@c5+40] -> @pointer. :load64[@c5+48] -> @k.
+  :load64[@c5+112] -> @i. ?? (@i<@k)*(:load32[@pointer+@i*4]<=@c0+9600) [ @i+1 -> @i. ]
+  ? @i>:load64[@c5+112] [ !store64[@c5+112|@i]. "ready\r\n" -> @message. ]
+  :load64[@c5+120] -> @i. ?? (@i<@k)*(:load32[@pointer+@i*4]<=@c0) [ @i+1 -> @i. ]
+  ? @i>:load64[@c5+120] [ !store64[@c5+120|@i]. "TAP\r\n" -> @message. ]
+ ]
+ ? @done+:load64[@c5+88] [ 9874 -> @state. ]
+]
+? @boot_information*(@current==9874) [
+ :load64[:load64[@console+2400]+872] -> @c5. :load64[@c5+56] -> @c4.
+ !out8[@c4+27|0]. 0 -> @i. ?? (@i<10000)*(:bitand[:in16[@c4+22]|1]==0) [ @i+1 -> @i. ]
+ ? @i<10000 [
+  !out8[@c4+27|2]. 0 -> @i. ?? (@i<10000)*(:bitand[:in8[@c4+27]|2]!=0) [ @i+1 -> @i. ]
+ ]
+ ? (@i==10000)+(:bitand[:in16[@c4+22]|1]==0) [ !store64[@c5+88|74]. ] ~ [
+  !out16[@c4+22|28]. !out32[@c4+16|:load64[@c5+64]]. !out8[@c4+21|:load64[@c5+72]].
+  ? (:in32[@c4+16]!=:load64[@c5+64])+(:in8[@c4+21]!=:load64[@c5+72]) [ !store64[@c5+88|74]. ]
+ ]
+ 9873 -> @state. ? :load64[@c5+88] [
+  9 -> @state. "Rhythm audio failed or stopped advancing.\r\n" -> @message.
+  ? :load64[@c5+88]==65 [ "More than 512 taps. Round discarded.\r\n" -> @message. ]
+  ? :load64[@c5+88]==130 [ "Rhythm cancelled.\r\n" -> @message. ]
+  !store64[@c5+32|0].
+ ]
+]

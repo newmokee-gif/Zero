@@ -1,0 +1,57 @@
+ZTEXT001000014fee1fa54870000000
+Zero OS 0.44.22 | Marked voice recorder | Idea 78
+
+Record speech through AC97, set a label while capture is running and play from that label. Frames and mark numbers start at 1. The AC97 recorder and live marks are in audio/microphone-command.zero.part and audio/microphone-step.zero.part. The persistent writer is audio/voice-export-file.zero.part. The reader in rhythm/guest/track.zero.part restores the PCM and the marks into the stopped recorder. User instructions are in audio/MICROPHONE.ztext.
+
+Try the supplied voice
+
+Place verification/microphone/voice.zvoice in the root of a supported ext4 volume. Boot with an Intel 82801AA AC97 and stereo output. Substitute the mounted volume letter for A, then enter the following at a guest terminal.
+
+  rhythm track A:|voice.zvoice
+  mic marks
+  mic sample 35544
+  mic play mark 8
+
+This recording has 52943 mono frames at 48000 Hz and eight named marks. Mark 8 is Cue 8 at frame 35544. Playback starts on that frame and runs for 17400 frames. Repeating mic play mark 1 starts at frame 6121. Stop the first playback before comparing a different mark. No live microphone input is needed to play the file.
+
+Reproduce the output comparison
+
+Run these commands from the repository root on Linux AMD64 with the Zero compiler on PATH.
+
+  zero < verification/microphone-monitor-check.zero > mic-check
+  chmod +x mic-check
+  ./mic-check verification/microphone/voice.zvoice verification/microphone/mark8.s16le 8
+
+On Windows AMD64, compile the same source with zero.exe --windows using standard input and standard output to create mic-check.exe. Supply the same two file paths and the mark number. The default is mark 1. A successful check prints "Every monitored frame matches the marked recording and its surrounding silence." and returns 0. A differing sample returns 65.
+
+The supplied raw S16LE file is the stereo output of a separate virtual sound monitor during mic play mark 8. Only excess silence was trimmed. It contains all 17400 output frames with 32 silent stereo frames on either side. The comparison checks the signed mean of the two channels against the exported mono PCM at the selected mark and checks each channel for silence outside playback. The live test additionally compared both original stereo words in the first and last output frames with mic sample. A changed first audio byte and an opposite-valued pair inserted into the leading silence both returned 65.
+
+Record a new take and verify it after power-off
+
+Boot with a writable ext4 volume, a working AC97 input and output, and other mixer streams stopped. Feed a spoken phrase to the input. From the graphical guest, use the keyboard or send these lines on COM1. Allow audible speech before and after each mark.
+
+  mic start
+  mic mark First word
+  mic mark Second word
+  mic stop
+  mic marks
+  mic save A:|new.zvoice
+  mic play mark 2
+
+Save the independent speaker monitor at 48000 Hz, two signed little-endian 16-bit channels. Run mic-check against the exported new.zvoice, the actual monitor and mark number 2. Power off, boot the same guest disk afresh, and use rhythm track A:|new.zvoice, mic marks and mic play mark 1. The named positions remain intact. Each mono sample in the reopened file is played on both channels. A fresh monitor and mark number 1 can be checked the same way.
+
+Release observations
+
+ISO SHA-256 4ef78ffd12ea63e81737f762123881827c70f5c03651d9069d5dcf4eb9e4686f. Each profile used two QEMU boots with serial terminal commands on COM1. The virtual AC97 input received a synthesized spoken phrase on an audio bus separate from the speaker monitor. The two input channels carried different amplitudes. Speech was identified against the supplied signal. The disk export, two stereo endpoints, and every downmixed output frame through the end were compared independently. After cold reopen, the disk image kept the same SHA-256 and passed a read-only ext4 check. Real microphone hardware and analog sound quality were outside these tests.
+
+  Boot        Frames saved   Live mark/frame   Frames checked   Cold mark/frame   Frames checked
+  BIOS IA32         57600          2/28801            28800            1/6481            51120
+  BIOS AMD64        81720          8/52321            29400            1/6121            75600
+  UEFI IA32         57480          2/28561            28920            1/6481            51000
+  UEFI AMD64        57814          2/28801            29014            1/6841            50974
+
+A separate BIOS AMD64 capture produced the shorter example above. An additional UEFI IA32 boot loaded this exact 52943-frame file within the smallest 65536-frame profile. Sending mic marks and mic play mark 8 through its PS/2 keyboard restored the eight names and reproduced all 17400 frames at an independent WAV output. On UEFI IA32 without AC97 the commands reported the microphone unavailable. On BIOS AMD64 with an AC97 and no input frames arriving, a repeated mark at frame 1 was refused. Stopping removed the pending mark, saving the empty take was refused and clear returned the memory. Eight distinct labels were accepted and a ninth was refused. Saving to an existing destination preserved the file and stopped take.
+
+Example SHA-256 checksums
+  voice.zvoice  106dba80eac572396b257c8c81195a3aa5c01ef4e38aef403d4eac5efe24478c
+  mark8.s16le   0a735d528d62f8d1a1f997d673df8b4cf661959c861fe600e3fb6c72128a10b9

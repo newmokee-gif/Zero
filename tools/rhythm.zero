@@ -1,0 +1,588 @@
+0 => @lvMem. 0 => @lvHost. 0 => @lvErr. 0 => @lvMsg. 0 => @lvFd.
+0 => @lvR. 0 => @lvA. 0 => @lvB. 0 => @lvC. 0 => @lvD. 0 => @lvI. 0 => @lvJ.
+0 => @lvPos. 0 => @lvEnd. 0 => @lvKeys. 0 => @lvCue. 0 => @lvReady.
+0 => @lvInputEnded.
+# Zero Rhythm. The recording reader validates its header, checksum, PCM and complete marker table.
+0 => @source. 0 => @memory. 0 => @input. 0 => @frames. 0 => @error. 0 => @zw.
+0 => @handle. 0 => @size. 0 => @zi. 0 => @n. 0 => @zt. 0 => @zr. 0 => @zk.
+0 => @zv. 0 => @wanted. 0 => @zu. 0 => @i. 0 => @zs. 0 => @zp. 0 => @j. 0 => @zq.
+0 => @work. 0 => @mode. 0 => @typed. 0 => @notes. 0 => @noteCount.
+0 => @events. 0 => @eventsCount. 0 => @songId. 0 => @chartId. 0 => @destination.
+0 => @points. 0 => @hits. 0 => @extra. 0 => @used. 0 => @length.
+0 => @message. 0 => @rate.
+48000 -> @rate. :hostalloc[32768] -> @work. ? @work==0 [ !exit[71]. ]
+@work+64 -> @notes. @work+8448 -> @events.
+# Layout: chart at 0, take at 8384, input block at 16800, stage name at 20000.
+:argcount[] -> @size.
+? @size [
+ :argument[1] -> @zp. 1 -> @j. ?? @j<=3 [
+  "mark" -> @zv. ? @j==2 [ "play" -> @zv. ] ? @j==3 [ "replay" -> @zv. ]
+  0 -> @i. ?? (:load8[@zv+@i]!=0)*(:load8[@zp+@i]==:load8[@zv+@i]) [ @i+1 -> @i. ]
+  ? :load8[@zp+@i]==:load8[@zv+@i] [ @j -> @mode. ] @j+1 -> @j.
+ ]
+]
+3 -> @wanted. ? @mode!=1 [ 4 -> @wanted. ]
+? (@mode!=3)*(@size==@wanted+1) [
+ :argument[@size] -> @zp. "--samples" -> @zv. 0 -> @i.
+ ?? (:load8[@zv+@i]!=0)*(:load8[@zp+@i]==:load8[@zv+@i]) [ @i+1 -> @i. ]
+ ? :load8[@zp+@i]==:load8[@zv+@i] [ 1 -> @typed. ]
+]
+? (@mode==0)+(@size!=@wanted+@typed) [
+ "Zero Rhythm\n  mark TRACK NEW.zbeat [--samples]\n  play TRACK CHART NEW.ztake [--samples]\n  replay TRACK CHART TAKE\nTRACK is a Zero Media audio or Zero Voice recording. With --samples, enter one sample number per line, starting at 1.\n" -> @message.
+ 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+ ? @size==0 [ !exit[0]. ] ? @size==1 [
+  :argument[1] -> @zp. "--help" -> @zv. 0 -> @i.
+  ?? (:load8[@zv+@i]!=0)*(:load8[@zp+@i]==:load8[@zv+@i]) [ @i+1 -> @i. ]
+  ? :load8[@zp+@i]==:load8[@zv+@i] [ !exit[0]. ]
+ ] !exit[64].
+]
+:argument[2] -> @source. ? @mode<3 [ :argument[@wanted] -> @destination. ]
+# clip_read
+# In: @source is a NUL-terminated path. Out: @memory, @input, @frames, @error.
+# The caller owns the 2883168-byte allocation on success. Output is empty on error.
+0 -> @memory. 0 -> @input. 0 -> @frames. 0 -> @error. 0 -> @zw.
+:fileopen[@source|0] -> @handle. ? @handle == -1 [ 66 -> @error. ]
+? @error == 0 [
+ :filesize[@handle] -> @size.
+ ? @size == -1 [ 74 -> @error. ] ~ [ ? (@size < 66)+(@size > 2883136) [ 65 -> @error. ] ]
+ ? @error == 0 [
+  :hostalloc[2883168] -> @memory. ? @memory == 0 [ 71 -> @error. ]
+ ]
+ 0 -> @zi. ?? (@error == 0)*(@zi < @size) [
+  :fileread[@handle|@memory+@zi|@size-@zi] -> @n.
+  ? (@n == 0)+(@n > @size-@zi) [ 74 -> @error. ] ~ [ @zi+@n -> @zi. ]
+ ]
+ ? @error == 0 [
+  ? (:fileread[@handle|@memory+2883136|1] != 0)+(:filesize[@handle] != @size) [ 74 -> @error. ]
+ ]
+ ? :fileclose[@handle] != 0 [ 74 -> @error. ]
+]
+? @error == 0 [
+ ? :load64[@memory] == :load64["ZMEDIAA1"] [ 1 -> @zw. ]
+ ? :load64[@memory] == :load64["ZVOICE01"] [ 2 -> @zw. ]
+ :load64[@memory+24] -> @frames.
+ ? (@zw == 0)+(:load32[@memory+8] != 64)+(:load32[@memory+12] != 48000)+(:load16[@memory+16] != 1)+(:load16[@memory+18] != 16)+(@frames < 1)+(@frames > 1440000) [ 65 -> @error. ]
+]
+? (@error == 0)*(@zw == 1) [
+ 64 -> @zt. 0 -> @zr.
+ ? (:load32[@memory+20] != 2)+(:load64[@memory+32] != @zt)+(:load64[@memory+40] != @size)+(@size != @zt+@frames*2)+(:load64[@memory+56] != 0) [ 65 -> @error. ]
+]
+? (@error == 0)*(@zw == 2) [
+ :load32[@memory+32] -> @zr. :load64[@memory+40] -> @zt.
+ ? (:load32[@memory+20] != 48)+(@zr > 64)+(@zt != 64+@zr*48)+(:load64[@memory+48] != @size)+(@size != @zt+@frames*2) [ 65 -> @error. ]
+]
+# Check the header and the PCM. ZVOICE01 also protects the complete table.
+0 -> @zk. ?? (@error == 0)*(@zk < @zw+1) [
+ @memory -> @zv. 52 -> @zi. :load32[@memory+52] -> @wanted.
+ ? (@zk == 0)*(@zw == 2) [ 60 -> @zi. :load32[@memory+60] -> @wanted. ]
+ ? @zk == 1 [
+  @memory+@zt -> @zv. @frames*2 -> @zi. :load32[@memory+48] -> @wanted.
+  ? @zw == 2 [ :load32[@memory+56] -> @wanted. ]
+ ]
+ ? @zk == 2 [ @memory+64 -> @zv. @zr*48 -> @zi. :load32[@memory+36] -> @wanted. ]
+ 2166136261 -> @zu. 0 -> @i. ?? @i < @zi [
+  :bitand[:bitxor[@zu|:load8[@zv+@i]]*16777619|4294967295] -> @zu. @i+1 -> @i.
+ ]
+ ? @zu != @wanted [ 65 -> @error. ] @zk+1 -> @zk.
+]
+# Check even unselected marks, including zero padding and monotonic one-based samples.
+0 -> @zs. 0 -> @zk. ?? (@error == 0)*(@zw == 2)*(@zk < @zr) [
+ @memory+64+@zk*48 -> @zp. :load64[@zp] -> @n.
+ ? (@n < 1)+(@n < @zs)+(@n > @frames+1)+(:load64[@zp+40] != 0) [ 65 -> @error. ]
+ @n -> @zs. 0 -> @j. ?? (@j < 32)*(:load8[@zp+8+@j] != 0)*(@error == 0) [
+  :load8[@zp+8+@j] -> @zq. ? (@zq < 32)+(@zq > 126) [ 65 -> @error. ] @j+1 -> @j.
+ ]
+ ? (@j == 0)+(@j >= 32)+(:load8[@zp+8] == 32) [ 65 -> @error. ]
+ ? (@error == 0)*(:load8[@zp+7+@j] == 32) [ 65 -> @error. ]
+ ?? (@error == 0)*(@j < 32) [
+  ? :load8[@zp+8+@j] != 0 [ 65 -> @error. ] @j+1 -> @j.
+ ] @zk+1 -> @zk.
+]
+? @error == 0 [ @memory+@zt -> @input. ] ~ [
+ ? @memory [ :hostfree[@memory|2883168] -> @n. ]
+ 0 -> @memory. 0 -> @input. 0 -> @frames.
+]
+# clip_read_done
+? @error [
+ "Cannot read this Zero recording. Check its path, format and checksum.\n" -> @message.
+ 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[@error].
+]
+# Use PCM identity so a Voice recording and its lossless Media audio export can share a chart.
+14695981039346656037 -> @songId. 0 -> @i.
+?? @i<@frames*2 [ :bitxor[@songId|:load8[@input+@i]]*1099511628211 -> @songId. @i+1 -> @i. ]
+# Read the chart, and also the take for a replay. Records contain one-based sample numbers.
+1 -> @zk. ?? @zk<@mode [
+ @work -> @zp. :load64["ZBEAT001"] -> @wanted.
+ ? @zk==2 [ @work+8384 -> @zp. :load64["ZTAKE001"] -> @wanted. ]
+ :fileopen[:argument[@zk+2]|0] -> @handle.
+ ? @handle==-1 [ 66 -> @error. ] ~ [
+  :filesize[@handle] -> @size. ? @size==-1 [ 74 -> @error. ] ~ [
+   ? (@size<64)+(@size>8256) [ 65 -> @error. ]
+  ]
+  0 -> @zi. ?? (@zi<@size)*(@error==0) [
+   :fileread[@handle|@zp+@zi|@size-@zi] -> @n. ? @n!=-4 [
+    ? (@n==0)+(@n>@size-@zi) [ 74 -> @error. ] ~ [ @zi+@n -> @zi. ]
+   ]
+  ]
+  ? @error==0 [
+   -4 -> @n. ?? @n==-4 [ :fileread[@handle|@work+16800|1] -> @n. ]
+   ? (@n!=0)+(:filesize[@handle]!=@size) [ 74 -> @error. ]
+  ]
+  ? :fileclose[@handle]!=0 [ 74 -> @error. ]
+ ]
+ ? @error==0 [
+  :load32[@zp+40] -> @zr.
+  ? (:load64[@zp]!=@wanted)+(:load32[@zp+8]!=64)+(:load32[@zp+12]!=48000)+(:load64[@zp+16]!=@frames)+(:load64[@zp+24]!=@songId)+(:load64[@zp+32]!=@chartId)+(@zr>2048)+(@size!=64+@zr*4)+(:load32[@zp+44]!=4800)+(:load64[@zp+48]!=0)+((@zk==1)*(@zr==0)) [ 65 -> @error. ]
+ ]
+ ? @error==0 [
+  14695981039346656037 -> @zu. 0 -> @i. ?? @i<@zr*4 [
+   :bitxor[@zu|:load8[@zp+64+@i]]*1099511628211 -> @zu. @i+1 -> @i.
+  ]
+  ? @zu!=:load64[@zp+56] [ 65 -> @error. ]
+  0 -> @i. 0 -> @zs. ?? (@i<@zr)*(@error==0) [
+   :load32[@zp+64+@i*4] -> @n.
+   ? (@n<1)+(@n>@frames)+(@n<@zs)+((@zk==1)*(@n==@zs)) [ 65 -> @error. ]
+   @n -> @zs. @i+1 -> @i.
+  ]
+  ? @zk==1 [ @zr -> @noteCount. @zu -> @chartId. ] ~ [ @zr -> @eventsCount. ]
+ ]
+ ? @error [
+  "Invalid chart or take, file read failure, or recording mismatch.\n" -> @message.
+  0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[@error].
+ ]
+ @zk+1 -> @zk.
+]
+? @typed [
+ # Consume decimal sample numbers from a controller or saved input. A trailing LF is optional.
+ 0 -> @zt. 0 -> @zi. 0 -> @zr. 0 -> @zs. 0 -> @zw.
+ ?? @zw==0 [
+  :read[@work+16800|512] -> @size.
+  ? @size!=-4 [
+   ? @size>512 [ !exit[74]. ]
+   ? @size==0 [ 1 -> @zw. ? @zr [ 65 -> @error. ] ? @zt [ 1 -> @size. !store8[@work+16800|10]. ] ]
+   0 -> @i. ?? (@i<@size)*(@error==0) [
+    :load8[@work+16800+@i] -> @n.
+    ? @n==10 [
+     ? (@zt==0)+(@zi<1)+(@zi>@frames)+(@eventsCount>=2048)+(@zi<@zs)+((@mode==1)*(@zi==@zs)) [ 65 -> @error. ] ~ [
+      !store32[@events+@eventsCount*4|@zi]. @eventsCount+1 -> @eventsCount. @zi -> @zs.
+     ]
+     0 -> @zt. 0 -> @zi. 0 -> @zr.
+    ] ~ [
+     ? @n==13 [ ? @zr [ 65 -> @error. ] 1 -> @zr. ] ~ [
+      ? (@n<48)+(@n>57)+@zr+(@zt>=7) [ 65 -> @error. ] ~ [
+       @zi*10+@n-48 -> @zi. @zt+1 -> @zt. ? @zi>@frames [ 65 -> @error. ]
+      ]
+     ]
+    ] @i+1 -> @i.
+   ]
+   ? @error [ 1 -> @zw. ]
+  ]
+ ]
+ ? (@mode==1)*(@eventsCount==0) [ 65 -> @error. ]
+ ? @error [
+  "Invalid sample list. Use ordered sample numbers within the recording, one per line.\n" -> @message.
+  0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[@error].
+ ]
+]
+? (@mode<3)*(@typed==0) [
+# Play and collect space-key taps at one-based PCM sample positions.
+# Windows queries the WinMM cursor. The Linux simple audio endpoint has
+# no hardware latency report; its clock begins with the first accepted PCM.
+:hostalloc[2048] -> @lvMem. ? @lvMem==0 [ !exit[71]. ]
+:host[] -> @lvHost. -1 -> @lvFd. 0 -> @lvErr. 0 -> @lvEnd. 0 -> @lvCue. 0 -> @lvReady.
+"Audio or keyboard I/O failed." -> @lvMsg. 0 -> @eventsCount.
+? @lvHost==1 [
+ # Use the same owner-checked PulseAudio playback socket as zero-listen.
+ :hostsyscall[102|0|0|0|0|0|0] -> @lvA. !store32[@lvMem+344|@lvA].
+ "/tmp/zero-web-audio-" -> @lvB. 0 -> @lvI.
+ ?? :load8[@lvB+@lvI] [ !store8[@lvMem+130+@lvI|:load8[@lvB+@lvI]]. @lvI+1 -> @lvI. ]
+ 1000000000 -> @lvJ. 0 -> @lvC.
+ ?? @lvJ [
+  0 -> @lvD. ?? @lvA>=@lvJ [ @lvA-@lvJ -> @lvA. @lvD+1 -> @lvD. ]
+  ? @lvC+@lvD+(@lvJ==1) [ !store8[@lvMem+130+@lvI|48+@lvD]. @lvI+1 -> @lvI. 1 -> @lvC. ]
+  0 -> @lvD. ? @lvJ>1 [ 1 -> @lvD. ?? @lvD*10<@lvJ [ @lvD*10 -> @lvD. ] ] @lvD -> @lvJ.
+ ]
+ !store8[@lvMem+130+@lvI|0].
+ :hostsyscall[262|-100|@lvMem+130|@lvMem+512|256|0|0] -> @lvR.
+ ? (@lvR!=0)+(:bitand[:load32[@lvMem+536]|0xf1ff]!=0x41c0)+(:load32[@lvMem+540]!=:load32[@lvMem+344]) [
+  69 -> @lvErr. "Set up the private Linux zero-listen playback socket." -> @lvMsg.
+ ]
+ ? @lvErr==0 [
+  "/playback" -> @lvA. 0 -> @lvJ. ?? @lvJ<10 [ !store8[@lvMem+130+@lvI+@lvJ|:load8[@lvA+@lvJ]]. @lvJ+1 -> @lvJ. ]
+  !store16[@lvMem+128|1]. :hostsyscall[41|1|0x80801|0|0|0|0] -> @lvFd.
+  ? @lvFd>2147483647 [ -1 -> @lvFd. 69 -> @lvErr. ] ~ [
+   :hostsyscall[42|@lvFd|@lvMem+128|@lvI+12|0|0|0] -> @lvR.
+   !store32[@lvMem+340|12].
+   ? (@lvR!=0)+(:hostsyscall[55|@lvFd|1|17|@lvMem+320|@lvMem+340|0]!=0) [ 69 -> @lvErr. ]
+   ? (:load32[@lvMem+340]!=12)+(:load32[@lvMem+324]!=:load32[@lvMem+344]) [ 69 -> @lvErr. ]
+  ]
+  ? @lvErr [ "Cannot connect to your Linux zero-listen playback socket." -> @lvMsg. ]
+ ]
+ ? @lvErr==0 [
+  # Kernel TCGETS/TCSETSF use a 36-byte termios. Keep the complete old settings.
+  :hostsyscall[16|0|0x5401|@lvMem+672|0|0|0] -> @lvR.
+  ? @lvR==0 [
+   0 -> @lvI. ?? @lvI<36 [ !store8[@lvMem+736+@lvI|:load8[@lvMem+672+@lvI]]. @lvI+1 -> @lvI. ]
+   !store32[@lvMem+748|:bitand[:load32[@lvMem+748]|0xffff7ff4]].
+   !store8[@lvMem+758|0]. !store8[@lvMem+759|1].
+   :hostsyscall[16|0|0x5404|@lvMem+736|0|0|0] -> @lvR.
+   ? @lvR [ 69 -> @lvErr. ] ~ [ !store8[@lvMem+800|1]. ]
+  ] ~ [
+   # Timed writers may use a pipe. A regular file has no live keyboard clock.
+   :hostsyscall[5|0|@lvMem+512|0|0|0|0] -> @lvR.
+   ? (@lvR!=0)+(:bitand[:load32[@lvMem+536]|0xf000]!=0x1000) [ 69 -> @lvErr. ]
+  ]
+  ? @lvErr [ "Live mode needs a terminal or timed input pipe." -> @lvMsg. ]
+ ]
+]
+? @lvHost==2 [
+ # Wave header, output handle and playback-position data stay valid through close.
+ :hostlibrary["winmm.dll"] -> @lvA. :hostlibrary["kernel32.dll"] -> @lvB.
+ ? (@lvA==0)+(@lvB==0) [ 69 -> @lvErr. ] ~ [
+  !store64[@lvMem|:hostsymbol[@lvA|"waveOutOpen"]].
+  !store64[@lvMem+8|:hostsymbol[@lvA|"waveOutPrepareHeader"]].
+  !store64[@lvMem+16|:hostsymbol[@lvA|"waveOutWrite"]].
+  !store64[@lvMem+24|:hostsymbol[@lvA|"waveOutGetPosition"]].
+  !store64[@lvMem+32|:hostsymbol[@lvA|"waveOutReset"]].
+  !store64[@lvMem+40|:hostsymbol[@lvA|"waveOutUnprepareHeader"]].
+  !store64[@lvMem+48|:hostsymbol[@lvA|"waveOutClose"]].
+  !store64[@lvMem+56|:hostsymbol[@lvB|"GetStdHandle"]].
+  !store64[@lvMem+64|:hostsymbol[@lvB|"GetConsoleMode"]].
+  !store64[@lvMem+72|:hostsymbol[@lvB|"SetConsoleMode"]].
+  !store64[@lvMem+80|:hostsymbol[@lvB|"GetNumberOfConsoleInputEvents"]].
+  !store64[@lvMem+88|:hostsymbol[@lvB|"ReadConsoleInputW"]].
+  !store64[@lvMem+96|:hostsymbol[@lvB|"GetFileType"]].
+  !store64[@lvMem+104|:hostsymbol[@lvB|"PeekNamedPipe"]].
+  !store64[@lvMem+112|:hostsymbol[@lvB|"ReadFile"]].
+  !store64[@lvMem+120|:hostsymbol[@lvB|"GetTickCount64"]].
+  !store64[@lvMem+128|:hostsymbol[@lvB|"FlushConsoleInputBuffer"]].
+  !store64[@lvMem+136|:hostsymbol[@lvB|"GetLastError"]].
+  0 -> @lvI. ?? @lvI<144 [ ? :load64[@lvMem+@lvI]==0 [ 69 -> @lvErr. ] @lvI+8 -> @lvI. ]
+ ]
+ ? @lvErr [ "Windows multimedia playback is unavailable." -> @lvMsg. ]
+ ? @lvErr==0 [
+  :hostcall12[:load64[@lvMem+56]|-10|0|0|0|0|0|0|0|0|0|0|0] -> @lvA.
+  !store64[@lvMem+200|@lvA].
+  :hostcall12[:load64[@lvMem+64]|@lvA|@lvMem+208|0|0|0|0|0|0|0|0|0|0] -> @lvR.
+  ? @lvR [
+   :bitand[:load32[@lvMem+208]|0xffffff38]+128 -> @lvB.
+   :hostcall12[:load64[@lvMem+72]|@lvA|@lvB|0|0|0|0|0|0|0|0|0|0] -> @lvR.
+   ? @lvR [ !store8[@lvMem+212|1]. ] ~ [ 69 -> @lvErr. ]
+   ? @lvErr==0 [
+    :hostcall12[:load64[@lvMem+128]|@lvA|0|0|0|0|0|0|0|0|0|0|0] -> @lvR.
+    ? @lvR==0 [ 74 -> @lvErr. ]
+   ]
+  ] ~ [
+   :hostcall12[:load64[@lvMem+96]|@lvA|0|0|0|0|0|0|0|0|0|0|0] -> @lvR. ? @lvR!=3 [ 69 -> @lvErr. ]
+  ]
+  ? @lvErr [ "Live mode needs a Windows console or timed input pipe." -> @lvMsg. ]
+ ]
+ ? @lvErr==0 [
+  !store16[@lvMem+240|1]. !store16[@lvMem+242|1]. !store32[@lvMem+244|48000].
+  !store32[@lvMem+248|96000]. !store16[@lvMem+252|2]. !store16[@lvMem+254|16].
+  :hostcall12[:load64[@lvMem]|@lvMem+272|4294967295|@lvMem+240|0|0|0|0|0|0|0|0|0] -> @lvR.
+  ? @lvR [ 69 -> @lvErr. "Cannot open the selected Windows PCM output." -> @lvMsg. ] ~ [
+   !store8[@lvMem+280|1]. !store64[@lvMem+320|@input]. !store32[@lvMem+328|@frames*2].
+   :hostcall12[:load64[@lvMem+8]|:load64[@lvMem+272]|@lvMem+320|48|0|0|0|0|0|0|0|0|0] -> @lvR.
+   ? @lvR [ 74 -> @lvErr. ] ~ [ !store8[@lvMem+281|1]. ]
+  ]
+ ]
+]
+? (@lvHost!=1)*(@lvHost!=2) [ 69 -> @lvErr. "Live audio needs Linux or Windows." -> @lvMsg. ]
+? @lvErr==0 [
+ "Space to tap. Esc to cancel.\n" -> @lvA. 0 -> @lvI.
+ ?? :load8[@lvA+@lvI] [ !put[:load8[@lvA+@lvI]]. @lvI+1 -> @lvI. ]
+ ? @lvHost==1 [
+  # Prime a cold audio service with one contiguous third-second buffer.
+  @frames*2 -> @lvA. ? @lvA>32768 [ 32768 -> @lvA. ]
+  0 -> @lvI. -4 -> @lvR.
+  ?? ((@lvR==-4)+(@lvR==-11))*(@lvI<100) [
+   :hostsyscall[44|@lvFd|@input|@lvA|16448|0|0] -> @lvR.
+   ? @lvR==-11 [ :hostwait[2] -> @lvB. ] @lvI+1 -> @lvI.
+  ]
+  ? (@lvR==0)+(@lvR>@lvA) [ 74 -> @lvErr. ] ~ [ !store64[@lvMem+816|@lvR]. ]
+  ? :hostsyscall[228|1|@lvMem+832|0|0|0|0]!=0 [ 74 -> @lvErr. ]
+ ] ~ [
+  :hostcall12[:load64[@lvMem+16]|:load64[@lvMem+272]|@lvMem+320|48|0|0|0|0|0|0|0|0|0] -> @lvR.
+  ? @lvR [ 74 -> @lvErr. ] ~ [ !store8[@lvMem+282|1]. ]
+  :hostcall12[:load64[@lvMem+120]|0|0|0|0|0|0|0|0|0|0|0|0] -> @lvA. !store64[@lvMem+416|@lvA].
+ ]
+]
+?? (@lvErr==0)*(@lvEnd==0) [
+ 0 -> @lvKeys.
+ ? @lvHost==1 [
+  :hostsyscall[228|1|@lvMem+848|0|0|0|0] -> @lvR.
+  ? @lvR [ 74 -> @lvErr. ] ~ [
+   :load64[@lvMem+848]-:load64[@lvMem+832] -> @lvA. :load64[@lvMem+856] -> @lvB.
+   ? @lvB<:load64[@lvMem+840] [ @lvA-1 -> @lvA. @lvB+1000000000 -> @lvB. ]
+   @lvB-:load64[@lvMem+840] -> @lvB.
+   # Compute floor(nanoseconds * 48000 / 1000000000) with a reciprocal and a correction.
+   :shr[@lvB*206158|32] -> @lvC. ? (@lvC+1)*1000000000<=@lvB*48000 [ @lvC+1 -> @lvC. ]
+   @lvA*48000+@lvC -> @lvPos. :load64[@lvMem+816] -> @lvB.
+   ? (@lvB<@frames*2)*(@lvPos>:shr[@lvB|1]+12000) [ 74 -> @lvErr. "Audio output missed the playback clock." -> @lvMsg. ]
+   @lvPos+16384 -> @lvA. ? @lvA>@frames [ @frames -> @lvA. ] @lvA*2 -> @lvA.
+   # Batch mono PCM bytes to avoid filling a Unix socket with tiny sends.
+   ? (@lvErr==0)*(@lvB<@lvA)*((@lvA>=@lvB+4096)+(@lvA==@frames*2)) [
+    @lvA-@lvB -> @lvC.
+    :hostsyscall[44|@lvFd|@input+@lvB|@lvC|16448|0|0] -> @lvR.
+    ? (@lvR!=-4)*(@lvR!=-11) [
+     ? (@lvR==0)+(@lvR>@lvC) [ 74 -> @lvErr. ] ~ [ @lvB+@lvR -> @lvB. !store64[@lvMem+816|@lvB]. ]
+    ]
+   ]
+   ? @lvPos>:shr[@lvB|1] [ :shr[@lvB|1] -> @lvPos. ]
+   ? @lvPos>=@frames [ 1 -> @lvEnd. ] ~ [ @lvPos+1 -> @lvPos. ]
+  ]
+  ? (@lvEnd==0)*(@lvErr==0) [
+   !store32[@lvMem+888|@lvFd]. !store16[@lvMem+892|0]. !store16[@lvMem+894|0].
+   :hostsyscall[7|@lvMem+888|1|0|0|0|0] -> @lvR.
+   ? ((@lvR!=0)*(@lvR!=1)*(@lvR!=-4))+(:bitand[:load16[@lvMem+894]|56]!=0) [ 74 -> @lvErr. ]
+   # A finite input pipe can finish before playback. Drain readable bytes
+   # before observing EOF. Socket failures and terminal hangups remain errors.
+   ? @lvInputEnded==0 [
+    !store32[@lvMem+880|0]. !store16[@lvMem+884|1]. !store16[@lvMem+886|0].
+    :hostsyscall[7|@lvMem+880|1|0|0|0|0] -> @lvR. :load16[@lvMem+886] -> @lvB.
+    ? ((@lvR!=0)*(@lvR!=1)*(@lvR!=-4))+(:bitand[@lvB|40]!=0) [ 74 -> @lvErr. ]
+    ? @lvR==1 [
+     ? (:bitand[@lvB|16]!=0)*:load8[@lvMem+800] [ 74 -> @lvErr. ]
+     ? (@lvErr==0)*(:bitand[@lvB|17]!=0) [
+      :hostsyscall[0|0|@lvMem+1000|64|0|0|0] -> @lvR.
+      ? (@lvR!=-4)*(@lvR!=-11) [
+       ? @lvR>64 [ 74 -> @lvErr. ]
+       ? @lvR==0 [
+        ? :load8[@lvMem+800] [ 74 -> @lvErr. ] ~ [ 1 -> @lvInputEnded. ]
+       ]
+       0 -> @lvI. ?? (@lvErr==0)*(@lvI<@lvR) [
+        :load8[@lvMem+1000+@lvI] -> @lvA.
+        ? @lvA==32 [ @lvKeys+1 -> @lvKeys. ] ? (@lvA==27)+(@lvA==3) [ 130 -> @lvErr. ]
+        @lvI+1 -> @lvI.
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ ] ~ [
+  !store32[@lvMem+384|2].
+  :hostcall12[:load64[@lvMem+24]|:load64[@lvMem+272]|@lvMem+384|12|0|0|0|0|0|0|0|0|0] -> @lvR.
+  :load32[@lvMem+388] -> @lvPos. :load32[@lvMem+384] -> @lvA.
+  ? @lvA==4 [ :shr[@lvPos|1] -> @lvPos. ] ? @lvA==1 [ @lvPos*48 -> @lvPos. ]
+  ? (@lvR!=0)+((@lvA!=1)*(@lvA!=2)*(@lvA!=4)) [ 74 -> @lvErr. "Cannot read the Windows playback position." -> @lvMsg. ]
+  ? :bitand[:load32[@lvMem+344]|1] [ 1 -> @lvEnd. ]
+  ? @lvPos>=@frames [ @frames -> @lvPos. ] ~ [ @lvPos+1 -> @lvPos. ]
+  :hostcall12[:load64[@lvMem+120]|0|0|0|0|0|0|0|0|0|0|0|0] -> @lvR.
+  ? (@lvR-:load64[@lvMem+416])*48>@frames+240000 [ 74 -> @lvErr. "Windows audio stopped advancing." -> @lvMsg. ]
+  ? (@lvErr==0)*(@lvEnd==0) [
+   :load64[@lvMem+200] -> @lvA.
+   ? :load8[@lvMem+212] [
+    :hostcall12[:load64[@lvMem+80]|@lvA|@lvMem+424|0|0|0|0|0|0|0|0|0|0] -> @lvR.
+    ? @lvR==0 [ 74 -> @lvErr. ] ~ [
+     :load32[@lvMem+424] -> @lvB. ? @lvB>32 [ 32 -> @lvB. ]
+     ? @lvB [
+      :hostcall12[:load64[@lvMem+88]|@lvA|@lvMem+512|@lvB|@lvMem+424|0|0|0|0|0|0|0|0] -> @lvR.
+      ? (@lvR==0)+(:load32[@lvMem+424]>@lvB) [ 74 -> @lvErr. ] ~ [
+       0 -> @lvI. ?? @lvI<:load32[@lvMem+424] [
+        @lvMem+512+@lvI*20 -> @lvC. ? :load16[@lvC]==1 [
+         :load16[@lvC+10] -> @lvD.
+         ? @lvD==32 [
+          ? :load32[@lvC+4] [
+           ? :load8[@lvMem+428]==0 [ @lvKeys+1 -> @lvKeys. !store8[@lvMem+428|1]. ]
+          ] ~ [ !store8[@lvMem+428|0]. ]
+         ]
+         ? (@lvD==27)*(:load32[@lvC+4]!=0) [ 130 -> @lvErr. ]
+        ] @lvI+1 -> @lvI.
+       ]
+      ]
+     ]
+    ]
+   ] ~ [
+    ? @lvInputEnded==0 [
+     :hostcall12[:load64[@lvMem+104]|@lvA|0|0|0|@lvMem+424|0|0|0|0|0|0|0] -> @lvR.
+     ? @lvR [
+      :load32[@lvMem+424] -> @lvB. ? @lvB>64 [ 64 -> @lvB. ]
+      ? @lvB [
+       :hostcall12[:load64[@lvMem+112]|@lvA|@lvMem+512|@lvB|@lvMem+424|0|0|0|0|0|0|0|0] -> @lvR.
+       ? @lvR [
+        ? :load32[@lvMem+424]>@lvB [ 74 -> @lvErr. ] ~ [
+         0 -> @lvI. ?? @lvI<:load32[@lvMem+424] [
+          :load8[@lvMem+512+@lvI] -> @lvB.
+          ? @lvB==32 [ @lvKeys+1 -> @lvKeys. ] ? (@lvB==27)+(@lvB==3) [ 130 -> @lvErr. ]
+          @lvI+1 -> @lvI.
+         ]
+        ]
+       ]
+      ]
+     ]
+     ? @lvR==0 [
+      :hostcall12[:load64[@lvMem+136]|0|0|0|0|0|0|0|0|0|0|0|0] -> @lvR.
+      # ERROR_BROKEN_PIPE is the normal end of a byte stream.
+      ? @lvR==109 [ 1 -> @lvInputEnded. ] ~ [ 74 -> @lvErr. ]
+     ]
+    ]
+   ]
+  ]
+ ]
+ ? @lvErr==0 [
+  # Count rising taps at the current position. Chart notes occupy unique samples.
+  ?? (@lvKeys>0)*(@lvErr==0) [
+   1 -> @lvA. ? (@mode==1)*(@eventsCount!=0) [
+    ? :load32[@events+(@eventsCount-1)*4]==@lvPos [ 0 -> @lvA. ]
+   ]
+   ? @lvA [
+    ? @eventsCount>=2048 [ 65 -> @lvErr. "More than 2048 taps." -> @lvMsg. ] ~ [
+     !store32[@events+@eventsCount*4|@lvPos]. @eventsCount+1 -> @eventsCount.
+    ]
+   ] @lvKeys-1 -> @lvKeys.
+  ]
+  ? @mode==2 [
+   ?? (@lvReady<@noteCount)*(@lvPos+9600>=:load32[@notes+@lvReady*4]) [
+    "ready\n" -> @lvA. 0 -> @lvI. ?? @lvI<6 [ !put[:load8[@lvA+@lvI]]. @lvI+1 -> @lvI. ] @lvReady+1 -> @lvReady.
+   ]
+   ?? (@lvCue<@noteCount)*(@lvPos>=:load32[@notes+@lvCue*4]) [
+    "TAP\n" -> @lvA. 0 -> @lvI. ?? @lvI<4 [ !put[:load8[@lvA+@lvI]]. @lvI+1 -> @lvI. ] @lvCue+1 -> @lvCue.
+   ]
+  ]
+  ? @lvEnd==0 [ :hostwait[2] -> @lvR. ]
+ ]
+]
+? @lvHost==1 [
+ ? :load8[@lvMem+800] [
+  :hostsyscall[16|0|0x5404|@lvMem+672|0|0|0] -> @lvR.
+  ? (@lvR!=0)*(@lvErr==0) [ 74 -> @lvErr. "Could not restore the terminal." -> @lvMsg. ]
+ ]
+ ? @lvFd!=-1 [
+  ? @lvErr==0 [ :hostsyscall[48|@lvFd|1|0|0|0|0] -> @lvR. ? @lvR [ 74 -> @lvErr. ] ]
+  :hostsyscall[3|@lvFd|0|0|0|0|0] -> @lvR. ? (@lvR!=0)*(@lvErr==0) [ 74 -> @lvErr. ]
+ ]
+]
+? @lvHost==2 [
+ ? :load8[@lvMem+281] [
+  ? @lvErr [ :hostcall12[:load64[@lvMem+32]|:load64[@lvMem+272]|0|0|0|0|0|0|0|0|0|0|0] -> @lvR. ]
+  33 -> @lvR. 0 -> @lvI. ?? (@lvR==33)*(@lvI<100) [
+   :hostcall12[:load64[@lvMem+40]|:load64[@lvMem+272]|@lvMem+320|48|0|0|0|0|0|0|0|0|0] -> @lvR.
+   ? @lvR==33 [ :hostcall12[:load64[@lvMem+32]|:load64[@lvMem+272]|0|0|0|0|0|0|0|0|0|0|0] -> @lvA. :hostwait[10] -> @lvA. ]
+   @lvI+1 -> @lvI.
+  ] ? (@lvR!=0)*(@lvErr==0) [ 74 -> @lvErr. ]
+ ]
+ ? :load8[@lvMem+280] [
+  :hostcall12[:load64[@lvMem+48]|:load64[@lvMem+272]|0|0|0|0|0|0|0|0|0|0|0] -> @lvR.
+  ? (@lvR!=0)*(@lvErr==0) [ 74 -> @lvErr. ]
+ ]
+ ? :load8[@lvMem+212] [
+  :hostcall12[:load64[@lvMem+72]|:load64[@lvMem+200]|:load32[@lvMem+208]|0|0|0|0|0|0|0|0|0|0] -> @lvR.
+  ? (@lvR==0)*(@lvErr==0) [ 74 -> @lvErr. ]
+ ]
+]
+:hostfree[@lvMem|2048] -> @lvR.
+? @lvErr [
+ ? @lvErr==130 [ "Cancelled." -> @lvMsg. ]
+ 0 -> @lvI. ?? :load8[@lvMsg+@lvI] [ !put[:load8[@lvMsg+@lvI]]. @lvI+1 -> @lvI. ]
+ !put[10]. !exit[@lvErr].
+]
+]
+# Both live and sampled controllers pass through the same validation before publication.
+? @mode<3 [
+ ? (@eventsCount>2048)+((@mode==1)*(@eventsCount==0)) [ 65 -> @error. ]
+ 0 -> @i. 0 -> @zs. ?? (@i<@eventsCount)*(@error==0) [
+  :load32[@events+@i*4] -> @n.
+  ? (@n<1)+(@n>@frames)+(@n<@zs)+((@mode==1)*(@n==@zs)) [ 65 -> @error. ]
+  @n -> @zs. @i+1 -> @i.
+ ]
+ ? @error [
+  "No valid chart or take was produced.\n" -> @message.
+  0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[@error].
+ ]
+ @events-64 -> @zp. :load64["ZBEAT001"] -> @wanted. ? @mode==2 [ :load64["ZTAKE001"] -> @wanted. ]
+ !store64[@zp|@wanted]. !store32[@zp+8|64]. !store32[@zp+12|48000].
+ !store64[@zp+16|@frames]. !store64[@zp+24|@songId]. !store64[@zp+32|@chartId].
+ !store32[@zp+40|@eventsCount]. !store32[@zp+44|4800]. !store64[@zp+48|0].
+ 14695981039346656037 -> @zu. 0 -> @i. ?? @i<@eventsCount*4 [
+  :bitxor[@zu|:load8[@events+@i]]*1099511628211 -> @zu. @i+1 -> @i.
+ ]
+ !store64[@zp+56|@zu]. 64+@eventsCount*4 -> @size.
+ # Exclusive staging, full readback, and no-replace publish leave older files intact.
+ @work+20000 -> @zv. 0 -> @length. ?? (:load8[@destination+@length]!=0)*(@length<4080) [
+  !store8[@zv+@length|:load8[@destination+@length]]. @length+1 -> @length.
+ ]
+ ? (@length==0)+(:load8[@destination+@length]!=0) [ !exit[73]. ]
+ ".rhythm-stage-" -> @message. 0 -> @i. ?? :load8[@message+@i] [
+  !store8[@zv+@length|:load8[@message+@i]]. @i+1 -> @i. @length+1 -> @length.
+ ]
+ 0 -> @i. 0 -> @j. -1 -> @handle. ?? (@i<10)*(@handle==-1) [
+  !store8[@zv+@length|48+@i]. !store8[@zv+@length+1|48+@j]. !store8[@zv+@length+2|0].
+  :fileopen[@zv|1] -> @handle. @j+1 -> @j. ? @j==10 [ @i+1 -> @i. 0 -> @j. ]
+ ]
+ ? @handle==-1 [ 73 -> @error. ] ~ [
+  0 -> @i. ?? (@i<@size)*(@error==0) [
+   :filewrite[@handle|@zp+@i|@size-@i] -> @n. ? @n!=-4 [
+    ? (@n==0)+(@n>@size-@i) [ 74 -> @error. ] ~ [ @i+@n -> @i. ]
+   ]
+  ]
+  ? :filesync[@handle]!=0 [ 74 -> @error. ] ? :fileclose[@handle]!=0 [ 74 -> @error. ]
+  ? @error==0 [
+   :fileopen[@zv|0] -> @handle. ? @handle==-1 [ 74 -> @error. ] ~ [
+    ? :filesize[@handle]!=@size [ 74 -> @error. ] 0 -> @i.
+    ?? (@i<@size)*(@error==0) [
+     @size-@i -> @zt. ? @zt>512 [ 512 -> @zt. ]
+     :fileread[@handle|@work+16800|@zt] -> @n. ? @n!=-4 [
+      ? (@n==0)+(@n>@zt) [ 74 -> @error. ] ~ [
+       0 -> @j. ?? @j<@n [
+        ? :load8[@work+16800+@j]!=:load8[@zp+@i+@j] [ 74 -> @error. ] @j+1 -> @j.
+       ] @i+@n -> @i.
+      ]
+     ]
+    ]
+    ? @error==0 [
+     -4 -> @n. ?? @n==-4 [ :fileread[@handle|@work+16800|1] -> @n. ]
+     ? (@n!=0)+(:filesize[@handle]!=@size) [ 74 -> @error. ]
+    ] ? :fileclose[@handle]!=0 [ 74 -> @error. ]
+   ]
+  ]
+  ? @error==0 [ ? :filemove[@zv|@destination]!=0 [ 73 -> @error. ] ]
+  ? @error [ ? :filedelete[@zv]!=0 [ 74 -> @error. ] ]
+ ]
+ ? @error [
+  "Could not publish to the new file. Choose a writable, unused name.\n" -> @message.
+  0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[@error].
+ ]
+]
+# Match the first still playable note. Each note and each tap is consumed at most once.
+? @mode!=1 [
+ 0 -> @zi. 0 -> @j. ?? @j<@eventsCount [
+  :load32[@events+@j*4] -> @zt.
+  ?? (@zi<@noteCount)*(:load32[@notes+@zi*4]+4800<@zt) [ @zi+1 -> @zi. ]
+  ? (@zi<@noteCount)*(:load32[@notes+@zi*4]<=@zt+4800) [
+   :load32[@notes+@zi*4] -> @n. ? @n>@zt [ @n-@zt -> @zs. ] ~ [ @zt-@n -> @zs. ]
+   40 -> @n. ? @zs<=2400 [ 70 -> @n. ] ? @zs<=960 [ 100 -> @n. ]
+   @points+@n -> @points. @hits+1 -> @hits. @zi+1 -> @zi.
+  ] ~ [ @extra+1 -> @extra. ] @j+1 -> @j.
+ ]
+]
+0 -> @used. 0 -> @zk. 2 -> @size. ? @mode!=1 [ 6 -> @size. ]
+?? @zk<@size [
+ ? @mode==1 [
+  "Chart saved: " -> @message. @eventsCount -> @n. ? @zk==1 [ " notes.\n" -> @message. ]
+ ] ~ [
+  "Score " -> @message. @points -> @n.
+  ? @zk==1 [ " | Hits " -> @message. @hits -> @n. ]
+  ? @zk==2 [ "/" -> @message. @noteCount -> @n. ]
+  ? @zk==3 [ " | Missed " -> @message. @noteCount-@hits -> @n. ]
+  ? @zk==4 [ " | Extra taps " -> @message. @extra -> @n. ]
+  ? @zk==5 [ "\n" -> @message. ]
+ ]
+ 0 -> @i. ?? :load8[@message+@i] [
+  !store8[@work+29000+@used|:load8[@message+@i]]. @i+1 -> @i. @used+1 -> @used.
+ ]
+ ? @zk+1<@size [
+  0 -> @zt. 0 -> @j. ?? @j<6 [
+   100000 -> @zr. ? @j==1 [ 10000 -> @zr. ] ? @j==2 [ 1000 -> @zr. ]
+   ? @j==3 [ 100 -> @zr. ] ? @j==4 [ 10 -> @zr. ] ? @j==5 [ 1 -> @zr. ]
+   0 -> @zi. ?? @n>=@zr [ @n-@zr -> @n. @zi+1 -> @zi. ]
+   ? @zi+@zt+(@j==5) [ !store8[@work+29000+@used|48+@zi]. @used+1 -> @used. 1 -> @zt. ] @j+1 -> @j.
+  ]
+ ] @zk+1 -> @zk.
+]
+0 -> @i. ?? @i<@used [
+ :write[@work+29000+@i|@used-@i] -> @n. ? @n!=-4 [
+  ? (@n==0)+(@n>@used-@i) [ !exit[74]. ] @i+@n -> @i.
+ ]
+] !exit[0].

@@ -1486,7 +1486,32 @@
  @memory+:shr[@lexBytes+31|4]*16 -> @output.
  # Retain 64 emission bytes for either target's raw prologue and the
  # previous-token fence. Check subtraction bounds before placing records.
- ? (@count+1)*10+80 > @stack-16-@output [ !exit[2]. ]
+ ? (@count+1)*10+80 > @stack-16-@output [
+  # Keep one previous token, 63 current/lookahead slots and an eight-record
+  # zero guard above the cache. The original four-MiB memory ABI is unchanged.
+  2 -> @kernelProfile. @stack-16-720 -> @tokenBase.
+  @packedEnd-@tokens -> @len.
+  ? @len+80>@tokenBase-@output [ !exit[2]. ]
+  @tokenBase-@len -> @rawSpan.
+  # Turn [value?, tagged type] into [tagged type, value?] in place.
+  # Walk backwards since each original tag is the last word of its record.
+  @packedEnd -> @p. ?? @p>@tokens [
+   @p-2 -> @p. :load16[@p] -> @tt.
+   ? @tt>=32768 [
+    @p-8 -> @p. :load64[@p] -> @tv.
+    !store16[@p|@tt]. !store64[@p+2|@tv].
+   ]
+  ]
+  # Move the compact stream below the cache, protecting both overlap directions.
+  ? @rawSpan>@tokens [
+   @len -> @i. ?? @i [ @i-2 -> @i. !store16[@rawSpan+@i|:load16[@tokens+@i]]. ]
+  ] ~ [
+   0 -> @i. ?? @i<@len [ !store16[@rawSpan+@i|:load16[@tokens+@i]]. @i+2 -> @i. ]
+  ]
+  @tokenBase -> @packedEnd. 0 -> @i.
+  ?? @i<720 [ !store64[@tokenBase+@i|0]. @i+8 -> @i. ]
+  @tokenBase+10 -> @tokens. @tokens -> @tokenFence.
+ ] ~ [
  :shr[@stack-16-(@count+1)*10|4]*16 -> @tokenBase.
  ? @tokenBase < @tokens [
   # Lexing is complete. Slide the compact stream forward into released
@@ -1501,6 +1526,7 @@
   !store16[@tokenBase+@i*10|@tt]. !store64[@tokenBase+@i*10+2|@tv].
  ]
  @tokenBase -> @tokens.
+ ]
 ] ~ [
  @tokens+@count*12 -> @x. !store16[@x|0]. !store64[@x+4|0].
  # Standard targets preserve their historical capacities. Shrink the
@@ -1562,7 +1588,27 @@
  # forward writes obey this fence; backward branch fixups target bytes
  # already emitted. Keep the previous record for literal folding.
  ? @kernelProfile [
-  @ti-16-@output -> @limit. ? @limit > 2097152 [ 2097152 -> @limit. ]
+  ? @kernelProfile==2 [
+   ? (@ti+80>=@tokenFence)*(@rawSpan<@packedEnd) [
+    # Shift the previous token and remaining records down before refilling.
+    @ti-10 -> @lexBytes. @tokenBase -> @tokens.
+    ?? @lexBytes<@tokenFence [
+     !store16[@tokens|:load16[@lexBytes]]. !store64[@tokens+2|:load64[@lexBytes+2]].
+     @lexBytes+10 -> @lexBytes. @tokens+10 -> @tokens.
+    ]
+    @tokenBase+10 -> @ti. @tokens -> @tokenFence.
+    ?? (@rawSpan<@packedEnd)*(@tokenFence<@tokenBase+640) [
+     :load16[@rawSpan] -> @n. @rawSpan+2 -> @rawSpan. 0 -> @count.
+     ? @n>=32768 [ @n-32768 -> @n. :load64[@rawSpan] -> @count. @rawSpan+8 -> @rawSpan. ]
+     !store16[@tokenFence|@n]. !store64[@tokenFence+2|@count]. @tokenFence+10 -> @tokenFence.
+    ]
+   ]
+   ? @ti>=@tokenFence [ !exit[1]. ]
+   @rawSpan-16-@output -> @limit.
+  ] ~ [
+   @ti-16-@output -> @limit.
+  ]
+  ? @limit>2097152 [ 2097152 -> @limit. ]
  ]
  ? @sp > 32640 [ !exit[4]. ]
  @sp - 24 -> @sp.

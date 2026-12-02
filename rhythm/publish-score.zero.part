@@ -1,0 +1,108 @@
+]
+# Both live and sampled controllers pass through the same validation before publication.
+? @mode<3 [
+ ? (@eventsCount>2048)+((@mode==1)*(@eventsCount==0)) [ 65 -> @error. ]
+ 0 -> @i. 0 -> @zs. ?? (@i<@eventsCount)*(@error==0) [
+  :load32[@events+@i*4] -> @n.
+  ? (@n<1)+(@n>@frames)+(@n<@zs)+((@mode==1)*(@n==@zs)) [ 65 -> @error. ]
+  @n -> @zs. @i+1 -> @i.
+ ]
+ ? @error [
+  "No valid chart or take was produced.\n" -> @message.
+  0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[@error].
+ ]
+ @events-64 -> @zp. :load64["ZBEAT001"] -> @wanted. ? @mode==2 [ :load64["ZTAKE001"] -> @wanted. ]
+ !store64[@zp|@wanted]. !store32[@zp+8|64]. !store32[@zp+12|48000].
+ !store64[@zp+16|@frames]. !store64[@zp+24|@songId]. !store64[@zp+32|@chartId].
+ !store32[@zp+40|@eventsCount]. !store32[@zp+44|4800]. !store64[@zp+48|0].
+ 14695981039346656037 -> @zu. 0 -> @i. ?? @i<@eventsCount*4 [
+  :bitxor[@zu|:load8[@events+@i]]*1099511628211 -> @zu. @i+1 -> @i.
+ ]
+ !store64[@zp+56|@zu]. 64+@eventsCount*4 -> @size.
+ # Exclusive staging, full readback, and no-replace publish leave older files intact.
+ @work+20000 -> @zv. 0 -> @length. ?? (:load8[@destination+@length]!=0)*(@length<4080) [
+  !store8[@zv+@length|:load8[@destination+@length]]. @length+1 -> @length.
+ ]
+ ? (@length==0)+(:load8[@destination+@length]!=0) [ !exit[73]. ]
+ ".rhythm-stage-" -> @message. 0 -> @i. ?? :load8[@message+@i] [
+  !store8[@zv+@length|:load8[@message+@i]]. @i+1 -> @i. @length+1 -> @length.
+ ]
+ 0 -> @i. 0 -> @j. -1 -> @handle. ?? (@i<10)*(@handle==-1) [
+  !store8[@zv+@length|48+@i]. !store8[@zv+@length+1|48+@j]. !store8[@zv+@length+2|0].
+  :fileopen[@zv|1] -> @handle. @j+1 -> @j. ? @j==10 [ @i+1 -> @i. 0 -> @j. ]
+ ]
+ ? @handle==-1 [ 73 -> @error. ] ~ [
+  0 -> @i. ?? (@i<@size)*(@error==0) [
+   :filewrite[@handle|@zp+@i|@size-@i] -> @n. ? @n!=-4 [
+    ? (@n==0)+(@n>@size-@i) [ 74 -> @error. ] ~ [ @i+@n -> @i. ]
+   ]
+  ]
+  ? :filesync[@handle]!=0 [ 74 -> @error. ] ? :fileclose[@handle]!=0 [ 74 -> @error. ]
+  ? @error==0 [
+   :fileopen[@zv|0] -> @handle. ? @handle==-1 [ 74 -> @error. ] ~ [
+    ? :filesize[@handle]!=@size [ 74 -> @error. ] 0 -> @i.
+    ?? (@i<@size)*(@error==0) [
+     @size-@i -> @zt. ? @zt>512 [ 512 -> @zt. ]
+     :fileread[@handle|@work+16800|@zt] -> @n. ? @n!=-4 [
+      ? (@n==0)+(@n>@zt) [ 74 -> @error. ] ~ [
+       0 -> @j. ?? @j<@n [
+        ? :load8[@work+16800+@j]!=:load8[@zp+@i+@j] [ 74 -> @error. ] @j+1 -> @j.
+       ] @i+@n -> @i.
+      ]
+     ]
+    ]
+    ? @error==0 [
+     -4 -> @n. ?? @n==-4 [ :fileread[@handle|@work+16800|1] -> @n. ]
+     ? (@n!=0)+(:filesize[@handle]!=@size) [ 74 -> @error. ]
+    ] ? :fileclose[@handle]!=0 [ 74 -> @error. ]
+   ]
+  ]
+  ? @error==0 [ ? :filemove[@zv|@destination]!=0 [ 73 -> @error. ] ]
+  ? @error [ ? :filedelete[@zv]!=0 [ 74 -> @error. ] ]
+ ]
+ ? @error [
+  "Could not publish to the new file. Choose a writable, unused name.\n" -> @message.
+  0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[@error].
+ ]
+]
+# Match the first still playable note. Each note and each tap is consumed at most once.
+? @mode!=1 [
+ 0 -> @zi. 0 -> @j. ?? @j<@eventsCount [
+  :load32[@events+@j*4] -> @zt.
+  ?? (@zi<@noteCount)*(:load32[@notes+@zi*4]+4800<@zt) [ @zi+1 -> @zi. ]
+  ? (@zi<@noteCount)*(:load32[@notes+@zi*4]<=@zt+4800) [
+   :load32[@notes+@zi*4] -> @n. ? @n>@zt [ @n-@zt -> @zs. ] ~ [ @zt-@n -> @zs. ]
+   40 -> @n. ? @zs<=2400 [ 70 -> @n. ] ? @zs<=960 [ 100 -> @n. ]
+   @points+@n -> @points. @hits+1 -> @hits. @zi+1 -> @zi.
+  ] ~ [ @extra+1 -> @extra. ] @j+1 -> @j.
+ ]
+]
+0 -> @used. 0 -> @zk. 2 -> @size. ? @mode!=1 [ 6 -> @size. ]
+?? @zk<@size [
+ ? @mode==1 [
+  "Chart saved: " -> @message. @eventsCount -> @n. ? @zk==1 [ " notes.\n" -> @message. ]
+ ] ~ [
+  "Score " -> @message. @points -> @n.
+  ? @zk==1 [ " | Hits " -> @message. @hits -> @n. ]
+  ? @zk==2 [ "/" -> @message. @noteCount -> @n. ]
+  ? @zk==3 [ " | Missed " -> @message. @noteCount-@hits -> @n. ]
+  ? @zk==4 [ " | Extra taps " -> @message. @extra -> @n. ]
+  ? @zk==5 [ "\n" -> @message. ]
+ ]
+ 0 -> @i. ?? :load8[@message+@i] [
+  !store8[@work+29000+@used|:load8[@message+@i]]. @i+1 -> @i. @used+1 -> @used.
+ ]
+ ? @zk+1<@size [
+  0 -> @zt. 0 -> @j. ?? @j<6 [
+   100000 -> @zr. ? @j==1 [ 10000 -> @zr. ] ? @j==2 [ 1000 -> @zr. ]
+   ? @j==3 [ 100 -> @zr. ] ? @j==4 [ 10 -> @zr. ] ? @j==5 [ 1 -> @zr. ]
+   0 -> @zi. ?? @n>=@zr [ @n-@zr -> @n. @zi+1 -> @zi. ]
+   ? @zi+@zt+(@j==5) [ !store8[@work+29000+@used|48+@zi]. @used+1 -> @used. 1 -> @zt. ] @j+1 -> @j.
+  ]
+ ] @zk+1 -> @zk.
+]
+0 -> @i. ?? @i<@used [
+ :write[@work+29000+@i|@used-@i] -> @n. ? @n!=-4 [
+  ? (@n==0)+(@n>@used-@i) [ !exit[74]. ] @i+@n -> @i.
+ ]
+] !exit[0].

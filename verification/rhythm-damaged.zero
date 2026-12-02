@@ -1,0 +1,47 @@
+# Make one invalid disk fixture from a valid two-entry chart or take on stdin.
+# For duplicate, supply a chart. Repeated tap samples are permitted in a take.
+0 => @arg. 0 => @word. 0 => @mode. 0 => @id. 0 => @i. 0 => @pos.
+0 => @n. 0 => @size. 0 => @end. 0 => @hash. :reserve[128] => @buf.
+? :argcount[]!=1 [ !exit[64]. ] :argument[1] -> @arg. 1 -> @id.
+?? @id<=12 [
+ "empty" -> @word. ? @id==2 [ "trunc" -> @word. ] ? @id==3 [ "suffix" -> @word. ]
+ ? @id==4 [ "song" -> @word. ] ? @id==5 [ "magic" -> @word. ] ? @id==6 [ "digest" -> @word. ]
+ ? @id==7 [ "reserve" -> @word. ] ? @id==8 [ "window" -> @word. ]
+ ? @id==9 [ "zero" -> @word. ] ? @id==10 [ "range" -> @word. ]
+ ? @id==11 [ "reverse" -> @word. ] ? @id==12 [ "duplicate" -> @word. ]
+ 0 -> @i. ?? (:load8[@word+@i]!=0)*(:load8[@word+@i]==:load8[@arg+@i]) [ @i+1 -> @i. ]
+ ? :load8[@word+@i]==:load8[@arg+@i] [ @id -> @mode. ] @id+1 -> @id.
+]
+? @mode==0 [ !exit[64]. ]
+?? @end==0 [
+ :read[@buf+@pos|73-@pos] -> @n.
+ ? @n!=-4 [
+  ? @n>73-@pos [ !exit[74]. ] ? @n==0 [ 1 -> @end. ] ~ [
+   @pos+@n -> @pos. ? @pos>72 [ !exit[65]. ]
+  ]
+ ]
+]
+? (@pos!=72)+(:load32[@buf+40]!=2) [ !exit[65]. ]
+72 -> @size. ? @mode==1 [ 0 -> @size. ] ? @mode==2 [ 71 -> @size. ]
+? @mode==3 [ !store8[@buf+72|0]. 73 -> @size. ]
+? @mode==4 [ !store8[@buf+24|:bitxor[:load8[@buf+24]|1]]. ]
+? @mode==5 [ !store8[@buf|:bitxor[:load8[@buf]|1]]. ]
+? @mode==6 [ !store8[@buf+56|:bitxor[:load8[@buf+56]|1]]. ]
+? @mode==7 [ !store8[@buf+48|1]. ] ? @mode==8 [ !store8[@buf+44|0]. ]
+? @mode>=9 [
+ ? @mode==9 [ !store32[@buf+64|0]. ]
+ ? @mode==10 [ !store32[@buf+64|:load64[@buf+16]+1]. ]
+ ? @mode==11 [ ? :load32[@buf+64]<=2 [ !exit[65]. ] !store32[@buf+68|2]. ]
+ ? @mode==12 [
+  ? :load64[@buf]!=:load64["ZBEAT001"] [ !exit[65]. ]
+  !store32[@buf+68|:load32[@buf+64]].
+ ]
+ 14695981039346656037 -> @hash. 64 -> @i.
+ ?? @i<72 [ :bitxor[@hash|:load8[@buf+@i]]*1099511628211 -> @hash. @i+1 -> @i. ]
+ !store64[@buf+56|@hash].
+]
+0 -> @pos. ?? @pos<@size [
+ :write[@buf+@pos|@size-@pos] -> @n.
+ ? @n!=-4 [ ? (@n==0)+(@n>@size-@pos) [ !exit[74]. ] @pos+@n -> @pos. ]
+]
+!exit[0].

@@ -1,0 +1,42 @@
+# The caller explicitly chooses the AC97 microphone. No input DMA runs at boot.
+? :load32[@command]==0x0063696d [
+ 0 -> @operation. 9 -> @state.
+ "mic start | mic mark [LABEL] | mic stop | mic status | mic sample FRAME | mic marks | mic play [mark N] | mic save V:|NAME.zvoice | mic clear\r\n" -> @message.
+ 0 -> @ready. 0 -> @wanted.
+ ? (:load32[@arguments]==:load32["star"])*(:load16[@arguments+4]==116) [ 1 -> @ready. ]
+ ? (:load32[@arguments]==:load32["mark"])*(:load8[@arguments+4]==0) [ 2 -> @ready. ]
+ ? (:load32[@arguments]==:load32["stop"])*(:load8[@arguments+4]==0) [ 3 -> @ready. ]
+ ? (:load32[@arguments]==:load32["stat"])*(:load16[@arguments+4]==:load16["us"])*(:load8[@arguments+6]==0) [ 4 -> @ready. ]
+ ? (:load32[@arguments]==:load32["clea"])*(:load16[@arguments+4]==114) [ 5 -> @ready. ]
+ ? (:load32[@arguments]==:load32["samp"])*(:load16[@arguments+4]==:load16["le"])*(:load8[@arguments+6]==32) [
+  7 -> @i. ?? (:load8[@arguments+@i]>=48)*(:load8[@arguments+@i]<=57)*(@i<13) [
+   @wanted*10+:load8[@arguments+@i]-48 -> @wanted. @i+1 -> @i.
+  ]
+  ? (@wanted>0)*(:load8[@arguments+@i]==0) [ 6 -> @ready. ]
+ ]
+ ? (:load32[@arguments]==:load32["play"])*(:load8[@arguments+4]==0) [ 7 -> @ready. ]
+ ? (:load32[@arguments]==:load32["play"])*(:load8[@arguments+4]==32)*(:load32[@arguments+5]==:load32["mark"])*(:load8[@arguments+9]==32) [
+  :load8[@arguments+10] -> @i. ? (@i>=49)*(@i<=56)*(:load8[@arguments+11]==0) [ 7 -> @ready. @i-48 -> @wanted. ]
+ ]
+ ? (:load32[@arguments]==:load32["mark"])*(:load16[@arguments+4]==115) [ 8 -> @ready. ]
+ ? (:load32[@arguments]==:load32["mark"])*(:load8[@arguments+4]==32) [
+  0 -> @wanted. 1 -> @valid.
+  ?? (:load8[@arguments+5+@wanted]!=0)*(@wanted<32) [
+   :load8[@arguments+5+@wanted] -> @k. ? (@k<32)+(@k>126) [ 0 -> @valid. ] @wanted+1 -> @wanted.
+  ]
+  ? (@wanted>0)*(@wanted<=31)*@valid [
+   ? (:load8[@arguments+5]!=32)*(:load8[@arguments+4+@wanted]!=32) [ 2 -> @ready. ]
+  ]
+ ]
+ ? @ready [
+  0 -> @c5. ? :load64[@console+2400] [ :load64[:load64[@console+2400]+848] -> @c5. ]
+  "AC97 microphone unavailable.\r\n" -> @message.
+  ? @c5 [
+   ? @ready==2 [
+    0 -> @i. ?? @i<@wanted [ !store8[@c5+2304+@i|:load8[@arguments+5+@i]]. @i+1 -> @i. ]
+    !store8[@c5+2304+@wanted|0].
+   ]
+   !store64[@c5+888|@ready]. !store64[@c5+896|@wanted]. 10 -> @state. 0 -> @message.
+  ]
+ ]
+]

@@ -1,0 +1,125 @@
+# Standalone test of the unmodified guest room codec.
+0 => @done. 0 => @c5. 0 => @text. 0 => @text_length. 0 => @valid. 0 => @status. 0 => @i. 0 => @j. 0 => @k. 0 => @name_length. 0 => @character. 0 => @pointer. 0 => @c0. 0 => @c1. 0 => @wanted. 0 => @checksum.
+0 => @trial. 0 => @n. 0 => @v1. 0 => @v2. 0 => @backup.
+0 => @expected. 0 => @table. 0 => @sourceText. 0 => @sizeBefore.
+:reserve[2048] -> @c5. :reserve[400] -> @text. :reserve[400] -> @backup.
+:reserve[48] -> @table.
+"ZTEXT00100000051339b8baf0000000\n................\n1234123412341234\n5544554455445544\n--\n11111111\n22222222\n33333333\n" -> @v1. "ZTEXT00200000051339b8baf0000007\n................\n1234123412341234\n5544554455445544\n--\n11111111\n22222222\n33333333\n" -> @v2.
+0 -> @n.
+?? @n < 24 [
+ 1 -> @expected. ? @n >= 8 [ 2 -> @expected. ] ? @n >= 16 [ 3 -> @expected. ]
+ !store8[@table+@n|@expected].
+ 0 -> @expected.
+ ? (@n >= 8)*(@n < 16) [ 33 -> @expected. ? :bitand[@n|1] [ 67 -> @expected. ] ]
+ ? @n >= 16 [ 85 -> @expected. ? :bitand[@n|1] [ 68 -> @expected. ] ]
+ !store8[@table+24+@n|@expected]. @n+1 -> @n.
+]
+1 -> @trial.
+?? @trial <= 4 [
+ 0 -> @n. ?? @n < 2048 [ !store8[@c5+@n|165]. @n+1 -> @n. ]
+ 0 -> @n. ?? @n < 400 [ !store8[@text+@n|90]. @n+1 -> @n. ]
+ 199 -> @text_length.
+ ? (@trial == 1)+(@trial == 4) [
+  0 -> @n. ?? @n < 48 [ !store8[@c5+2000+@n|:load8[@table+@n]]. @n+1 -> @n. ]
+  2 -> @done. ? @trial == 4 [ !store8[@c5+2047|255]. ]
+ ] ~ [
+  0 -> @n. ?? @n < 113 [ !store8[@text+@n|:load8[@v2+@n]]. @n+1 -> @n. ]
+  113 -> @text_length. 1 -> @done. ? @trial == 3 [ !store8[@text+16|33]. ]
+ ]
+ @text_length -> @sizeBefore. 0 -> @n.
+ ?? @n < 400 [ !store8[@backup+@n|:load8[@text+@n]]. @n+1 -> @n. ]
+# Shared tile-room codec. @done is 1 to unpack or 2 to pack.
+1 -> @valid. 0 -> @status.
+? (@done != 1)*(@done != 2) [ 0 -> @valid. ]
+? @done == 1 [
+ ? (@text_length < 112)+(@text_length > 120) [ 0 -> @valid. ] ~ [
+  :load64[@text] -> @c0. :load64[@text+24] -> @c1.
+  ? (@c0 == 0x313030545845545a)*(@c1 == 0x0a30303030303030) [ 1 -> @valid. ] ~ [
+   ? (@c0 != 0x323030545845545a)+(@c1 != 0x0a37303030303030) [ 0 -> @valid. ]
+  ]
+ ]
+]
+?? (@status < 2)*@valid [
+ 32 -> @i. 0 -> @j.
+ ?? (@j < 7)*@valid [
+  8 -> @name_length. ? @j < 3 [ 16 -> @name_length. ] ? @j == 3 [ 2 -> @name_length. ]
+  ? @done == 1 [ ? @i+@name_length > @text_length [ 0 -> @valid. ] ]
+  0 -> @k.
+  ?? (@k < @name_length)*@valid [
+   ? @done == 1 [ :load8[@text+@i] -> @character. ]
+   ? @j < 3 [
+    @c5+2024+@j*8+:shr[@k|1] -> @pointer.
+    ? @done == 1 [
+     0 -> @c0.
+     ? @character != 46 [ @character-48 -> @c0. ? (@c0 < 1)+(@c0 > 5) [ 0 -> @valid. ] ]
+     ? :bitand[@k|1] [ ? @status [ !store8[@pointer|@wanted+@c0*16]. ] ] ~ [ @c0 -> @wanted. ]
+    ] ~ [
+     :load8[@pointer] -> @c0.
+     ? :bitand[@k|1] [ :shr[@c0|4] -> @c0. ] ~ [ :bitand[@c0|15] -> @c0. ]
+     ? @c0 > 5 [ 0 -> @valid. ]
+     @c0+48 -> @character. ? @c0 == 0 [ 46 -> @character. ]
+    ]
+   ] ~ [
+    ? @j == 3 [ ? (@done == 1)*(@character != 45) [ 0 -> @valid. ] 45 -> @character. ] ~ [
+     @c5+2000+(@j-4)*8+@k -> @pointer.
+     ? @done == 1 [ @character-48 -> @c0. ? @status [ !store8[@pointer|@c0]. ] ] ~ [
+      :load8[@pointer] -> @c0. @c0+48 -> @character.
+     ]
+     ? (@c0 < 1)+(@c0 > 3) [ 0 -> @valid. ]
+    ]
+   ]
+   ? (@done == 2)*@status [ !store8[@text+@i|@character]. ]
+   @i+1 -> @i. @k+1 -> @k.
+  ]
+  ? @done == 1 [
+   ? @i < @text_length [
+    :load8[@text+@i] -> @character. @i+1 -> @i.
+    ? @character == 13 [ ? @i < @text_length [ ? :load8[@text+@i] == 10 [ @i+1 -> @i. ] ] ] ~ [
+     ? @character != 10 [ 0 -> @valid. ]
+    ]
+   ] ~ [ ? @j < 6 [ 0 -> @valid. ] ]
+  ] ~ [ ? @status [ !store8[@text+@i|10]. ] @i+1 -> @i. ]
+  @j+1 -> @j.
+ ]
+ ? @done == 1 [ ? @i != @text_length [ 0 -> @valid. ] ]
+ ? @valid*(@done == @status+1) [
+  2166136261 -> @checksum. 32 -> @k.
+  ?? @k < @i [
+   :bitand[:bitxor[@checksum|:load8[@text+@k]]*16777619|4294967295] -> @checksum. @k+1 -> @k.
+  ]
+  0 -> @j.
+  ?? @j < 2 [
+   @i-32 -> @c0. ? @j [ @checksum -> @c0. ]
+   8 -> @k.
+   ?? @k [
+    @k-1 -> @k. :bitand[@c0|15]+48 -> @character. ? @character > 57 [ @character+39 -> @character. ]
+    @text+8+@j*8+@k -> @pointer.
+    ? @done == 1 [ ? :load8[@pointer] != @character [ 0 -> @valid. ] ] ~ [ !store8[@pointer|@character]. ]
+    :shr[@c0|4] -> @c0.
+   ]
+   @j+1 -> @j.
+  ]
+  ? @done == 2 [
+   !store64[@text|0x313030545845545a]. !store64[@text+24|0x0a30303030303030]. @i -> @text_length.
+  ]
+ ]
+ @status+1 -> @status.
+]
+@valid -> @done.
+ ? @trial <= 2 [ ? @done != 1 [ !exit[1]. ] ] ~ [ ? @done != 0 [ !exit[2]. ] ]
+ ? @trial == 1 [ ? @text_length != 113 [ !exit[3]. ] ] ~ [ ? @text_length != @sizeBefore [ !exit[4]. ] ]
+ 0 -> @n. ?? @n < 400 [
+  :load8[@backup+@n] -> @expected.
+  ? (@trial == 1)*(@n < 113) [ :load8[@v1+@n] -> @expected. ]
+  ? :load8[@text+@n] != @expected [ !exit[5]. ] @n+1 -> @n.
+ ]
+ 0 -> @n. ?? @n < 2048 [
+  165 -> @expected.
+  ? (@trial != 3)*(@n >= 2000) [ :load8[@table+@n-2000] -> @expected. ]
+  ? (@trial == 4)*(@n == 2047) [ 255 -> @expected. ]
+  ? :load8[@c5+@n] != @expected [ !exit[6]. ] @n+1 -> @n.
+ ]
+ @trial+1 -> @trial.
+]
+"PASS room encode, upgrade, checksum and rollback.\n" -> @sourceText.
+:write[@sourceText|50] -> @n. ? @n != 50 [ !exit[74]. ]

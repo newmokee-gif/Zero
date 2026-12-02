@@ -1,0 +1,152 @@
+# Select a Zero audio file in the root of a mounted ext4 volume. The public
+# microphone buffer is published only after all maps, checksums, samples and labels pass.
+? @boot_information*(@state==9888) [
+ 9 -> @state. "Use rhythm track V:|NAME.zvoice or V:|NAME.zmedia on ext4.\r\n" -> @message.
+ :load64[:load64[@console+2400]+872] -> @c5. :load64[:load64[@console+2400]+848] -> @file.
+ :load8[@arguments+6] -> @slot. ? (@slot>=97)*(@slot<=122) [ @slot-32 -> @slot. ]
+ ? (@slot>=65)*(@slot<=90)*(:load16[@arguments+7]==0x7c3a) [
+  @slot-65 -> @slot. @arguments+9 -> @name. 0 -> @i. 1 -> @valid.
+  ?? (:load8[@name+@i]!=0)*(@i<=31) [
+   :load8[@name+@i] -> @k. ? ((@k>=65)*(@k<=90)+(@k>=97)*(@k<=122)+(@k>=48)*(@k<=57)+(@k==45)+(@k==95)+(@k==46))==0 [ 0 -> @valid. ] @i+1 -> @i.
+  ]
+  ? (@i>=8)*(@i<=31)*@valid [
+   0 -> @k. ? :load64[@name+@i-7]==:load64[".zvoice"] [ 2 -> @k. ]
+   ? :load64[@name+@i-7]==:load64[".zmedia"] [ 1 -> @k. ]
+   ? @k*(@slot<:load64[@memory+24704]) [
+    @memory+24832+@slot*24 -> @pointer. "Select a mounted ext4 recording.\r\n" -> @message.
+    ? :load8[@pointer+17]==1 [
+     "Keep or clear the current recording with mic clear before loading a track.\r\n" -> @message.
+     ? (:load64[@file+768]==0)*(:load64[@file+848]==0)*(:load64[@file+952]==0) [
+      0 -> @j. ?? @j<=@i [ !store8[@c5+384+@j|:load8[@name+@j]]. @j+1 -> @j. ]
+      !store64[@c5+368|@k]. !store64[@c5+424|0]. !store64[@c5+432|0]. !store64[@c5+440|0].
+      !store64[@memory+24576|2]. !store64[@memory+24584|@c5+384]. !store64[@memory+24592|@i].
+      !store64[@memory+24600|0]. !store64[@memory+24608|0]. !store64[@memory+24616|0]. !store64[@memory+24624|0].
+      !store64[@memory+24656|:load64[@pointer]]. !store64[@memory+24664|:load64[@pointer+8]].
+      !store64[@memory+24672|1]. !store64[@memory+24680|0]. !store64[@memory+24696|@slot]. !store64[@memory+24712|0].
+      !store64[@memory+26224|1]. !store64[@memory+24648|724]. !store64[@console+3056|9888].
+      :load8[@pointer+16] -> @disk_select. 200 -> @state. 0 -> @message.
+     ]
+    ]
+   ]
+  ]
+ ]
+]
+# Placed after the ext4 module, before its generic stream continuation is dispatched.
+? @boot_information*(@current==299)*(:load64[@console+3056]==9888) [
+ 9 -> @state. "Track lookup failed on this ext4 volume.\r\n" -> @message.
+ :load64[@memory+24640] -> @status. @memory+24832+:load64[@memory+24696]*24 -> @pointer.
+ ? (@status==2)+(@status==3)+(@status==9) [ !store8[@pointer+18|@status]. !store8[@pointer+19|1]. ]
+ !store64[@console+3056|0].
+ ? @status==0 [
+  "Track size is outside the guest audio profile.\r\n" -> @message.
+  :load64[@memory+25712] -> @j. ? (@j>=66)*(@j<=524736) [
+   :load64[:load64[@console+2400]+872] -> @c5. !store64[@c5+448|@j].
+   !store64[@c5+456|0]. 9889 -> @state. 0 -> @message.
+  ]
+ ]
+]
+? @boot_information*(@state==9889) [
+ :load64[:load64[@console+2400]+872] -> @c5. :load64[@c5+456] -> @j.
+ :load64[@memory+25704]+@j -> @c0. :load64[@memory+26928] -> @k.
+ ? @k [ 0 -> @c0. 0 -> @i. ?? @i<@k [
+   @memory+26880+@i*12 -> @pointer. :load32[@pointer] -> @c1. :load32[@pointer+4] -> @c2.
+   ? (@j>=@c1)*(@j<@c1+@c2) [ :load32[@pointer+8]+@j-@c1 -> @c0. ] @i+1 -> @i.
+  ] ]
+ ? (@c0<2)+(@c0>=:load64[@memory+25600]) [ 9892 -> @state. ] ~ [
+  :load64[@memory+24656]+@c0*8 -> @io_lba. 8 -> @io_count. 0 -> @io_write.
+  @memory+61440 -> @io_buffer. 9890 -> @io_return. 90 -> @state.
+ ]
+]
+? @boot_information*(@current==9890) [
+ :load64[:load64[@console+2400]+872] -> @c5. 9892 -> @state. 0 -> @message.
+ ? @io_ok [
+  1 -> @valid. ? :load64[@c5+456]==0 [
+   @memory+61440 -> @file. :load64[@file+24] -> @k. 0 -> @valid.
+   ? (@k>0)*(@k<=262144)*(((:load64[@file]==:load64["ZVOICE01"])*(:load64[@c5+368]==2))+((:load64[@file]==:load64["ZMEDIAA1"])*(:load64[@c5+368]==1))) [
+    # Reserve the smallest compatible microphone allocation. A later mic clear releases it.
+    32 -> @done. ? @k>65536 [ 64 -> @done. ] ? @k>131072 [ 128 -> @done. ]
+    :load64[@console+2056] -> @j. :load64[@console+2048] -> @pointer.
+    ? (@pointer!=0)*(@j>=@done+16)*(:load64[@c5+448]<=@done*8192) [
+     @pointer+(@j-@done)*8192 -> @c0. 0 -> @i. 1 -> @valid.
+     ? (@c0==0)+(:bitand[@c0|15]!=0)+(@c0+@done*8192<=@c0)+(@c0+@done*8192>4294967296) [ 0 -> @valid. ]
+     ?? @valid*(@i<@done) [ ? :load64[@c0+@i*8192] [ 0 -> @valid. ] @i+1 -> @i. ]
+     ? @valid [ !store64[@c5+424|@c0]. !store64[@c5+432|@done]. !store64[@console+2056|@j-@done]. ]
+    ]
+   ]
+  ]
+  ? @valid [
+   :load64[@c5+456]*4096 -> @j. :load64[@c5+448]-@j -> @k. ? @k>4096 [ 4096 -> @k. ]
+   :load64[@c5+424]+@j -> @pointer. 0 -> @i. ?? @i<@k [ !store8[@pointer+@i|:load8[@memory+61440+@i]]. @i+1 -> @i. ]
+   !store64[@c5+456|:load64[@c5+456]+1]. 9889 -> @state. ? @j+@k==:load64[@c5+448] [ 9891 -> @state. ]
+  ]
+ ]
+]
+? @boot_information*(@state==9891) [
+ :load64[:load64[@console+2400]+872] -> @c5.
+ :load64[@c5+424] -> @file. :load64[@c5+448] -> @text_length.
+ 0 -> @status. 0 -> @c1.
+? @status == 0 [
+ ? :load64[@file] == :load64["ZMEDIAA1"] [ 1 -> @c1. ]
+ ? :load64[@file] == :load64["ZVOICE01"] [ 2 -> @c1. ]
+ :load64[@file+24] -> @wanted.
+ ? (@c1 == 0)+(:load32[@file+8] != 64)+(:load32[@file+12] != 48000)+(:load16[@file+16] != 1)+(:load16[@file+18] != 16)+(@wanted < 1)+(@wanted > 262144) [ 65 -> @status. ]
+]
+? (@status == 0)*(@c1 == 1) [
+ 64 -> @c2. 0 -> @c3.
+ ? (:load32[@file+20] != 2)+(:load64[@file+32] != @c2)+(:load64[@file+40] != @text_length)+(@text_length != @c2+@wanted*2)+(:load64[@file+56] != 0) [ 65 -> @status. ]
+]
+? (@status == 0)*(@c1 == 2) [
+ :load32[@file+32] -> @c3. :load64[@file+40] -> @c2.
+ ? (:load32[@file+20] != 48)+(@c3 > 8)+(@c2 != 64+@c3*48)+(:load64[@file+48] != @text_length)+(@text_length != @c2+@wanted*2) [ 65 -> @status. ]
+]
+# Check the header and the PCM. ZVOICE01 also protects the complete table.
+0 -> @c4. ?? (@status == 0)*(@c4 < @c1+1) [
+ @file -> @pointer. 52 -> @slot. :load32[@file+52] -> @temporary.
+ ? (@c4 == 0)*(@c1 == 2) [ 60 -> @slot. :load32[@file+60] -> @temporary. ]
+ ? @c4 == 1 [
+  @file+@c2 -> @pointer. @wanted*2 -> @slot. :load32[@file+48] -> @temporary.
+  ? @c1 == 2 [ :load32[@file+56] -> @temporary. ]
+ ]
+ ? @c4 == 2 [ @file+64 -> @pointer. @c3*48 -> @slot. :load32[@file+36] -> @temporary. ]
+ 2166136261 -> @checksum. 0 -> @i. ?? @i < @slot [
+  :bitand[:bitxor[@checksum|:load8[@pointer+@i]]*16777619|4294967295] -> @checksum. @i+1 -> @i.
+ ]
+ ? @checksum != @temporary [ 65 -> @status. ] @c4+1 -> @c4.
+]
+# Check even unselected marks, including zero padding and monotonic one-based samples.
+0 -> @ready. 0 -> @c4. ?? (@status == 0)*(@c1 == 2)*(@c4 < @c3) [
+ @file+64+@c4*48 -> @name. :load64[@name] -> @k.
+ ? (@k < 1)+(@k < @ready)+(@k > @wanted+1)+(:load64[@name+40] != 0) [ 65 -> @status. ]
+ @k -> @ready. 0 -> @j. ?? (@j < 32)*(:load8[@name+8+@j] != 0)*(@status == 0) [
+  :load8[@name+8+@j] -> @done. ? (@done < 32)+(@done > 126) [ 65 -> @status. ] @j+1 -> @j.
+ ]
+ ? (@j == 0)+(@j >= 32)+(:load8[@name+8] == 32) [ 65 -> @status. ]
+ ? (@status == 0)*(:load8[@name+7+@j] == 32) [ 65 -> @status. ]
+ ?? (@status == 0)*(@j < 32) [
+  ? :load8[@name+8+@j] != 0 [ 65 -> @status. ] @j+1 -> @j.
+ ] @c4+1 -> @c4.
+]
+
+ ? @status [ 9892 -> @state. ] ~ [
+  :load64[:load64[@console+2400]+848] -> @pointer.
+  # Keep all supported recording marks; the PCM buffer may now be rewritten in place.
+  !store64[@pointer+816|@c3]. !store64[@pointer+808|0]. 0 -> @i. ?? @i<@c3 [
+   @file+64+@i*48 -> @name. :load64[@name]-1 -> @k. !store64[@pointer+960+@i*8|@k]. !store64[@pointer+808|@k].
+   0 -> @j. ?? @j<32 [ !store8[@pointer+2048+@i*32+@j|:load8[@name+8+@j]]. @j+1 -> @j. ] @i+1 -> @i.
+  ]
+  0 -> @i. ?? @i<@wanted [ !store16[@file+@i*2|:load16[@file+@c2+@i*2]]. @i+1 -> @i. ]
+  @wanted -> @i. ?? @i [ @i-1 -> @i. :load16[@file+@i*2] -> @k. !store16[@file+@i*4|@k]. !store16[@file+@i*4+2|@k]. ]
+  !store64[@pointer+776|@file]. !store64[@pointer+784|:load64[@c5+432]]. !store64[@pointer+792|:load64[@c5+432]*64].
+  !store64[@pointer+800|@wanted]. !store64[@pointer+848|0]. !store64[@pointer+944|0]. !store64[@pointer+952|0].
+  !store64[@pointer+768|2]. !store64[@c5+424|0]. !store64[@c5+432|0].
+  9 -> @state. "Recording loaded. Use rhythm mark, open or play.\r\n" -> @message.
+ ]
+]
+? @boot_information*(@state==9892) [
+ :load64[:load64[@console+2400]+872] -> @c5. :load64[@c5+424] -> @pointer.
+ ? @pointer [
+  :load64[@c5+432]*8192 -> @k. 0 -> @i. ?? @i<@k [ !store64[@pointer+@i|0]. @i+8 -> @i. ]
+  !store64[@console+2056|:load64[@console+2056]+:load64[@c5+432]]. !store64[@c5+424|0]. !store64[@c5+432|0].
+ ]
+ 9 -> @state. "Track failed validation or needs more capture memory. No recording loaded.\r\n" -> @message.
+]

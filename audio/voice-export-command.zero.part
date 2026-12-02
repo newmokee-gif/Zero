@@ -1,0 +1,31 @@
+# Save a complete stopped take to an explicitly named, previously absent
+# ext4 root file; parsing does not change the active console's drive or CWD.
+? (:load32[@command]==0x0063696d)*(:load32[@arguments]==:load32["save"])*(:load8[@arguments+4]==32) [
+ 0 -> @operation. 9 -> @state. "Use mic save V:|NAME.zvoice (writable ext4 root).\r\n" -> @message.
+ :load8[@arguments+5] -> @slot. ? (@slot>=97)*(@slot<=122) [ @slot-32 -> @slot. ]
+ ? (@slot>=65)*(@slot<=90)*(:load16[@arguments+6]==0x7c3a) [
+  @slot-65 -> @slot. @arguments+8 -> @name. 0 -> @i. 1 -> @valid.
+  ?? (:load8[@name+@i]!=0)*(@i<32) [
+   :load8[@name+@i] -> @k.
+   ? ((@k>=65)*(@k<=90)+(@k>=97)*(@k<=122)+(@k>=48)*(@k<=57)+(@k==45)+(@k==95)+(@k==46))==0 [ 0 -> @valid. ]
+   @i+1 -> @i.
+  ]
+  ? (@i<8)+(@i>31) [ 0 -> @valid. ] ~ [ ? :load64[@name+@i-7]!=:load64[".zvoice"] [ 0 -> @valid. ] ]
+  ? @valid [
+   "Select a mounted writable ext4 volume.\r\n" -> @message.
+   ? @slot<:load64[@memory+24704] [
+    @memory+24832+24*@slot -> @pointer.
+    ? (:load8[@pointer+17]==1)*(:load8[@pointer+19]==0)*(:load64[@console+2400]!=0) [
+     :load64[:load64[@console+2400]+848] -> @c5.
+     "AC97 microphone unavailable.\r\n" -> @message.
+     ? @c5 [ "Stop a nonempty microphone take before saving it.\r\n" -> @message.
+      ? (:load64[@c5+768]==2)*(:load64[@c5+848]==0)*(:load64[@c5+800]>0) [
+      !store64[@c5+1056|@slot]. !store64[@c5+1064|@i].
+      0 -> @j. ?? @j<=@i [ !store8[@c5+1280+@j|:load8[@name+@j]]. @j+1 -> @j. ]
+      9700 -> @state. 0 -> @message.
+     ] ]
+    ]
+   ]
+  ]
+ ]
+]

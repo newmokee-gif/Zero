@@ -8,6 +8,18 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.22
+
+Edit a room built from shared tiles
+
+Type `brush tiles` in a Zero OS terminal. Move to a cell, press `E` to edit its tile, select an ink and paint with Space. Press `M` to see every copy of that tile update in the room. Linux and Windows kits include `zero-tile-room` to export a room as a Zero picture. [Tile editor controls](learn/brush/GUIDE.ztext)
+
+Record a marked take and play a rhythm game
+
+With an AC97 input device, enter `mic start`, `mic mark verse` and `mic stop`. Use `mic play mark 1` to hear the take from the first mark. To turn your own recording into a rhythm game, enter `rhythm mark`, tap Space to place the notes, then use `rhythm play` to play along. `rhythm replay` scores the saved presses again. The guest and Linux/Windows tools can exchange the recording, chart and take. [Recorder](audio/MICROPHONE.ztext) · [Guest rhythm game](rhythm/guest/GUIDE.ztext) · [Desktop rhythm game](rhythm/GUIDE.ztext)
+
+[Download 0.44.22](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.22) · [Guest checks](verification/zero-0.44.22.ztext) · [Desktop checks](verification/zero-0.44.22-hosts.ztext)
+
 ## Zero OS 0.44.21
 
 **Find the active harbor signal.** Type `pathgame` in a Zero OS terminal, or run `zero-pathgame` on Linux or Windows. Read the brief, search for `signal.ztext` and follow the harbor chart. The archive and the beacon contain different signals. After reading the beacon, enter `answer` followed by its exact contents to solve the lesson.
