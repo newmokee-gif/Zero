@@ -99,8 +99,8 @@
  ? (@id == 64) * (@nlen == 4) [ ? :load32[@source + @name] == 0x68746170 [ 79 -> @id. ] ]
  # Contextual constructors and operations leave old user functions available.
  ? @id == 64 [
-  "sequence|take|close|consumed|decimal32|seconds|milliseconds|bytes|checksum|windowspath|fromwindows|scalars|" -> @tmp. 0 -> @x. 80 -> @y.
-  ?? @y < 92 [
+  "sequence|take|close|consumed|decimal32|seconds|milliseconds|bytes|checksum|windowspath|fromwindows|scalars|opensequence|" -> @tmp. 0 -> @x. 80 -> @y.
+  ?? @y < 93 [
    0 -> @j. 1 -> @ok.
    ?? :load8[@tmp + @x + @j] != 124 [
     ? @j >= @nlen [ 0 -> @ok. ] ~ [ ? :load8[@source + @name + @j] != :load8[@tmp + @x + @j] [ 0 -> @ok. ] ]
@@ -135,6 +135,7 @@
        ? @id == 88 [ "checksum requires one text argument" -> @fail. ]
        ? @id == 89 [ "windowspath requires one Path" -> @fail. ]
        ? @id == 90 [ "fromwindows requires one text argument" -> @fail. ]
+       ? @id == 92 [ "opensequence requires a path and missing, denied and other handlers" -> @fail. ]
        ? @id == 91 [ "scalars requires one text argument" -> @fail. ]
         ? @id == 84 [ "decimal32 requires text | fallback" -> @fail. ]
         ? (@id >= 80)*(@id <= 83) [ "sequence and close/consumed require one argument; take requires sequence | count" -> @fail. ]
@@ -479,6 +480,58 @@
 ?? :load64[@tokens + @pos * 32] == 10 [ @pos + 1 -> @pos. ]
 
     ? :load64[@tokens + @pos * 32] != @a [ "expected closing )" -> @fail. ] ~ [ @pos + 1 -> @pos. ]
+   ]
+   # opensequence(PATH | missing HANDLER | denied HANDLER | other HANDLER).
+   # Handler references are checked here and invoked lazily by VM opcode 55.
+   ? (@kind==5)*(@a==92) [
+    0 -> @kind. 0 -> @count. 0 -> @slot. 1 -> @q.
+    ?? (@count<3)*(@fail==0) [
+     ?? :load64[@tokens+@pos*32]==10 [ @pos+1 -> @pos. ]
+     :load64[@tokens+@pos*32+24] -> @errline.
+     "missing" -> @tmp. "opensequence requires the missing handler" -> @w.
+     ? @count==1 [ "denied" -> @tmp. "opensequence requires the denied handler" -> @w. ]
+     ? @count==2 [ "other" -> @tmp. "opensequence requires the other handler" -> @w. ]
+     ? :load64[@tokens+@pos*32]!=124 [ @w -> @fail. ] ~ [
+      @pos+1 -> @pos. ?? :load64[@tokens+@pos*32]==10 [ @pos+1 -> @pos. ]
+      @tokens+@pos*32 -> @frame. :load64[@frame+24] -> @errline.
+      @source+:load64[@frame+8] -> @name. 0 -> @j.
+      ?? (:load8[@tmp+@j]!=0)*(@j<:load64[@frame+16])*(:load8[@name+@j]==:load8[@tmp+@j]) [ @j+1 -> @j. ]
+      ? (:load64[@frame]!=258)+(:load8[@tmp+@j]!=0)+(@j!=:load64[@frame+16]) [ @w -> @fail. ] ~ [
+       @pos+1 -> @pos. ?? :load64[@tokens+@pos*32]==10 [ @pos+1 -> @pos. ]
+       @tokens+@pos*32 -> @frame.
+       ? :load64[@frame]==258 [ :load64[@frame+24] -> @errline. ]
+       @source+:load64[@frame+8] -> @name. :load64[@frame+16] -> @nlen.
+       0 -> @id. 1 -> @i. ?? (@i<@nf)*(@id==0)*(:load64[@frame]==258) [
+        0 -> @j. ?? (@j<@nlen)*(:load8[@functions+@i*64+@j]==:load8[@name+@j]) [ @j+1 -> @j. ]
+        ? (@j==@nlen)*(:load8[@functions+@i*64+@j]==0) [ @i -> @id. ] @i+1 -> @i.
+       ]
+       ? @id==0 [
+        "expected a named opensequence handler for missing" -> @fail.
+        ? @count==1 [ "expected a named opensequence handler for denied" -> @fail. ]
+        ? @count==2 [ "expected a named opensequence handler for other" -> @fail. ]
+       ] ~ [
+        ? :load64[@functions+@id*64+40]!=1 [
+         "opensequence handler must take exactly one path for missing" -> @fail.
+         ? @count==1 [ "opensequence handler must take exactly one path for denied" -> @fail. ]
+         ? @count==2 [ "opensequence handler must take exactly one path for other" -> @fail. ]
+        ]
+       ]
+       @slot+@id*@q -> @slot. @q*64 -> @q. @pos+1 -> @pos.
+      ]
+     ]
+     @count+1 -> @count.
+    ]
+    ? @fail==0 [
+     ?? :load64[@tokens+@pos*32]==10 [ @pos+1 -> @pos. ]
+     :load64[@tokens+@pos*32+24] -> @errline.
+     ? :load64[@tokens+@pos*32]!=41 [ "expected ) after the other handler" -> @fail. ] ~ [
+      ? @ni>=1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+       !store64[@code+@ni*32|55]. !store64[@code+@ni*32+8|@slot].
+       !store64[@code+@ni*32+16|0]. !store64[@code+@ni*32+24|@emitline].
+       @ni+1 -> @ni. @pos+1 -> @pos.
+      ]
+     ]
+    ]
    ]
    ? @kind == 5 [
 ?? :load64[@tokens + @pos * 32] == 10 [ @pos + 1 -> @pos. ]

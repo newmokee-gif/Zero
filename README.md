@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.29
+
+Ezero programs can handle a missing file and a refusal to read it separately. The compiler points to the omitted branch and its source line. Try `./apps/open-result FILE` from the Linux SDK or `apps\open-result.exe FILE` from the Windows SDK. In Zero OS, run the installed `open-result.ezero` example with a text file named `A:|present`.
+
+[Language guide](ezero/OPEN-RESULT.ztext) · [Example source](ezero/examples/catalogue/open-result.ezero) · [Download 0.44.29](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.29)
+
 ## Zero OS 0.44.28
 
 **Play Duo Crossing with two players on one keyboard.** Enter `duo` in Zero OS. Try both players' keys together on the setup screen. Amber uses WASD. Blue uses the arrows, or IJKL after pressing `2`. Press Enter to play and move both pieces to their matching outlines.

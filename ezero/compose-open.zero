@@ -1,0 +1,28 @@
+# Compose the ordinary hosted stream VM at the marked instruction boundary.
+# From the repository root, redirect standard output to ezero/native-runtime.zero.part.
+:reserve[81920] => @memory.
+0 => @file. 0 => @size. 0 => @got. 0 => @step. 0 => @buffer.
+0 => @length. 0 => @native. 0 => @i. 0 => @j. 0 => @k. 0 => @found.
+0 => @name. 0 => @marker. 0 => @status.
+?? @step < 2 [
+ "ezero/runtime.zero.part" -> @name. @memory -> @buffer.
+ ? @step [ "ezero/open-sequence-native.zero.part" -> @name. @memory+65536 -> @buffer. ]
+ :fileopen[@name|0] -> @file. ? @file==-1 [ !exit[66]. ] :filesize[@file] -> @size.
+ ? (@size==0)+(@size>65535)+(@step*(@size>8192)) [ !exit[65]. ]
+ 0 -> @i. ?? @i<@size [
+  :fileread[@file|@buffer+@i|@size-@i] -> @got. ? (@got==0)+(@got>@size-@i) [ !exit[74]. ]
+  @i+@got -> @i.
+ ]
+ :fileclose[@file] -> @status. ? @status [ !exit[74]. ]
+ ? @step [ @size -> @native. ] ~ [ @size -> @length. ]
+ @step+1 -> @step.
+]
+"# Include native file-open adapters.\n" -> @marker. 0 -> @i.
+?? @i<@length [
+ 0 -> @j. ?? (:load8[@marker+@j]!=0)*(@i+@j<@length)*(:load8[@memory+@i+@j]==:load8[@marker+@j]) [ @j+1 -> @j. ]
+ ? :load8[@marker+@j]==0 [
+  @found+1 -> @found. @i+@j -> @i. 0 -> @k.
+  ?? @k<@native [ !put[:load8[@memory+65536+@k]]. @k+1 -> @k. ]
+ ] ~ [ !put[:load8[@memory+@i]]. @i+1 -> @i. ]
+]
+? @found!=1 [ !exit[65]. ]

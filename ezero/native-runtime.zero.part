@@ -1,0 +1,1532 @@
+# Validate all package lengths before dereferencing variable-sized regions.
+? (@ez_program_bytes < 64) + (@ez_program_bytes > 70000) [ 1 -> @ez_error. ]
+? @ez_error == 0 [
+ ? :load64[@ez_program] != 0x31564d4f52455a45 [ 1 -> @ez_error. ]
+ ? :load64[@ez_program + 8] != @ez_program_bytes [ 1 -> @ez_error. ]
+ ? :load64[@ez_program + 48] != 1 [ 1 -> @ez_error. ]
+ ? :load64[@ez_program + 56] != 0 [ 1 -> @ez_error. ]
+ :load64[@ez_program + 16] -> @ez_ncode.
+ :load64[@ez_program + 24] -> @ez_nfunc.
+ :load64[@ez_program + 32] -> @ez_nglobal.
+ :load64[@ez_program + 40] -> @ez_nconst.
+ ? (@ez_ncode == 0) + (@ez_ncode > 1536) + (@ez_nfunc == 0) + (@ez_nfunc > 64) + (@ez_nglobal > 256) + (@ez_nconst > 16384) [ 1 -> @ez_error. ]
+]
+? @ez_error == 0 [
+ ? 64 + @ez_nfunc * 32 + @ez_ncode * 32 + @ez_nconst != @ez_program_bytes [ 1 -> @ez_error. ]
+ @ez_program + 64 -> @ez_funcs.
+ @ez_funcs + @ez_nfunc * 32 -> @ez_code.
+ @ez_code + @ez_ncode * 32 -> @ez_consts.
+ 0 -> @ez_i.
+ ?? (@ez_i < @ez_nfunc) * (@ez_error == 0) [
+  @ez_funcs + @ez_i * 32 -> @ez_src.
+  ? :load64[@ez_src] >= @ez_ncode [ 1 -> @ez_error. ]
+  ? :load64[@ez_src + 8] > 16 [ 1 -> @ez_error. ]
+  ? :load64[@ez_src + 16] > 256 [ 1 -> @ez_error. ]
+  ? :load64[@ez_src + 8] > :load64[@ez_src + 16] [ 1 -> @ez_error. ]
+  ? :load64[@ez_src + 24] != 0 [ 1 -> @ez_error. ]
+  @ez_i + 1 -> @ez_i.
+ ]
+ ? :load64[@ez_funcs] + :load64[@ez_funcs + 8] + :load64[@ez_funcs + 16] != 0 [ 1 -> @ez_error. ]
+]
+# One-shot launch messages. Native editions are siblings of this executable.
+# The guest runner provides its checked absolute source name at offset 1450000.
+# The parser and output use this temporary workspace only before VM execution.
+? @ez_error == 0 [
+ 0 -> @ez_k. 0 -> @ez_i.
+ ? :host[] [ :program[] -> @ez_src. ] ~ [ :load64[@ez_mem+1450000] -> @ez_src. ]
+ ? @ez_src [
+  ?? (:load8[@ez_src+@ez_i] != 0)*(@ez_i < 4079) [ @ez_i+1 -> @ez_i. ]
+  ? (@ez_i > 0)*(@ez_i < 4079) [
+   @ez_i -> @ez_k. 0 -> @ez_i.
+   ?? @ez_i < @ez_k [ !store8[@ez_mem+1450016+@ez_i|:load8[@ez_src+@ez_i]]. @ez_i+1 -> @ez_i. ]
+   !store8[@ez_mem+1450016+@ez_i|0].
+  ]
+ ]
+ ? @ez_k [
+  0 -> @ez_n. @ez_mem+1454120 -> @ez_dst.
+  ? :host[] [
+   ?? @ez_n < @ez_k [ !store8[@ez_dst+@ez_n|:load8[@ez_mem+1450016+@ez_n]]. @ez_n+1 -> @ez_n. ]
+   !store8[@ez_dst+@ez_n|46]. @ez_n+1 -> @ez_n.
+  ] ~ [ !store8[@ez_dst|65]. !store8[@ez_dst+1|58]. !store8[@ez_dst+2|124]. 3 -> @ez_n. ]
+  0 -> @ez_tmp.
+  ?? @ez_tmp < 16 [
+   "znext-" -> @ez_msg. 0 -> @ez_i.
+   ?? @ez_i < 6 [ !store8[@ez_dst+@ez_n+@ez_i|:load8[@ez_msg+@ez_i]]. @ez_i+1 -> @ez_i. ]
+   ? @ez_tmp < 9 [ !store8[@ez_dst+@ez_n+6|49+@ez_tmp]. !store8[@ez_dst+@ez_n+7|0]. ] ~ [
+    !store8[@ez_dst+@ez_n+6|49]. !store8[@ez_dst+@ez_n+7|39+@ez_tmp]. !store8[@ez_dst+@ez_n+8|0].
+   ]
+   @ez_mem+1458240 -> @ez_src. -1 -> @ez_limit.
+   ? :host[] [
+    :fileopen[@ez_dst|0] -> @ez_ret.
+    ? @ez_ret != -1 [
+     :filesize[@ez_ret] -> @ez_limit.
+     ? (@ez_limit > 0)*(@ez_limit <= 8192) [
+      0 -> @ez_i.
+      ?? @ez_i < @ez_limit [
+       :fileread[@ez_ret|@ez_src+@ez_i|@ez_limit-@ez_i] -> @ez_x.
+       ? (@ez_x == 0)+(@ez_x > @ez_limit-@ez_i) [ 0 -> @ez_limit. ] ~ [ @ez_i+@ez_x -> @ez_i. ]
+      ]
+     ]
+     :fileclose[@ez_ret] -> @ez_x. ? @ez_x != 0 [ 0 -> @ez_limit. ]
+    ]
+   ] ~ [ :readfile[@ez_dst|@ez_src|8192] -> @ez_limit. ]
+   ? (@ez_limit > 16)*(@ez_limit <= 8192) [
+     !store8[@ez_src+@ez_limit|0]. "ZPROJECT1\n" -> @ez_msg. 0 -> @ez_i.
+     ?? (@ez_i < 10)*(:load8[@ez_src+@ez_i] == :load8[@ez_msg+@ez_i]) [ @ez_i+1 -> @ez_i. ]
+     ? @ez_i == 10 [
+      @ez_src+10 -> @ez_msg. 0 -> @ez_i.
+      ?? (:load8[@ez_msg+@ez_i] > 31)*(@ez_i < @ez_limit-10) [ @ez_i+1 -> @ez_i. ]
+      0 -> @ez_y.
+      ? :load8[@ez_msg+@ez_i] == 10 [
+       ? :host[] [ ? (@ez_i == 1)*(:load8[@ez_msg] == 45) [ 1 -> @ez_y. ] ] ~ [
+        ? @ez_i == @ez_k [
+         0 -> @ez_j. ?? (@ez_j < @ez_k)*(:load8[@ez_mem+1450016+@ez_j] == :load8[@ez_msg+@ez_j]) [ @ez_j+1 -> @ez_j. ]
+         ? @ez_j == @ez_k [ 1 -> @ez_y. ]
+        ]
+       ]
+      ]
+      ? @ez_y [
+       @ez_msg+@ez_i+1 -> @ez_msg. 0 -> @ez_i.
+       ?? (:load8[@ez_msg+@ez_i] != 0)*(:load8[@ez_msg+@ez_i] != 10)*(@ez_i < 384) [ @ez_i+1 -> @ez_i. ]
+       ? (@ez_i > 0)*(:load8[@ez_msg+@ez_i] == 10)*(@ez_msg+@ez_i+10 < @ez_src+@ez_limit) [
+        "ZFOLLOW2\n" -> @ez_oldused. 0 -> @ez_j.
+        ?? (@ez_j < 9)*(:load8[@ez_msg+@ez_i+1+@ez_j] == :load8[@ez_oldused+@ez_j]) [ @ez_j+1 -> @ez_j. ]
+        ? @ez_j == 9 [
+         "zseen-" -> @ez_oldused. 0 -> @ez_j.
+         ?? @ez_j < 6 [ !store8[@ez_dst+@ez_n+@ez_j|:load8[@ez_oldused+@ez_j]]. @ez_j+1 -> @ez_j. ]
+         0 -> @ez_y.
+         ? :host[] [
+          :fileopen[@ez_dst|1] -> @ez_ret.
+          ? @ez_ret != -1 [
+           :filewrite[@ez_ret|"ZSEEN1"|6] -> @ez_x. :filesync[@ez_ret] -> @ez_z. :fileclose[@ez_ret] -> @ez_j.
+           ? (@ez_x == 6)*(@ez_z == 0)*(@ez_j == 0) [ 1 -> @ez_y. ]
+          ]
+         ] ~ [ ? :writefile[@ez_dst|"ZSEEN1"|6] == 6 [ 1 -> @ez_y. ] ]
+         ? @ez_y [
+          "Project reminder: " -> @ez_oldused. 0 -> @ez_j.
+          ?? :load8[@ez_oldused+@ez_j] [ !put[:load8[@ez_oldused+@ez_j]]. @ez_j+1 -> @ez_j. ]
+          0 -> @ez_j. ?? @ez_j < @ez_i [
+           :load8[@ez_msg+@ez_j] -> @ez_x.
+           ? (@ez_x < 32)+(@ez_x == 127) [ 63 -> @ez_x. ]
+           ? (@ez_x == 194)*(:load8[@ez_msg+@ez_j+1] >= 128)*(:load8[@ez_msg+@ez_j+1] < 160) [ 63 -> @ez_x. @ez_j+1 -> @ez_j. ]
+           !put[@ez_x]. @ez_j+1 -> @ez_j.
+          ] !put[10].
+         ] ~ [
+          0 -> @ez_x.
+          ? :host[] [
+           # A Windows publisher can still hold the newly created receipt
+           # exclusively while it flushes the six bytes and closes its handle.
+           :fileopen[@ez_dst|0] -> @ez_ret. 0 -> @ez_j.
+           ?? (:host[] == 2)*(@ez_ret == -1)*(@ez_j < 16) [
+            :hostwait[5] -> @ez_z. :fileopen[@ez_dst|0] -> @ez_ret. @ez_j+1 -> @ez_j.
+           ]
+           ? @ez_ret != -1 [
+            :filesize[@ez_ret] -> @ez_z.
+            ? @ez_z == 0 [ 7 -> @ez_x. ]
+            ? @ez_z == 6 [ :fileread[@ez_ret|@ez_mem+1466500|6] -> @ez_x. ]
+            :fileclose[@ez_ret] -> @ez_z.
+           ]
+          ] ~ [ :readfile[@ez_dst|@ez_mem+1466500|6] -> @ez_x. ]
+          ? (@ez_x != 7)*((@ez_x != 6)+(:load32[@ez_mem+1466500] != 0x4545535a)+(:load16[@ez_mem+1466504] != 0x314e)) [
+           "Project reminder receipt unavailable; check its edition.\n" -> @ez_oldused. 0 -> @ez_j.
+           ?? :load8[@ez_oldused+@ez_j] [ !put[:load8[@ez_oldused+@ez_j]]. @ez_j+1 -> @ez_j. ]
+          ]
+         ]
+        ]
+       ]
+      ]
+     ]
+   ]
+   @ez_tmp+1 -> @ez_tmp.
+  ]
+ ]
+]
+# BEGIN EZERO CONSOLE RESTORE
+# Ordinary programs retain the full copying-collector semispace.
+!store64[@ez_mem+1470008|262144].
+# Only a console launcher passes a private state address through its app input.
+? :load64[@ez_mem+1470000]*(@ez_error == 0) [
+ :load64[@ez_mem+1470000] -> @ez_dst. :load64[@ez_dst] -> @ez_n.
+ ? (@ez_n > 32)+(@ez_nglobal != @ez_n+:load64[@ez_dst+32])+(@ez_nfunc != 1) [ 60 -> @ez_error. ]
+ 0 -> @ez_i. 0 -> @ez_pc.
+ ?? (@ez_i < @ez_n)*(@ez_error == 0) [
+  @ez_code+@ez_pc*32 -> @ez_src.
+  ? (:load64[@ez_src] != 1)+(:load64[@ez_src+8] != 0) [ 60 -> @ez_error. ]
+  @ez_pc+1 -> @ez_pc. :load64[@ez_dst+1152+@ez_i*16] -> @ez_k.
+  ? (@ez_k == 7)+(@ez_k == 8) [
+   ? :load64[@ez_code+@ez_pc*32] != 48+(@ez_k == 8) [ 60 -> @ez_error. ]
+   @ez_pc+1 -> @ez_pc.
+  ]
+  @ez_code+@ez_pc*32 -> @ez_src.
+  ? (:load64[@ez_src] != 4)+(:load64[@ez_src+8] != @ez_i) [ 60 -> @ez_error. ]
+  @ez_pc+1 -> @ez_pc. @ez_i+1 -> @ez_i.
+ ]
+ @ez_pc -> @ez_i.
+ ?? (@ez_i < @ez_ncode)*(@ez_error == 0) [
+  :load64[@ez_code+@ez_i*32] -> @ez_op.
+  ? ((@ez_op <= 4)+((@ez_op >= 7)*(@ez_op <= 19))+(@ez_op == 26)+(@ez_op == 32)+(@ez_op == 33)+(@ez_op == 41)+((@ez_op >= 46)*(@ez_op <= 53))) == 0 [ 60 -> @ez_error. ]
+  @ez_i+1 -> @ez_i.
+ ]
+ !store64[@ez_mem+1470008|:load64[@ez_dst+56]].
+ :load64[@ez_dst+16] -> @ez_used.
+ ? (@ez_used > :load64[@ez_dst+56])+(@ez_used > 262144) [ 60 -> @ez_error. ]
+ ? @ez_used [
+  ? :load64[@ez_dst+8] == @ez_other [ @ez_heap -> @ez_x. @ez_other -> @ez_heap. @ez_x -> @ez_other. ]
+  ? :load64[@ez_dst+8] != @ez_heap [ 60 -> @ez_error. ]
+ ]
+ ? @ez_error == 0 [
+  0 -> @ez_i. ?? @ez_i < @ez_n*16 [ !store64[@ez_globals+@ez_i|:load64[@ez_dst+1152+@ez_i]]. @ez_i+8 -> @ez_i. ]
+  0 -> @ez_i. ?? @ez_i < @ez_used [ !store64[@ez_heap+@ez_i|:load64[@ez_dst+1664+@ez_i]]. @ez_i+8 -> @ez_i. ]
+ ]
+]
+# END EZERO CONSOLE RESTORE
+?? (@ez_error == 0) * (@ez_halt == 0) [
+ ? @ez_pc >= @ez_ncode [ 1 -> @ez_error. ]
+ ? @ez_error == 0 [
+  @ez_code + @ez_pc * 32 -> @ez_src.
+  :load64[@ez_src] -> @ez_op. :load64[@ez_src + 8] -> @ez_a.
+  :load64[@ez_src + 16] -> @ez_b. :load64[@ez_src + 24] -> @ez_line.
+  @ez_pc + 1 -> @ez_pc.
+  0 -> @ez_base.
+  ? @ez_depth [ :load64[@ez_frames + (@ez_depth - 1) * 64 + 8] -> @ez_base. ]
+  0 -> @ez_n. 0 -> @ez_need.
+  ? @ez_op > 55 [ 1 -> @ez_error. ]
+  ? (@ez_op == 4) + (@ez_op == 6) + ((@ez_op >= 18) * (@ez_op <= 20)) + (@ez_op == 22) + (@ez_op == 24) + (@ez_op == 25) [ 1 -> @ez_n. ]
+  ? ((@ez_op >= 7) * (@ez_op <= 15)) + (@ez_op == 17) [ 2 -> @ez_n. ]
+  ? (@ez_op == 16) + (@ez_op == 26) [ @ez_a -> @ez_n. ]
+  ? @ez_op == 23 [ @ez_b -> @ez_n. ]
+  ? (@ez_op == 27) + (@ez_op == 29) + (@ez_op == 32) [ 1 -> @ez_n. ]
+  ? ((@ez_op >= 34) * (@ez_op <= 37)) + (@ez_op == 39) [ 1 -> @ez_n. ]
+  ? (@ez_op == 28) + (@ez_op == 33) + (@ez_op == 38) [ 2 -> @ez_n. ]
+  ? (@ez_op >= 27) * (@ez_op <= 40) [ ? (@ez_a != 0) + (@ez_b != 0) [ 1 -> @ez_error. ] ]
+  ? (@ez_op >= 42) * (@ez_op <= 45) [ 1 -> @ez_n. ? @ez_op == 43 [ 2 -> @ez_n. ] ? (@ez_a != 0) + (@ez_b != 0) [ 1 -> @ez_error. ] ]
+  ? (@ez_op >= 47)*(@ez_op <= 54) [ 1 -> @ez_n. ? (@ez_a != 0)+(@ez_b != 0) [ 1 -> @ez_error. ] ]
+  ? @ez_op==55 [
+   1 -> @ez_n. ? (@ez_b!=0)+(@ez_a>=262144) [ 1 -> @ez_error. ]
+   0 -> @ez_i. ?? (@ez_i<3)*(@ez_error==0) [
+    :bitand[:shr[@ez_a|@ez_i*6]|63] -> @ez_x.
+    ? (@ez_x==0)+(@ez_x>=@ez_nfunc) [ 1 -> @ez_error. ] ~ [
+     ? :load64[@ez_funcs+@ez_x*32+8]!=1 [ 1 -> @ez_error. ]
+    ] @ez_i+1 -> @ez_i.
+   ]
+  ]
+  ? @ez_op == 46 [ 2 -> @ez_n. ? (@ez_a != 0) + (@ez_b != 0) [ 1 -> @ez_error. ] ]
+  ? @ez_op == 41 [ @ez_a -> @ez_n. ? (@ez_b != 0) + (@ez_a == 0) + (@ez_a > 33) [ 1 -> @ez_error. ] ]
+  ? @ez_n > @ez_sp - @ez_base [ 3 -> @ez_error. ]
+  ? (@ez_op == 1) + (@ez_op == 2) + (@ez_op == 3) + (@ez_op == 5) + (@ez_op == 25) + (@ez_op == 30) + (@ez_op == 31) + (@ez_op == 40) [
+   ? @ez_sp >= 2048 [ 2 -> @ez_error. ]
+  ]
+  ? (@ez_op == 16) + (@ez_op == 26) [
+   ? @ez_a > 2048 [ 1 -> @ez_error. ]
+   ? (@ez_a == 0) * (@ez_sp >= 2048) [ 2 -> @ez_error. ]
+   16 + @ez_a * 16 -> @ez_need.
+  ]
+  ? @ez_op == 2 [
+   ? (@ez_a > @ez_nconst) + (@ez_b > 4096) [ 1 -> @ez_error. ]
+   ? @ez_error == 0 [ ? @ez_b > @ez_nconst - @ez_a [ 1 -> @ez_error. ] ]
+   16 + :shr[@ez_b + 15 | 4] * 16 -> @ez_need.
+  ]
+  ? (@ez_op == 21) + (@ez_op == 22) [ ? @ez_a >= @ez_ncode [ 1 -> @ez_error. ] ]
+  ? (@ez_op == 3) + (@ez_op == 4) [ ? @ez_a >= @ez_nglobal [ 1 -> @ez_error. ] ]
+  ? (@ez_op == 5) + (@ez_op == 6) [
+   ? @ez_depth == 0 [ 1 -> @ez_error. ] ~ [
+    ? @ez_a >= :load64[@ez_frames + (@ez_depth - 1) * 64 + 16] [ 1 -> @ez_error. ]
+   ]
+  ]
+  ? @ez_op == 23 [
+   ? (@ez_a == 0) + (@ez_a >= @ez_nfunc) [ 1 -> @ez_error. ]
+   ? @ez_error == 0 [ ? @ez_b != :load64[@ez_funcs + @ez_a * 32 + 8] [ 1 -> @ez_error. ] ]
+   ? @ez_depth >= 64 [ 9 -> @ez_error. ]
+  ]
+  ? @ez_op == 24 [ ? @ez_depth == 0 [ 11 -> @ez_error. ] ]
+  ? (@ez_error == 0)*((@ez_op == 7)+(@ez_op == 8)+((@ez_op >= 12)*(@ez_op <= 15))) [
+   :load64[@ez_stack + (@ez_sp-2)*16] -> @ez_ta. :load64[@ez_stack + (@ez_sp-1)*16] -> @ez_tb.
+   ? ((@ez_ta >= 7)+(@ez_tb >= 7))*(@ez_ta != @ez_tb) [ 41 -> @ez_error. ]
+  ]
+  ? (@ez_error == 0) * (@ez_op == 7) [
+   :load64[@ez_stack + (@ez_sp - 2) * 16] -> @ez_ta.
+   :load64[@ez_stack + (@ez_sp - 1) * 16] -> @ez_tb.
+   :load64[@ez_stack + (@ez_sp - 2) * 16 + 8] -> @ez_va.
+   :load64[@ez_stack + (@ez_sp - 1) * 16 + 8] -> @ez_vb.
+   0 -> @ez_x.
+   ? (@ez_ta == @ez_tb)*((@ez_ta == 1)+(@ez_ta >= 7)) [ 1 -> @ez_x. ]
+   ? (@ez_ta == 2) * (@ez_tb == 2) [
+    16 + :shr[:load64[@ez_va + 8] + :load64[@ez_vb + 8] + 15 | 4] * 16 -> @ez_need. 1 -> @ez_x.
+   ]
+   ? ((@ez_ta == 2) * (@ez_tb == 1)) + ((@ez_ta == 1) * (@ez_tb == 2)) [
+    @ez_va -> @ez_y. ? @ez_tb == 1 [ @ez_vb -> @ez_y. ]
+    20 -> @ez_n.
+    ?? (@ez_n > 1) * (@ez_y < :load64[@ez_mem + 1114112 + (@ez_n - 1) * 8]) [ @ez_n - 1 -> @ez_n. ]
+   ]
+   ? (@ez_ta == 2) * (@ez_tb == 1) [ 16 + :shr[:load64[@ez_va + 8] + @ez_n + 15 | 4] * 16 -> @ez_need. 1 -> @ez_x. ]
+   ? (@ez_ta == 1) * (@ez_tb == 2) [ 16 + :shr[:load64[@ez_vb + 8] + @ez_n + 15 | 4] * 16 -> @ez_need. 1 -> @ez_x. ]
+   ? (@ez_ta == 3) * (@ez_tb == 3) [ 16 + (:load64[@ez_va + 8] + :load64[@ez_vb + 8]) * 16 -> @ez_need. 1 -> @ez_x. ]
+   ? @ez_x == 0 [ 5 -> @ez_error. ]
+  ]
+# Original Zero host interoperability. All mutable scratch is outside GC heaps.
+# Paths1311360/1315456; external text1323008; metadata1311040; arg lengths1392640.
+? (@ez_error == 0) * (((@ez_op >= 27) * (@ez_op <= 30)) + ((@ez_op >= 34) * (@ez_op <= 40)) + ((@ez_op == 42)+(@ez_op == 55))) [
+ ? (:host[] == 0) * (@ez_op == 30) [ 13 -> @ez_error. ]
+ ? (@ez_error == 0) * ((@ez_op <= 29) + ((@ez_op >= 34) * (@ez_op <= 39)) + ((@ez_op == 42)+(@ez_op == 55))) [
+  1 -> @ez_n. ? (@ez_op == 28) + (@ez_op == 38) [ 2 -> @ez_n. ]
+  :load64[@ez_stack + (@ez_sp - @ez_n) * 16] -> @ez_ta.
+  :load64[@ez_stack + (@ez_sp - @ez_n) * 16 + 8] -> @ez_va.
+  ? (@ez_ta != 2) * (@ez_ta != 5) [ 14 -> @ez_error. ] ~ [
+   :load64[@ez_va + 8] -> @ez_limit.
+   ? (@ez_limit == 0) + (@ez_limit > 4095) [ 14 -> @ez_error. ]
+   ? @ez_error == 0 [
+    @ez_va + 16 -> @ez_src.
+    # Validate external text: ez_src/ez_limit bytes, strict UTF-8, no embedded NUL.
+# Scratch i,j,x,y,z only; retain outer argument counter k and allocation need.
+0 -> @ez_i.
+?? (@ez_i < @ez_limit) * (@ez_error == 0) [
+ :load8[@ez_src + @ez_i] -> @ez_x.
+ ? @ez_x < 128 [
+  ? @ez_x == 0 [ 18 -> @ez_error. ]
+  @ez_i + 1 -> @ez_i.
+ ] ~ [
+  0 -> @ez_y.
+  ? (@ez_x >= 194) * (@ez_x <= 223) [ 2 -> @ez_y. ]
+  ? (@ez_x >= 224) * (@ez_x <= 239) [ 3 -> @ez_y. ]
+  ? (@ez_x >= 240) * (@ez_x <= 244) [ 4 -> @ez_y. ]
+  ? (@ez_y == 0) + (@ez_i + @ez_y > @ez_limit) [ 18 -> @ez_error. ]
+  1 -> @ez_j.
+  ?? (@ez_j < @ez_y) * (@ez_error == 0) [
+   :load8[@ez_src + @ez_i + @ez_j] -> @ez_z.
+   ? (@ez_z < 128) + (@ez_z > 191) [ 18 -> @ez_error. ]
+   ? @ez_j == 1 [
+    ? (@ez_x == 224) * (@ez_z < 160) [ 18 -> @ez_error. ]
+    ? (@ez_x == 237) * (@ez_z > 159) [ 18 -> @ez_error. ]
+    ? (@ez_x == 240) * (@ez_z < 144) [ 18 -> @ez_error. ]
+    ? (@ez_x == 244) * (@ez_z > 143) [ 18 -> @ez_error. ]
+   ]
+   @ez_j + 1 -> @ez_j.
+  ]
+  @ez_i + @ez_y -> @ez_i.
+ ]
+]
+
+    0 -> @ez_i.
+    ?? (@ez_i < @ez_limit) * (@ez_error == 0) [
+     !store8[@ez_mem + 1311360 + @ez_i | :load8[@ez_src + @ez_i]]. @ez_i + 1 -> @ez_i.
+    ]
+    !store8[@ez_mem + 1311360 + @ez_i | 0].
+    !store64[@ez_mem + 1311096 | @ez_limit].
+    # Only a Path value is projected to the platform filesystem spelling.
+    ? (@ez_error == 0) * (@ez_ta == 5) * (:host[] != 0) [
+     0 -> @ez_n. 0 -> @ez_i. 92 -> @ez_k.
+     ? :host[] == 1 [
+      ? :load8[@ez_src] != 65 [ 33 -> @ez_error. ]
+      2 -> @ez_i. 47 -> @ez_k.
+     ]
+     ?? @ez_i < @ez_limit [
+      :load8[@ez_src + @ez_i] -> @ez_x.
+      ? @ez_x == 124 [ @ez_k -> @ez_x. ]
+      !store8[@ez_mem + 1311360 + @ez_n | @ez_x]. @ez_n + 1 -> @ez_n. @ez_i + 1 -> @ez_i.
+     ]
+     @ez_n -> @ez_limit. !store8[@ez_mem + 1311360 + @ez_n | 0].
+     !store64[@ez_mem + 1311096 | @ez_n].
+    ]
+
+   ]
+  ]
+ ]
+ ? (@ez_error == 0) * (@ez_op == 27) [
+  ? :host[] != 0 [
+  :fileopen[@ez_mem + 1311360 | 0] -> @ez_ret.
+  ? @ez_ret == -1 [ 15 -> @ez_error. ] ~ [
+   :filesize[@ez_ret] -> @ez_n.
+   ? @ez_n == -1 [ 17 -> @ez_error. ] ~ [ ? @ez_n > 65536 [ 16 -> @ez_error. ] ]
+   0 -> @ez_n. 0 -> @ez_tmp.
+   ?? (@ez_tmp == 0) * (@ez_error == 0) [
+    :fileread[@ez_ret | @ez_mem + 1323008 + @ez_n | 65537 - @ez_n] -> @ez_x.
+    ? @ez_x > 65537 - @ez_n [ 17 -> @ez_error. ] ~ [
+     ? @ez_x == 0 [ 1 -> @ez_tmp. ] ~ [
+      @ez_n + @ez_x -> @ez_n. ? @ez_n > 65536 [ 16 -> @ez_error. ]
+     ]
+    ]
+   ]
+   :fileclose[@ez_ret] -> @ez_x.
+   ? (@ez_error == 0) * (@ez_x != 0) [ 17 -> @ez_error. ]
+  ]
+  ] ~ [
+   :readfile[@ez_mem + 1311360 | @ez_mem + 1323008 | 65536] -> @ez_n.
+   ? @ez_n > 65536 [ 27 -> @ez_error. ]
+  ]
+   ? @ez_error == 0 [
+    !store64[@ez_mem + 1311040 | @ez_n].
+    @ez_mem + 1323008 -> @ez_src. @ez_n -> @ez_limit.
+0 -> @ez_i.
+?? (@ez_i < @ez_limit) * (@ez_error == 0) [
+ :load8[@ez_src + @ez_i] -> @ez_x.
+ ? @ez_x < 128 [
+  ? @ez_x == 0 [ 18 -> @ez_error. ]
+  @ez_i + 1 -> @ez_i.
+ ] ~ [
+  0 -> @ez_y.
+  ? (@ez_x >= 194) * (@ez_x <= 223) [ 2 -> @ez_y. ]
+  ? (@ez_x >= 224) * (@ez_x <= 239) [ 3 -> @ez_y. ]
+  ? (@ez_x >= 240) * (@ez_x <= 244) [ 4 -> @ez_y. ]
+  ? (@ez_y == 0) + (@ez_i + @ez_y > @ez_limit) [ 18 -> @ez_error. ]
+  1 -> @ez_j.
+  ?? (@ez_j < @ez_y) * (@ez_error == 0) [
+   :load8[@ez_src + @ez_i + @ez_j] -> @ez_z.
+   ? (@ez_z < 128) + (@ez_z > 191) [ 18 -> @ez_error. ]
+   ? @ez_j == 1 [
+    ? (@ez_x == 224) * (@ez_z < 160) [ 18 -> @ez_error. ]
+    ? (@ez_x == 237) * (@ez_z > 159) [ 18 -> @ez_error. ]
+    ? (@ez_x == 240) * (@ez_z < 144) [ 18 -> @ez_error. ]
+    ? (@ez_x == 244) * (@ez_z > 143) [ 18 -> @ez_error. ]
+   ]
+   @ez_j + 1 -> @ez_j.
+  ]
+  @ez_i + @ez_y -> @ez_i.
+ ]
+]
+
+    16 + :shr[@ez_n + 15 | 4] * 16 -> @ez_need.
+   ]
+ ]
+ ? (@ez_error == 0) * ((@ez_op == 28) + (@ez_op == 38)) [
+  :load64[@ez_stack + (@ez_sp - 1) * 16] -> @ez_tb.
+  :load64[@ez_stack + (@ez_sp - 1) * 16 + 8] -> @ez_vb.
+  ? @ez_tb != 2 [ 22 -> @ez_error. ] ~ [
+   :load64[@ez_vb + 8] -> @ez_limit.
+   ? @ez_limit > 65536 [ 16 -> @ez_error. ] ~ [
+    @ez_vb + 16 -> @ez_src.
+0 -> @ez_i.
+?? (@ez_i < @ez_limit) * (@ez_error == 0) [
+ :load8[@ez_src + @ez_i] -> @ez_x.
+ ? @ez_x < 128 [
+  ? @ez_x == 0 [ 18 -> @ez_error. ]
+  @ez_i + 1 -> @ez_i.
+ ] ~ [
+  0 -> @ez_y.
+  ? (@ez_x >= 194) * (@ez_x <= 223) [ 2 -> @ez_y. ]
+  ? (@ez_x >= 224) * (@ez_x <= 239) [ 3 -> @ez_y. ]
+  ? (@ez_x >= 240) * (@ez_x <= 244) [ 4 -> @ez_y. ]
+  ? (@ez_y == 0) + (@ez_i + @ez_y > @ez_limit) [ 18 -> @ez_error. ]
+  1 -> @ez_j.
+  ?? (@ez_j < @ez_y) * (@ez_error == 0) [
+   :load8[@ez_src + @ez_i + @ez_j] -> @ez_z.
+   ? (@ez_z < 128) + (@ez_z > 191) [ 18 -> @ez_error. ]
+   ? @ez_j == 1 [
+    ? (@ez_x == 224) * (@ez_z < 160) [ 18 -> @ez_error. ]
+    ? (@ez_x == 237) * (@ez_z > 159) [ 18 -> @ez_error. ]
+    ? (@ez_x == 240) * (@ez_z < 144) [ 18 -> @ez_error. ]
+    ? (@ez_x == 244) * (@ez_z > 143) [ 18 -> @ez_error. ]
+   ]
+   @ez_j + 1 -> @ez_j.
+  ]
+  @ez_i + @ez_y -> @ez_i.
+ ]
+]
+
+   ]
+  ]
+  ? (@ez_error == 0) * (@ez_op == 28) * (:host[] != 0) [
+   # Sibling temporary file, exclusive creation, then atomic NOREPLACE publish.
+   # Keep the parent path, including a Windows drive prefix.
+   0 -> @ez_k. 0 -> @ez_i.
+   ? :host[] == 2 [
+    ? (:load64[@ez_mem + 1311096] >= 2) * (:load8[@ez_mem + 1311361] == 58) [ 2 -> @ez_k. ]
+   ]
+   ?? @ez_i < :load64[@ez_mem + 1311096] [
+    :load8[@ez_mem + 1311360 + @ez_i] -> @ez_x.
+    ? (@ez_x == 47) + ((:host[] == 2) * (@ez_x == 92)) [ @ez_i + 1 -> @ez_k. ]
+    @ez_i + 1 -> @ez_i.
+   ]
+   ? @ez_k > 4064 [ 23 -> @ez_error. ] ~ [
+    0 -> @ez_i.
+    ?? @ez_i < @ez_k [
+     !store8[@ez_mem + 1315456 + @ez_i | :load8[@ez_mem + 1311360 + @ez_i]]. @ez_i + 1 -> @ez_i.
+    ]
+    ".ezero-tmp-" -> @ez_src. 0 -> @ez_i.
+    ?? @ez_i < 11 [ !store8[@ez_mem + 1315456 + @ez_k + @ez_i | :load8[@ez_src + @ez_i]]. @ez_i + 1 -> @ez_i. ]
+    # A dot-prefixed destination must never become its own provisional file.
+    ? :load8[@ez_mem+1311360+@ez_k]==46 [ !store8[@ez_mem+1315456+@ez_k|35]. ]
+    ".tmp" -> @ez_src. 0 -> @ez_i.
+    ?? @ez_i < 5 [ !store8[@ez_mem + 1315456 + @ez_k + 27 + @ez_i | :load8[@ez_src + @ez_i]]. @ez_i + 1 -> @ez_i. ]
+    0 -> @ez_tmp. -1 -> @ez_ret.
+    ?? (@ez_tmp < 64) * (@ez_ret == -1) [
+     :load64[@ez_mem + 1311056] + 1 -> @ez_x. !store64[@ez_mem + 1311056 | @ez_x].
+     "0123456789abcdef" -> @ez_src. 0 -> @ez_i.
+     ?? @ez_i < 16 [
+      !store8[@ez_mem + 1315456 + @ez_k + 11 + @ez_i | :load8[@ez_src + :bitand[:shr[@ez_x | 60 - @ez_i * 4] | 15]]].
+      @ez_i + 1 -> @ez_i.
+     ]
+     :fileopen[@ez_mem + 1315456 | 1] -> @ez_ret. @ez_tmp + 1 -> @ez_tmp.
+    ]
+    ? @ez_ret == -1 [ 19 -> @ez_error. ] ~ [
+     0 -> @ez_n.
+     ?? (@ez_n < :load64[@ez_vb + 8]) * (@ez_error == 0) [
+      :filewrite[@ez_ret | @ez_vb + 16 + @ez_n | :load64[@ez_vb + 8] - @ez_n] -> @ez_x.
+      ? (@ez_x == 0) + (@ez_x > :load64[@ez_vb + 8] - @ez_n) [ 17 -> @ez_error. ] ~ [ @ez_n + @ez_x -> @ez_n. ]
+     ]
+     :fileclose[@ez_ret] -> @ez_x.
+     ? (@ez_error == 0) * (@ez_x != 0) [ 17 -> @ez_error. ]
+     ? @ez_error == 0 [
+      :filemove[@ez_mem + 1315456 | @ez_mem + 1311360] -> @ez_x.
+      ? @ez_x != 0 [ 20 -> @ez_error. ]
+     ]
+     ? @ez_error [ :filedelete[@ez_mem + 1315456] -> @ez_x. ]
+     !store64[@ez_mem + 1311048 | @ez_n].
+    ]
+   ]
+  ]
+  ? (@ez_error == 0) * ((@ez_op == 38) + ((@ez_op == 28) * (:host[] == 0))) [
+   :load64[@ez_vb + 8] -> @ez_n.
+   ? @ez_op == 38 [
+    :save[@ez_mem + 1311360 | @ez_vb + 16 | @ez_n] -> @ez_x.
+   ] ~ [
+    :writefile[@ez_mem + 1311360 | @ez_vb + 16 | @ez_n] -> @ez_x.
+   ]
+   ? @ez_x != @ez_n [ 27 -> @ez_error. ] ~ [ !store64[@ez_mem + 1311048 | @ez_n]. ]
+  ]
+ ]
+ ? (@ez_error == 0) * (@ez_op == 29) [
+  !store64[@ez_mem + 1311048 | 0].
+  ? :host[] != 0 [
+  :fileopen[@ez_mem + 1311360 | 0] -> @ez_ret.
+  ? @ez_ret != -1 [
+   !store64[@ez_mem + 1311048 | 1].
+   ? :fileclose[@ez_ret] != 0 [ 17 -> @ez_error. ]
+  ]
+  ] ~ [
+   :readfile[@ez_mem + 1311360 | @ez_mem + 1323008 | 65536] -> @ez_x.
+   ? @ez_x <= 65536 [ !store64[@ez_mem + 1311048 | 1]. ]
+  ]
+ ]
+ ? (@ez_error == 0) * (@ez_op == 30) [
+  :argcount[] -> @ez_n.
+  ? @ez_n > 63 [ 21 -> @ez_error. ] ~ [
+   !store64[@ez_mem + 1311072 | @ez_n]. !store64[@ez_mem + 1311080 | 0].
+   16 + @ez_n * 16 -> @ez_need. 1 -> @ez_k.
+   ?? (@ez_k <= :load64[@ez_mem + 1311072]) * (@ez_error == 0) [
+    :argument[@ez_k] -> @ez_src. 0 -> @ez_limit.
+    ? @ez_src == 0 [ 21 -> @ez_error. ] ~ [
+     ?? (@ez_limit < 4096) * (:load8[@ez_src + @ez_limit] != 0) [ @ez_limit + 1 -> @ez_limit. ]
+     ? @ez_limit > 4095 [ 21 -> @ez_error. ] ~ [
+      !store64[@ez_mem + 1392640 + (@ez_k - 1) * 8 | @ez_limit].
+      !store64[@ez_mem + 1311080 | :load64[@ez_mem + 1311080] + @ez_limit].
+      ? :load64[@ez_mem + 1311080] > 65536 [ 21 -> @ez_error. ]
+0 -> @ez_i.
+?? (@ez_i < @ez_limit) * (@ez_error == 0) [
+ :load8[@ez_src + @ez_i] -> @ez_x.
+ ? @ez_x < 128 [
+  ? @ez_x == 0 [ 18 -> @ez_error. ]
+  @ez_i + 1 -> @ez_i.
+ ] ~ [
+  0 -> @ez_y.
+  ? (@ez_x >= 194) * (@ez_x <= 223) [ 2 -> @ez_y. ]
+  ? (@ez_x >= 224) * (@ez_x <= 239) [ 3 -> @ez_y. ]
+  ? (@ez_x >= 240) * (@ez_x <= 244) [ 4 -> @ez_y. ]
+  ? (@ez_y == 0) + (@ez_i + @ez_y > @ez_limit) [ 18 -> @ez_error. ]
+  1 -> @ez_j.
+  ?? (@ez_j < @ez_y) * (@ez_error == 0) [
+   :load8[@ez_src + @ez_i + @ez_j] -> @ez_z.
+   ? (@ez_z < 128) + (@ez_z > 191) [ 18 -> @ez_error. ]
+   ? @ez_j == 1 [
+    ? (@ez_x == 224) * (@ez_z < 160) [ 18 -> @ez_error. ]
+    ? (@ez_x == 237) * (@ez_z > 159) [ 18 -> @ez_error. ]
+    ? (@ez_x == 240) * (@ez_z < 144) [ 18 -> @ez_error. ]
+    ? (@ez_x == 244) * (@ez_z > 143) [ 18 -> @ez_error. ]
+   ]
+   @ez_j + 1 -> @ez_j.
+  ]
+  @ez_i + @ez_y -> @ez_i.
+ ]
+]
+
+      @ez_need + 16 + :shr[@ez_limit + 15 | 4] * 16 -> @ez_need.
+     ]
+    ]
+    @ez_k + 1 -> @ez_k.
+   ]
+  ]
+ ]
+ ? (@ez_error == 0) * ((@ez_op == 34) + (@ez_op == 35) + (@ez_op == 39)) [
+  ? @ez_op == 34 [ :create[@ez_mem + 1311360] -> @ez_x. ]
+  ? @ez_op == 35 [ :del[@ez_mem + 1311360] -> @ez_x. ]
+  ? @ez_op == 39 [ :go[@ez_mem + 1311360] -> @ez_x. ]
+  ? @ez_x != 0 [ 27 -> @ez_error. ] ~ [ !store64[@ez_mem + 1311048 | 1]. ]
+ ]
+ ? (@ez_error == 0) * ((@ez_op == 36) + (@ez_op == 37) + (@ez_op == 40)) [
+  ? @ez_op == 36 [ :watch[@ez_mem + 1311360 | @ez_mem + 1323008 | 65536] -> @ez_ret. ]
+  ? @ez_op == 37 [ :search[@ez_mem + 1311360 | @ez_mem + 1323008 | 65536] -> @ez_ret. ]
+  ? @ez_op == 40 [ :disks[@ez_mem + 1323008 | 65536] -> @ez_ret. ]
+  ? @ez_ret > 65536 [ 28 -> @ez_error. ]
+  16 -> @ez_need. 0 -> @ez_n. 0 -> @ez_k.
+  ?? (@ez_n < @ez_ret) * (@ez_error == 0) [
+   @ez_mem + 1323008 + @ez_n -> @ez_src. 0 -> @ez_limit.
+   ?? (@ez_n + @ez_limit < @ez_ret) * (:load8[@ez_src + @ez_limit] != 0) [ @ez_limit + 1 -> @ez_limit. ]
+   ? (@ez_limit == 0) + (@ez_n + @ez_limit >= @ez_ret) [ 28 -> @ez_error. ]
+   ? @ez_k >= 2048 [ 29 -> @ez_error. ]
+   # Names have explicit lengths; NUL separators never become user text.
+0 -> @ez_i.
+?? (@ez_i < @ez_limit) * (@ez_error == 0) [
+ :load8[@ez_src + @ez_i] -> @ez_x.
+ ? @ez_x < 128 [
+  ? @ez_x == 0 [ 18 -> @ez_error. ]
+  @ez_i + 1 -> @ez_i.
+ ] ~ [
+  0 -> @ez_y.
+  ? (@ez_x >= 194) * (@ez_x <= 223) [ 2 -> @ez_y. ]
+  ? (@ez_x >= 224) * (@ez_x <= 239) [ 3 -> @ez_y. ]
+  ? (@ez_x >= 240) * (@ez_x <= 244) [ 4 -> @ez_y. ]
+  ? (@ez_y == 0) + (@ez_i + @ez_y > @ez_limit) [ 18 -> @ez_error. ]
+  1 -> @ez_j.
+  ?? (@ez_j < @ez_y) * (@ez_error == 0) [
+   :load8[@ez_src + @ez_i + @ez_j] -> @ez_z.
+   ? (@ez_z < 128) + (@ez_z > 191) [ 18 -> @ez_error. ]
+   ? @ez_j == 1 [
+    ? (@ez_x == 224) * (@ez_z < 160) [ 18 -> @ez_error. ]
+    ? (@ez_x == 237) * (@ez_z > 159) [ 18 -> @ez_error. ]
+    ? (@ez_x == 240) * (@ez_z < 144) [ 18 -> @ez_error. ]
+    ? (@ez_x == 244) * (@ez_z > 143) [ 18 -> @ez_error. ]
+   ]
+   @ez_j + 1 -> @ez_j.
+  ]
+  @ez_i + @ez_y -> @ez_i.
+ ]
+]
+   ? @ez_error == 0 [
+    !store64[@ez_mem + 1393152 + @ez_k * 16 | @ez_n].
+    !store64[@ez_mem + 1393160 + @ez_k * 16 | @ez_limit].
+    @ez_need + 32 + :shr[@ez_limit + 15 | 4] * 16 -> @ez_need.
+    @ez_n + @ez_limit + 1 -> @ez_n. @ez_k + 1 -> @ez_k.
+   ]
+  ]
+  !store64[@ez_mem + 1311120 | @ez_k].
+ ]
+
+]
+
+# PATH builds the canonical drive and validated segments in scratch.
+# No platform lookup takes place here. Scratch bytes survive a copying GC.
+? (@ez_error == 0)*((@ez_op == 41)+(@ez_op == 51)+(@ez_op == 52)) [
+ ? @ez_op != 41 [ 1 -> @ez_a. ]
+ @ez_stack + (@ez_sp - @ez_a) * 16 -> @ez_frame.
+ :load64[@ez_frame] -> @ez_ta. :load64[@ez_frame + 8] -> @ez_va.
+ @ez_mem + 1311360 -> @ez_dst. 0 -> @ez_n.
+ ? (@ez_op == 51)*(@ez_ta != 5) [ 43 -> @ez_error. ]
+ ? (@ez_op == 52)*(@ez_ta != 2) [ 44 -> @ez_error. ]
+ ? @ez_error == 0 [
+ ? @ez_ta == 5 [
+  :load64[@ez_va + 8] -> @ez_n. 0 -> @ez_i.
+  ?? @ez_i < @ez_n [
+   :load8[@ez_va+16+@ez_i] -> @ez_x.
+   ? (@ez_op == 51)*(@ez_x == 124) [ 92 -> @ez_x. ]
+   !store8[@ez_dst+@ez_i|@ez_x]. @ez_i+1 -> @ez_i.
+  ]
+ ] ~ [
+  ? @ez_ta != 2 [ 30 -> @ez_error. ] ~ [
+   :load64[@ez_va + 8] -> @ez_limit.
+   ? @ez_op == 52 [
+    ? @ez_limit > 4095 [ 32 -> @ez_error. ]
+    ? @ez_limit < 3 [ 44 -> @ez_error. ] ~ [
+     ? :load8[@ez_va+18] != 92 [ 44 -> @ez_error. ]
+     ? (@ez_limit > 3)*(:load8[@ez_va+15+@ez_limit] == 92) [ 31 -> @ez_error. ]
+     3 -> @ez_limit.
+    ]
+   ]
+   0 -> @ez_x.
+   ? @ez_limit [ :load8[@ez_va + 16] -> @ez_x. ]
+   ? (@ez_limit == 1) * (@ez_x == 47) [ 65 -> @ez_x. ]
+   ? (@ez_x >= 97) * (@ez_x <= 122) [ @ez_x - 32 -> @ez_x. ]
+   ? (@ez_x < 65) + (@ez_x > 90) [ 30 -> @ez_error. ]
+   ? @ez_limit != 1 [
+    ? @ez_limit != 3 [ 30 -> @ez_error. ] ~ [
+     :load8[@ez_va + 18] -> @ez_y.
+     ? (:load8[@ez_va + 17] != 58) + ((@ez_y != 124) * (@ez_y != 92)) [ 30 -> @ez_error. ]
+    ]
+   ]
+   !store8[@ez_dst | @ez_x]. !store16[@ez_dst + 1 | 0x7c3a]. 3 -> @ez_n.
+  ]
+ ]
+ ]
+ 1 -> @ez_k. @ez_a -> @ez_size.
+ ? (@ez_op == 52)*(@ez_error == 0) [ 3 -> @ez_k. :load64[@ez_va+8] -> @ez_size. ]
+ ?? (@ez_k < @ez_size)*(@ez_error == 0) [
+  ? @ez_op == 52 [
+   @ez_va+16+@ez_k -> @ez_src. 0 -> @ez_limit.
+   1 -> @ez_scan.
+   ?? (@ez_k+@ez_limit < @ez_size)*@ez_scan [
+    ? :load8[@ez_src+@ez_limit] == 92 [ 0 -> @ez_scan. ] ~ [ @ez_limit+1 -> @ez_limit. ]
+   ]
+   @ez_k+@ez_limit -> @ez_k.
+  ] ~ [
+   @ez_frame+@ez_k*16 -> @ez_root.
+   ? :load64[@ez_root] != 2 [ 31 -> @ez_error. ] ~ [
+    :load64[@ez_root+8] -> @ez_va. :load64[@ez_va+8] -> @ez_limit. @ez_va+16 -> @ez_src.
+   ]
+  ]
+  ? @ez_error == 0 [
+   ? (@ez_limit == 0) + (@ez_limit > 255) [ 31 -> @ez_error. ] ~ [
+    :load8[@ez_src + @ez_limit - 1] -> @ez_x.
+    ? (@ez_x == 46) + (@ez_x == 32) [ 31 -> @ez_error. ]
+    0 -> @ez_i. @ez_limit -> @ez_free.
+    ?? (@ez_i < @ez_limit) * (@ez_error == 0) [
+     :load8[@ez_src + @ez_i] -> @ez_x.
+     ? (@ez_x < 32) + (@ez_x == 34) + (@ez_x == 42) + (@ez_x == 47) + (@ez_x == 58) + (@ez_x == 60) + (@ez_x == 62) + (@ez_x == 63) + (@ez_x == 92) + (@ez_x == 124) + (@ez_x == 127) [ 31 -> @ez_error. ]
+     ? (@ez_i < @ez_free) * (@ez_x == 46) [ @ez_i -> @ez_free. ]
+     @ez_i + 1 -> @ez_i.
+    ]
+    # Reject device basenames even with an extension or padded stem.
+    ?? (@ez_free > 0) * (:load8[@ez_src + @ez_free - 1] == 32) [ @ez_free - 1 -> @ez_free. ]
+    0 -> @ez_vb. 1 -> @ez_tmp. 0 -> @ez_i.
+    ?? (@ez_i < @ez_free) * (@ez_i < 7) [
+     :load8[@ez_src + @ez_i] -> @ez_x.
+     ? (@ez_x >= 97) * (@ez_x <= 122) [ @ez_x - 32 -> @ez_x. ]
+     @ez_vb + @ez_x * @ez_tmp -> @ez_vb. @ez_tmp * 256 -> @ez_tmp. @ez_i + 1 -> @ez_i.
+    ]
+    ? (@ez_free == 3) * ((@ez_vb == 0x4e4f43) + (@ez_vb == 0x4e5250) + (@ez_vb == 0x585541) + (@ez_vb == 0x4c554e)) [ 31 -> @ez_error. ]
+    ? ((@ez_free == 6) * ((@ez_vb == 0x244b434f4c43) + (@ez_vb == 0x244e494e4f43))) + ((@ez_free == 7) * (@ez_vb == 0x2454554f4e4f43)) [ 31 -> @ez_error. ]
+    :bitand[@ez_vb | 16777215] -> @ez_x.
+    ? (@ez_x == 0x4d4f43) + (@ez_x == 0x54504c) [
+     :shr[@ez_vb | 24] -> @ez_x.
+     ? ((@ez_free == 4) * (@ez_x >= 48) * (@ez_x <= 57)) + ((@ez_free == 5) * ((@ez_x == 0xb9c2) + (@ez_x == 0xb2c2) + (@ez_x == 0xb3c2))) [ 31 -> @ez_error. ]
+    ]
+    ? @ez_n > 3 [ @ez_n + 1 -> @ez_n. ]
+    ? @ez_n + @ez_limit > 4095 [ 32 -> @ez_error. ]
+    ? @ez_error == 0 [
+     ? @ez_n > 3 [ !store8[@ez_dst + @ez_n - 1 | 124]. ]
+     0 -> @ez_i.
+     ?? @ez_i < @ez_limit [
+      !store8[@ez_dst + @ez_n | :load8[@ez_src + @ez_i]].
+      @ez_n + 1 -> @ez_n. @ez_i + 1 -> @ez_i.
+     ]
+    ]
+   ]
+  ]
+  @ez_k + 1 -> @ez_k.
+ ]
+ !store64[@ez_mem + 1311096 | @ez_n].
+ 16 + :shr[@ez_n + 15 | 4] * 16 -> @ez_need.
+]
+
+# File sequence registry, eight slots of (open, handle, reachable).
+# A kind-6 cell points to a movable object holding slot+1 and delivered bytes.
+? (@ez_error == 0) * ((@ez_op == 42)+(@ez_op == 55)) [ 32 -> @ez_need. ]
+? (@ez_error == 0) * (@ez_op >= 43) * (@ez_op <= 45) [
+ 1 -> @ez_n. ? @ez_op == 43 [ 2 -> @ez_n. ]
+ @ez_stack + (@ez_sp - @ez_n) * 16 -> @ez_src.
+ ? :load64[@ez_src] != 6 [ 34 -> @ez_error. ] ~ [
+  :load64[@ez_src + 8] -> @ez_va.
+  :load64[@ez_va + 16] -> @ez_tmp.
+  ? @ez_tmp [ @ez_mem + 1433600 + (@ez_tmp - 1) * 24 -> @ez_tmp. ]
+  ? @ez_op == 43 [
+   :load64[@ez_src + 24] -> @ez_vb.
+   ? (:load64[@ez_src + 16] != 1) + (@ez_vb > 2048) [ 35 -> @ez_error. ]
+   16 -> @ez_need. 0 -> @ez_k. 0 -> @ez_n. 0 -> @ez_scan.
+   # A native byte request never advances past the newline completing take.
+   ?? (@ez_k < @ez_vb) * (@ez_tmp != 0) * (@ez_error == 0) [
+    :fileread[:load64[@ez_tmp + 8] | @ez_mem + 1311144 | 1] -> @ez_ret.
+    ? @ez_ret > 1 [ 36 -> @ez_error. ] ~ [
+     ? @ez_ret [
+      !store64[@ez_va + 24 | :load64[@ez_va + 24] + 1].
+      :load8[@ez_mem + 1311144] -> @ez_x.
+      ? @ez_x != 10 [
+       ? @ez_n >= 65536 [ 37 -> @ez_error. ] ~ [
+        !store8[@ez_mem + 1323008 + @ez_n | @ez_x]. @ez_n + 1 -> @ez_n.
+       ]
+      ]
+     ] ~ [
+      :fileclose[:load64[@ez_tmp + 8]] -> @ez_x.
+      ? @ez_x != 0 [ 36 -> @ez_error. ]
+      !store64[@ez_tmp | 0]. !store64[@ez_va + 16 | 0].
+      !store64[@ez_mem + 1433592 | :load64[@ez_mem + 1433592] - 1]. 0 -> @ez_tmp.
+     ]
+     ? ((@ez_ret == 0) * (@ez_n > @ez_scan)) + ((@ez_ret == 1) * (:load8[@ez_mem + 1311144] == 10)) [
+      @ez_n - @ez_scan -> @ez_limit.
+      ? (@ez_ret == 1) * (@ez_limit != 0) [
+       ? :load8[@ez_mem + 1323008 + @ez_n - 1] == 13 [ @ez_limit - 1 -> @ez_limit. ]
+      ]
+      @ez_mem + 1323008 + @ez_scan -> @ez_src.
+      0 -> @ez_i.
+      ?? (@ez_i < @ez_limit) * (@ez_error == 0) [
+       :load8[@ez_src + @ez_i] -> @ez_x.
+       ? @ez_x < 128 [
+        ? @ez_x == 0 [ 18 -> @ez_error. ]
+        @ez_i + 1 -> @ez_i.
+       ] ~ [
+        0 -> @ez_y.
+        ? (@ez_x >= 194) * (@ez_x <= 223) [ 2 -> @ez_y. ]
+        ? (@ez_x >= 224) * (@ez_x <= 239) [ 3 -> @ez_y. ]
+        ? (@ez_x >= 240) * (@ez_x <= 244) [ 4 -> @ez_y. ]
+        ? (@ez_y == 0) + (@ez_i + @ez_y > @ez_limit) [ 18 -> @ez_error. ]
+        1 -> @ez_j.
+        ?? (@ez_j < @ez_y) * (@ez_error == 0) [
+         :load8[@ez_src + @ez_i + @ez_j] -> @ez_z.
+         ? (@ez_z < 128) + (@ez_z > 191) [ 18 -> @ez_error. ]
+         ? @ez_j == 1 [
+          ? (@ez_x == 224) * (@ez_z < 160) [ 18 -> @ez_error. ]
+          ? (@ez_x == 237) * (@ez_z > 159) [ 18 -> @ez_error. ]
+          ? (@ez_x == 240) * (@ez_z < 144) [ 18 -> @ez_error. ]
+          ? (@ez_x == 244) * (@ez_z > 143) [ 18 -> @ez_error. ]
+         ]
+         @ez_j + 1 -> @ez_j.
+        ]
+        @ez_i + @ez_y -> @ez_i.
+       ]
+      ]
+      !store64[@ez_mem + 1393152 + @ez_k * 16 | @ez_scan].
+      !store64[@ez_mem + 1393160 + @ez_k * 16 | @ez_limit].
+      @ez_need + 32 + :shr[@ez_limit + 15 | 4] * 16 -> @ez_need.
+      @ez_k + 1 -> @ez_k. @ez_n -> @ez_scan.
+     ]
+    ]
+   ]
+   !store64[@ez_mem + 1311120 | @ez_k].
+  ]
+ ]
+]
+
+# Text transformations reserve their complete immutable result before GC.
+# Saved line boundaries contain byte OFFSETS, never unrooted heap pointers.
+? (@ez_error == 0) * (@ez_op == 32) [
+ :load64[@ez_stack + (@ez_sp - 1) * 16] -> @ez_ta.
+ :load64[@ez_stack + (@ez_sp - 1) * 16 + 8] -> @ez_va.
+ ? @ez_ta != 2 [ 24 -> @ez_error. ] ~ [
+  :load64[@ez_va + 8] -> @ez_n.
+  16 -> @ez_need. 0 -> @ez_i. 0 -> @ez_j. 0 -> @ez_k.
+  ? @ez_n [
+   ?? (@ez_i <= @ez_n) * (@ez_error == 0) [
+    @ez_i == @ez_n -> @ez_x.
+    ? @ez_i < @ez_n [ ? :load8[@ez_va + 16 + @ez_i] == 10 [ 1 -> @ez_x. ] ]
+    ? @ez_x [
+     @ez_i - @ez_j -> @ez_y.
+     ? (@ez_i < @ez_n) * (@ez_y > 0) [
+      ? :load8[@ez_va + 15 + @ez_i] == 13 [ @ez_y - 1 -> @ez_y. ]
+     ]
+     ? @ez_k >= 2048 [ 25 -> @ez_error. ] ~ [
+      !store64[@ez_mem + 1393152 + @ez_k * 16 | @ez_j].
+      !store64[@ez_mem + 1393160 + @ez_k * 16 | @ez_y].
+      @ez_need + 32 + :shr[@ez_y + 15 | 4] * 16 -> @ez_need.
+      @ez_k + 1 -> @ez_k.
+     ]
+     @ez_i + 1 -> @ez_j.
+    ]
+    @ez_i + 1 -> @ez_i.
+   ]
+  ]
+  !store64[@ez_mem + 1311120 | @ez_k].
+ ]
+]
+? (@ez_error == 0) * (@ez_op == 33) [
+ :load64[@ez_stack + (@ez_sp - 2) * 16] -> @ez_ta.
+ :load64[@ez_stack + (@ez_sp - 1) * 16] -> @ez_tb.
+ :load64[@ez_stack + (@ez_sp - 2) * 16 + 8] -> @ez_va.
+ :load64[@ez_stack + (@ez_sp - 1) * 16 + 8] -> @ez_vb.
+ ? (@ez_ta != 3) + (@ez_tb != 2) [ 26 -> @ez_error. ] ~ [
+  0 -> @ez_n. 0 -> @ez_i.
+  ?? (@ez_i < :load64[@ez_va + 8]) * (@ez_error == 0) [
+   @ez_va + 16 + @ez_i * 16 -> @ez_src.
+   ? :load64[@ez_src] != 2 [ 26 -> @ez_error. ] ~ [
+    :load64[@ez_src + 8] -> @ez_src.
+    @ez_n + :load64[@ez_src + 8] -> @ez_n.
+    ? @ez_i [ @ez_n + :load64[@ez_vb + 8] -> @ez_n. ]
+    ? @ez_n > 262128 [ 10 -> @ez_error. ]
+   ]
+   @ez_i + 1 -> @ez_i.
+  ]
+  !store64[@ez_mem + 1311128 | @ez_n].
+  16 + :shr[@ez_n + 15 | 4] * 16 -> @ez_need.
+ ]
+]
+# Decode to the 64 KiB I/O scratch, which stays live across this GC only.
+? (@ez_op==53)*(@ez_error==0) [
+ @ez_stack+(@ez_sp-1)*16 -> @ez_src.
+ ? :load64[@ez_src]!=2 [ 45 -> @ez_error. ] ~ [
+  :load64[@ez_src+8] -> @ez_src. :load64[@ez_src+8] -> @ez_limit.
+  0 -> @ez_i. 0 -> @ez_n.
+  ?? (@ez_i<@ez_limit)*(@ez_error==0) [
+   :load8[@ez_src+16+@ez_i] -> @ez_x. @ez_i+1 -> @ez_i.
+   0 -> @ez_j. 0 -> @ez_y.
+   ? @ez_x>=128 [
+    ? (@ez_x>=194)*(@ez_x<=223) [ 1 -> @ez_j. @ez_x-192 -> @ez_x. 128 -> @ez_y. ] ~ [
+     ? (@ez_x>=224)*(@ez_x<=239) [ 2 -> @ez_j. @ez_x-224 -> @ez_x. 2048 -> @ez_y. ] ~ [
+      ? (@ez_x>=240)*(@ez_x<=244) [ 3 -> @ez_j. @ez_x-240 -> @ez_x. 65536 -> @ez_y. ] ~ [ 18 -> @ez_error. ]
+     ]
+    ]
+   ]
+   ? @ez_i+@ez_j>@ez_limit [ 18 -> @ez_error. ]
+   ?? @ez_j*(@ez_error==0) [
+    :load8[@ez_src+16+@ez_i] -> @ez_z. ? (@ez_z<128)+(@ez_z>191) [ 18 -> @ez_error. ]
+    @ez_x*64+@ez_z-128 -> @ez_x. @ez_i+1 -> @ez_i. @ez_j-1 -> @ez_j.
+   ]
+   ? (@ez_x==0)+(@ez_x<@ez_y)+((@ez_x>=55296)*(@ez_x<=57343))+(@ez_x>1114111) [ 18 -> @ez_error. ]
+   ? @ez_n>=16383 [ 10 -> @ez_error. ] ~ [ !store32[@ez_mem+1323008+@ez_n*4|@ez_x]. @ez_n+1 -> @ez_n. ]
+  ]
+  16+@ez_n*16 -> @ez_need.
+ ]
+]
+  ? @ez_need > 262144 [ 10 -> @ez_error. ]
+  # Allocating op operands remain on the evaluation stack throughout GC.
+  ? (@ez_error == 0) * ((@ez_used + @ez_need > :load64[@ez_mem+1470008]) + (((@ez_op == 42)+(@ez_op == 55)) * (:load64[@ez_mem + 1433592] == 8))) [
+   0 -> @ez_i. ?? @ez_i < 8 [ !store64[@ez_mem + 1433616 + @ez_i * 24 | 0]. @ez_i + 1 -> @ez_i. ]
+   @ez_used -> @ez_oldused. 0 -> @ez_free. 0 -> @ez_phase.
+   0 -> @ez_i. 0 -> @ez_j. 0 -> @ez_scan.
+   ?? (@ez_phase < 4) * (@ez_error == 0) [
+    0 -> @ez_root.
+    ? @ez_phase == 0 [
+     ? @ez_i < @ez_nglobal [ @ez_globals + @ez_i * 16 -> @ez_root. @ez_i + 1 -> @ez_i. ]
+     ~ [ 1 -> @ez_phase. 0 -> @ez_i. ]
+    ]
+    ? (@ez_phase == 1) * (@ez_root == 0) [
+     ? @ez_i < @ez_depth * 256 [ @ez_locals + @ez_i * 16 -> @ez_root. @ez_i + 1 -> @ez_i. ]
+     ~ [ 2 -> @ez_phase. 0 -> @ez_i. ]
+    ]
+    ? (@ez_phase == 2) * (@ez_root == 0) [
+     ? @ez_i < @ez_sp [ @ez_stack + @ez_i * 16 -> @ez_root. @ez_i + 1 -> @ez_i. ]
+     ~ [ 3 -> @ez_phase. ]
+    ]
+    ? (@ez_phase == 3) * (@ez_root == 0) [
+     ? @ez_scan >= @ez_free [ 4 -> @ez_phase. ] ~ [
+      @ez_other + @ez_scan -> @ez_src.
+      :load64[@ez_src] -> @ez_type. :load64[@ez_src + 8] -> @ez_n.
+      ? @ez_type == 6 [
+       :load64[@ez_src + 16] -> @ez_x. ? @ez_x [ !store64[@ez_mem + 1433616 + (@ez_x - 1) * 24 | 1]. ]
+      ]
+      ? (@ez_type == 2) + (@ez_type >= 5) [ @ez_scan + 16 + :shr[@ez_n + 15 | 4] * 16 -> @ez_scan. ]
+      ~ [
+       ? (@ez_type == 3) + (@ez_type == 4) [
+        ? @ez_j < @ez_n [ @ez_src + 16 + @ez_j * 16 -> @ez_root. @ez_j + 1 -> @ez_j. ]
+        ~ [ @ez_scan + 16 + @ez_n * 16 -> @ez_scan. 0 -> @ez_j. ]
+       ] ~ [ 1 -> @ez_error. ]
+      ]
+     ]
+    ]
+    ? @ez_root [
+     :load64[@ez_root] -> @ez_type.
+     ? (@ez_type >= 2) * (@ez_type <= 6) [
+      :load64[@ez_root + 8] -> @ez_src.
+      ? (@ez_src < @ez_heap) + (@ez_src >= @ez_heap + @ez_oldused) [ 1 -> @ez_error. ]
+      ? @ez_error == 0 [
+       ? :load64[@ez_src] == 255 [ !store64[@ez_root + 8 | :load64[@ez_src + 8]]. ]
+       ~ [
+        ? :load64[@ez_src] != @ez_type [ 1 -> @ez_error. ]
+        :load64[@ez_src + 8] -> @ez_n.
+        16 + @ez_n * 16 -> @ez_size.
+        ? (@ez_type == 2) + (@ez_type >= 5) [ 16 + :shr[@ez_n + 15 | 4] * 16 -> @ez_size. ]
+        ? (@ez_size > @ez_oldused) + (@ez_size > 262144 - @ez_free) [ 1 -> @ez_error. ]
+        ? @ez_error == 0 [ ? @ez_src - @ez_heap > @ez_oldused - @ez_size [ 1 -> @ez_error. ] ]
+        ? @ez_error == 0 [
+         @ez_other + @ez_free -> @ez_dst. 0 -> @ez_copy.
+         ?? @ez_copy < @ez_size [ !store64[@ez_dst + @ez_copy | :load64[@ez_src + @ez_copy]]. @ez_copy + 8 -> @ez_copy. ]
+         @ez_free + @ez_size -> @ez_free.
+         !store64[@ez_src | 255]. !store64[@ez_src + 8 | @ez_dst]. !store64[@ez_root + 8 | @ez_dst].
+        ]
+       ]
+      ]
+     ] ~ [ ? @ez_type > 8 [ 1 -> @ez_error. ] ]
+    ]
+   ]
+   ? @ez_error == 0 [
+    0 -> @ez_i. ?? @ez_i < 8 [
+     @ez_mem + 1433600 + @ez_i * 24 -> @ez_root.
+     ? :load64[@ez_root] * (:load64[@ez_root + 16] == 0) [
+      :fileclose[:load64[@ez_root + 8]] -> @ez_x. ? @ez_x != 0 [ 36 -> @ez_error. ]
+      !store64[@ez_root | 0]. !store64[@ez_mem + 1433592 | :load64[@ez_mem + 1433592] - 1].
+     ]
+     @ez_i + 1 -> @ez_i.
+    ]
+    @ez_heap -> @ez_x. @ez_other -> @ez_heap. @ez_x -> @ez_other. @ez_free -> @ez_used.
+    ? @ez_used + @ez_need > :load64[@ez_mem+1470008] [ 10 -> @ez_error. ? :load64[@ez_mem+1470000] [ 61 -> @ez_error. ] ]
+   ]
+  ]
+  ? @ez_error == 0 [
+   # All temporary object pointers are reloaded AFTER collection.
+   0 -> @ez_ta. 0 -> @ez_tb. 0 -> @ez_va. 0 -> @ez_vb.
+   ? @ez_sp > @ez_base [
+    :load64[@ez_stack + (@ez_sp - 1) * 16] -> @ez_ta.
+    :load64[@ez_stack + (@ez_sp - 1) * 16 + 8] -> @ez_va.
+   ]
+   ? @ez_sp > @ez_base + 1 [
+    @ez_ta -> @ez_tb. @ez_va -> @ez_vb.
+    :load64[@ez_stack + (@ez_sp - 2) * 16] -> @ez_ta.
+    :load64[@ez_stack + (@ez_sp - 2) * 16 + 8] -> @ez_va.
+   ]
+# Open exactly once. Success remains a shared line sequence; failures invoke
+# the selected function with the original Path or text on the evaluation stack.
+? @ez_op==55 [
+ 2 -> @ez_digit. -1 -> @ez_ret. @ez_mem+1311360 -> @ez_src.
+ ? :load64[@ez_mem+1433592]<8 [
+  ? :host[]==1 [
+   # Linux x86-64: nonblocking, no final symlink, close-on-exec, regular files only.
+   -4 -> @ez_ret. ?? @ez_ret==-4 [ :hostsyscall[2|@ez_src|657408|0|0|0|0] -> @ez_ret. ]
+   ? @ez_ret==-2 [ 0 -> @ez_digit. ]
+   ? (@ez_ret==-13)+(@ez_ret==-1) [ 1 -> @ez_digit. ]
+   ? @ez_ret<=2147483647 [
+    -4 -> @ez_x. ?? @ez_x==-4 [ :hostsyscall[5|@ez_ret|@ez_mem+1323008|0|0|0|0] -> @ez_x. ]
+    ? (@ez_x!=0)+(:bitand[:load32[@ez_mem+1323032]|61440]!=32768) [
+     :fileclose[@ez_ret] -> @ez_x. -1 -> @ez_ret.
+    ]
+   ] ~ [ -1 -> @ez_ret. ]
+  ]
+  ? :host[]==2 [
+   # Resolve once per program. Win32 supplies its own Unicode conversion,
+   # open status and handle attributes; no path existence preflight is used.
+   # The retained form occupies 1470200..1470711, including its final LF.
+   @ez_mem+1470720 -> @ez_dst.
+   ? :load64[@ez_dst]==0 [
+    1 -> @ez_j. :hostlibrary["kernel32.dll"] -> @ez_k.
+    "MultiByteToWideChar CreateFileW GetLastError GetFileType GetFileInformationByHandle" -> @ez_root.
+    ?? (@ez_j<=5)*(@ez_k!=0) [
+     0 -> @ez_i. ?? (:load8[@ez_root+@ez_i]>32)*(@ez_i<31) [
+      !store8[@ez_mem+1332400+@ez_i|:load8[@ez_root+@ez_i]]. @ez_i+1 -> @ez_i.
+     ]
+     !store8[@ez_mem+1332400+@ez_i|0]. :hostsymbol[@ez_k|@ez_mem+1332400] -> @ez_x.
+     !store64[@ez_dst+@ez_j*8|@ez_x]. ? @ez_x==0 [ 0 -> @ez_k. ]
+     @ez_root+@ez_i+1 -> @ez_root. @ez_j+1 -> @ez_j.
+    ]
+    1 -> @ez_x. ? @ez_k==0 [ 2 -> @ez_x. ] !store64[@ez_dst|@ez_x].
+   ]
+   ? :load64[@ez_dst]==1 [
+    :hostcall12[:load64[@ez_dst+8]|65001|8|@ez_src|-1|@ez_mem+1323008|4096|0|0|0|0|0|0] -> @ez_x.
+    ? @ez_x [
+     :hostcall12[:load64[@ez_dst+16]|@ez_mem+1323008|2147483648|7|0|3|35651584|0|0|0|0|0|0] -> @ez_ret.
+     ? @ez_ret==-1 [
+      :hostcall12[:load64[@ez_dst+24]|0|0|0|0|0|0|0|0|0|0|0|0] -> @ez_x.
+      ? (@ez_x==2)+(@ez_x==3) [ 0 -> @ez_digit. ] ? @ez_x==5 [ 1 -> @ez_digit. ]
+     ] ~ [
+      :hostcall12[:load64[@ez_dst+32]|@ez_ret|0|0|0|0|0|0|0|0|0|0|0] -> @ez_j.
+      :hostcall12[:load64[@ez_dst+40]|@ez_ret|@ez_mem+1332200|0|0|0|0|0|0|0|0|0|0] -> @ez_x.
+      ? (@ez_j!=1)+(@ez_x==0)+(:bitand[:load32[@ez_mem+1332200]|1040]!=0) [
+       :fileclose[@ez_ret] -> @ez_x. -1 -> @ez_ret.
+      ]
+     ]
+    ]
+   ]
+  ]
+  ? :host[]==0 [
+   :fileopen[@ez_src|5] -> @ez_ret.
+   ? @ez_ret==-2 [ 0 -> @ez_digit. -1 -> @ez_ret. ]
+   ? @ez_ret==-3 [ 1 -> @ez_digit. -1 -> @ez_ret. ]
+  ]
+ ]
+ ? @ez_ret==-1 [
+  23 -> @ez_op. :bitand[:shr[@ez_a|@ez_digit*6]|63] -> @ez_a. 1 -> @ez_b.
+  ? @ez_depth>=64 [ 9 -> @ez_error. 255 -> @ez_op. ]
+ ] ~ [
+  !store64[@ez_mem+1311160|@ez_ret]. 42 -> @ez_op. 55 -> @ez_b.
+ ]
+]
+   # Simple producers use the common push epilogue.
+   0 -> @ez_type. 0 -> @ez_result.
+   ? @ez_op == 0 [ ? @ez_depth [ 11 -> @ez_error. ] ~ [ 1 -> @ez_halt. ] ]
+   ? @ez_op == 54 [
+    @ez_sp-1 -> @ez_sp. @ez_stack+@ez_sp*16 -> @ez_src. :load64[@ez_src+8] -> @ez_x.
+    ? (:load64[@ez_src]!=1)+(@ez_x>255) [ 46 -> @ez_error. ] ~ [ @ez_x+2 -> @ez_halt. ]
+   ]
+   ? @ez_op == 1 [ 1 -> @ez_type. @ez_a -> @ez_result. ]
+   ? @ez_op == 2 [
+    @ez_heap + @ez_used -> @ez_result. 2 -> @ez_type.
+    !store64[@ez_result | 2]. !store64[@ez_result + 8 | @ez_b].
+    0 -> @ez_i.
+    ?? @ez_i < @ez_b [ !store8[@ez_result + 16 + @ez_i | :load8[@ez_consts + @ez_a + @ez_i]]. @ez_i + 1 -> @ez_i. ]
+    @ez_used + @ez_need -> @ez_used.
+   ]
+   ? (@ez_op == 3) + (@ez_op == 5) [
+    @ez_globals + @ez_a * 16 -> @ez_src.
+    ? @ez_op == 5 [ @ez_locals + (@ez_depth - 1) * 4096 + @ez_a * 16 -> @ez_src. ]
+    :load64[@ez_src] -> @ez_type. :load64[@ez_src + 8] -> @ez_result.
+    ? @ez_type == 0 [ 4 -> @ez_error. ]
+   ]
+   ? (@ez_op == 4) + (@ez_op == 6) [
+    @ez_globals + @ez_a * 16 -> @ez_dst.
+    ? @ez_op == 6 [ @ez_locals + (@ez_depth - 1) * 4096 + @ez_a * 16 -> @ez_dst. ]
+    @ez_sp - 1 -> @ez_sp. @ez_stack + @ez_sp * 16 -> @ez_src.
+    !store64[@ez_dst | :load64[@ez_src]]. !store64[@ez_dst + 8 | :load64[@ez_src + 8]].
+   ]
+   ? (@ez_op >= 7) * (@ez_op <= 15) [
+    @ez_sp - 2 -> @ez_sp.
+    ? @ez_op == 7 [
+     ? (@ez_ta == @ez_tb)*((@ez_ta == 1)+(@ez_ta >= 7)) [
+      @ez_ta -> @ez_type. @ez_va + @ez_vb -> @ez_result.
+      ? @ez_result < @ez_va [ 6 -> @ez_error. ]
+     ] ~ [
+      ? (@ez_ta == 3) * (@ez_tb == 3) [
+       3 -> @ez_type. @ez_heap + @ez_used -> @ez_result.
+       :load64[@ez_va + 8] -> @ez_x. :load64[@ez_vb + 8] -> @ez_y.
+       !store64[@ez_result | 3]. !store64[@ez_result + 8 | @ez_x + @ez_y].
+       0 -> @ez_i.
+       ?? @ez_i < @ez_x * 16 [ !store64[@ez_result + 16 + @ez_i | :load64[@ez_va + 16 + @ez_i]]. @ez_i + 8 -> @ez_i. ]
+       0 -> @ez_i.
+       ?? @ez_i < @ez_y * 16 [ !store64[@ez_result + 16 + @ez_x * 16 + @ez_i | :load64[@ez_vb + 16 + @ez_i]]. @ez_i + 8 -> @ez_i. ]
+       @ez_used + @ez_need -> @ez_used.
+      ] ~ [
+       # For mixed number/text concatenation format the number into scratch.
+       0 -> @ez_n.
+       ? (@ez_ta == 1) + (@ez_tb == 1) [
+        @ez_va -> @ez_x. ? @ez_tb == 1 [ @ez_vb -> @ez_x. ]
+        20 -> @ez_i. 0 -> @ez_n. 0 -> @ez_j.
+        ?? @ez_i > 0 [
+         @ez_i - 1 -> @ez_i. :load64[@ez_mem + 1114112 + @ez_i * 8] -> @ez_div. 0 -> @ez_digit.
+         ?? @ez_x >= @ez_div [ @ez_x - @ez_div -> @ez_x. @ez_digit + 1 -> @ez_digit. ]
+         ? (@ez_digit != 0) + (@ez_j != 0) + (@ez_i == 0) [ !store8[@ez_fmt + @ez_n | 48 + @ez_digit]. @ez_n + 1 -> @ez_n. 1 -> @ez_j. ]
+        ]
+       ]
+       @ez_va + 16 -> @ez_src. @ez_vb + 16 -> @ez_dst.
+       ? @ez_ta == 1 [ @ez_fmt -> @ez_src. @ez_n -> @ez_x. ] ~ [ :load64[@ez_va + 8] -> @ez_x. ]
+       ? @ez_tb == 1 [ @ez_fmt -> @ez_dst. @ez_n -> @ez_y. ] ~ [ :load64[@ez_vb + 8] -> @ez_y. ]
+       2 -> @ez_type. @ez_heap + @ez_used -> @ez_result.
+       !store64[@ez_result | 2]. !store64[@ez_result + 8 | @ez_x + @ez_y].
+       0 -> @ez_i.
+       ?? @ez_i < @ez_x [ !store8[@ez_result + 16 + @ez_i | :load8[@ez_src + @ez_i]]. @ez_i + 1 -> @ez_i. ]
+       0 -> @ez_i.
+       ?? @ez_i < @ez_y [ !store8[@ez_result + 16 + @ez_x + @ez_i | :load8[@ez_dst + @ez_i]]. @ez_i + 1 -> @ez_i. ]
+       @ez_used + 16 + :shr[@ez_x + @ez_y + 15 | 4] * 16 -> @ez_used.
+      ]
+     ]
+    ]
+    ? (@ez_op == 8) + (@ez_op == 9) + ((@ez_op >= 12) * (@ez_op <= 15)) [
+     ? (@ez_ta != @ez_tb)+((@ez_ta != 1)*((@ez_ta < 7)+(@ez_op == 9))) [ 5 -> @ez_error. ] ~ [
+      1 -> @ez_type. ? @ez_op == 8 [ @ez_ta -> @ez_type. ]
+      ? @ez_op == 8 [ ? @ez_va < @ez_vb [ 7 -> @ez_error. ] ~ [ @ez_va - @ez_vb -> @ez_result. ] ]
+      ? @ez_op == 9 [
+       @ez_va -> @ez_x. @ez_vb -> @ez_y. 0 -> @ez_result.
+       ?? (@ez_y != 0) * (@ez_error == 0) [
+        ? :bitand[@ez_y | 1] [
+         @ez_result + @ez_x -> @ez_z.
+         ? @ez_z < @ez_result [ 6 -> @ez_error. ] ~ [ @ez_z -> @ez_result. ]
+        ]
+        :shr[@ez_y | 1] -> @ez_y.
+        ? @ez_y [ ? @ez_x > 0x7fffffffffffffff [ 6 -> @ez_error. ] ~ [ @ez_x * 2 -> @ez_x. ] ]
+       ]
+      ]
+      ? @ez_op == 12 [ @ez_va < @ez_vb -> @ez_result. ]
+      ? @ez_op == 13 [ @ez_va <= @ez_vb -> @ez_result. ]
+      ? @ez_op == 14 [ @ez_va > @ez_vb -> @ez_result. ]
+      ? @ez_op == 15 [ @ez_va >= @ez_vb -> @ez_result. ]
+     ]
+    ]
+    ? (@ez_op == 10) + (@ez_op == 11) [
+     1 -> @ez_type. 0 -> @ez_result.
+     ? ((@ez_ta == 3) + (@ez_ta == 4) + (@ez_ta == 6) + (@ez_tb == 3) + (@ez_tb == 4) + (@ez_tb == 6)) [ 5 -> @ez_error. ] ~ [
+      ? @ez_ta == @ez_tb [
+       ? (@ez_ta == 1)+(@ez_ta >= 7) [ @ez_va == @ez_vb -> @ez_result. ] ~ [
+        ? :load64[@ez_va + 8] == :load64[@ez_vb + 8] [
+         1 -> @ez_result. 0 -> @ez_i.
+         ?? (@ez_i < :load64[@ez_va + 8]) * @ez_result [
+          ? :load8[@ez_va + 16 + @ez_i] != :load8[@ez_vb + 16 + @ez_i] [ 0 -> @ez_result. ]
+          @ez_i + 1 -> @ez_i.
+         ]
+        ]
+       ]
+      ]
+      ? @ez_op == 11 [ 1 - @ez_result -> @ez_result. ]
+     ]
+    ]
+   ]
+   ? (@ez_op == 16) + (@ez_op == 26) [
+    3 -> @ez_type. ? @ez_op == 26 [ 4 -> @ez_type. ]
+    @ez_heap + @ez_used -> @ez_result.
+    !store64[@ez_result | @ez_type]. !store64[@ez_result + 8 | @ez_a].
+    @ez_sp - @ez_a -> @ez_sp. 0 -> @ez_i.
+    ?? @ez_i < @ez_a * 16 [ !store64[@ez_result + 16 + @ez_i | :load64[@ez_stack + @ez_sp * 16 + @ez_i]]. @ez_i + 8 -> @ez_i. ]
+    @ez_used + @ez_need -> @ez_used.
+   ]
+   ? @ez_op == 17 [
+    @ez_sp - 2 -> @ez_sp.
+    ? ((@ez_ta != 3) * (@ez_ta != 4)) + (@ez_tb != 1) [ 5 -> @ez_error. ] ~ [
+     ? (@ez_vb == 0) + (@ez_vb > :load64[@ez_va + 8]) [ 8 -> @ez_error. ] ~ [
+      @ez_va + 16 + (@ez_vb - 1) * 16 -> @ez_src.
+      :load64[@ez_src] -> @ez_type. :load64[@ez_src + 8] -> @ez_result.
+     ]
+    ]
+   ]
+   ? @ez_op == 18 [
+    @ez_sp - 1 -> @ez_sp.
+    :load64[@ez_stack + @ez_sp * 16] -> @ez_ta. :load64[@ez_stack + @ez_sp * 16 + 8] -> @ez_va.
+    ? (@ez_ta < 2) + (@ez_ta > 4) [ 5 -> @ez_error. ] ~ [
+     1 -> @ez_type. :load64[@ez_va + 8] -> @ez_result.
+     ? @ez_ta == 2 [
+      0 -> @ez_result. 0 -> @ez_i.
+      ?? @ez_i < :load64[@ez_va + 8] [
+       :load8[@ez_va + 16 + @ez_i] -> @ez_x.
+       ? (@ez_x < 128) + (@ez_x >= 192) [ @ez_result + 1 -> @ez_result. ]
+       @ez_i + 1 -> @ez_i.
+      ]
+     ]
+    ]
+   ]
+   ? @ez_op == 19 [
+    # Iterative pretty-printer; immutable values need no additional heap.
+    @ez_sp - 1 -> @ez_sp.
+    :load64[@ez_stack + @ez_sp * 16] -> @ez_ta. :load64[@ez_stack + @ez_sp * 16 + 8] -> @ez_va.
+    0 -> @ez_fmtdepth. 0 -> @ez_phase.
+    ?? (@ez_phase != 2) * (@ez_error == 0) [
+     ? @ez_phase == 0 [
+      ? (@ez_ta == 1)+(@ez_ta >= 7) [
+       @ez_va -> @ez_x.
+        20 -> @ez_i. 0 -> @ez_n. 0 -> @ez_j.
+        ?? @ez_i > 0 [
+         @ez_i - 1 -> @ez_i. :load64[@ez_mem + 1114112 + @ez_i * 8] -> @ez_div. 0 -> @ez_digit.
+         ?? @ez_x >= @ez_div [ @ez_x - @ez_div -> @ez_x. @ez_digit + 1 -> @ez_digit. ]
+         ? (@ez_digit != 0) + (@ez_j != 0) + (@ez_i == 0) [ !store8[@ez_fmt + @ez_n | 48 + @ez_digit]. @ez_n + 1 -> @ez_n. 1 -> @ez_j. ]
+        ]
+       0 -> @ez_i. ?? @ez_i < @ez_n [ !put[:load8[@ez_fmt + @ez_i]]. @ez_i + 1 -> @ez_i. ]
+       ? @ez_ta >= 7 [
+        " ms" -> @ez_src. ? @ez_ta == 8 [ " bytes" -> @ez_src. ]
+        0 -> @ez_i. ?? :load8[@ez_src+@ez_i] [ !put[:load8[@ez_src+@ez_i]]. @ez_i+1 -> @ez_i. ]
+       ]
+       1 -> @ez_phase.
+      ]
+      ? @ez_ta == 6 [
+       "<line sequence>" -> @ez_src. 0 -> @ez_i.
+       ?? :load8[@ez_src + @ez_i] [ !put[:load8[@ez_src + @ez_i]]. @ez_i + 1 -> @ez_i. ]
+       1 -> @ez_phase.
+      ]
+      ? (@ez_ta == 2) + (@ez_ta == 5) [
+       0 -> @ez_i. ?? @ez_i < :load64[@ez_va + 8] [ !put[:load8[@ez_va + 16 + @ez_i]]. @ez_i + 1 -> @ez_i. ]
+       1 -> @ez_phase.
+      ]
+      ? (@ez_ta == 3) + (@ez_ta == 4) [
+       ? @ez_fmtdepth >= 8192 [ 12 -> @ez_error. ] ~ [
+        ? @ez_ta == 3 [ !put[91]. ]
+        @ez_mem + 1114368 + @ez_fmtdepth * 24 -> @ez_dst.
+        !store64[@ez_dst | @ez_va]. !store64[@ez_dst + 8 | 0]. !store64[@ez_dst + 16 | @ez_ta].
+        @ez_fmtdepth + 1 -> @ez_fmtdepth. 1 -> @ez_phase.
+       ]
+      ]
+     ]
+     ? (@ez_phase == 1) * (@ez_error == 0) [
+      ? @ez_fmtdepth == 0 [ 2 -> @ez_phase. ] ~ [
+       @ez_mem + 1114368 + (@ez_fmtdepth - 1) * 24 -> @ez_src.
+       :load64[@ez_src] -> @ez_va. :load64[@ez_src + 8] -> @ez_i.
+       ? @ez_i < :load64[@ez_va + 8] [
+        ? @ez_i [ !put[32]. ? :load64[@ez_src + 16] == 3 [ !put[124]. !put[32]. ] ]
+        !store64[@ez_src + 8 | @ez_i + 1].
+        @ez_va + 16 + @ez_i * 16 -> @ez_dst.
+        :load64[@ez_dst] -> @ez_ta. :load64[@ez_dst + 8] -> @ez_va. 0 -> @ez_phase.
+       ] ~ [
+        ? :load64[@ez_src + 16] == 3 [ !put[93]. ]
+        @ez_fmtdepth - 1 -> @ez_fmtdepth.
+       ]
+      ]
+     ]
+    ]
+    ? @ez_error == 0 [ !put[10]. ]
+   ]
+   ? @ez_op == 20 [ @ez_sp - 1 -> @ez_sp. ]
+   ? @ez_op == 21 [ @ez_a -> @ez_pc. ]
+   ? @ez_op == 22 [
+    @ez_sp - 1 -> @ez_sp.
+    ? :load64[@ez_stack + @ez_sp * 16] != 1 [ 5 -> @ez_error. ] ~ [
+     ? :load64[@ez_stack + @ez_sp * 16 + 8] == 0 [ @ez_a -> @ez_pc. ]
+    ]
+   ]
+   ? @ez_op == 23 [
+    @ez_frames + @ez_depth * 64 -> @ez_frame.
+    @ez_funcs + @ez_a * 32 -> @ez_src.
+    !store64[@ez_frame | @ez_pc]. !store64[@ez_frame + 8 | @ez_sp - @ez_b].
+    !store64[@ez_frame + 16 | :load64[@ez_src + 16]].
+    @ez_locals + @ez_depth * 4096 -> @ez_dst. 0 -> @ez_i.
+    ?? @ez_i < 4096 [ !store64[@ez_dst + @ez_i | 0]. @ez_i + 8 -> @ez_i. ]
+    @ez_sp - @ez_b -> @ez_sp. 0 -> @ez_i.
+    ?? @ez_i < @ez_b * 16 [ !store64[@ez_dst + @ez_i | :load64[@ez_stack + @ez_sp * 16 + @ez_i]]. @ez_i + 8 -> @ez_i. ]
+    :load64[@ez_src] -> @ez_pc. @ez_depth + 1 -> @ez_depth.
+   ]
+   ? @ez_op == 24 [
+    @ez_frames + (@ez_depth - 1) * 64 -> @ez_frame.
+    :load64[@ez_stack + (@ez_sp - 1) * 16] -> @ez_type.
+    :load64[@ez_stack + (@ez_sp - 1) * 16 + 8] -> @ez_result.
+    :load64[@ez_frame + 8] -> @ez_sp. :load64[@ez_frame] -> @ez_pc.
+    @ez_depth - 1 -> @ez_depth.
+   ]
+   ? @ez_op == 25 [
+    :load64[@ez_stack + (@ez_sp - 1) * 16] -> @ez_type.
+    :load64[@ez_stack + (@ez_sp - 1) * 16 + 8] -> @ez_result.
+   ]
+# Host results were staged before GC; all text allocation is now exact/bounded.
+? @ez_op == 27 [
+ @ez_sp - 1 -> @ez_sp. 2 -> @ez_type. @ez_heap + @ez_used -> @ez_result.
+ :load64[@ez_mem + 1311040] -> @ez_n.
+ !store64[@ez_result | 2]. !store64[@ez_result + 8 | @ez_n].
+ 0 -> @ez_i. ?? @ez_i < @ez_n [
+  !store8[@ez_result + 16 + @ez_i | :load8[@ez_mem + 1323008 + @ez_i]]. @ez_i + 1 -> @ez_i.
+ ]
+ @ez_used + @ez_need -> @ez_used.
+]
+? (@ez_op == 28) + (@ez_op == 29) + (@ez_op == 34) + (@ez_op == 35) + (@ez_op == 38) + (@ez_op == 39) [
+ @ez_sp - 1 -> @ez_sp. ? (@ez_op == 28) + (@ez_op == 38) [ @ez_sp - 1 -> @ez_sp. ]
+ 1 -> @ez_type. :load64[@ez_mem + 1311048] -> @ez_result.
+]
+? @ez_op == 30 [
+ 3 -> @ez_type. @ez_heap + @ez_used -> @ez_result.
+ :load64[@ez_mem + 1311072] -> @ez_n.
+ !store64[@ez_result | 3]. !store64[@ez_result + 8 | @ez_n].
+ @ez_result + 16 + @ez_n * 16 -> @ez_dst. 1 -> @ez_i.
+ ?? @ez_i <= @ez_n [
+  :argument[@ez_i] -> @ez_src. :load64[@ez_mem + 1392640 + (@ez_i - 1) * 8] -> @ez_x.
+  !store64[@ez_dst | 2]. !store64[@ez_dst + 8 | @ez_x].
+  !store64[@ez_result + 16 + (@ez_i - 1) * 16 | 2].
+  !store64[@ez_result + 24 + (@ez_i - 1) * 16 | @ez_dst].
+  0 -> @ez_j. ?? @ez_j < @ez_x [ !store8[@ez_dst + 16 + @ez_j | :load8[@ez_src + @ez_j]]. @ez_j + 1 -> @ez_j. ]
+  @ez_dst + 16 + :shr[@ez_x + 15 | 4] * 16 -> @ez_dst.
+  @ez_i + 1 -> @ez_i.
+ ]
+ @ez_used + @ez_need -> @ez_used.
+]
+? (@ez_op == 41)+(@ez_op == 51)+(@ez_op == 52) [
+ @ez_sp-@ez_a -> @ez_sp. 5 -> @ez_type. ? @ez_op == 51 [ 2 -> @ez_type. ]
+ @ez_heap + @ez_used -> @ez_result. :load64[@ez_mem + 1311096] -> @ez_n.
+ !store64[@ez_result | @ez_type]. !store64[@ez_result + 8 | @ez_n].
+ 0 -> @ez_i. ?? @ez_i < @ez_n [
+  !store8[@ez_result + 16 + @ez_i | :load8[@ez_mem + 1311360 + @ez_i]]. @ez_i + 1 -> @ez_i.
+ ]
+ @ez_used + @ez_need -> @ez_used.
+]
+
+? @ez_op == 42 [
+ @ez_sp - 1 -> @ez_sp. 0 -> @ez_i.
+ ?? (@ez_i < 8) * :load64[@ez_mem + 1433600 + @ez_i * 24] [ @ez_i + 1 -> @ez_i. ]
+ ? @ez_i == 8 [ 38 -> @ez_error. ] ~ [
+  ? @ez_b==55 [ :load64[@ez_mem+1311160] -> @ez_ret. ] ~ [
+   :fileopen[@ez_mem + 1311360 | 0] -> @ez_ret.
+  ]
+  ? @ez_ret == -1 [ 39 -> @ez_error. ] ~ [
+   @ez_mem + 1433600 + @ez_i * 24 -> @ez_root.
+   !store64[@ez_root | 1]. !store64[@ez_root + 8 | @ez_ret].
+   !store64[@ez_mem + 1433592 | :load64[@ez_mem + 1433592] + 1].
+   6 -> @ez_type. @ez_heap + @ez_used -> @ez_result.
+   !store64[@ez_result | 6]. !store64[@ez_result + 8 | 16].
+   !store64[@ez_result + 16 | @ez_i + 1]. !store64[@ez_result + 24 | 0].
+   @ez_used + @ez_need -> @ez_used.
+  ]
+ ]
+]
+? (@ez_op == 44) + (@ez_op == 45) [
+ @ez_sp - 1 -> @ez_sp. :load64[@ez_stack + @ez_sp * 16 + 8] -> @ez_va.
+ 1 -> @ez_type. :load64[@ez_va + 24] -> @ez_result.
+ ? @ez_op == 44 [
+  :load64[@ez_va + 16] -> @ez_i. 0 -> @ez_result.
+  ? @ez_i [
+   @ez_mem + 1433600 + (@ez_i - 1) * 24 -> @ez_root.
+   :fileclose[:load64[@ez_root + 8]] -> @ez_x. ? @ez_x != 0 [ 36 -> @ez_error. ]
+   !store64[@ez_root | 0]. !store64[@ez_va + 16 | 0].
+   !store64[@ez_mem + 1433592 | :load64[@ez_mem + 1433592] - 1]. 1 -> @ez_result.
+  ]
+ ]
+]
+
+# Duration and file size are immediate tagged values. Seconds are stored
+# in milliseconds with checked unsigned 64-bit conversion.
+? (@ez_op >= 47)*(@ez_op <= 49) [
+ @ez_sp-1 -> @ez_sp. @ez_stack+@ez_sp*16 -> @ez_src.
+ ? :load64[@ez_src] != 1 [ 41 -> @ez_error. ] ~ [
+  :load64[@ez_src+8] -> @ez_result. 7 -> @ez_type.
+  ? @ez_op == 49 [ 8 -> @ez_type. ]
+  ? @ez_op == 47 [
+   ? @ez_result > 18446744073709551 [ 6 -> @ez_error. ] ~ [ @ez_result*1000 -> @ez_result. ]
+  ]
+ ]
+]
+
+? @ez_op==53 [
+ @ez_sp-1 -> @ez_sp. 3 -> @ez_type. @ez_heap+@ez_used -> @ez_result.
+ !store64[@ez_result|3]. !store64[@ez_result+8|:shr[@ez_need|4]-1].
+ @ez_mem+1323008 -> @ez_src. 16 -> @ez_i. ?? @ez_i<@ez_need [
+  !store64[@ez_result+@ez_i|1]. !store64[@ez_result+@ez_i+8| :load32[@ez_src]]. @ez_src+4 -> @ez_src. @ez_i+16 -> @ez_i.
+ ] @ez_used+@ez_need -> @ez_used.
+]
+
+# CHECKSUM returns the same unsigned FNV-1a value stored in original Ztext
+# records. Text keeps its exact UTF-8 bytes and carries their physical length.
+? @ez_op == 50 [
+ @ez_sp-1 -> @ez_sp. @ez_stack+@ez_sp*16 -> @ez_base.
+ ? :load64[@ez_base] != 2 [ 42 -> @ez_error. ] ~ [
+  :load64[@ez_base+8] -> @ez_src. :load64[@ez_src+8] -> @ez_n.
+  2166136261 -> @ez_result. 1 -> @ez_type. 0 -> @ez_i.
+  ?? @ez_i < @ez_n [
+   :bitand[:bitxor[@ez_result|:load8[@ez_src+16+@ez_i]]*16777619|4294967295] -> @ez_result.
+   @ez_i+1 -> @ez_i.
+  ]
+ ]
+]
+
+# decimal32 accepts an entire unsigned ASCII field, with the same upper
+# bound on every target. The fallback is a caller-supplied number.
+? @ez_op == 46 [
+ @ez_sp - 2 -> @ez_sp. @ez_stack + @ez_sp * 16 -> @ez_base.
+ ? (:load64[@ez_base] != 2) + (:load64[@ez_base+16] != 1) [ 40 -> @ez_error. ] ~ [
+  1 -> @ez_type. :load64[@ez_base+24] -> @ez_result.
+  :load64[@ez_base+8] -> @ez_src. :load64[@ez_src+8] -> @ez_n.
+  0 -> @ez_i. 0 -> @ez_x. @ez_n != 0 -> @ez_ta.
+  ?? (@ez_i < @ez_n) * @ez_ta [
+   :load8[@ez_src+16+@ez_i] -> @ez_digit.
+   ? (@ez_digit < 48) + (@ez_digit > 57) + (@ez_x > 429496729) + ((@ez_x == 429496729)*(@ez_digit > 53)) [
+    0 -> @ez_ta.
+   ] ~ [ @ez_x*10 + (@ez_digit-48) -> @ez_x. ]
+   @ez_i+1 -> @ez_i.
+  ]
+  ? @ez_ta [ @ez_x -> @ez_result. ]
+ ]
+]
+
+? @ez_op == 31 [ 1 -> @ez_type. :host[] -> @ez_result. ]
+
+? (@ez_op == 36) + (@ez_op == 37) + (@ez_op == 40) + (@ez_op == 43) [
+ ? @ez_op != 40 [ @ez_sp - 1 -> @ez_sp. ] ? @ez_op == 43 [ @ez_sp - 1 -> @ez_sp. ]
+ 3 -> @ez_type. @ez_heap + @ez_used -> @ez_result.
+ :load64[@ez_mem + 1311120] -> @ez_n.
+ !store64[@ez_result | 3]. !store64[@ez_result + 8 | @ez_n].
+ @ez_result + 16 + @ez_n * 16 -> @ez_dst. 0 -> @ez_i.
+ ?? @ez_i < @ez_n [
+  :load64[@ez_mem + 1393152 + @ez_i * 16] -> @ez_x.
+  :load64[@ez_mem + 1393160 + @ez_i * 16] -> @ez_y.
+  !store64[@ez_result + 16 + @ez_i * 16 | 2].
+  !store64[@ez_result + 24 + @ez_i * 16 | @ez_dst].
+  !store64[@ez_dst | 2]. !store64[@ez_dst + 8 | @ez_y].
+  0 -> @ez_j. ?? @ez_j < @ez_y [
+   !store8[@ez_dst + 16 + @ez_j | :load8[@ez_mem + 1323008 + @ez_x + @ez_j]].
+   @ez_j + 1 -> @ez_j.
+  ]
+  @ez_dst + 16 + :shr[@ez_y + 15 | 4] * 16 -> @ez_dst.
+  @ez_i + 1 -> @ez_i.
+ ]
+ @ez_used + @ez_need -> @ez_used.
+]
+
+? @ez_op == 32 [
+ @ez_sp - 1 -> @ez_sp.
+ :load64[@ez_stack + @ez_sp * 16 + 8] -> @ez_va.
+ 3 -> @ez_type. @ez_heap + @ez_used -> @ez_result.
+ :load64[@ez_mem + 1311120] -> @ez_n.
+ !store64[@ez_result | 3]. !store64[@ez_result + 8 | @ez_n].
+ @ez_result + 16 + @ez_n * 16 -> @ez_dst. 0 -> @ez_i.
+ ?? @ez_i < @ez_n [
+  :load64[@ez_mem + 1393152 + @ez_i * 16] -> @ez_x.
+  :load64[@ez_mem + 1393160 + @ez_i * 16] -> @ez_y.
+  !store64[@ez_result + 16 + @ez_i * 16 | 2].
+  !store64[@ez_result + 24 + @ez_i * 16 | @ez_dst].
+  !store64[@ez_dst | 2]. !store64[@ez_dst + 8 | @ez_y].
+  0 -> @ez_j. ?? @ez_j < @ez_y [
+   !store8[@ez_dst + 16 + @ez_j | :load8[@ez_va + 16 + @ez_x + @ez_j]].
+   @ez_j + 1 -> @ez_j.
+  ]
+  @ez_dst + 16 + :shr[@ez_y + 15 | 4] * 16 -> @ez_dst.
+  @ez_i + 1 -> @ez_i.
+ ]
+ @ez_used + @ez_need -> @ez_used.
+]
+? @ez_op == 33 [
+ @ez_sp - 2 -> @ez_sp.
+ 2 -> @ez_type. @ez_heap + @ez_used -> @ez_result.
+ !store64[@ez_result | 2].
+ !store64[@ez_result + 8 | :load64[@ez_mem + 1311128]].
+ 0 -> @ez_i. 0 -> @ez_k.
+ ?? @ez_i < :load64[@ez_va + 8] [
+  ? @ez_i [
+   0 -> @ez_j. ?? @ez_j < :load64[@ez_vb + 8] [
+    !store8[@ez_result + 16 + @ez_k | :load8[@ez_vb + 16 + @ez_j]].
+    @ez_k + 1 -> @ez_k. @ez_j + 1 -> @ez_j.
+   ]
+  ]
+  :load64[@ez_va + 24 + @ez_i * 16] -> @ez_src.
+  0 -> @ez_j. ?? @ez_j < :load64[@ez_src + 8] [
+   !store8[@ez_result + 16 + @ez_k | :load8[@ez_src + 16 + @ez_j]].
+   @ez_k + 1 -> @ez_k. @ez_j + 1 -> @ez_j.
+  ]
+  @ez_i + 1 -> @ez_i.
+ ]
+ @ez_used + @ez_need -> @ez_used.
+]
+
+   ? (@ez_error == 0) * (@ez_type != 0) [
+    ? @ez_sp >= 2048 [ 2 -> @ez_error. ] ~ [
+     !store64[@ez_stack + @ez_sp * 16 | @ez_type]. !store64[@ez_stack + @ez_sp * 16 + 8 | @ez_result].
+     @ez_sp + 1 -> @ez_sp.
+    ]
+   ]
+  ]
+ ]
+]
+# Cleanup covers HALT, frontend-valid runtime errors and unconsumed streams.
+0 -> @ez_i. ?? @ez_i < 8 [
+ @ez_mem + 1433600 + @ez_i * 24 -> @ez_root.
+ ? :load64[@ez_root] [ :fileclose[:load64[@ez_root + 8]] -> @ez_x. ? (@ez_x != 0) * (@ez_error == 0) [ 36 -> @ez_error. ] ]
+ @ez_i + 1 -> @ez_i.
+]
+# BEGIN EZERO CONSOLE COMMIT
+? :load64[@ez_mem+1470000]*(@ez_error == 0) [
+ :load64[@ez_mem+1470000] -> @ez_dst.
+ ? :load64[@ez_dst+40]*(@ez_used > :load64[@ez_dst+56]) [ 61 -> @ez_error. ]
+ ? :load64[@ez_dst+40]*(@ez_error == 0) [
+  0 -> @ez_i. ?? @ez_i < @ez_nglobal*16 [ !store64[@ez_dst+1152+@ez_i|:load64[@ez_globals+@ez_i]]. @ez_i+8 -> @ez_i. ]
+  0 -> @ez_i. ?? @ez_i < @ez_used [ !store64[@ez_dst+1664+@ez_i|:load64[@ez_heap+@ez_i]]. @ez_i+8 -> @ez_i. ]
+  ? :load64[@ez_dst+32] [
+   @ez_dst+64+:load64[@ez_dst]*32 -> @ez_src. 0 -> @ez_i.
+   ?? @ez_i < 32 [ !store64[@ez_src+@ez_i|:load64[@ez_dst+1088+@ez_i]]. @ez_i+8 -> @ez_i. ]
+  ]
+  !store64[@ez_dst|@ez_nglobal]. !store64[@ez_dst+8|@ez_heap]. !store64[@ez_dst+16|@ez_used].
+ ]
+ ? @ez_error == 0 [ !store64[@ez_dst+48|1]. ]
+]
+# END EZERO CONSOLE COMMIT
+? @ez_error [
+ ? :load64[@ez_mem+1470000] [ 1 -> @ez_line. ]
+ "Ezero runtime error at line " -> @ez_msg. 0 -> @ez_i.
+ ?? :load8[@ez_msg + @ez_i] [ !put[:load8[@ez_msg + @ez_i]]. @ez_i + 1 -> @ez_i. ]
+ @ez_line -> @ez_x.
+        20 -> @ez_i. 0 -> @ez_n. 0 -> @ez_j.
+        ?? @ez_i > 0 [
+         @ez_i - 1 -> @ez_i. :load64[@ez_mem + 1114112 + @ez_i * 8] -> @ez_div. 0 -> @ez_digit.
+         ?? @ez_x >= @ez_div [ @ez_x - @ez_div -> @ez_x. @ez_digit + 1 -> @ez_digit. ]
+         ? (@ez_digit != 0) + (@ez_j != 0) + (@ez_i == 0) [ !store8[@ez_fmt + @ez_n | 48 + @ez_digit]. @ez_n + 1 -> @ez_n. 1 -> @ez_j. ]
+        ]
+ 0 -> @ez_i. ?? @ez_i < @ez_n [ !put[:load8[@ez_fmt + @ez_i]]. @ez_i + 1 -> @ez_i. ]
+ ": invalid program" -> @ez_msg.
+ ? @ez_error == 2 [ ": evaluation stack capacity exceeded" -> @ez_msg. ]
+ ? @ez_error == 3 [ ": evaluation stack underflow" -> @ez_msg. ]
+ ? @ez_error == 61 [ ": console value storage limit exceeded" -> @ez_msg. ]
+ ? @ez_error == 60 [ ": operation unavailable in this expression console" -> @ez_msg. ]
+ ? @ez_error == 4 [ ": variable has no value yet" -> @ez_msg. ]
+ ? @ez_error == 5 [ ": incompatible value types" -> @ez_msg. ]
+ ? @ez_error == 6 [ ": number overflow" -> @ez_msg. ]
+ ? @ez_error == 7 [ ": subtraction would be negative" -> @ez_msg. ]
+ ? @ez_error == 8 [ ": index outside collection" -> @ez_msg. ]
+ ? @ez_error == 9 [ ": function call depth exceeded" -> @ez_msg. ]
+ ? @ez_error == 10 [ ": managed memory capacity exceeded" -> @ez_msg. ]
+ ? @ez_error == 11 [ ": invalid function return" -> @ez_msg. ]
+ ? @ez_error == 12 [ ": display nesting exceeded" -> @ez_msg. ]
+ ? @ez_error == 13 [ ": host process arguments are unavailable in Zero OS" -> @ez_msg. ]
+ ? @ez_error == 14 [ ": file path must be nonempty text of at most 4095 UTF-8 bytes" -> @ez_msg. ]
+ ? @ez_error == 30 [ ": path requires a drive letter, a root, or a Path" -> @ez_msg. ]
+ ? @ez_error == 31 [ ": invalid path segment" -> @ez_msg. ]
+ ? @ez_error == 32 [ ": path exceeds 4095 bytes" -> @ez_msg. ]
+ ? @ez_error == 34 [ ": expected a line sequence" -> @ez_msg. ]
+ ? @ez_error == 35 [ ": take requires a number from 0 through 2048" -> @ez_msg. ]
+ ? @ez_error == 36 [ ": line sequence read or close failed" -> @ez_msg. ]
+ ? @ez_error == 37 [ ": requested lines exceed 65536 content bytes" -> @ez_msg. ]
+ ? @ez_error == 38 [ ": too many open line sequences" -> @ez_msg. ]
+ ? @ez_error == 43 [ ": windowspath requires a Path" -> @ez_msg. ]
+ ? @ez_error == 44 [ ": fromwindows requires absolute Windows drive text" -> @ez_msg. ]
+ ? @ez_error == 46 [ ": exit requires an ordinary number from 0 through 255" -> @ez_msg. ]
+ ? @ez_error == 45 [ ": scalars requires text" -> @ez_msg. ]
+ ? @ez_error == 42 [ ": checksum requires text" -> @ez_msg. ]
+ ? @ez_error == 41 [ ": incompatible units or nonnumeric unit argument" -> @ez_msg. ]
+ ? @ez_error == 40 [ ": decimal32 requires text and a numeric fallback" -> @ez_msg. ]
+ ? @ez_error == 39 [ ": cannot open this regular file as a line sequence" -> @ez_msg. ]
+ ? @ez_error == 33 [ ": this Linux host maps A:| to /" -> @ez_msg. ]
+ ? @ez_error == 15 [ ": readfile cannot open a readable regular file at this path" -> @ez_msg. ]
+ ? @ez_error == 16 [ ": text file exceeds the 65536-byte limit" -> @ez_msg. ]
+ ? @ez_error == 17 [ ": file I/O failed; existing destination files were preserved" -> @ez_msg. ]
+ ? @ez_error == 18 [ ": external text must be valid UTF-8 without NUL bytes" -> @ez_msg. ]
+ ? @ez_error == 19 [ ": writefile cannot create a temporary file in the destination folder" -> @ez_msg. ]
+ ? @ez_error == 20 [ ": writefile destination already exists or cannot be published; existing files were preserved" -> @ez_msg. ]
+ ? @ez_error == 21 [ ": arguments exceed 63 items, 4095 bytes per item, or 65536 bytes total" -> @ez_msg. ]
+ ? @ez_error == 22 [ ": save and writefile require text as their second argument" -> @ez_msg. ]
+ ? @ez_error == 23 [ ": destination folder path is too long for a temporary file name" -> @ez_msg. ]
+ ? @ez_error == 24 [ ": lines requires text" -> @ez_msg. ]
+ ? @ez_error == 25 [ ": lines exceeds the 2048-item limit" -> @ez_msg. ]
+ ? @ez_error == 26 [ ": join requires a list of text and a text separator" -> @ez_msg. ]
+ ? @ez_error == 27 [ ": file operation failed or is unavailable; check path, capacity and filesystem profile" -> @ez_msg. ]
+ ? @ez_error == 28 [ ": file listing failed or exceeds 65536 bytes" -> @ez_msg. ]
+ ? @ez_error == 29 [ ": file listing exceeds 2048 names" -> @ez_msg. ]
+ 0 -> @ez_i. ?? :load8[@ez_msg + @ez_i] [ !put[:load8[@ez_msg + @ez_i]]. @ez_i + 1 -> @ez_i. ]
+ !put[10]. !exit[65].
+]
+? @ez_halt>=2 [ !exit[@ez_halt-2]. ]
+!exit[0].
