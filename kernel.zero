@@ -4116,7 +4116,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.44.29 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.44.30 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -8912,6 +8912,27 @@
 ]
  # END EDITOR COMMANDS
  ? (@current == 20)+(@current == 760)+(@current == 763) [
+ # Ordinary terminal input occupies bytes 0..480 including its terminator.
+ # Bytes 481..511 in this terminal's 512-byte line hold the pending wizard:
+ # a marker, a length, and up to 28 bytes of qualified stem (V:| + 25).
+ ? @current == 20 [
+  ? :load16[@line+481] == 0xb4b5 [
+   :load8[@line+483] -> @k. :load8[@line] -> @character.
+   ? (@line_length == 1)*((@character == 49)+(@character == 50))*(@k > 0)*(@k <= 28) [
+    "newapp console " -> @text. ? @character == 50 [ "newapp window " -> @text. ]
+    0 -> @i. ?? :load8[@text+@i] [ !store8[@line+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+    0 -> @j. ?? @j < @k [ !store8[@line+@i|:load8[@line+484+@j]]. @j+1 -> @j. @i+1 -> @i. ]
+    ".ezero" -> @text. 0 -> @j. ?? @j < 6 [ !store8[@line+@i|:load8[@text+@j]]. @j+1 -> @j. @i+1 -> @i. ]
+    !store8[@line+@i|0]. @i -> @line_length. !store16[@line+481|0].
+   ] ~ [
+    "Enter 1 or 2, or Q to cancel.\r\n" -> @message.
+    ? (@line_length == 0)+((@line_length == 1)*((@character == 81)+(@character == 113))) [
+     !store16[@line+481|0]. "Cancelled.\r\n" -> @message.
+    ]
+    9 -> @state. 0 -> @operation. 3497 -> @current.
+   ]
+  ]
+ ]
  # BEGIN EZERO CONSOLE DISPATCH
  ? (@current == 20)*@boot_information [
   :load64[@boot_information+144] -> @c1.
@@ -9944,6 +9965,27 @@
    ? (:load64[@arguments] == 0x2065727574636970)*(@operation == 10) [ 51 -> @operation. @arguments+8 -> @arguments. ]
    ? (:load64[@arguments] == 0x206d6172676f7270)*(@operation == 10) [ 52 -> @operation. @arguments+8 -> @arguments. ]
   ]
+  # Two concrete starter programs go through the same checked exclusive ext4 writer as create program.
+  ? (:load32[@command]==0x6177656e)*(:load16[@command+4]==0x7070)*(:load8[@command+6]==0) [
+   3498 -> @operation. !store64[@console+3064|0].
+   ? :load64[@arguments]==0x20656c6f736e6f63 [
+    @arguments+8 -> @arguments. 52 -> @operation. !store64[@console+3064|1].
+   ] ~ [
+    ? (:load32[@arguments]==0x646e6977)*(:load16[@arguments+4]==0x776f)*(:load8[@arguments+6]==32) [
+     @arguments+7 -> @arguments. 52 -> @operation. !store64[@console+3064|2].
+    ]
+   ]
+   ? @operation == 3498 [
+    0 -> @i. ?? :load8[@arguments+@i] > 32 [ @i+1 -> @i. ]
+    ? (@i > 0)*(:load8[@arguments+@i] == 0) [
+     # Preserve help when a direct template keyword is missing its destination.
+     1 -> @valid.
+     ? (@i == 7)*(:load32[@arguments] == 0x736e6f63)*(:load16[@arguments+4] == 0x6c6f)*(:load8[@arguments+6] == 101) [ 0 -> @valid. ]
+     ? (@i == 6)*(:load32[@arguments] == 0x646e6977)*(:load16[@arguments+4] == 0x776f) [ 0 -> @valid. ]
+     ? @valid [ 52 -> @operation. !store64[@console+3064|3]. ]
+    ]
+   ]
+  ]
   ? (:load32[@command] == 0x6e65706f)*(:load8[@command+4] == 0) [ 53 -> @operation. ]
   ? (@operation >= 50)*(@operation <= 53) [
    ?? :load8[@arguments] == 32 [ @arguments+1 -> @arguments. ]
@@ -9998,6 +10040,12 @@
      ]
     ]
     ? @valid == 0 [ 54 -> @operation. ]
+    ? (@operation == 52)*(:load64[@console+3064] == 3) [
+     # The checked name now ends in .ezero. Keep its stem and drive only.
+     0 -> @k. ?? :load8[@arguments+@k] [ @k+1 -> @k. ] @k-6 -> @k.
+     0 -> @j. ?? @j < @k [ !store8[@line+484+@j|:load8[@arguments+@j]]. @j+1 -> @j. ]
+     !store8[@line+483|@k]. !store16[@line+481|0xb4b5]. 3497 -> @operation.
+    ]
    ]
   ]
   # The shared command thread owns offsets 3056/3064, between the mouse
@@ -11952,7 +12000,7 @@
    ]
   ]
   ? @operation == 1 [
-   "help | info | devices | disks | tasks | windows | clear\r\ndisks errors [probes] - last ATA rejection this boot\r\nbrush - paint and measure tool footprints\r\nstoryboard [open V:|NAME.zpack / save V:|NAME.zpack] - six drawings and timed playback\r\nduo [setup / play] - test two key sets or play Duo Crossing\r\nwave [FIRST] / wave save V:|NAME.zmedia - select and export audio\r\nmedia-player V:|STEM [FRAME] - Space play/pause, arrows seek\r\ncaptions V:|STEM FRAME - inspect a subtitle\r\ncaptions make V:|STEM FIRST-LAST TEXT|FIRST-LAST TEXT\r\nwindow record ID V:|NEW.zmedia / window status / window cancel\r\nsynth / wave-studio - draw a period and play Z or X\r\nlatch - mark the capture on a timing diagram\r\nadder / open B:|NAME.zlogic - logic patch board\r\nfractal [save A:|NAME / open V:|NAME] - Mandelbrot workshop\r\npathgame - find a file in a read-only lesson on Q:|\r\nmic - record, mark, play or save a microphone take\r\nmaze - draw walls and inspect a shortest route\r\nrhythm - mark and replay your recording\r\ntyping - Zero expression typing practice\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\ncontacts find NAME-PART / contacts pick PERSON ADDRESS MESSAGE\r\nmail - local notes; mail open shows your Ethernet address\r\npair - transfer a file by code on local Ethernet\r\nnotes B:|note-ID.ztext - drag a picture; S opens the file shelf\r\nshelf B:|note-ID.ztext - stage files and attach them together\r\ntaskboard [new] PATH.ztboard - open or create a task board\r\npanels [A:|FROM [B:|TO]] - open the two-pane file manager\r\nmix panel - program volume controls for player and game\r\nwifi - wireless connection interface\r\nsettings [pointer|pointerlab] - display, pointer weights and input tests\r\nsettings sample [A:|]NAME - save a Trail hit and pointer profile\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:|folder - open a directory; GO mark NAME PATH / GO NAME\r\ntimers start NAME SECONDS / pause NAME / resume NAME / status - countdown timers\r\nwatch changes [PATH] / watch changes next / watch changes stop - directory events\r\nwatch [B:|] - list the current/selected root\r\nfiles - select and rename a file on ZeroFS; copy copies its path\r\nclip [1-8|paste] - history; Studio Ctrl+G mark, Ctrl+C copy, Ctrl+V paste\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]]\r\ndel PATH - move a file to trash; trash [PATH] / restore PATH\r\nrename FILE NEWNAME / move FILE V:|FOLDER / undo; help journal\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nread NAME [# or FIRST[-LAST]] print - 80 columns, 60 rows per LPT1 page\r\nprint [B:|]NAME - LPT1\r\nfatfiles [capacity] / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch text PHRASE [--] [depth 1..8] [size BYTES] / search open RESULT\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
+   "help | info | devices | disks | tasks | windows | clear\r\ndisks errors [probes] - last ATA rejection this boot\r\nbrush - paint and measure tool footprints\r\nstoryboard [open V:|NAME.zpack / save V:|NAME.zpack] - six drawings and timed playback\r\nduo [setup / play] - test two key sets or play Duo Crossing\r\nwave [FIRST] / wave save V:|NAME.zmedia - select and export audio\r\nmedia-player V:|STEM [FRAME] - Space play/pause, arrows seek\r\ncaptions V:|STEM FRAME - inspect a subtitle\r\ncaptions make V:|STEM FIRST-LAST TEXT|FIRST-LAST TEXT\r\nwindow record ID V:|NEW.zmedia / window status / window cancel\r\nsynth / wave-studio - draw a period and play Z or X\r\nlatch - mark the capture on a timing diagram\r\nadder / open B:|NAME.zlogic - logic patch board\r\nfractal [save A:|NAME / open V:|NAME] - Mandelbrot workshop\r\npathgame - find a file in a read-only lesson on Q:|\r\nmic - record, mark, play or save a microphone take\r\nmaze - draw walls and inspect a shortest route\r\nrhythm - mark and replay your recording\r\ntyping - Zero expression typing practice\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\ncontacts find NAME-PART / contacts pick PERSON ADDRESS MESSAGE\r\nmail - local notes; mail open shows your Ethernet address\r\npair - transfer a file by code on local Ethernet\r\nnotes B:|note-ID.ztext - drag a picture; S opens the file shelf\r\nshelf B:|note-ID.ztext - stage files and attach them together\r\ntaskboard [new] PATH.ztboard - open or create a task board\r\npanels [A:|FROM [B:|TO]] - open the two-pane file manager\r\nmix panel - program volume controls for player and game\r\nwifi - wireless connection interface\r\nsettings [pointer|pointerlab] - display, pointer weights and input tests\r\nsettings sample [A:|]NAME - save a Trail hit and pointer profile\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:|folder - open a directory; GO mark NAME PATH / GO NAME\r\ntimers start NAME SECONDS / pause NAME / resume NAME / status - countdown timers\r\nwatch changes [PATH] / watch changes next / watch changes stop - directory events\r\nwatch [B:|] - list the current/selected root\r\nfiles - select and rename a file on ZeroFS; copy copies its path\r\nclip [1-8|paste] - history; Studio Ctrl+G mark, Ctrl+C copy, Ctrl+V paste\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]]\r\ndel PATH - move a file to trash; trash [PATH] / restore PATH\r\nrename FILE NEWNAME / move FILE V:|FOLDER / undo; help journal\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nnewapp [console|window] NAME - create an Ezero application\r\nread NAME [# or FIRST[-LAST]] print - 80 columns, 60 rows per LPT1 page\r\nprint [B:|]NAME - LPT1\r\nfatfiles [capacity] / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch text PHRASE [--] [depth 1..8] [size BYTES] / search open RESULT\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
   ]
   ? @operation == 2 [
    "x86-64 monolithic kernel, entirely Zero.\r\n3 cooperative native threads; private stacks.\r\nTerminal sessions share one command engine.\r\n32-bit pixel colors; animated status indicators.\r\nATA volumes: ZeroFS, ext4, NTFS, Btrfs.\r\nBounded file profiles; roots A:| through Z:|.\r\nSingle CPU; automatic PCnet IPv4 networking.\r\n" -> @message.
@@ -11983,7 +12031,9 @@
 # END TEXT SEARCH DISPATCH
   ? @operation == 48 [ 120 -> @state. ]
   ? (@operation >= 50)*(@operation <= 53) [ 120 -> @state. ]
-  ? @operation == 54 [ "Use create note|picture|program NAME, or open FILE.ztext|.zpix|.ezero|.zlogic.\r\n" -> @message. ]
+  ? @operation == 3497 [ "New Ezero application\r\n1  Console: print a greeting\r\n2  Window: open a greeting form\r\nEnter 1 or 2, or Q to cancel.\r\n" -> @message. ]
+  ? @operation == 3498 [ "New Ezero application\r\nnewapp NAME - choose a template\r\nnewapp console NAME - print a greeting\r\nnewapp window NAME - open a greeting form\r\nChoose a fresh name on a writable ext4 drive.\r\n" -> @message. ]
+  ? @operation == 54 [ "Use create note|picture|program NAME, or open FILE.ztext|.zpix|.ezero|.zlogic.\r\n" -> @message. ? (:load32[@command]==0x6177656e)*(:load16[@command+4]==0x7070)*(:load8[@command+6]==0) [ "Choose a new .ezero name with at most 31 characters including its suffix.\r\n" -> @message. ] ]
   ? @operation == 49 [ "Use space [#PAGE] [B:|FOLDER], pages start at 1.\r\n" -> @message. ]
   ? @operation == 46 [ 120 -> @state. ]
   ? (@operation == 5)+(@operation == 31)+(@operation == 35) [ 120 -> @state. ]
@@ -13908,7 +13958,9 @@
    ? @valid*(:load64[@console+3056]==8311) [ "Storyboard saved and verified.\r\n" -> @message. ]
    ? @valid*(:load64[@console+3056]==9820) [ "Selected audio saved and verified.\r\n" -> @message. ]
    ? :load64[@console+3056] == 2052 [
-    "Template created and verified. Use open " -> @text. @listing -> @message. 0 -> @j.
+    "Template created and verified. Use open " -> @text.
+    ? (@operation==52)*(:load64[@console+3064]!=0) [ "Application source verified. Run with run " -> @text. ]
+    @listing -> @message. 0 -> @j.
     ?? :load8[@text+@j] [ !store8[@listing+@j|:load8[@text+@j]]. @j+1 -> @j. ]
     !store8[@listing+@j|65+:load64[@memory+24696]]. !store16[@listing+@j+1|0x7c3a].
     @j+3 -> @j. 0 -> @i.
@@ -14509,6 +14561,14 @@
   ? @operation == 52 [
    # Nonempty source without statements. Studio opens a real blank line.
    !store8[@text|10]. 1 -> @text_length.
+   ? :load64[@console+3064] [
+    "\"Hello from your console app.\" => show\n" -> @wanted.
+    ? :load64[@console+3064] == 2 [ "use forms\nform(Greeting | [label(Welcome) | field(Message | Hello) | button(Say hello)]) => show\n" -> @wanted. ]
+    0 -> @text_length.
+    ?? :load8[@wanted+@text_length] [
+     !store8[@text+@text_length|:load8[@wanted+@text_length]]. @text_length+1 -> @text_length.
+    ]
+   ]
   ]
   ? (@operation == 51)*(:load64[@console+3064]!=1) [
    # Original 16x12 landscape, encoded as genuine Zpix RGB runs.

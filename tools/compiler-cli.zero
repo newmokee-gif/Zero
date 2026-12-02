@@ -103,7 +103,7 @@
  ]
  ? @flag == 1 [ ? :load8[@first + 6] != 0 [ 0 -> @flag. ] ]
  ? @flag == 1 [
-  "Usage: zero INPUT OUTPUT [TARGET]\n       ezero INPUT OUTPUT [TARGET]\n       ezero --console\nTargets: --host --windows --raw --raw32 --efi --efi32 --real --app64 --app32 --kernel64 --kernel32\nDefault target matches the host. Existing output files are never replaced.\n" -> @message.
+  "Usage: zero INPUT OUTPUT [TARGET]\n       ezero INPUT OUTPUT [TARGET]\n       ezero --console\n       ezero --new [console|window] FILE.ezero\nTargets: --host --windows --raw --raw32 --efi --efi32 --real --app64 --app32 --kernel64 --kernel32\nDefault target matches the host. Existing output files are never replaced.\n" -> @message.
   100 -> @error.
  ]
  # Explicit language selection permits renamed copies of this same executable.
@@ -122,6 +122,78 @@
   ? @flag == 1 [ 1 -> @language. 2 -> @index. ]
  ]
 ]
+# The wizard publishes editable source through the CLI's ordinary exclusive output writer.
+? (@error == 0)*(@language == 1)*(:argcount[] >= @index) [
+ :argument[@index] -> @first. "--new" -> @temporary. 0 -> @i.
+ ?? (:load8[@temporary+@i] != 0)*(:load8[@first+@i] == :load8[@temporary+@i]) [ @i+1 -> @i. ]
+ ? (:load8[@temporary+@i] == 0)*(:load8[@first+@i] == 0) [
+  # 0/1 select the compiler language as usual; 2 publishes editable wizard source.
+  2 -> @namedlanguage. 0 -> @flag.
+  ? :argcount[] == @index [
+   "New Ezero application\n  ezero --new FILE.ezero               choose 1 or 2 at the prompt\n  ezero --new console|window FILE.ezero\n" -> @message. 100 -> @error.
+  ] ~ [
+   ? :argcount[] == @index+1 [
+    :argument[@index+1] -> @destpath.
+    "New Ezero application\n1  Console: print a greeting\n2  Window: open a greeting form\nEnter 1 or 2, or Q to cancel.\n" -> @temporary.
+    0 -> @i. ?? :load8[@temporary+@i] [ !put[:load8[@temporary+@i]]. @i+1 -> @i. ]
+    0 -> @i. 0 -> @finished. 0 -> @j. :reserve[8] -> @buffer.
+    ?? (@finished == 0)*(@error == 0) [
+     :read[@buffer|1] -> @n.
+     ? @n == 1 [
+      :load8[@buffer] -> @c.
+      ? @c == 10 [ 1 -> @finished. ] ~ [
+       ? @i == 0 [ @c -> @j. ]
+       ? (@i != 1)+(@c != 13) [ ? @i [ 0 -> @j. ] ]
+       ? @i < 3 [ @i+1 -> @i. ]
+      ]
+     ] ~ [
+      ? @n == 0 [ 1 -> @finished. ] ~ [
+       ? @n != 0xfffffffffffffffc [ "Cannot read the template choice.\n" -> @message. 74 -> @error. ]
+      ]
+     ]
+    ]
+    ? (@error == 0)*((@j == 113)+(@j == 81)+(@i == 0)+((@i == 1)*(@j == 13))) [ "Cancelled.\n" -> @message. 100 -> @error. ]
+    ? @j == 49 [ 1 -> @flag. ] ? @j == 50 [ 2 -> @flag. ]
+   ] ~ [
+    ? :argcount[] == @index+2 [
+     :argument[@index+1] -> @first. :argument[@index+2] -> @destpath.
+     "console" -> @temporary. 0 -> @i.
+     ?? (:load8[@temporary+@i] != 0)*(:load8[@first+@i] == :load8[@temporary+@i]) [ @i+1 -> @i. ]
+     ? (:load8[@temporary+@i] == 0)*(:load8[@first+@i] == 0) [ 1 -> @flag. ]
+     "window" -> @temporary. 0 -> @i.
+     ?? (:load8[@temporary+@i] != 0)*(:load8[@first+@i] == :load8[@temporary+@i]) [ @i+1 -> @i. ]
+     ? (:load8[@temporary+@i] == 0)*(:load8[@first+@i] == 0) [ 2 -> @flag. ]
+    ]
+   ]
+   ? (@error == 0)*(@flag == 0) [ "Choose console or window and supply one .ezero filename.\n" -> @message. 64 -> @error. ]
+   ? @error == 0 [
+    @destpath -> @first. 0 -> @i. 0 -> @j.
+    ?? :load8[@first+@i] [
+     :load8[@first+@i] -> @c.
+     ? (@c == 47)+((@hostkind == 2)*(@c == 92)) [ @i+1 -> @j. ]
+     ? (@hostkind == 2)*(@c == 58) [
+      # Only a drive-letter prefix can contain a colon in a regular Win32 file path.
+      :load8[@first] -> @c.
+      ? (@i == 1)*(((@c >= 65)*(@c <= 90))+((@c >= 97)*(@c <= 122))) [ 2 -> @j. ] ~ [ 64 -> @error. ]
+     ]
+     @i+1 -> @i.
+    ]
+    ? @i-@j < 7 [ 64 -> @error. ] ~ [
+     ".ezero" -> @temporary. 0 -> @j. ?? @j < 6 [
+      ? :load8[@first+@i-6+@j] != :load8[@temporary+@j] [ 64 -> @error. ] @j+1 -> @j.
+     ]
+    ]
+    ? @error [ "Choose a new regular file ending in .ezero.\n" -> @message. ]
+   ]
+   ? @error == 0 [
+    "\"Hello from your console app.\" => show\n" -> @buffer.
+    ? @flag == 2 [ "use forms\nform(Greeting | [label(Welcome) | field(Message | Hello) | button(Say hello)]) => show\n" -> @buffer. ]
+    0 -> @outputbytes. ?? :load8[@buffer+@outputbytes] [ @outputbytes+1 -> @outputbytes. ]
+   ]
+  ]
+ ]
+]
+? @namedlanguage != 2 [
 ? (@error == 0)*(@language == 1) [
  ? :argcount[] < @index [ 1 -> @session. ]
  ? :argcount[] == @index [
@@ -626,16 +698,21 @@
 ] ~ [ 1 -> @finished. ]
 ]
 ? @store [ :hostfree[@store|268288] -> @status. ]
+ @work+1048576 -> @buffer.
+]
 # Publish only after every compilation stage succeeds. Existing paths are refused.
 ? (@error == 0)*(@session == 0) [
- :fileopen[@destpath | 4] -> @handle.
+ 4 -> @flag. ? @namedlanguage == 2 [ 1 -> @flag. ]
+ :fileopen[@destpath | @flag] -> @handle.
  ? @handle == -1 [ "Cannot create output; the path may already exist.\n" -> @message. @destpath -> @detail. 1 -> @error. ] ~ [ 1 -> @created. ]
 ]
 ? (@error == 0)*(@session == 0) [
  0 -> @count.
  ?? (@count < @outputbytes) * (@error == 0) [
-  :filewrite[@handle | @work + 1048576 + @count | @outputbytes - @count] -> @n.
-  ? (@n == 0) + (@n > @outputbytes - @count) [ "Cannot write output file.\n" -> @message. 1 -> @error. ] ~ [ @count + @n -> @count. ]
+  :filewrite[@handle | @buffer + @count | @outputbytes - @count] -> @n.
+  ? @n != 0xfffffffffffffffc [
+   ? (@n == 0) + (@n > @outputbytes - @count) [ "Cannot write output file.\n" -> @message. 1 -> @error. ] ~ [ @count + @n -> @count. ]
+  ]
  ]
 ]
 ? @handle != -1 [
@@ -646,7 +723,7 @@
  :filedelete[@destpath] -> @status.
  ? @status != 0 [ "Output failed and its partial file could not be removed.\n" -> @message. @destpath -> @detail. 0 -> @detailbytes. ]
 ]
-? (@error == 0)*(@session == 0) [ "Built: " -> @message. @destpath -> @detail. ]
+? (@error == 0)*(@session == 0) [ "Built: " -> @message. ? @namedlanguage == 2 [ "Created Ezero source: " -> @message. ] @destpath -> @detail. ]
 ? @message != 0 [
  0 -> @i. ?? :load8[@message + @i] [ !put[:load8[@message + @i]]. @i + 1 -> @i. ]
 ]
@@ -654,6 +731,10 @@
  ? @detailbytes == 0 [ ?? :load8[@detail + @detailbytes] [ @detailbytes + 1 -> @detailbytes. ] ]
  0 -> @i. ?? @i < @detailbytes [ !put[:load8[@detail + @i]]. @i + 1 -> @i. ]
  !put[10].
+]
+? (@error == 0)*(@namedlanguage == 2) [
+ "Build with ezero SOURCE OUTPUT, or open the source in Zero Studio and press F5.\n" -> @message.
+ 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
 ]
 ? @code != 0 [ :hostfree[@code | 1048576] -> @status. ]
 ? @zeroSource != 0 [ :hostfree[@zeroSource | @sourceLimit] -> @status. ]

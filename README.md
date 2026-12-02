@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.30
+
+Create an Ezero console program or a window from a working example. In a native SDK, run `ezero --new hello.ezero` and choose a template. On a writable ext4 volume in Zero OS, enter `newapp A:|hello`, then type `1` for a console or `2` for a window and press Enter. The console program prints a greeting. The window lets you edit a message and submit it with **Say hello**.
+
+[Wizard guide](ezero/NEW-APP.ztext) · [Console example](verification/newapp110/console.ezero) · [Window example](verification/newapp110/window.ezero) · [Download 0.44.30](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.30)
+
 ## Zero OS 0.44.29
 
 Ezero programs can handle a missing file and a refusal to read it separately. The compiler points to the omitted branch and its source line. Try `./apps/open-result FILE` from the Linux SDK or `apps\open-result.exe FILE` from the Windows SDK. In Zero OS, run the installed `open-result.ezero` example with a text file named `A:|present`.
