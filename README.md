@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.18
+
+**Open a day's address, timetable and route map offline.** Copy the supplied `harbor.zpack` to the root of a supported ext4 disk B. In the guest terminal enter `trip B:|harbor.zpack` to list dates. Open `trip B:|harbor.zpack 2028-03-01` to see 7 Park Lane, the museum at 10:30 and the tram at 15:00. Tab switches to the route map. Escape closes the card. [Guest guide](trip/guest/GUIDE.ztext)
+
+On Linux or Windows, run `zero-trip open trip/harbor.zpack 2028-03-01` from the installed kit. Use `zero-trip day` with the same file and date for a text timetable. The guest and both desktop programs read the same trip file. [Desktop guide and sample creation](trip/GUIDE.ztext)
+
+[Download 0.44.18](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.18) · [Guest checks](verification/zero-0.44.18.ztext) · [Desktop checks](verification/zero-0.44.18-hosts.ztext)
+
 ## Zero OS 0.44.17
 
 **Reopen a chapter at the sentence you were reading.** In the guest, open the sample with `chapter small B:|chapter.ztext`. Press Space or Enter to read on and Q or Escape to save. Reopen with `chapter large B:|chapter.ztext` to continue at the saved sentence in larger type. Keep the writable ZeroFS disk A across restarts. [Guest reader guide](reader/guest/GUIDE.ztext)

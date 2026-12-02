@@ -778,6 +778,12 @@
        ? @ready==4 [ "POINTER CONTRAST" -> @message. ]
       ]
      ]
+     ? @io_ok==28 [
+      ? @ready==0 [ "ZERO / TRIP" -> @message. ]
+      ? @ready==2 [ "OFFLINE" -> @message. ]
+      ? @ready==3 [ "TAB ROUTE / DAY   ESC CLOSE" -> @message. ]
+      ? @ready==4 [ "DAY PLAN" -> @message. ]
+     ]
      ? @io_ok == 6 [
       ? @ready == 0 [ "ZERO / FRACTAL" -> @message. ]
       ? @ready == 2 [
@@ -999,6 +1005,19 @@
       @command + 1 -> @command. ? @command >= 7168 [ 0 -> @command. ]
       @operation - 1 -> @operation.
      ]
+     # Render the plan from the checked day row. The route has its own view
+     # in a narrow window. At 720 logical pixels both fit side by side.
+     ? (@io_ok==28)*(:load64[:load64[@console+2400]+164104]==0) [
+      :load64[:load64[@console+2400]+164096] -> @c5. 0 -> @j.
+      ?? (@j<5+:load64[@c5+56])*(@j<@text_length) [
+       "Schedule" -> @message. ? @j==0 [ @c5+8 -> @message. ]
+       ? @j==1 [ "Address" -> @message. ] ? @j==2 [ @c5+64 -> @message. ]
+       ? @j==3 [ "" -> @message. ] ? @j>=5 [ @c5+128+(@j-5)*72 -> @message. ]
+       0 -> @i. ?? (@i<@line_length)*(:load8[@message+@i]!=0) [
+        !store8[@console+3072+@j*@line_length+@i|:load8[@message+@i]]. @i+1 -> @i.
+       ] @j+1 -> @j.
+      ]
+     ]
 # The unfocused terminal shows a live view of its unread directory events.
 # Compose the entire grid before the renderer yields. Reading this view never
 # consumes a notification or overwrites the terminal's byte ring or edit line.
@@ -1190,6 +1209,7 @@
      ? @io_ok >= 2 [
       "ZERO BROWSER" -> @message. ? @io_ok == 3 [ "ZERO STUDIO " -> @message. ]
       ? @io_ok == 4 [ "ZERO PICTURE" -> @message. ]
+      ? @io_ok==28 [ "ZERO TRIP   " -> @message. ]
       ? @io_ok == 6 [ "MANDELBROT  " -> @message. ]
       0 -> @i. ?? @i < 13 [ !store8[@console+2336+@i|:load8[@message+@i]]. @i+1 -> @i. ]
      ]
@@ -1807,6 +1827,7 @@
 ]
       (@io_ok==6) -> @ready.
       ? @io_ok==4 [ (:load64[:load64[@console+2400]+163880]==0) -> @ready. ]
+      ? @io_ok==28 [ ((@io_count>=720)+(:load64[:load64[@console+2400]+164104]!=0))*(@io_count>=160)*(@io_write>=200) -> @ready. ]
       ? @ready*(@valid==0) [
        :load64[@console+2400]+163840 -> @c0. :load64[@c0] -> @c1. :load64[@c0+8] -> @c2. @c0+8192 -> @c0.
        8 -> @ready. 3 -> @c3.
@@ -1814,6 +1835,11 @@
         :shr[@ready|1] -> @ready. @c3-1 -> @c3.
        ]
        @io_lba+:shr[@io_count-@c1*@ready|1] -> @c4.
+       ? (@io_ok==28)*(:load64[:load64[@console+2400]+164104]==0) [
+        8 -> @ready. 3 -> @c3.
+        ?? (@ready>1)*((@c1*@ready>@io_count-444)+(@c2*@ready>@io_write-92)) [ :shr[@ready|1] -> @ready. @c3-1 -> @c3. ]
+        @io_lba+420+:shr[@io_count-420-@c1*@ready|1] -> @c4.
+       ]
        @io_buffer+35+:shr[@io_write-60-@c2*@ready|1] -> @c5.
        ? @io_ok==6 [
         :load64[@console+2888]+13000 -> @temporary.
@@ -1904,6 +1930,7 @@
        ? @io_ok==10 [ "FILE SHELF" -> @message. 10 -> @name_length. ]
        ? @io_ok == 9 [ "FILES + NOTES" -> @message. 13 -> @name_length. ]
        ? @io_ok == 4 [ "ZERO PICTURE" -> @message. 12 -> @name_length. ]
+       ? @io_ok==28 [ "ZERO TRIP" -> @message. 9 -> @name_length. ]
        ? @io_ok == 6 [ "MANDELBROT WORKSHOP" -> @message. 19 -> @name_length. ]
        ? @io_ok == 5 [
         :load64[@console+2944]+64 -> @message. 0 -> @name_length.
@@ -3893,7 +3920,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.44.17 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.44.18 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -12956,8 +12983,8 @@
   ? :load32[@pointer+4] [ :shr[:load32[@pointer+4]+4095|12] -> @c1. ]
  ]
  ? (:load64[@memory+24576] == 2)*((:load64[@memory+24648] == 768)+(:load64[@memory+24648]==2704)) [ 4096 -> @c3. ]
- ? (:load64[@memory+24576] == 2) * (:load64[@memory+24648] == 762) [
-  # A source may span four initialized depth-zero extents. Its allocated
+ ? (:load64[@memory+24576] == 2) * ((:load64[@memory+24648] == 762)+(:load64[@memory+24648]==9711)) [
+  # A source or binary trip may span four initialized depth-zero extents. Its allocated
   # block count must equal its logical length rounded up to whole blocks.
   16384 -> @c3. ? :load32[@pointer+4] [ :shr[:load32[@pointer+4]+4095|12] -> @c1. ]
  ]
@@ -12975,7 +13002,7 @@
   ? :load16[@pointer+42]>1 [
    # The four inline extents are copied only after the complete inode and
    # bitmap have been checked. Existing whole-file updates remain single-run.
-   ? (:load64[@memory+24576]!=2)+((:load64[@memory+24648]!=762)*(:load64[@memory+24648]!=724))+(:load16[@pointer+42]>4) [ 0 -> @valid. ]
+   ? (:load64[@memory+24576]!=2)+((:load64[@memory+24648]!=762)*(:load64[@memory+24648]!=724)*(:load64[@memory+24648]!=9711))+(:load16[@pointer+42]>4) [ 0 -> @valid. ]
    0 -> @i. 0 -> @done.
    ?? (@i<:load16[@pointer+42])*@valid [
     @pointer+52+@i*12 -> @c2. :load16[@c2+4] -> @c3. :load32[@c2+8] -> @c5.
@@ -12986,7 +13013,7 @@
      @j+1 -> @j.
     ]
     @memory+26880+@i*12 -> @c2. !store32[@c2|@done]. !store32[@c2+4|@c3]. !store32[@c2+8|@c5].
-    ? :load64[@memory+24648]==762 [
+    ? (:load64[@memory+24648]==762)+(:load64[@memory+24648]==9711) [
      0 -> @j. ?? (@j<@c3)*@valid [ !store64[@memory+26832+(@done+@j)*8|@c5+@j]. @j+1 -> @j. ]
     ]
     @done+@c3 -> @done. @i+1 -> @i.
@@ -13054,7 +13081,7 @@
      # reuse the upper 16 KiB of FS scratch for I/O and the lower 16 KiB
      # for the validated result. The final NUL may replace the first
      # input byte only after the entire copy. There is no disk mutation.
-     ? :load64[@memory+24648] == 762 [ @memory+49152 -> @io_buffer. ]
+     ? (:load64[@memory+24648] == 762)+(:load64[@memory+24648]==9711) [ @memory+49152 -> @io_buffer. ]
      @c1*8 -> @io_count. 0 -> @io_write. 209 -> @io_return. 90 -> @state.
      ? @ready [
       !store64[@memory+26864|@c1]. !store64[@memory+26872|1].
@@ -13108,7 +13135,7 @@
  @io_ok -> @valid. 0 -> @i.
  # Only the Ezero source reader may pass high bytes to the UTF-8 lexer.
  # Shell text and every control-byte rule keep their existing profile.
- ?? (@i < :load64[@memory + 25712])*(:load64[@memory+24648] != 768)*(:load64[@memory+24648]!=2704)*(:load64[@memory+24648]!=2862) [
+ ?? (@i < :load64[@memory + 25712])*(:load64[@memory+24648] != 768)*(:load64[@memory+24648]!=2704)*(:load64[@memory+24648]!=2862)*(:load64[@memory+24648]!=9711) [
   :load8[@io_buffer + @i] -> @character.
   ? ((@character < 32) + (@character == 127) + ((@character >= 128)*(:load64[@memory+24648] != 762))) * (@character != 9) * (@character != 10) * (@character != 13) [ 0 -> @valid. ]
   @i + 1 -> @i.
@@ -13790,6 +13817,272 @@
  ? :load64[@memory + 24640] [ !store64[@memory + 24632| 0]. ]
  ? :load64[@memory + 24640] == 3 [ !store64[@memory + 24680| 0]. ]
  :load64[@memory + 24648] -> @state.
+]
+# A single read-only ext4 package supplies every day and route. The modal
+# arena holds the day index below 8192, the route at 8192 and file at 49151.
+? @boot_information*(@current==20)*(:load32[@command]==0x70697274)*(:load8[@command+4]==0) [
+ 9 -> @state. "Use trip B:|NAME.zpack [YYYY-MM-DD].\r\n" -> @message.
+ ? (:load64[@console+2400]!=0)*(:load64[@console+2048]!=0)*(:load64[@console]==2)*(:load64[@console+2416]==0) [
+  :load64[@console+2400]+163840 -> @c5.
+  0 -> @i. ?? @i<8192 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+  @arguments -> @name. :load8[@name] -> @slot.
+  ? (@slot>=97)*(@slot<=122) [ @slot-32 -> @slot. ]
+  ? (@slot>=65)*(@slot<=90)*(:load16[@name+1]==0x7c3a) [
+   @slot-65 -> @slot. @name+3 -> @name. 0 -> @i. 1 -> @valid.
+   ?? (:load8[@name+@i]>32)*(@i<32) [
+    :load8[@name+@i] -> @character. ? (@character>126)+(@character==124)+(@character==47) [ 0 -> @valid. ]
+    !store8[@c5+480+@i|@character]. @i+1 -> @i.
+   ]
+   ? (@i<7)+(@i>31) [ 0 -> @valid. ]
+   ? @valid [ ? (:load32[@name+@i-6]!=0x61707a2e)+(:load16[@name+@i-2]!=0x6b63) [ 0 -> @valid. ] ]
+   @i -> @name_length. !store8[@c5+480+@i|0]. 1 -> @j.
+   ? :load8[@name+@i] [
+    2 -> @j. ? :load8[@name+@i]!=32 [ 0 -> @valid. ] @name+@i+1 -> @name.
+    0 -> @i. ?? (@i<11)*(:load8[@name+@i]!=0) [ !store8[@c5+544+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+    ? @i!=10 [ 0 -> @valid. ] !store8[@c5+544+@i|0].
+   ]
+   ? @valid [
+    !store64[@c5+48|@j]. "Trip needs a supported ext4 volume.\r\n" -> @message.
+    ? @slot<:load64[@memory+24704] [
+     @memory+24832+24*@slot -> @pointer. ? :load8[@pointer+17]==1 [
+      !store64[@memory+24696|@slot]. :load8[@pointer+16] -> @disk_select.
+      !store64[@memory+24656|:load64[@pointer]]. !store64[@memory+24664|:load64[@pointer+8]].
+      !store64[@memory+24672|1]. !store64[@memory+24680|0].
+      !store64[@memory+24584|@c5+480]. !store64[@memory+24592|@name_length].
+      !store64[@memory+24712|0]. !store64[@memory+26224|1]. !store64[@memory+26400|@c5+480]. !store64[@memory+26408|@name_length].
+      !store64[@memory+24600|0]. !store64[@memory+24608|0]. !store64[@memory+24616|@c5+49151]. !store64[@memory+24624|16385].
+      !store64[@memory+24576|2]. !store64[@memory+24648|9711]. 200 -> @state. 0 -> @message.
+     ]
+    ]
+   ]
+  ]
+ ]
+]
+# Check the directory, calendar dates, both text editions and every route before exposing a day.
+? @boot_information*(@current==9711) [
+ :load64[@console+2400]+163840 -> @c5. 9 -> @state. 0 -> @valid.
+ !store64[@c5+72|:load64[@memory+24632]].
+ ? (:load64[@memory+24640]!=0)+(:load64[@c5+72]<640)+(:load64[@c5+72]>16384) [ 1 -> @valid. "Cannot read trip. Use a root ext4 package of up to 16384 bytes.\r\n" -> @message. ]
+ !store64[@c5+7552|@io_count].
+ !store64[@c5+7560|@io_return].
+ !store64[@c5+7568|@sector_index].
+ !store64[@c5+7576|@io_buffer].
+ !store64[@c5+7584|@good_a].
+ !store64[@c5+7592|@good_b].
+ !store64[@c5+7600|@validate_good].
+ !store64[@c5+7608|@validate_ptr].
+ !store64[@c5+7616|@validate_return].
+? @valid==0 [
+ @c5+49151 -> @text. :load64[@text+16] -> @io_count. :load64[@c5+72] -> @text_length.
+ "Invalid trip archive header or index.\r\n" -> @message.
+ ? (:load32[@text]!=0x4341505a)+(:load32[@text+4]!=0x3130304b)+(:load32[@text+8]!=1)+(@io_count<2)+(@io_count>16)+(:bitand[@io_count|1]!=0) [ 65 -> @valid. ]
+ 12 -> @i. ?? @i<64 [ ? :load32[@text+@i]!=0 [ 65 -> @valid. ] @i+8 -> @i. ]
+ ? @valid==0 [
+  @io_count*288 -> @name_length.
+  ? (:load64[@text+24]!=@name_length)+(:load64[@text+32]!=@text_length)+(@name_length>@text_length-64)+(:load64[@text+48]!=0)+(:load64[@text+56]!=0) [ 65 -> @valid. ] ~ [
+   2166136261 -> @checksum. 0 -> @i. ?? @i<@name_length [
+    :bitand[:bitxor[@checksum|:load8[@text+64+@i]]*16777619|4294967295] -> @checksum. @i+1 -> @i.
+   ] ? @checksum!=:load64[@text+40] [ 65 -> @valid. ]
+   !store64[@c5+80|@io_count]. !store64[@c5+96|@name_length+64].
+  ]
+ ]
+]
+# Validate the requested date and each flat, date-named member. Group files
+# by the full date; input archive order has no meaning to the day selector.
+0 -> @sector_index. ?? (@sector_index<=:load64[@c5+80])*(@valid==0) [
+ 0 -> @io_return. 0 -> @pointer. 0 -> @text.
+ ? @sector_index==0 [
+  ? :load64[@c5+48]!=1 [ @c5+544 -> @text. ]
+ ] ~ [
+  @c5+49215+(@sector_index-1)*288 -> @pointer. @pointer -> @text.
+ ]
+ ? @text [
+  ? @pointer==0 [ 0 -> @i. ?? (:load8[@text+@i]!=0)*(@i<11) [ @i+1 -> @i. ] ? @i!=10 [ 64 -> @valid. ] ]
+  0 -> @c0. 0 -> @c1. 0 -> @c2. 0 -> @i. ?? (@i<10)*(@valid==0) [
+   :load8[@text+@i] -> @c3.
+   ? (@i==4)+(@i==7) [ ? @c3!=45 [ 65 -> @valid. ] ] ~ [
+    ? (@c3<48)+(@c3>57) [ 65 -> @valid. ] ~ [
+     @c3-48 -> @c3. ? @i<4 [ @c0*10+@c3 -> @c0. ] ~ [ ? @i<7 [ @c1*10+@c3 -> @c1. ] ~ [ @c2*10+@c3 -> @c2. ] ]
+    ]
+   ] @i+1 -> @i.
+  ]
+  31 -> @name_length. ? (@c1==4)+(@c1==6)+(@c1==9)+(@c1==11) [ 30 -> @name_length. ]
+  ? @c1==2 [ 28 -> @name_length. @c0 -> @c3. ?? @c3>=400 [ @c3-400 -> @c3. ] ? (:bitand[@c0|3]==0)*(@c3!=100)*(@c3!=200)*(@c3!=300) [ 29 -> @name_length. ] ]
+  ? (@c0==0)+(@c1==0)+(@c1>12)+(@c2==0)+(@c2>@name_length) [ 65 -> @valid. ]
+  ? @valid [ "Invalid calendar date. Use YYYY-MM-DD.\r\n" -> @message. ? @pointer==0 [ 64 -> @valid. ] ] ~ [
+   @c0*10000+@c1*100+@c2 -> @wanted.
+   ? @pointer==0 [ !store64[@c5+64|@wanted]. ] ~ [
+    0 -> @io_return. 0 -> @i. ?? (:load8[@pointer+@i]!=0)*(@i<256) [ @i+1 -> @i. ]
+    ? (@i==16)*(:load32[@pointer+10]==0x65747a2e)*(:load16[@pointer+14]==0x7478) [ 24 -> @io_return. ]
+    ? (@i==15)*(:load32[@pointer+10]==0x69707a2e)*(:load8[@pointer+14]==120) [ 40 -> @io_return. ]
+    ?? @i<256 [ ? :load8[@pointer+@i]!=0 [ 65 -> @valid. ] @i+1 -> @i. ]
+    :load64[@pointer+256] -> @c0. :load64[@pointer+264] -> @c1.
+    ? ((:load32[@pointer+260]!=0)+(:load32[@pointer+268]!=0)+(:load32[@pointer+276]!=0)+(:load32[@pointer+284]!=0)+(@io_return==0))+(:load64[@pointer+280]!=0)+(@c0!=:load64[@c5+96])+(@c0>:load64[@c5+72]) [ 65 -> @valid. ]
+    ? @valid==0 [ ? @c1>:load64[@c5+72]-@c0 [ 65 -> @valid. ] ]
+    ? @valid [ "Unexpected trip member name, flags, or length.\r\n" -> @message. ] ~ [
+     @c5+49151+@c0 -> @io_buffer. 2166136261 -> @checksum. 0 -> @i. ?? @i<@c1 [
+      :bitand[:bitxor[@checksum|:load8[@io_buffer+@i]]*16777619|4294967295] -> @checksum. @i+1 -> @i.
+     ]
+     ? @checksum!=:load64[@pointer+272] [ 65 -> @valid. "Trip member checksum mismatch.\r\n" -> @message. ] ~ [
+      0 -> @i. ?? (@i<:load64[@c5+56])*(:load64[@c5+1024+@i*640]!=@wanted) [ @i+1 -> @i. ]
+      ? (@i==:load64[@c5+56])*(@i>=8) [ 65 -> @valid. "A trip holds up to 8 days.\r\n" -> @message. ] ~ [
+       @c5+1024+@i*640 -> @name.
+       ? @i==:load64[@c5+56] [
+        !store64[@c5+56|@i+1]. !store64[@name|@wanted]. 0 -> @j. ?? @j<10 [ !store8[@name+8+@j|:load8[@pointer+@j]]. @j+1 -> @j. ]
+       ]
+       ? :load64[@name+@io_return] [ 65 -> @valid. "Duplicate file for a trip date.\r\n" -> @message. ] ~ [
+        !store64[@name+@io_return|@io_buffer]. !store64[@name+@io_return+8|@c1]. !store64[@c5+96|@c0+@c1].
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ ]
+ @sector_index+1 -> @sector_index.
+]
+? @valid==0 [ ? :load64[@c5+96]!=:load64[@c5+72] [ 65 -> @valid. "Unexpected trailing archive data.\r\n" -> @message. ] ]
+# Validate both checked Ztext editions. Convert the first line to the
+# address and subsequent lines to time-ordered events in the bounded day row.
+0 -> @sector_index. ?? (@sector_index<:load64[@c5+56])*(@valid==0) [
+ @c5+1024+@sector_index*640 -> @name. :load64[@name+24] -> @text. :load64[@name+32] -> @text_length.
+ ? (@text==0)+(:load64[@name+40]==0) [ 65 -> @valid. "Each day needs a Ztext plan and a Zpix route.\r\n" -> @message. ] ~ [
+  "Invalid checked day plan.\r\n" -> @message.
+  ? (@text_length<32)+(@text_length>512) [ 65 -> @valid. ] ~ [
+   ? (:load32[@text]!=0x5845545a)+((:load32[@text+4]!=0x31303054)*(:load32[@text+4]!=0x32303054))+(:load8[@text+31]!=10) [ 65 -> @valid. ]
+   0 -> @c0. 0 -> @c1. 0 -> @c2. 8 -> @i. ?? (@i<31)*(@valid==0) [
+    :load8[@text+@i] -> @c3. ? (@c3>=48)*(@c3<=57) [ @c3-48 -> @c3. ] ~ [
+     ? (@c3>=97)*(@c3<=102) [ @c3-87 -> @c3. ] ~ [ 65 -> @valid. ]
+    ]
+    ? @i<16 [ @c0*16+@c3 -> @c0. ] ~ [ ? @i<24 [ @c1*16+@c3 -> @c1. ] ~ [ @c2*16+@c3 -> @c2. ] ]
+    @i+1 -> @i.
+   ]
+   ? (@c0!=@text_length-32)+((:load32[@text+4]==0x31303054)*(@c2!=0)) [ 65 -> @valid. ]
+   ? @valid==0 [
+    2166136261 -> @checksum. 32 -> @i. ?? @i<@text_length [
+     :bitand[:bitxor[@checksum|:load8[@text+@i]]*16777619|4294967295] -> @checksum. @i+1 -> @i.
+    ] ? @checksum!=@c1 [ 65 -> @valid. ]
+   ]
+   32 -> @i. 0 -> @j.
+   ?? (@i<@text_length)*(@valid==0) [
+    @i -> @c0. ?? (@i<@text_length)*(:load8[@text+@i]!=13)*(:load8[@text+@i]!=10) [ @i+1 -> @i. ]
+    @i-@c0 -> @name_length. @name+64 -> @temporary. 44 -> @c1.
+    ? @j [ @name+128+(@j-1)*72 -> @temporary. 49 -> @c1. ]
+    ? (@j>=7)+(@name_length==0)+(@name_length>@c1) [ 65 -> @valid. ] ~ [
+     0 -> @k. ?? @k<@name_length [
+      :load8[@text+@c0+@k] -> @c3. ? (@c3<32)+(@c3>126) [ 65 -> @valid. ]
+      !store8[@temporary+@k|@c3]. @k+1 -> @k.
+     ] !store8[@temporary+@name_length|0].
+     ? (:load8[@temporary]==32)+(:load8[@temporary+@name_length-1]==32) [ 65 -> @valid. ]
+     ? @j [
+      ? (@name_length<7)+(:load8[@temporary+2]!=58)+(:load8[@temporary+5]!=32)+(:load8[@temporary+6]==32) [ 65 -> @valid. ]
+      0 -> @k. 0 -> @good_a. 0 -> @good_b. ?? @k<5 [
+       ? @k!=2 [ :load8[@temporary+@k] -> @c3.
+        ? (@c3<48)+(@c3>57) [ 65 -> @valid. ] ~ [
+         ? @k<2 [ @good_a*10+@c3-48 -> @good_a. ] ~ [ @good_b*10+@c3-48 -> @good_b. ]
+        ]
+       ] @k+1 -> @k.
+      ]
+      ? (@good_a>23)+(@good_b>59) [ 65 -> @valid. ]
+      @good_a*60+@good_b+1 -> @c3. ? @c3<=:load64[@name+608] [ 65 -> @valid. ] !store64[@name+608|@c3].
+     ]
+    ]
+    ? @i<@text_length [
+     :load8[@text+@i] -> @c3. @i+1 -> @i. ? (@c3==13)*(@i<@text_length)*(:load8[@text+@i]==10) [ @i+1 -> @i. ]
+    ] @j+1 -> @j.
+   ]
+   ? (@j<2)+((:load32[@text+4]==0x32303054)*(@c2!=@j)) [ 65 -> @valid. ]
+   ? @valid==0 [ !store64[@name+56|@j-1]. ]
+  ]
+ ]
+ @sector_index+1 -> @sector_index.
+]
+# Validate the route in every day before listing, exporting or opening.
+# This is the RGB ZPIX0001 contract used by Zero Picture. The Trip view
+# bounds source maps to 256 by 192; encoded bytes remain in the archive.
+0 -> @sector_index. ?? (@sector_index<:load64[@c5+56])*(@valid==0) [
+ @c5+1024+@sector_index*640 -> @name. :load64[@name+40] -> @text. :load64[@name+48] -> @text_length.
+ "Invalid embedded Zpix route.\r\n" -> @message.
+ ? (@text_length<68)+(@text_length>196672) [ 65 -> @valid. ] ~ [
+  :load32[@text+8] -> @good_a. :load32[@text+12] -> @good_b.
+  ? ((:load32[@text]!=0x5849505a)+(:load32[@text+4]!=0x31303030))+(@good_a<1)+(@good_a>256)+(@good_b<1)+(@good_b>192) [ 65 -> @valid. ]
+  ? (:load32[@text+16]!=3)+(:load32[@text+20]!=1)+((:load32[@text+28]!=0)+(:load32[@text+36]!=0)+(:load32[@text+44]!=0)+(:load32[@text+52]!=0)+(:load32[@text+60]!=0))+(:load64[@text+56]!=0) [ 65 -> @valid. ]
+  @good_a*@good_b -> @name_length.
+  ? (:load64[@text+24]!=@name_length)+(:load64[@text+32]!=@text_length-64)+(:load64[@text+48]!=@text_length)+(:bitand[@text_length|3]!=0) [ 65 -> @valid. ]
+  2166136261 -> @checksum. 0 -> @io_count. 64 -> @i.
+  ?? (@i<@text_length)*(@valid==0) [
+   :load8[@text+@i] -> @ready.
+   ? (@ready==0)+(@ready>@name_length-@io_count) [ 65 -> @valid. ] ~ [
+    :load8[@text+@i+1] -> @validate_good. :load8[@text+@i+2] -> @validate_ptr. :load8[@text+@i+3] -> @validate_return.
+    0 -> @j. ?? @j<@ready [
+     :bitand[:bitxor[@checksum|@validate_good]*16777619|4294967295] -> @checksum.
+     :bitand[:bitxor[@checksum|@validate_ptr]*16777619|4294967295] -> @checksum.
+     :bitand[:bitxor[@checksum|@validate_return]*16777619|4294967295] -> @checksum. @j+1 -> @j.
+    ]
+    @io_count+@ready -> @io_count. @i+4 -> @i.
+   ]
+  ]
+  ? (@io_count!=@name_length)+(@checksum!=:load32[@text+40]) [ 65 -> @valid. ]
+ ]
+ @sector_index+1 -> @sector_index.
+]
+ ? @valid==0 [ 9712 -> @state. 0 -> @message. ]
+ :load64[@c5+7552] -> @io_count.
+ :load64[@c5+7560] -> @io_return.
+ :load64[@c5+7568] -> @sector_index.
+ :load64[@c5+7576] -> @io_buffer.
+ :load64[@c5+7584] -> @good_a.
+ :load64[@c5+7592] -> @good_b.
+ :load64[@c5+7600] -> @validate_good.
+ :load64[@c5+7608] -> @validate_ptr.
+ :load64[@c5+7616] -> @validate_return.
+]
+? @boot_information*(@current==9712) [
+ :load64[@console+2400]+163840 -> @c5. 9 -> @state.
+ ? :load64[@c5+48]==1 [
+  # Sort dates for the listing independently of the order of archive members.
+  @c5+6528 -> @text. "Trip dates\r\n" -> @name. 0 -> @k.
+  ?? :load8[@name+@k] [ !store8[@text+@k|:load8[@name+@k]]. @k+1 -> @k. ]
+  0 -> @wanted. 0 -> @c0. ?? @c0<:load64[@c5+56] [
+   100000000 -> @c1. 0 -> @i. ?? @i<:load64[@c5+56] [
+    @c5+1024+@i*640 -> @pointer. :load64[@pointer] -> @c2.
+    ? (@c2>@wanted)*(@c2<@c1) [ @c2 -> @c1. @pointer -> @name. ] @i+1 -> @i.
+   ] @c1 -> @wanted. 0 -> @i. ?? @i<10 [ !store8[@text+@k|:load8[@name+8+@i]]. @k+1 -> @k. @i+1 -> @i. ]
+   !store8[@text+@k|13]. !store8[@text+@k+1|10]. @k+2 -> @k. @c0+1 -> @c0.
+  ] !store8[@text+@k|0]. @text -> @message.
+ ] ~ [
+  "No plan for this date.\r\n" -> @message. 0 -> @name. 0 -> @i.
+  ?? @i<:load64[@c5+56] [ @c5+1024+@i*640 -> @pointer. ? :load64[@pointer]==:load64[@c5+64] [ @pointer -> @name. ] @i+1 -> @i. ]
+  ? @name [
+   !store64[@c5+256|@name]. !store64[@c5+264|0]. :load64[@name+40] -> @text.
+   :load32[@text+8] -> @c1. :load32[@text+12] -> @c2. 0 -> @c4.
+   ? (@c1>128)+(@c2>96) [ 1 -> @c4. ]
+   !store64[@c5|:shr[@c1+@c4|@c4]]. !store64[@c5+8|:shr[@c2+@c4|@c4]].
+   0 -> @i. 0 -> @j. 64 -> @k. @c5+8192 -> @pointer.
+   ?? @j<@c2 [
+    :load8[@text+@k] -> @ready. ?? @ready [
+     ? (@c4==0)+(:bitand[@i|1]+:bitand[@j|1]==0) [
+      !store8[@pointer|:load8[@text+@k+1]]. !store8[@pointer+1|:load8[@text+@k+2]]. !store8[@pointer+2|:load8[@text+@k+3]]. @pointer+3 -> @pointer.
+     ]
+     @i+1 -> @i. ? @i==@c1 [ 0 -> @i. @j+1 -> @j. ] @ready-1 -> @ready.
+    ] @k+4 -> @k.
+   ]
+   !store64[@console+2424|:load64[@console+2064]]. !store64[@console+2448|0].
+   !store64[@console+2416|28]. !store64[@console+2088|:load64[@console+2088]+1].
+   0 -> @line_length. 0 -> @overflow. 10 -> @state. "Trip day opened. Tab shows route; Esc closes.\r\n" -> @message.
+  ]
+ ]
+]
+? @boot_information*(@current==10)*(:load64[@console+2416]==28) [
+ :load64[@console+2448] -> @character. !store64[@console+2448|0].
+ ? @character==9 [
+  :load64[@console+2400]+163840 -> @c5. !store64[@c5+264|:load64[@c5+264]==0].
+  !store64[@console+2088|:load64[@console+2088]+1].
+ ]
+ ? @character==27 [
+  !store64[@console+2416|0]. !store64[@console+2424|0].
+  !store64[@console+2088|:load64[@console+2088]+1]. 9 -> @state.
+ ]
 ]
 # Compact stored-items visitor. Root file names and bounded pictures use the
 # ordinary read-only ext4 binary service. Its modal arena belongs to one window.

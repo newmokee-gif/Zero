@@ -1,0 +1,47 @@
+# Check Zero Trip's standard output. A binary reference must match byte for byte.
+0 => @arg. 0 => @word. 0 => @mode. 0 => @i. 0 => @id.
+0 => @want. 0 => @size. 0 => @seen. 0 => @got. 0 => @part.
+0 => @n. 0 => @filled. 0 => @end. -1 => @fd.
+:reserve[8192] => @buf. ? @buf==0 [ !exit[71]. ]
+? (:argcount[]<1)+(:argcount[]>2) [ !exit[64]. ]
+:argument[1] -> @arg. 1 -> @id.
+?? @id<=5 [
+ "list" -> @word. ? @id==2 [ "first" -> @word. ]
+ ? @id==3 [ "second" -> @word. ] ? @id==4 [ "file" -> @word. ]
+ ? @id==5 [ "empty" -> @word. ]
+ 0 -> @i. ?? (:load8[@word+@i]!=0)*(:load8[@word+@i]==:load8[@arg+@i]) [ @i+1 -> @i. ]
+ ? :load8[@word+@i]==:load8[@arg+@i] [ @id -> @mode. ]
+ @id+1 -> @id.
+]
+? (@mode==0)+((@mode==4)!=(:argcount[]==2)) [ !exit[64]. ]
+"2028-02-29\n2028-03-01\n" -> @want.
+? @mode==2 [ "Trip plan 2028-02-29\nAddress: 8 River Street\nSchedule\n09:00 Breakfast\n13:15 Train\n" -> @want. ]
+? @mode==3 [ "Trip plan 2028-03-01\nAddress: 7 Park Lane\nSchedule\n10:30 Museum\n15:00 Tram\n" -> @want. ]
+? @mode==5 [ "" -> @want. ]
+? @mode==4 [
+ :fileopen[:argument[2]|0] -> @fd. ? @fd==-1 [ !exit[66]. ]
+ :filesize[@fd] -> @size. ? @size==-1 [ !exit[74]. ]
+] ~ [ ?? :load8[@want+@size] [ @size+1 -> @size. ] ]
+?? @end==0 [
+ :read[@buf|4096] -> @got.
+ ? @got!=-4 [
+  ? @got>4096 [ !exit[74]. ]
+  ? @got==0 [ 1 -> @end. ] ~ [
+   ? @got>@size-@seen [ !exit[65]. ]
+   @want+@seen -> @part.
+   ? @mode==4 [
+    @buf+4096 -> @part. 0 -> @filled.
+    ?? @filled<@got [
+     :fileread[@fd|@part+@filled|@got-@filled] -> @n.
+     ? @n!=-4 [ ? (@n==0)+(@n>@got-@filled) [ !exit[74]. ] @filled+@n -> @filled. ]
+    ]
+   ]
+   0 -> @i. ?? @i<@got [
+    ? :load8[@buf+@i]!=:load8[@part+@i] [ !exit[65]. ] @i+1 -> @i.
+   ] @seen+@got -> @seen.
+  ]
+ ]
+]
+? @mode==4 [ :fileclose[@fd] -> @n. ]
+? @seen!=@size [ !exit[65]. ]
+!exit[0].
