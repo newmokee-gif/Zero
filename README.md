@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.21
+
+**Find the active harbor signal.** Type `pathgame` in a Zero OS terminal, or run `zero-pathgame` on Linux or Windows. Read the brief, search for `signal.ztext` and follow the harbor chart. The archive and the beacon contain different signals. After reading the beacon, enter `answer` followed by its exact contents to solve the lesson.
+
+The game uses a read-only teaching drive, `Q:|`. Each guest terminal has its own game. Type `restart` to replay or `quit` to return to the directory where you started. The native program also accepts a compatible lesson archive. [Path Game guide](learn/pathgame/GUIDE.ztext)
+
+[Download 0.44.21](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.21) · [Guest checks](verification/zero-0.44.21.ztext) · [Desktop checks](verification/zero-0.44.21-hosts.ztext)
+
 ## Zero OS 0.44.20
 
 **Build a maze and find its shortest route.** Type `maze` in a Zero OS terminal or run `zero-maze` on Linux or Windows. Enter these commands one per line.

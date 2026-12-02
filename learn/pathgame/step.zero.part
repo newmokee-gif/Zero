@@ -1,0 +1,169 @@
+# Nodes 0..3 are directories and 4..7 point to the four checked lesson payloads.
+# Scratch+192 stores up to 12 output segments. Scratch+400 stores command names.
+!store64[@questScratch+0|""]. !store64[@questScratch+8|0]. !store64[@questScratch+16|"Q:|"].
+!store64[@questScratch+24|"archive"]. !store64[@questScratch+32|0]. !store64[@questScratch+40|"Q:|archive"].
+!store64[@questScratch+48|"harbor"]. !store64[@questScratch+56|0]. !store64[@questScratch+64|"Q:|harbor"].
+!store64[@questScratch+72|"beacon"]. !store64[@questScratch+80|2]. !store64[@questScratch+88|"Q:|harbor|beacon"].
+!store64[@questScratch+96|"brief.ztext"]. !store64[@questScratch+104|0]. !store64[@questScratch+112|"Q:|brief.ztext"].
+!store64[@questScratch+120|"signal.ztext"]. !store64[@questScratch+128|1]. !store64[@questScratch+136|"Q:|archive|signal.ztext"].
+!store64[@questScratch+144|"chart.ztext"]. !store64[@questScratch+152|2]. !store64[@questScratch+160|"Q:|harbor|chart.ztext"].
+!store64[@questScratch+168|"signal.ztext"]. !store64[@questScratch+176|3]. !store64[@questScratch+184|"Q:|harbor|beacon|signal.ztext"].
+!store64[@questScratch+400|"help"].
+!store64[@questScratch+408|"go"].
+!store64[@questScratch+416|"read"].
+!store64[@questScratch+424|"search"].
+!store64[@questScratch+432|"answer"].
+!store64[@questScratch+440|"watch"].
+!store64[@questScratch+448|"restart"].
+!store64[@questScratch+456|"quit"].
+0 -> @qRows. 0 -> @qMessage. 0 -> @qCmd. 0 -> @qEnd. 0 -> @qStart.
+? @questOp==0 [ 7 -> @qCmd. ] ~ [
+ # Read at most 128 allocated input bytes, looking for the first NUL.
+ 0 -> @qOK. ?? (@qEnd<128)*(@qOK==0) [
+  ? :load8[@questLine+@qEnd]==0 [ 1 -> @qOK. ] ~ [ @qEnd+1 -> @qEnd. ]
+ ]
+ ? @qOK==0 [ "Command too long.\n" -> @qMessage. ] ~ [
+  !store64[@questScratch+480|@qEnd].
+  1 -> @qOK. ?? (@qStart<@qEnd)*@qOK [
+   ? :load8[@questLine+@qStart]==32 [ @qStart+1 -> @qStart. ] ~ [ 0 -> @qOK. ]
+  ]
+  1 -> @qOK. ?? (@qEnd>@qStart)*@qOK [
+   ? :load8[@questLine+@qEnd-1]==32 [ @qEnd-1 -> @qEnd. ] ~ [ 0 -> @qOK. ]
+  ]
+  @qStart -> @qArg. ?? (@qArg<@qEnd)*(:load8[@questLine+@qArg]!=32) [ @qArg+1 -> @qArg. ]
+  # Preserve the exact payload after the first command separator for answer.
+  !store64[@questScratch+488|@qArg]. ? @qArg<:load64[@questScratch+480] [ !store64[@questScratch+488|@qArg+1]. ]
+  @qArg-@qStart -> @qLen. 0 -> @qEach.
+  ?? (@qEach<8)*(@qCmd==0) [
+   :load64[@questScratch+400+@qEach*8] -> @qWord. 0 -> @qPos. 1 -> @qOK.
+   ?? (@qPos<@qLen)*@qOK [
+    :load8[@questLine+@qStart+@qPos] -> @qChar. ? (@qChar>=65)*(@qChar<=90) [ @qChar+32 -> @qChar. ]
+    ? @qChar!=:load8[@qWord+@qPos] [ 0 -> @qOK. ] ~ [ @qPos+1 -> @qPos. ]
+   ]
+   ? @qOK [ ? :load8[@qWord+@qPos]==0 [ @qEach+1 -> @qCmd. ] ]
+   @qEach+1 -> @qEach.
+  ]
+  ?? (@qArg<@qEnd)*(:load8[@questLine+@qArg]==32) [ @qArg+1 -> @qArg. ]
+  ? (@qCmd==0)*(@qEnd!=@qStart) [ "Unknown command. Type help.\n" -> @qMessage. ]
+  ? ((@qCmd==1)+(@qCmd==6)+(@qCmd==7)+(@qCmd==8))*(@qArg<@qEnd) [
+   "This command takes no arguments.\n" -> @qMessage. 0 -> @qCmd.
+  ]
+ ]
+]
+? @qCmd==7 [
+ !store64[@questState|0]. !store64[@questState+8|0]. !store64[@questState+16|0]. !store64[@questState+24|1].
+ "PATH GAME / Q:|\nRead brief.ztext to begin. Type help for commands.\n" -> @qMessage.
+]
+? @qCmd==1 [ "GO PATH    read FILE    search PATTERN    watch\nanswer TEXT    restart    quit\nUse | between folders and .. for the parent. Search accepts * and ?.\n" -> @qMessage. ]
+? @qCmd==8 [ !store64[@questState+24|0]. "Leaving the path game.\n" -> @qMessage. ]
+:load64[@questState] -> @qDir.
+? (@qCmd>=2)*(@qCmd<=6)*((:load64[@questState+24]!=1)+(@qDir>3)) [ 0 -> @qCmd. "Start a new game.\n" -> @qMessage. ]
+? ((@qCmd==2)+(@qCmd==3)+(@qCmd==4))*(@qArg==@qEnd) [
+ "A path or search pattern is required.\n" -> @qMessage. 0 -> @qCmd.
+]
+? (@qCmd>=2)*(@qCmd<=4) [
+ @qEnd -> @qStop. @qEnd -> @qPattern.
+ ? @qCmd==4 [
+  @qArg -> @qPattern. @qArg -> @qPos. ?? @qPos<@qEnd [
+   ? :load8[@questLine+@qPos]==124 [ @qPos+1 -> @qPattern. ] @qPos+1 -> @qPos.
+  ] @qPattern -> @qStop. ? (@qPattern==@qEnd)+(@qEnd-@qPattern>63) [ "Invalid search pattern.\n" -> @qMessage. ]
+ ]
+ @qDir -> @qItem. @qArg -> @qPos.
+ ? @qStop-@qPos>=2 [
+  ? :load8[@questLine+@qPos+1]==58 [
+   ? @qStop-@qPos<3 [ "Use the lesson drive Q:|.\n" -> @qMessage. ] ~ [
+    :load8[@questLine+@qPos] -> @qChar.
+    ? ((@qChar!=81)*(@qChar!=113))+(:load8[@questLine+@qPos+2]!=124) [ "Use the lesson drive Q:|.\n" -> @qMessage. ] ~ [
+     0 -> @qItem. @qPos+3 -> @qPos.
+    ]
+   ]
+  ]
+ ]
+ ?? (@qPos<@qStop)*(@qMessage==0) [
+  @qPos -> @qPart. ?? (@qPos<@qStop)*(:load8[@questLine+@qPos]!=124) [ @qPos+1 -> @qPos. ]
+  @qPos-@qPart -> @qLen. ? (@qLen==0)+(@qItem>3) [ "Path not found.\n" -> @qMessage. ] ~ [
+   0 -> @qOK. ? @qLen==1 [ ? :load8[@questLine+@qPart]==46 [ 1 -> @qOK. ] ]
+   ? @qLen==2 [ ? :load16[@questLine+@qPart]==:load16[".."] [
+    :load64[@questScratch+@qItem*24+8] -> @qItem. 1 -> @qOK.
+   ] ]
+   1 -> @qEach. ?? (@qEach<8)*(@qOK==0) [
+    ? :load64[@questScratch+@qEach*24+8]==@qItem [
+     :load64[@questScratch+@qEach*24] -> @qName. 0 -> @qIndex. 1 -> @qOK.
+     ?? (@qIndex<@qLen)*@qOK [
+      ? :load8[@qName+@qIndex]!=:load8[@questLine+@qPart+@qIndex] [ 0 -> @qOK. ] ~ [ @qIndex+1 -> @qIndex. ]
+     ]
+     ? @qOK [ ? :load8[@qName+@qIndex]!=0 [ 0 -> @qOK. ] ~ [ @qEach -> @qItem. ] ]
+    ] @qEach+1 -> @qEach.
+   ]
+   ? @qOK==0 [ "Path not found.\n" -> @qMessage. ]
+  ]
+  ? @qPos<@qStop [ @qPos+1 -> @qPos. ? @qItem>3 [ "A file cannot contain another path.\n" -> @qMessage. ] ]
+ ]
+ ? @qMessage==0 [
+  ? @qCmd==2 [
+   ? @qItem>3 [ "Choose a directory.\n" -> @qMessage. ] ~ [
+    !store64[@questState|@qItem]. !store64[@questScratch+192+@qRows*16|:load64[@questScratch+@qItem*24+16]]. !store64[@questScratch+200+@qRows*16|0]. @qRows+1 -> @qRows. "\n" -> @qMessage.
+   ]
+  ]
+  ? @qCmd==3 [
+   ? @qItem<4 [ "Choose a file.\n" -> @qMessage. ] ~ [
+    @questFiles+(@qItem-4)*16 -> @qWord. !store64[@questScratch+192+@qRows*16|:load64[@qWord]]. !store64[@questScratch+200+@qRows*16|:load64[@qWord+8]]. @qRows+1 -> @qRows.
+    ? @qItem==7 [ !store64[@questState+8|1]. ] "\n" -> @qMessage.
+   ]
+  ]
+  ? @qCmd==4 [
+   @qPattern -> @qPos. ?? @qPos<@qEnd [
+    :load8[@questLine+@qPos] -> @qChar. ? (@qChar<33)+(@qChar>126)+(@qChar==47)+(@qChar==58)+(@qChar==92) [ "Invalid search pattern.\n" -> @qMessage. ] @qPos+1 -> @qPos.
+   ]
+   4 -> @qEach. ?? (@qEach<8)*(@qMessage==0) [
+    :load64[@questScratch+@qEach*24+8] -> @qIndex.
+    ?? (@qIndex!=0)*(@qIndex!=@qItem) [ :load64[@questScratch+@qIndex*24+8] -> @qIndex. ]
+    ? @qIndex==@qItem [
+     # Match one full filename. A star may expand by one source byte on retry.
+     :load64[@questScratch+@qEach*24] -> @qName. @qPattern -> @qPos. 0 -> @qIndex. 0 -> @qWild. 0 -> @qRetry. 1 -> @qOK.
+     ?? (:load8[@qName+@qIndex]!=0)*@qOK [
+      0 -> @qChar. ? @qPos<@qEnd [ :load8[@questLine+@qPos] -> @qChar. ]
+      ? @qChar==42 [ @qPos+1 -> @qWild. @qWild -> @qPos. @qIndex -> @qRetry. ] ~ [
+       ? (@qChar==63)+(@qChar==:load8[@qName+@qIndex]) [ @qIndex+1 -> @qIndex. @qPos+1 -> @qPos. ] ~ [
+        ? @qWild [ @qRetry+1 -> @qRetry. @qRetry -> @qIndex. @qWild -> @qPos. ] ~ [ 0 -> @qOK. ]
+       ]
+      ]
+     ]
+     ?? (@qPos<@qEnd)*(:load8[@questLine+@qPos]==42) [ @qPos+1 -> @qPos. ]
+     ? @qOK*(@qPos==@qEnd) [
+      !store64[@questScratch+192+@qRows*16|:load64[@questScratch+@qEach*24+16]]. !store64[@questScratch+200+@qRows*16|0]. @qRows+1 -> @qRows. !store64[@questScratch+192+@qRows*16|"\n"]. !store64[@questScratch+200+@qRows*16|0]. @qRows+1 -> @qRows.
+     ]
+    ] @qEach+1 -> @qEach.
+   ]
+   ? (@qRows==0)*(@qMessage==0) [ "No matching files.\n" -> @qMessage. ]
+  ]
+ ]
+]
+? @qCmd==5 [
+ :load64[@questScratch+480] -> @qEnd. :load64[@questScratch+488] -> @qArg.
+ ? :load64[@questState+16] [ "Already solved. Type restart to play again.\n" -> @qMessage. ] ~ [
+  ? :load64[@questState+8]==0 [ "Read the active beacon file first.\n" -> @qMessage. ] ~ [
+   :load64[@questFiles+48] -> @qWord. :load64[@questFiles+56] -> @qLen. @qArg -> @qPos. 0 -> @qIndex.
+   ? @qEnd-@qArg==@qLen [
+    1 -> @qOK. ?? (@qIndex<@qLen)*@qOK [
+     ? :load8[@questLine+@qPos]!=:load8[@qWord+@qIndex] [ 0 -> @qOK. ] @qPos+1 -> @qPos. @qIndex+1 -> @qIndex.
+    ]
+   ] ~ [ 0 -> @qOK. ]
+   ? @qOK [ !store64[@questState+16|1]. "Path solved. You found the active signal.\n" -> @qMessage. ] ~ [ "That does not match the beacon file.\n" -> @qMessage. ]
+  ]
+ ]
+]
+? @qCmd==6 [
+ 1 -> @qEach. ?? @qEach<8 [
+  ? :load64[@questScratch+@qEach*24+8]==@qDir [
+   !store64[@questScratch+192+@qRows*16|:load64[@questScratch+@qEach*24+16]]. !store64[@questScratch+200+@qRows*16|0]. @qRows+1 -> @qRows. !store64[@questScratch+192+@qRows*16|"\n"]. !store64[@questScratch+200+@qRows*16|0]. @qRows+1 -> @qRows.
+  ] @qEach+1 -> @qEach.
+ ]
+]
+? @qMessage [ !store64[@questScratch+192+@qRows*16|@qMessage]. !store64[@questScratch+200+@qRows*16|0]. @qRows+1 -> @qRows. ]
+0 -> @qAt. 0 -> @qEach. ?? @qEach<@qRows [
+ :load64[@questScratch+192+@qEach*16] -> @qWord. :load64[@questScratch+200+@qEach*16] -> @qSize.
+ ? @qSize==0 [ ?? :load8[@qWord+@qSize] [ @qSize+1 -> @qSize. ] ]
+ 0 -> @qIndex. ?? (@qIndex<@qSize)*(@qAt<767) [ !store8[@questOut+@qAt|:load8[@qWord+@qIndex]]. @qAt+1 -> @qAt. @qIndex+1 -> @qIndex. ]
+ @qEach+1 -> @qEach.
+] !store8[@questOut+@qAt|0].
