@@ -1,0 +1,15 @@
+ZTEXT0010000075b71e2f8bb0000000
+Zero OS 0.44.33 | Sequencer service interval with no VGA
+Source commit 30124012db3aa5411d9a37abc2f01c4ce884a67f
+Test ISO SHA-256 b64abed5c42de6506cb90ce2efdc40d0545291aeffc9eeb6b28924831f3c19e8
+
+In QEMU PC with TCG, SeaBIOS AMD64, 256 MiB, no VGA, COM1 and an Intel 82801AA AC97 WAV output at 48000 Hz stereo, enter seq 240 ................ . This plays only the sixteen metronome clicks. Take the first nonzero stereo frame as the start. Successive clicks should start exactly 12000 frames apart.
+
+Read the physical PCM-out descriptor addresses through PCI and inspect current index (CIV), last valid index (LVI) and the DMA controller halted flag (DCH) during playback. Freeze only the guest vCPU thread to reproduce a delay while the sound device continues running. The expanded list contains 32 separate buffers. The guest targets 24 descriptors ahead of the active buffer. Each buffer contains 512 stereo frames.
+
+Measured runs
+* With no induced pause, 22 to 24 buffers remained ahead. The longest interval between LVI updates was 22.72 ms. DCH stayed clear and all sixteen quarter notes matched.
+* A 192.69 ms pause produced a 203.69 ms interval between LVI updates. Five buffers remained. All sixteen quarter notes still matched.
+* A 508.49 ms pause produced a 508.99 ms interval. CIV reached LVI, DCH was set in 23 monitor samples, and 12066 extra silent stereo frames appeared in the recording.
+
+An earlier uninstrumented run with the same clean image recorded a 11240-frame delay between the ninth and tenth quarter notes. The cause of that individual delay could not be determined from its WAV. The instrumented long-pause run demonstrates how the device behaves once all queued sound is consumed. Even with the larger ring, a full queue carries at most 266.67 ms of audio. In the small-memory mode the limit is 85.33 ms. Actual remaining time depends on queue occupancy.
