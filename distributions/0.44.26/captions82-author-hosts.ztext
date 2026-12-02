@@ -1,0 +1,44 @@
+ZTEXT001000011c34d748a490000000
+Idea 82 | Native subtitle author and frame lookup
+
+Implementation
+media/captions.zero creates ZCUES001 companions for indexed ZMEDIAR1 files. media/cues-check.zero.part validates and indexes all descriptors. media/cues-seek.zero.part resolves one frame. verification/cue-probe.zero runs the same check and seek code and emits one line per query.
+
+Reproduce in a fresh directory using either native kit
+Add the kit to PATH. Copy verification/captions82-example.zmedia, verification/captions82-example.zcues and verification/cue-probe.zero into the directory. Compile the verifier using the installed Zero CLI.
+
+  zero cue-probe.zero cue-probe --host
+  zero.exe cue-probe.zero cue-probe.exe --windows
+
+Use the command for the current platform. The commands below use Linux executable names. On Windows invoke the corresponding .exe files. New output names must be free.
+
+  zero-captions captions82-example.zmedia made.zcues 1 2 "First line" 5 6 "Last line"
+  zero-sha256 made.zcues
+  ./cue-probe made.zcues 7 2 1248 263953119 6 2 3 7 5
+
+Both native authors produced the shipped 83-byte companion, SHA-256 49e2ca81ba1a58a61e39996be676397433760f4cbabdaa1b126ed7fdf32a7ec2. The successive output lines were "Last line", "First line", empty, empty and "Last line". The movie has seven frames at 2 FPS and is 1248 bytes long. The protected index and footer hash is 263953119.
+
+Write these two UTF-8 lines to captions.txt, without a byte order mark.
+
+1 2 First line
+5 6 Last line
+
+  zero-captions captions82-example.zmedia from-input.zcues --stdin < captions.txt
+  zero-sha256 from-input.zcues
+
+Both forms should produce the same bytes. A second save to the occupied name exits 73 and retains the first file. Changing only the index hash argument of the verifier to 263953120 exits 65 before any caption is emitted.
+
+Additional observed results on Linux x86-64 and Windows x64 under Wine
+Both native targets preserved UTF-8 Cyrillic, Han and four-byte text, Unicode filenames and significant leading and trailing caption spaces. LF and CRLF worked, including a last line without a newline. Inclusive endpoints, adjacent ranges, backwards seeks, gaps and frame numbers outside the movie matched the expected text or blank line.
+
+Twenty-one invalid input streams exercised empty rows, empty text, overlap, descending or out-of-bounds ranges, invalid decimal syntax, a 241-byte text, data over 65536 input bytes, byte zero, control bytes, invalid UTF-8 continuation, overlong encoding, a surrogate, a scalar above U+10FFFF and missing continuation bytes. Each returned 65 and created no destination. Four separate movie identity mismatches and four damaged sidecars each returned 65. A truncated 172-byte movie with four advertised frame entries and an impossible index offset returned 65.
+
+A 256-frame 1x1 movie at 2 FPS accepted 256 single-frame rows with 240 UTF-8 bytes each. The 64552-byte table returned its full first, middle and final text. A 257th row was rejected. Linux accepted the complete table through positional arguments as well. Windows accepted 20 positional triples and rejected 21. Both targets accepted the complete table through standard input.
+
+The 65536-frame endpoint fixture was created with zero-media record at 240 FPS from a manifest containing 65536 copies of the same single-pixel ZPIX path. zero-media recording-info reported 65536 frames. A cue on frame 65536 was readable between two backward queries, with empty output on frame 65535. Frame 65537 was rejected by the author.
+
+A free 255-byte ASCII basename worked on both tested filesystems. An occupied first staging name permitted a retry at the next name and retained the original bytes. With all 256 staging names occupied, the author returned 73 and retained every file. Two concurrent authors targeting a single free name returned 0 and 73. The result contained exactly the winning caption, with no staging files left by either process.
+
+Both native versions of zero-integrate reproduced media/captions.zero with --captions and verification/cue-probe.zero with --cue-probe byte for byte from the component sources.
+
+In a separate integrity check, ten invalid movie descriptor or footer fields were given updated checksums. Seven malformed cue tables also retained valid payload checksums, including a bad final UTF-8 scalar queried at frame one. All were rejected. Replacing the source movie by a different valid recording after creation of the temporary sidecar returned 65 on both hosts. The destination remained absent and each author removed its temporary file.

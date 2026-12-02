@@ -1,0 +1,82 @@
+ZTEXT001000011889defdafe0000000
+Idea 82. Create subtitle intervals inside Zero OS
+
+The guest command reads the selected indexed .zmedia, constructs its bound
+ZCUES001 subtitle table and creates a sibling .zcues on the same ext4 root.
+It reports success after reopening the new file and comparing every byte.
+Source fragments in media/guest are captions-command.zero.part,
+captions-author-parse.zero.part, captions-author-save.zero.part and
+captions-author-finish.zero.part. The ordinary ext4 write and readback
+callbacks are in fs/volumes.zero.part.
+
+Reproduce with a fresh supported ext4 volume. Copy
+verification/window81-example.zmedia to its root as clip.zmedia. This
+three-frame movie is 1536 bytes with SHA-256
+15a0bce0726299753e596bc6f4ca7051c5ac51cc11981edfa2b06de9e915865a.
+The following transcript uses a secondary drive B. A primary drive uses A.
+
+captions make B:|clip 1-1 First || line|3-3 Last line
+Caption file saved and verified.
+captions B:|clip 3
+Caption: Last line
+captions B:|clip 1
+Caption: First | line
+captions B:|clip 2
+Caption: (gap)
+captions make B:|clip 1-2 Replacement
+Caption file already exists. Existing file preserved.
+
+Power the guest down and boot again with the same disk. Open
+media-player B:|clip 1, press Right twice, then Escape. The guest command
+captions B:|clip 1 still prints the first line. Extract /clip.zcues from
+the disk. The expected file length is 85 bytes with SHA-256
+16ed7ad402b5ded29f8edeca4103e983af0d5e4c979062bdb013b0d071667ab5.
+Produce the same bytes from the native CLI by running
+
+zero-captions clip.zmedia host.zcues 1 1 "First | line" 3 3 "Last line"
+
+Open zero-media-player clip.zmedia clip.zcues on a desktop. Linux/X11 and
+Windows x64/Wine displayed the guest-authored first cue on open, the last
+cue at End and a blank line after Left. Home, both arrows, PageUp,
+PageDown and a click at the middle of the timeline were also checked.
+Comparing the complete subtitle area to the rendered glyphs gave 440
+foreground pixels for the first cue, 384 for the last and zero in the gap.
+The Linux and Windows native lookup programs independently returned cues
+3, 1, 2 and 3 in order, including the empty line at 2.
+
+Boundary tests ran with QEMU BIOS32, BIOS64, IA32 UEFI and x64 UEFI.
+Serial input exercised both volumes and a lower-case drive. A real
+emulated PS/2 keyboard entered the complete author command on BIOS64.
+Classic and extent-backed 4 KiB ext4 roots both preserved the movie,
+existing files, a colliding directory and its child. e2fsck -fn passed.
+Repeat on another movie basename to exercise these boundary cases.
+
+- Inclusive adjacent ranges 1-2 and 3-3 select different text at 2 and 3.
+- A 24-character stem and a 240-byte label save and reopen. A 25-character
+  stem or a 241-byte label is rejected.
+- A 480-byte shell command succeeds. Adding one byte rejects the entire
+  command before any file is created.
+- Empty labels and ranges, trailing separators, reversed or overlapping
+  ranges, leading zeros, frame zero, frames past the movie end, malformed
+  decimal input, an absent movie and a corrupt footer leave no sidecar.
+- A full inode table reports exhausted capacity. With QEMU blkdebug
+  rejecting the primary drive's writes, the drive reports an I/O error.
+  In both cases the primary image retains its original SHA-256.
+- To test failure after publication, find the new .zcues data block in a
+  successful control image. Start with an identical clean image, switch
+  blkdebug state on the first write_aio event, then inject read_aio EIO
+  on sector (data block * 8). The guest reports that publication occurred
+  and verification failed, and inhibits more writes on this volume.
+  A secondary volume accepts the same command independently. After the
+  VM exits, e2fsck -fn passes and the externally read published file
+  matches the control. A failed readback always requires checking the disk.
+
+Guest author input accepts printable ASCII with 1 to 240 bytes per label.
+Use one bar before each new range and two bars for one literal bar. Names
+contain 1 to 24 ASCII letters, digits, hyphens or underscores. Supply
+positive decimal frame numbers without leading zeros in increasing,
+non-overlapping inclusive ranges. The whole shell line fits 480 bytes.
+The guest movie reader accepts an indexed file of at most 4096 bytes,
+1 to 40 frames and 1 to 240 FPS, with a validated frame index and
+checksums. Subtitle storage uses the guest's writable ext4 root profile.
+Desktop authors also support UTF-8 text and the desktop movie limits.
