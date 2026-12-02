@@ -1,0 +1,48 @@
+ZTEXT001000011a643a4ad7b0000000
+Zero OS 0.44.23 | Guest waveform editing | Idea 79
+
+Select the part of a recording to keep and save it as a separate .zmedia file. audio/wave-command.zero.part and audio/wave-step.zero.part open the waveform, move the cursor, capture the selected samples and write the file. wm/worker.zero.part paints the plot. fs/volumes.zero.part completes the comparison after writing to ext4. See audio/WAVE-EDIT.ztext for the controls.
+
+Select 65 samples and compare both ends
+
+Boot Zero OS with an Intel 82801AA AC97 and two supported ext4 volumes. Put verification/microphone/voice.zvoice in the root of the first volume. For this example, the guest assigns A to the source and B to the destination. Enter these commands in its terminal.
+
+  rhythm track A:|voice.zvoice
+  wave 1234
+
+Press Right, A, Down, B. The plot shows the cursor at 001299, the start at 001235 and the end at 001299. Press Enter. Save the selection under a fresh root name.
+
+  wave save B:|range.zmedia
+
+The guest reports "Selected audio saved and verified." Power off, boot the same disks, and enter the following.
+
+  rhythm track B:|range.zmedia
+  mic sample 1
+  mic sample 65
+
+Both channel words at frame 1 are 000247. Both words at frame 65 are 001127. The new file contains 65 mono signed 16-bit samples, including both ends. At 48000 Hz it is 194 bytes including its header. verification/wave79-range.zmedia is the file read directly from the guest's ext4 disk. Its SHA-256 is 25b2996b56401794861a5901b8394b8e236802ac2af8eaed2e09b05fa9bfe113.
+
+To compare every exported sample on the host, compile verification/audio-selection.zero with Zero and run the resulting program with four arguments. Substitute the actual exported clip for the supplied copy to check a new run.
+
+  audio-selection verification/microphone/voice.zvoice 1235 1299 verification/wave79-range.zmedia
+  zero-media verify verification/wave79-range.zmedia
+
+The first command returns 0 and reports "Every selected PCM byte matches; both endpoints included." The second checks the ZMEDIAA1 layout and checksums.
+
+Guest acceptance
+
+The 0.44.22 ISO reported "Unknown command" for wave, wave 1 and wave save. The 0.44.23 test ISO SHA-256 was 2011c47569d139984466b2d2c48a5ad56819023515af5ea9e5a9613423a6f9c6. QEMU BIOS IA32, BIOS AMD64, UEFI IA32 and UEFI AMD64 each saved all four ranges below. Commands were entered through COM1 and waveform selections through the PS/2 keyboard. Files from all four boots exactly matched the output of a separate zero-media audio-cut on the original fixture.
+
+  Inclusive frames     Count    First    Last
+  1..1                     1     -223    -223
+  1235..1299              65     +247   +1127
+  2..1985               1984     -216    -667
+  52943..52943             1      +82     +82
+
+The normal 1920 by 1080 display and a separate BIOS AMD64 run at 640 by 480 rendered the same waveform and selections. Independent checks reconstructed all 96 by 44 plot cells from the input PCM, including each horizontal bin's minimum and maximum, cursor and selected range. Every RGB pixel in the magnified plot matched, at scales 8 and 4. verification/wave79-guest.zpix is a full VM framebuffer after selecting frames 1235..1299.
+
+The guest refused an occupied output name, wrong extension, unmounted drive, frame 0 and a start beyond the end. Escape cancelled the active selection. A confirmed snapshot survived clearing the original recording. Reopening both single-sample boundary files and the ordinary range after power-off preserved both disks byte for byte. The guest-written volumes passed read-only ext4 checks.
+
+A separate BIOS AMD64 run captured 6480 stereo frames through virtual AC97. After stopping capture, the editor selected frames 102..166 and saved them after mic clear. All 65 exported samples matched the downmix from the saved source, including +26 at the start and -36 at the end. In another capture, playback from mark 8 matched 29193 frames at the external stereo monitor. After power-off, reloading the take and playing from mark 1 matched 75513 frames. Replaying the supplied rhythm chart after a cold boot still scored 210 with three hits, zero missed notes and one extra tap on all four profiles.
+
+The guest edits a window of up to 1984 consecutive frames. Opening wave FIRST positions the start of that window anywhere in the stopped take. Saving creates a new file in a supported ext4 root. A 48000 Hz, signed 16-bit mono .zmedia or .zvoice file can be loaded with rhythm track. The acceptance runs used virtual audio hardware.
