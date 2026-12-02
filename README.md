@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.32
+
+Draw a 5 by 7 bitmap letter and see the spacing change in a word. Run `fontstudio` in a graphical Zero OS terminal or `zero-font-studio` in a native SDK, press Tab and Delete, type AAB and press Tab again. With A selected, press Page Up twice. The B moves from column 13 to column 17 as both copies of A get wider.
+
+[Font Studio guide](learn/font/GUIDE.ztext) · [Reproduce the check](verification/font76/reproduce.ztext) · [Download 0.44.32](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.32)
+
 ## Zero OS 0.44.31
 
 Calibrate the left and right speakers in the Zero OS terminal. Run `channels test` to hear 375 Hz on the left, a pause and 750 Hz on the right. If the tones come from the opposite speakers, run `channels swap` and repeat the test. Use `channels save A:|speakers.ztext` on a writable ext4 volume and `channels load A:|speakers.ztext` to restore the profile after a cold boot. The guest supports the Intel 82801AA AC97 output.

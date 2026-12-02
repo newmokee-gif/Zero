@@ -1,0 +1,51 @@
+# Validate actual step-6, step-8 and single-dot AAB word proofs, in that order.
+# Reconstruct bitmaps independently from seven 5-bit rows each; inspect all RGB.
+0 => @file. 0 => @fd. 0 => @buf. 0 => @size. 0 => @pos. 0 => @got.
+0 => @width. 0 => @advance. 0 => @runs. 0 => @run. 0 => @rgb. 0 => @fnv.
+0 => @x. 0 => @y. 0 => @column. 0 => @letter. 0 => @mask. 0 => @want.
+0 => @written. 0 => @ch. 0 => @result. 0 => @rows.
+? :argcount[] != 3 [ !exit[64]. ]
+:reserve[2049] -> @buf. :reserve[16] -> @rows.
+!store64[@rows|0x001111111f11110e]. !store64[@rows+8|0x001e11111e11111e].
+1 -> @file. ?? @file <= 3 [
+ :fileopen[:argument[@file]|0] -> @fd. ? @fd == -1 [ !exit[66]. ]
+ :filesize[@fd] -> @size.
+ ? (@size<68)+(@size>2048) [ :fileclose[@fd] -> @got. !exit[65]. ]
+ 0 -> @pos. ?? @pos < @size [
+  :fileread[@fd|@buf+@pos|@size-@pos] -> @got.
+  ? (@got==0)+(@got>@size-@pos) [ :fileclose[@fd] -> @got. !exit[74]. ]
+  @pos+@got -> @pos.
+ ]
+ :fileread[@fd|@buf+@size|1] -> @got. :fileclose[@fd] -> @result.
+ ? (@got!=0)+(@result!=0) [ !exit[74]. ]
+ 6 -> @advance. ? @file!=1 [ 8 -> @advance. ] @advance*2+6 -> @width.
+ ? (:load64[@buf]!=0x313030305849505a)+(:load32[@buf+8]!=@width)+(:load32[@buf+12]!=7) [ !exit[65]. ]
+ ? (:load32[@buf+16]!=3)+(:load32[@buf+20]!=1)+(:load64[@buf+24]!=@width*7) [ !exit[65]. ]
+ ? (:load64[@buf+32]!=@size-64)+(:load32[@buf+44]!=0)+(:load64[@buf+48]!=@size)+(:load64[@buf+56]!=0) [ !exit[65]. ]
+ 64 -> @pos. 0 -> @x. 0 -> @y. 2166136261 -> @fnv.
+ ?? @pos < @size [
+  ? @pos+4 > @size [ !exit[65]. ]
+  :load8[@buf+@pos] -> @run. ? @run==0 [ !exit[65]. ]
+  :load8[@buf+@pos+1]*65536+:load8[@buf+@pos+2]*256+:load8[@buf+@pos+3] -> @rgb.
+  ?? @run [
+   ? @y>=7 [ !exit[65]. ]
+   @x -> @column. 0 -> @letter.
+   ? @column>=@advance [ @column-@advance -> @column. @letter+1 -> @letter. ]
+   ? @column>=@advance [ @column-@advance -> @column. @letter+1 -> @letter. ]
+   :load8[@rows+@y] -> @mask.
+   ? @letter == 2 [ :load8[@rows+8+@y] -> @mask. ] ~ [
+    ? @file==3 [ 0 -> @mask. ? @y==1 [ 8 -> @mask. ] ]
+   ]
+   0xf6f2e8 -> @want. ? @column<5 [ ? :bitand[@mask|:shr[16|@column]] [ 0x173e3c -> @want. ] ]
+   ? @want!=@rgb [ !exit[65]. ]
+   1 -> @ch. ?? @ch<=3 [
+    :bitand[:bitxor[@fnv|:load8[@buf+@pos+@ch]]*16777619|4294967295] -> @fnv. @ch+1 -> @ch.
+   ]
+   @x+1 -> @x. ? @x==@width [ 0 -> @x. @y+1 -> @y. ] @run-1 -> @run.
+  ] @pos+4 -> @pos.
+ ]
+ ? (@x!=0)+(@y!=7)+(@fnv!=:load32[@buf+40]) [ !exit[65]. ]
+ @file+1 -> @file.
+]
+"PASS step 6, step 8 and shared edited A; all 434 pixels." -> @result.
+0 -> @pos. ?? :load8[@result+@pos] [ !put[:load8[@result+@pos]]. @pos+1 -> @pos. ] !put[10].
