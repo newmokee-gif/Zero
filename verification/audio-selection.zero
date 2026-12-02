@@ -1,0 +1,54 @@
+# Independent byte-for-byte oracle for an exported audio selection.
+# audio-selection SOURCE FIRST LAST CLIP
+# The source is ZVOICE01 or ZMEDIAA1. This probe checks the selected bytes
+# and exact clip extent; use zero-media verify for the complete format checks.
+0 => @base. 0 => @name. 0 => @first. 0 => @last. 0 => @i. 0 => @j.
+0 => @side. -1 => @fd. 0 => @n. 0 => @total. 0 => @at. 0 => @target.
+0 => @src. 0 => @clip. 0 => @frames. 0 => @offset. 0 => @size.
+0 => @k. 0 => @digit. 0 => @value. 0 => @error. 0 => @msg.
+? :argcount[]!=4 [ !exit[64]. ] 2 -> @k.
+?? @k<=3 [
+ :argument[@k] -> @name. 0 -> @i. 0 -> @value.
+ ? (:load8[@name]<49)+(:load8[@name]>57) [ !exit[64]. ]
+ ?? :load8[@name+@i] [
+  :load8[@name+@i] -> @digit. ? (@digit<48)+(@digit>57)+(@i==7) [ !exit[64]. ]
+  @value*10+@digit-48 -> @value. @i+1 -> @i.
+ ] ? @value>1440000 [ !exit[65]. ]
+ ? @k==2 [ @value -> @first. ] ~ [ @value -> @last. ] @k+1 -> @k.
+] ? @first>@last [ !exit[65]. ]
+:hostalloc[5766336] -> @base. ? @base==0 [ !exit[71]. ]
+?? (@side<2)*(@error==0) [
+ @base+@side*2883168 -> @target. :argument[1] -> @name. ? @side [ :argument[4] -> @name. ]
+ :fileopen[@name|0] -> @fd. ? @fd==-1 [ 66 -> @error. ] ~ [
+  :filesize[@fd] -> @size. ? (@size<66)+(@size>2883136) [ 65 -> @error. ]
+  0 -> @at. ?? (@at<@size)*(@error==0) [
+   :fileread[@fd|@target+@at|@size-@at] -> @n.
+   ? (@n==0)+(@n>@size-@at) [ 74 -> @error. ] ~ [ @at+@n -> @at. ]
+  ] ? @error==0 [ ? :fileread[@fd|@target+2883136|1]!=0 [ 74 -> @error. ] ]
+  ? :fileclose[@fd]!=0 [ 74 -> @error. ]
+ ]
+ ? @error==0 [
+  :load64[@target+24] -> @frames. 64 -> @offset.
+  ? :load64[@target]!=:load64["ZMEDIAA1"] [
+   ? (@side!=0)+(:load64[@target]!=:load64["ZVOICE01"]) [ 65 -> @error. ] ~ [
+    :load32[@target+32] -> @n. ? @n>64 [ 65 -> @error. ] 64+48*@n -> @offset.
+   ]
+  ]
+  ? (@frames<1)+(@frames>1440000)+(@offset+@frames*2!=@size) [ 65 -> @error. ]
+  ? @side==0 [
+   ? @last>@frames [ 65 -> @error. ] @target+@offset+(@first-1)*2 -> @src.
+  ] ~ [
+   ? @frames!=@last-@first+1 [ 65 -> @error. ] @target+@offset -> @clip.
+  ]
+ ] @side+1 -> @side.
+]
+? @error==0 [
+ (@last-@first+1)*2 -> @total. 0 -> @i. ?? (@i<@total)*(@error==0) [
+  ? :load8[@src+@i]!=:load8[@clip+@i] [ 65 -> @error. ] @i+1 -> @i.
+ ]
+]
+? @error==0 [
+ "Every selected PCM byte matches; both endpoints included.\n" -> @msg.
+ 0 -> @i. ?? :load8[@msg+@i] [ !put[:load8[@msg+@i]]. @i+1 -> @i. ]
+]
+:hostfree[@base|5766336] -> @n. !exit[@error].

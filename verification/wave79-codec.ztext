@@ -1,0 +1,45 @@
+ZTEXT0010000104a221618a60000000
+Zero Media audio selections / verification / 0.44.23
+
+The native command zero-media audio-cut SOURCE FIRST LAST NEW.zmedia takes one-based sample numbers and includes both endpoints. It reads 48,000 Hz, mono signed 16-bit little-endian audio in ZVOICE01 and ZMEDIAA1. The result is a new ZMEDIAA1 audio clip with 1 to 1,440,000 frames. Voice markers belong to the source recording. The new clip contains the selected PCM samples.
+
+In the installed Linux SDK, build the three verification programs from the kit root:
+./zero verification/audio-reader-fixture.zero audio-reader-fixture --host
+./zero verification/audio-reader-probe.zero audio-reader-probe --host
+./zero verification/audio-selection.zero audio-selection --host
+For the installed Windows SDK, use zero.exe SOURCE OUTPUT.exe --windows with the same three source paths. Use cmd.exe for binary output redirections. Enter the following commands in an empty directory with the three tools and zero-media on PATH.
+
+audio-reader-fixture voice > five.zvoice
+audio-reader-fixture media > five.zmedia
+zero-media info five.zvoice
+zero-media verify five.zvoice
+zero-media audio-cut five.zvoice 2 4 middle.zmedia
+zero-media audio-info middle.zmedia
+audio-selection five.zvoice 2 4 middle.zmedia
+zero-media audio-pcm middle.zmedia > middle.pcm
+audio-reader-probe middle.zmedia > checked.pcm
+
+The source samples are -32768, 2880, 2784, 0, 32767. The selection contains three samples. Its first value is 2880, its last value is 0, and the six PCM bytes are 40 0b e0 0a 00 00. middle.pcm and checked.pcm must be identical. Repeat 1..1, 5..5, 1..5 and 2..4 with both source editions and fresh output names. A full-range voice export must match five.zmedia byte for byte. audio-selection compares every sample and the exact output size. Source bytes and any occupied destination remain intact.
+
+Limits and rejected inputs:
+audio-reader-fixture one > one.zmedia
+audio-reader-fixture max > max.zmedia
+audio-reader-fixture oversize > oversize.zmedia
+zero-media audio-cut one.zmedia 1 1 only.zmedia
+zero-media audio-cut max.zmedia 1440000 1440000 last.zmedia
+audio-selection max.zmedia 1440000 1440000 last.zmedia
+zero-media audio-pcm max.zmedia > maximum.pcm
+zero-media audio-info oversize.zmedia
+
+Both one-frame outputs decode to ff 7f. The maximum file has 2,880,000 PCM bytes and begins with 01 80. The structurally valid oversize fixture has 1,440,001 frames and is rejected with status 65. With a five-sample input, 1..6 and 3..2 also return 65. A zero, leading zero or nondigit in a bound returns 64. A missing input returns 66. Generate bad-media and bad-voice with audio-reader-fixture; audio-info, audio-pcm, info and verify reject these malformed files with status 65. In the race test, two processes used audio-cut on five.zmedia at 1..1 and 5..5 with the same fresh output name. Exactly one succeeded, the other reported occupied destination (73). The only surviving file decoded to one complete expected sample. On Linux, preoccupying all 100 numbered temporary names prevented export without disturbing any guard. Removing one guard allowed the retry to complete.
+
+Regression check for the existing disk and indexed-recording commands. Use a fresh directory and provide the project's media/recording-frames.ztext, recording-rest.zpix, recording-pulse.zpix and recording-mark.zpix together. Provide a file of exactly 512 bytes as input.raw. For comparison run this sequence once with 0.44.22 and once with the current tool in separate directories.
+zero-media make input.raw disk.zmedia
+zero-media verify disk.zmedia
+zero-media info disk.zmedia
+zero-media extract disk.zmedia restored.raw
+zero-media record 8 recording-frames.ztext movie.zmedia
+zero-media frame movie.zmedia 3 frame3.zpix
+zero-media recording-info movie.zmedia
+
+The old and new tools generated identical disk, extracted data, indexed recording and frame bytes. The third frame matched recording-mark.zpix. The verify, info and recording-info text also matched. Checks ran as Linux ELF and Windows x64 PE under Wine. The native compose-codec produced the same media/codec.zero on both systems; its --check output matched the existing media/check.zero.

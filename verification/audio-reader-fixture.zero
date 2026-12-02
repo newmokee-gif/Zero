@@ -1,0 +1,57 @@
+# Independent input fixtures for the shared audio reader. LF never pads binary stdout.
+# media and voice contain the same five signed 48 kHz samples.
+0 => @frames. 0 => @at. 0 => @hash.
+0 => @which. 0 => @arg. 0 => @word. 0 => @step. 0 => @i.
+0 => @bytes. 0 => @hex. 0 => @j. 0 => @n. 0 => @value. 0 => @digit.
+? :argcount[] != 1 [ !exit[64]. ] :argument[1] -> @arg. 1 -> @step.
+?? @step <= 7 [
+ "media" -> @word. ? @step == 2 [ "voice" -> @word. ]
+ ? @step == 3 [ "bad-media" -> @word. ] ? @step == 4 [ "bad-voice" -> @word. ]
+ ? @step == 5 [ "one" -> @word. ] ? @step == 6 [ "max" -> @word. ] ? @step == 7 [ "oversize" -> @word. ]
+ 0 -> @i. ?? (:load8[@word+@i]!=0)*(:load8[@word+@i]==:load8[@arg+@i]) [ @i+1 -> @i. ]
+ ? :load8[@word+@i]==:load8[@arg+@i] [ @step -> @which. ] @step+1 -> @step.
+]
+? @which==0 [ !exit[64]. ]
+? @which >= 5 [
+ # Keep the format valid even for the sample count just beyond the supported maximum.
+ 1 -> @frames. ? @which == 6 [ 1440000 -> @frames. ] ? @which == 7 [ 1440001 -> @frames. ]
+ 64+@frames*2 -> @j. :hostalloc[@j] -> @bytes. ? @bytes == 0 [ !exit[71]. ]
+ !store64[@bytes|:load64["ZMEDIAA1"]]. !store32[@bytes+8|64]. !store32[@bytes+12|48000].
+ !store16[@bytes+16|1]. !store16[@bytes+18|16]. !store32[@bytes+20|2].
+ !store64[@bytes+24|@frames]. !store64[@bytes+32|64]. !store64[@bytes+40|@j]. !store64[@bytes+56|0].
+ 64 -> @i. ?? @i<@j [ !store16[@bytes+@i|32769]. @i+2 -> @i. ]
+ !store16[@bytes+@j-2|32767].
+ 0 -> @step. ?? @step<2 [
+  64 -> @at. @j -> @n. ? @step [ 0 -> @at. 52 -> @n. ]
+  2166136261 -> @hash.
+  ?? @at<@n [
+   :bitand[:bitxor[@hash|:load8[@bytes+@at]]*16777619|4294967295] -> @hash. @at+1 -> @at.
+  ]
+  !store32[@bytes+48+@step*4|@hash]. @step+1 -> @step.
+ ]
+] ~ [
+ "5a4d4544494141314000000080bb00000100100002000000050000000000000040000000000000004a00000000000000f8acaff316cfe2df00000000000000000080400be00a0000ff7f" -> @hex.
+ ? (@which==2)+(@which==4) [ "5a564f49434530314000000080bb00000100100030000000050000000000000004000000f4fb06f300010000000000000a01000000000000f8acaff3691b690e010000000000000046697273740000000000000000000000000000000000000000000000000000000000000000000000030000000000000054776f20776f726473000000000000000000000000000000000000000000000000000000000000000300000000000000466972737400000000000000000000000000000000000000000000000000000000000000000000000600000000000000456e64000000000000000000000000000000000000000000000000000000000000000000000000000080400be00a0000ff7f" -> @hex. ]
+ :hostalloc[512] -> @bytes. ? @bytes==0 [ !exit[71]. ]
+ 0 -> @i. 0 -> @j. ?? :load8[@hex+@i] [
+  0 -> @value. 0 -> @step. ?? @step<2 [
+   :load8[@hex+@i] -> @digit. ? @digit>=97 [ @digit-87 -> @digit. ] ~ [ @digit-48 -> @digit. ]
+   @value*16+@digit -> @value. @i+1 -> @i. @step+1 -> @step.
+  ]
+  !store8[@bytes+@j|@value]. @j+1 -> @j.
+ ]
+ ? @which==3 [ !store8[@bytes+63|1]. ]
+ ? @which==4 [ !store8[@bytes+72+3*48|32].
+  # Recheck outer checksums so the unselected noncanonical label itself must be refused.
+  0 -> @step. ?? @step<2 [
+   64 -> @i. 256 -> @n. ? @step [ 0 -> @i. 60 -> @n. ]
+   2166136261 -> @value. ?? @i<@n [
+    :bitand[:bitxor[@value|:load8[@bytes+@i]]*16777619|4294967295] -> @value. @i+1 -> @i.
+   ]
+   ? @step [ !store32[@bytes+60|@value]. ] ~ [ !store32[@bytes+36|@value]. ] @step+1 -> @step.
+  ]
+ ]
+]
+0 -> @i. ?? @i<@j [
+ :write[@bytes+@i|@j-@i] -> @n. ? (@n==0)+(@n>@j-@i) [ !exit[74]. ] @i+@n -> @i.
+] !exit[0].

@@ -1,0 +1,170 @@
+  :load64[@board+40] -> @frames.
+  "Saved selection." -> @hint. ? @error [ "Save failed. Check new output name." -> @hint. ]
+  !store64[@board+152|@error].
+ ]
+ ? @dirty*(@mode!=1)*((@mode==0)+(@running==0)) [
+ # Both plots preserve the true extrema of each covered group of source samples.
+ # Cache these ranges while only the endpoints change. View changes rebuild the main cache.
+  0 -> @i. ?? @i<1536000 [ !store64[@pixels+@i|0x00eff2e900eff2e9]. @i+8 -> @i. ]
+  0 -> @zk. ?? @zk<9 [
+   ? @zk==0 [ 0 -> @a. 0 -> @b. 800 -> @c. 68 -> @d. 0x132e39 -> @size. ]
+   ? @zk==1 [ 32 -> @a. 104 -> @b. 512 -> @c. 192 -> @d. 0x192e39 -> @size. ]
+   ? @zk==2 [ 32 -> @a. 320 -> @b. 512 -> @c. 52 -> @d. 0x253d49 -> @size. ]
+   ? @zk==3 [ 552 -> @a. 82 -> @b. 1 -> @c. 310 -> @d. 0xb1c0bb -> @size. ]
+   ? @zk==4 [ 566 -> @a. 304 -> @b. 64 -> @c. 36 -> @d. 0xd2e2d8 -> @size. ]
+   ? @zk==5 [ 633 -> @a. 304 -> @b. 64 -> @c. 36 -> @d. 0xd2e2d8 -> @size. ]
+   ? @zk==6 [ 701 -> @a. 304 -> @b. 69 -> @c. 36 -> @d. 0xd2e2d8 -> @size. ]
+   ? @zk==7 [ 566 -> @a. 353 -> @b. 204 -> @c. 38 -> @d. 0x176b63 -> @size. ]
+   ? @zk==8 [ 0 -> @a. 409 -> @b. 800 -> @c. 71 -> @d. 0xdde7df -> @size. ]
+    0 -> @y. ?? @y < @d [ @pixels+((@b+@y)*800+@a)*4 -> @zr. 0 -> @zj2.
+     ?? @zj2 < @c [ !store32[@zr+@zj2*4|@size]. @zj2+1 -> @zj2. ] @y+1 -> @y.
+    ] @zk+1 -> @zk.
+
+  ]
+  0 -> @zk. ?? @zk<2 [
+   @board+4096 -> @zp. ? @zk [ @board+8192 -> @zp. ]
+   0 -> @zi.
+   ? @zk==0 [ ? ( :load64[@board+128]!=@view)+(:load64[@board+136]!=@scale) [
+    1 -> @zi. !store64[@board+128|@view]. !store64[@board+136|@scale]. ]
+   ] ~ [ ? :load64[@board+144]==0 [ 1 -> @zi. !store64[@board+144|1]. ] ]
+   0 -> @zj2. ?? @zj2<512 [
+    @view+@zj2*@scale -> @a. @a+@scale-1 -> @b.
+    ? @zk [
+     :shr[@zj2*@frames|9]+1 -> @a. :shr[(@zj2+1)*@frames|9] -> @b.
+     ? @b<@a [ @a -> @b. ]
+    ]
+    ? @b>@frames [ @frames -> @b. ]
+    ? @a<=@frames [
+     ? @zi [
+      65535 -> @c. 0 -> @d. @a -> @i.
+      ?? @i<=@b [
+       :bitxor[:load16[:load64[@board+32]+(@i-1)*2]|32768] -> @n.
+       ? @n<@c [ @n -> @c. ] ? @n>@d [ @n -> @d. ] @i+1 -> @i.
+      ]
+      !store16[@zp+@zj2*4|@c]. !store16[@zp+@zj2*4+2|@d].
+     ]
+     104 -> @j. 192 -> @zj. 0x65cfb5 -> @size.
+     ? @zk [ 320 -> @j. 52 -> @zj. 0x92c4bd -> @size. ]
+     0 -> @n.
+     ? (@b>=@first)*(@a<=@last) [ 0xead38d -> @size. 0x3e4d44 -> @n. ]
+     ? @zk*(@b>=@view)*(@a<@view+512*@scale) [ 0x3c5863 -> @n. ]
+     ? @n [ @j -> @y. ?? @y<@j+@zj [
+      !store32[@pixels+(@y*800+32+@zj2)*4|@n]. @y+1 -> @y. ] ]
+     !store32[@pixels+((@j+:shr[@zj|1])*800+32+@zj2)*4|0x506570].
+     :shr[(65535-:load16[@zp+@zj2*4+2])*@zj|16]+@j -> @y.
+     :shr[(65535-:load16[@zp+@zj2*4])*@zj|16]+@j -> @a.
+     ?? @y<=@a [ !store32[@pixels+(@y*800+32+@zj2)*4|@size]. @y+1 -> @y. ]
+    ] @zj2+1 -> @zj2.
+   ] @zk+1 -> @zk.
+  ]
+ # Format inclusive endpoints, signed PCM values, count and zoom without locale dependencies.
+  0 -> @zk. ?? @zk<6 [
+   @board+640+@zk*24 -> @zp. 0 -> @j.
+   ? @zk==0 [ @first -> @zu. ] ? @zk==1 [ @last -> @zu. ]
+   ? @zk==2 [ @last-@first+1 -> @zu. ] ? @zk==3 [ @scale -> @zu. ]
+   ? @zk>=4 [
+    @first -> @n. ? @zk==5 [ @last -> @n. ]
+    :load16[:load64[@board+32]+(@n-1)*2] -> @zu.
+    ? @zu>=32768 [ 65536-@zu -> @zu. !store8[@zp|45]. 1 -> @j. ]
+   ]
+   1000000 -> @zj. 0 -> @n. 7 -> @d. ?? @d [
+    0 -> @i. ?? @zu>=@zj [ @zu-@zj -> @zu. @i+1 -> @i. ]
+    ? @i+@n+(@d==1) [ !store8[@zp+@j|48+@i]. @j+1 -> @j. 1 -> @n. ]
+    @d-1 -> @d. ? @d==6 [ 100000 -> @zj. ] ? @d==5 [ 10000 -> @zj. ]
+    ? @d==4 [ 1000 -> @zj. ] ? @d==3 [ 100 -> @zj. ] ? @d==2 [ 10 -> @zj. ] ? @d==1 [ 1 -> @zj. ]
+   ] !store8[@zp+@j|0]. @zk+1 -> @zk.
+  ]
+
+  "Editing first endpoint" -> @fd. ? @focus [ "Editing last endpoint" -> @fd. ]
+  0 -> @zk. ?? @zk<23 [
+   ? @zk==0 [ "Wave Edit" -> @wanted. 32 -> @a. 20 -> @b. 4 -> @zt. 0xeff2e9 -> @size. ]
+   ? @zk==1 [ "48000 HZ / MONO" -> @wanted. 580 -> @a. 30 -> @b. 2 -> @zt. 0xa2d9ce -> @size. ]
+   ? @zk==2 [ "Waveform" -> @wanted. 32 -> @a. 82 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==3 [ "Recording overview" -> @wanted. 32 -> @a. 304 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+   ? @zk==4 [ "SELECTION" -> @wanted. 566 -> @a. 84 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==5 [ "First" -> @wanted. 566 -> @a. 118 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+   ? @zk==6 [ @board+640 -> @wanted. 566 -> @a. 132 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==7 [ "Last" -> @wanted. 566 -> @a. 160 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+   ? @zk==8 [ @board+664 -> @wanted. 566 -> @a. 174 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==9 [ "Samples" -> @wanted. 566 -> @a. 202 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+   ? @zk==10 [ @board+688 -> @wanted. 566 -> @a. 216 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==11 [ "First / last amplitude" -> @wanted. 566 -> @a. 249 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+   ? @zk==12 [ @board+736 -> @wanted. 566 -> @a. 264 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+   ? @zk==13 [ @board+760 -> @wanted. 637 -> @a. 264 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+   ? @zk==14 [ "-" -> @wanted. 592 -> @a. 316 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==15 [ "+" -> @wanted. 660 -> @a. 316 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==16 [ "1:1" -> @wanted. 717 -> @a. 317 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==17 [ "Save .zmedia" -> @wanted. 592 -> @a. 365 -> @b. 2 -> @zt. 0xe5f5ed -> @size. ]
+   ? @zk==18 [ "Samples/column" -> @wanted. 32 -> @a. 384 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+   ? @zk==19 [ @board+712 -> @wanted. 125 -> @a. 382 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==20 [ "Tab: choose endpoint   Arrows: one sample   +/-: zoom   F: fit" -> @wanted. 32 -> @a. 426 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+   ? @zk==21 [ @hint -> @wanted. 32 -> @a. 450 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==22 [ @fd -> @wanted. 570 -> @a. 426 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+  0 -> @i. ?? :load8[@wanted+@i] [
+   @font+(:load8[@wanted+@i]-32)*7 -> @zr. 0 -> @row. ?? @row<7 [
+    :load8[@zr+@row]-48 -> @zu. 0 -> @j. ?? @j<5 [
+     ? :bitand[@zu|:shr[16|@j]] [
+      @pixels+((@b+@row*@zt)*800+@a+(@i*6+@j)*@zt)*4 -> @zv.
+      0 -> @y. ?? @y<@zt [ 0 -> @zj2. ?? @zj2<@zt [
+       !store32[@zv+(@y*800+@zj2)*4|@size]. @zj2+1 -> @zj2. ] @y+1 -> @y. ]
+     ] @j+1 -> @j.
+    ] @row+1 -> @row.
+   ] @i+1 -> @i.
+  ] @zk+1 -> @zk.
+   ]
+
+   ? @mode == 0 [
+? @platform == 1 [
+ 0 -> @y. ?? (@y < 480) * @running [
+  48 -> @row. ? @row > 480 - @y [ 480 - @y -> @row. ]
+  @row * 3200 -> @zr.
+  !store8[@wire | 72]. !store8[@wire + 1 | 2]. !store16[@wire + 2 | :shr[@zr + 24 | 2]].
+  !store32[@wire + 4 | @window]. !store32[@wire + 8 | @gc]. !store16[@wire + 12 | 800]. !store16[@wire + 14 | @row].
+  !store16[@wire + 16 | 0]. !store16[@wire + 18 | @y]. !store8[@wire + 20 | 0]. !store8[@wire + 21 | @depth]. !store16[@wire + 22 | 0].
+  0 -> @i. ?? @i < @zr [ !store64[@wire + 24 + @i | :load64[@pixels + @y * 3200 + @i]]. @i + 8 -> @i. ]
+  @zr + 24 -> @zr. 0 -> @n.
+  ?? (@n < @zr) * @running [
+   :hostsyscall[44 | @sock | @wire + @n | @zr - @n | 16384 | 0 | 0] -> @c.
+   ? (@c == 0) + (@c > @zr - @n) [ 0 -> @running. 1 -> @failed. "X11 presentation failed." -> @status. ] ~ [ @n + @c -> @n. ]
+  ] @y + @row -> @y.
+ ]
+]
+? @platform == 2 [
+ :hostcall12[:load64[@api + 32] | @window | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a.
+ ? @a != 0 [
+  :hostcall12[:load64[@api + 72] | @a | 0 | 0 | 800 | 480 | 0 | 0 | 0 | 480 | @pixels | @e + 3072 | 0] -> @b.
+  :hostcall12[:load64[@api + 40] | @window | @a | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @b.
+ ]
+ :hostcall12[:load64[@api + 48] | @window | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @b.
+]
+   ]
+
+  0 -> @dirty.
+ ]
+ ? @mode==0 [ :hostwait[10] -> @a. ]
+]
+? @mode == 0 [
+ ? @platform==1 [ ? @sock<=2147483647 [ :hostsyscall[3|@sock|0|0|0|0|0] -> @a. ] ] ~ [
+  ? @window [ :hostcall12[:load64[@api+56]|@window|0|0|0|0|0|0|0|0|0|0|0] -> @a. ]
+ ]
+ ? @failed [ 0 -> @i. ?? :load8[@status+@i] [ !put[:load8[@status+@i]]. @i+1 -> @i. ] !put[10]. ] !exit[@failed].
+]
+? :load64[@board+152] [ !exit[:load64[@board+152]]. ] ? @mode==1 [ !exit[0]. ]
+# Serialize actual pixels as a Zero Picture v1 RLE stream. No external codec.
+800 -> @base. 480 -> @d.
+@base*@d -> @n. :hostalloc[64+@n*4] -> @wire. ? @wire==0 [ !exit[71]. ]
+!store64[@wire|0x313030305849505a]. !store32[@wire+8|@base]. !store32[@wire+12|@d].
+!store32[@wire+16|3]. !store32[@wire+20|1]. !store64[@wire+24|@n].
+2166136261 -> @zs. 64 -> @mousex. 0 -> @i. 0 -> @zj. 0 -> @zj2. 0 -> @y.
+?? @i < @n [
+ :load32[@pixels+@i*4] -> @size.
+ ? (@zj==0)+(@zj==255)+(@size!=@zr) [
+  @mousex -> @a. @mousex+4 -> @mousex. @size -> @zr. 0 -> @zj.
+  !store8[@a+@wire+1|:shr[@size|16]]. !store8[@a+@wire+2|:shr[@size|8]]. !store8[@a+@wire+3|@size].
+ ] @zj+1 -> @zj. !store8[@a+@wire|@zj].
+ 1 -> @j. ?? @j<=3 [ :bitand[:bitxor[@zs|:load8[@a+@wire+@j]]*16777619|4294967295] -> @zs. @j+1 -> @j. ] @i+1 -> @i.
+]
+!store64[@wire+32|@mousex-64]. !store64[@wire+40|@zs]. !store64[@wire+48|@mousex]. !store64[@wire+56|0].
+0 -> @i. ?? @i<@mousex [ :write[@wire+@i|@mousex-@i] -> @c.
+ ? (@c==0)+(@c>@mousex-@i) [ !exit[74]. ] @i+@c -> @i.
+]

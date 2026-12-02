@@ -1,0 +1,171 @@
+# Called after command dispatch and before the next event dispatch. No switch
+# or disk I/O occurs while copying from the recording's live allocation.
+? (@state==9820)+((@current==10)*(:load64[@console+2416]==27)) [
+ 0 -> @c5.
+ ? :load64[@console+2400] [ :load64[:load64[@console+2400]+848] -> @c5. ]
+ ? @c5==0 [ 9 -> @state. "AC97 waveform workspace unavailable.\r\n" -> @message. ]
+ ? @c5 [
+  @c5+20480 -> @c5.
+  # The mixer's tail is exactly 4096 bytes past eight 2048-byte output
+  # buffers. It remains owned after mic clear. No live window slots are taken.
+  ? (@state==9820)*(:load64[@console+2416]!=0) [
+   9 -> @state. "Close the active application before opening or saving a wave.\r\n" -> @message.
+  ]
+ ? @state==9820 [
+  9 -> @state. "Use wave [FIRST], wave clear or wave save V:|NAME.zmedia.\r\n" -> @message.
+  1 -> @valid. 1 -> @wanted. 0 -> @operation.
+  ? :load8[@arguments] [
+   0 -> @valid. 0 -> @wanted. 0 -> @i.
+   ?? (@i<6)*(:load8[@arguments+@i]>=48)*(:load8[@arguments+@i]<=57) [
+    @wanted*10+:load8[@arguments+@i]-48 -> @wanted. @i+1 -> @i.
+   ]
+   ? (@wanted>0)*(:load8[@arguments+@i]==0) [ 1 -> @valid. ]
+   ? (:load32[@arguments]==:load32["clea"])*(:load16[@arguments+4]==114) [
+    0 -> @i. ?? @i<4096 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+    "Wave snapshot cleared.\r\n" -> @message.
+   ]
+   ? (:load32[@arguments]==:load32["save"])*(:load8[@arguments+4]==32) [ 2 -> @operation. ]
+  ]
+  ? @valid [
+   "A stopped AC97 recording and a graphical display are required.\r\n" -> @message.
+   :load64[@console+2400] -> @pointer. 0 -> @file.
+   ? @pointer [ :load64[@pointer+848] -> @file. ]
+   ? @file [
+    ? (:load64[@console+2048]!=0)*(:load64[@console]==2)*(:load64[@console+264]==1)*(:load64[@file+768]==2)*(:load64[@file+848]==0)*(:load64[@file+776]!=0) [
+     :load64[@file+800] -> @k.
+     "Frame is outside this recording.\r\n" -> @message.
+     ? (@k>=@wanted)*(@k<=262144) [
+      @k-@wanted+1 -> @k. ? @k>1984 [ 1984 -> @k. ]
+      !store64[@c5|@k]. !store64[@c5+8|@wanted]. !store64[@c5+16|1].
+      !store64[@c5+24|1]. !store64[@c5+32|@k]. !store64[@c5+40|0].
+      :load64[@file+776]+(@wanted-1)*4 -> @pointer. 0 -> @i.
+      ?? @i<@k [
+       :bitxor[:load16[@pointer+@i*4]|32768] -> @c0.
+       :bitxor[:load16[@pointer+@i*4+2]|32768] -> @c1.
+       !store16[@c5+128+@i*2|:bitxor[:shr[@c0+@c1|1]|32768]]. @i+1 -> @i.
+      ]
+      !store64[@console+2424|:load64[@console+2064]]. !store64[@console+2448|0].
+      !store64[@console+2416|27]. 9821 -> @state. 0 -> @message.
+     ]
+    ]
+   ]
+  ]
+  ? @operation==2 [
+   "Enter the waveform and confirm a range with Enter first.\r\n" -> @message.
+   ? :load64[@c5+40]==1 [
+    "Use wave save V:|NAME.zmedia in an ext4 root.\r\n" -> @message.
+    :load8[@arguments+5] -> @slot. ? (@slot>=97)*(@slot<=122) [ @slot-32 -> @slot. ]
+    (@slot>=65)*(@slot<=90)*(:load8[@arguments+6]==58)*(:load8[@arguments+7]==124) -> @valid.
+    0 -> @k.
+    ?? @valid*(@k<32)*(:load8[@arguments+8+@k]!=0) [
+     :load8[@arguments+8+@k] -> @character.
+     ? (@character<33)+(@character>126)+(@character==124)+(@character==47) [ 0 -> @valid. ]
+     !store8[@c5+64+@k|@character]. @k+1 -> @k.
+    ]
+    ? @valid*(@k>7)*(@k<=31) [
+     ? (:load32[@c5+64+@k-7]==:load32[".zme"])*(:load16[@c5+64+@k-3]==:load16["di"])*(:load8[@c5+64+@k-1]==97) [
+      @slot-65 -> @slot. "A writable ext4 destination is required.\r\n" -> @message.
+      ? @slot<:load64[@memory+24704] [
+       @memory+24832+@slot*24 -> @file.
+       ? (:load8[@file+17]==1)*(:load8[@file+19]==0) [
+        !store8[@c5+64+@k|0]. :load64[@console+2400]+163840+32768 -> @pointer.
+        :load64[@c5+32]-:load64[@c5+24]+1 -> @wanted.
+        0 -> @i. ?? @i<64 [ !store64[@pointer+@i|0]. @i+8 -> @i. ]
+        !store32[@pointer|:load32["ZMED"]]. !store32[@pointer+4|:load32["IAA1"]].
+        !store32[@pointer+8|64]. !store32[@pointer+12|48000].
+        !store16[@pointer+16|1]. !store16[@pointer+18|16]. !store32[@pointer+20|2].
+        !store64[@pointer+24|@wanted]. !store64[@pointer+32|64]. !store64[@pointer+40|64+@wanted*2].
+        @c5+128+(:load64[@c5+24]-1)*2 -> @text. 0 -> @i. 2166136261 -> @checksum.
+        ?? @i<@wanted*2 [
+         :load8[@text+@i] -> @c1. !store8[@pointer+64+@i|@c1].
+         :bitand[:bitxor[@checksum|@c1]*16777619|4294967295] -> @checksum. @i+1 -> @i.
+        ]
+        !store32[@pointer+48|@checksum]. 0 -> @i. 2166136261 -> @checksum.
+        ?? @i<52 [
+         :bitand[:bitxor[@checksum|:load8[@pointer+@i]]*16777619|4294967295] -> @checksum. @i+1 -> @i.
+        ]
+        !store32[@pointer+52|@checksum].
+        !store64[@memory+24576|4]. !store64[@memory+24584|@c5+64]. !store64[@memory+24592|@k].
+        !store64[@memory+24600|@pointer]. !store64[@memory+24608|64+@wanted*2].
+        !store64[@memory+24616|:load64[@console+2400]+163840+43008]. !store64[@memory+24624|4097]. !store64[@memory+24648|767].
+        !store64[@memory+24656|:load64[@file]]. !store64[@memory+24664|:load64[@file+8]].
+        !store64[@memory+24696|@slot]. !store64[@memory+24672|1]. !store64[@memory+24680|0].
+        !store64[@memory+24712|0]. !store64[@memory+26224|1]. !store64[@console+3056|9820].
+        :load8[@file+16] -> @disk_select. 200 -> @state. 0 -> @message.
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ ]
+ ? (@current==10)*(:load64[@console+2416]==27) [
+  :load64[@console+2448] -> @character. !store64[@console+2448|0].
+  :load64[@c5] -> @k. :load64[@c5+16] -> @wanted. 0 -> @ready.
+  ? @character==258 [ ? @wanted>1 [ @wanted-1 -> @wanted. ] 1 -> @ready. ]
+  ? @character==259 [ ? @wanted<@k [ @wanted+1 -> @wanted. ] 1 -> @ready. ]
+  ? @character==256 [ ? @wanted>64 [ @wanted-64 -> @wanted. ] ~ [ 1 -> @wanted. ] 1 -> @ready. ]
+  ? @character==257 [ @wanted+64 -> @wanted. ? @wanted>@k [ @k -> @wanted. ] 1 -> @ready. ]
+  ? (@character==72)+(@character==104) [ 1 -> @wanted. 1 -> @ready. ]
+  ? (@character==69)+(@character==101) [ @k -> @wanted. 1 -> @ready. ]
+  !store64[@c5+16|@wanted].
+  ? (@character==65)+(@character==97) [
+   !store64[@c5+24|@wanted]. ? @wanted>:load64[@c5+32] [ !store64[@c5+32|@wanted]. ] 1 -> @ready.
+  ]
+  ? (@character==66)+(@character==98) [
+   !store64[@c5+32|@wanted]. ? @wanted<:load64[@c5+24] [ !store64[@c5+24|@wanted]. ] 1 -> @ready.
+  ]
+  ? @ready [ 9821 -> @state. ]
+  ? (@character==10)+(@character==13)+(@character==27) [
+   !store64[@c5+40|1]. "Range ready. Use wave save V:|NAME.zmedia.\r\n" -> @message.
+   ? @character==27 [ !store64[@c5+40|0]. "Wave selection cancelled.\r\n" -> @message. ]
+   !store64[@console+2416|0]. !store64[@console+2424|0].
+   !store64[@console+2088|:load64[@console+2088]+1]. 9 -> @state.
+  ]
+ ]
+ ? @state==9821 [
+  :load64[@console+2400]+163840 -> @file.
+  !store64[@file|96]. !store64[@file+8|44].
+  # Six-digit absolute coordinates in the status line. Public frames start at 1.
+  "AT 000000  A 000000  B 000000" -> @text. 0 -> @i.
+  ?? @i<30 [ !store8[@file+256+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+  0 -> @i. ?? @i<3 [
+   :load64[@c5+8]-1+:load64[@c5+16+@i*8] -> @c0. @file+259+@i*10 -> @pointer.
+   0 -> @j. ?? @j<6 [
+    1 -> @c1. ? @j==0 [ 100000 -> @c1. ] ? @j==1 [ 10000 -> @c1. ]
+    ? @j==2 [ 1000 -> @c1. ] ? @j==3 [ 100 -> @c1. ] ? @j==4 [ 10 -> @c1. ]
+    48 -> @c2. ?? @c0>=@c1 [ @c0-@c1 -> @c0. @c2+1 -> @c2. ]
+    !store8[@pointer+@j|@c2]. @j+1 -> @j.
+   ] @i+1 -> @i.
+  ]
+  # Accumulate the exact bin boundaries. A short window repeats each sample
+  # across adjacent columns. A long bin retains both of its amplitude extrema.
+  0 -> @i. 0 -> @c0. 0 -> @c1. :load64[@c5] -> @k.
+  ?? @i<96 [
+   @c0 -> @c2. @c1+@k -> @c1. ?? @c1>=96 [ @c1-96 -> @c1. @c0+1 -> @c0. ]
+   @c0 -> @c3. ? @c3==@c2 [ @c2+1 -> @c3. ]
+   @c2 -> @j. 65535 -> @wanted. 0 -> @done.
+   ?? @j<@c3 [
+    :bitxor[:load16[@c5+128+@j*2]|32768] -> @c4.
+    ? @c4<@wanted [ @c4 -> @wanted. ] ? @c4>@done [ @c4 -> @done. ] @j+1 -> @j.
+   ]
+   5+:shr[65535-@done|11] -> @done. 5+:shr[65535-@wanted|11] -> @wanted.
+   ((@c3>=:load64[@c5+24])*(@c2<:load64[@c5+32])) -> @valid.
+   ((@c3>=:load64[@c5+16])*(@c2<:load64[@c5+16])) -> @equal.
+   0 -> @j. ?? @j<44 [
+    14 -> @c4. 25 -> @ready. 38 -> @slot.
+    ? @valid [ 26 -> @c4. 64 -> @ready. 76 -> @slot. ]
+    ? @j==20 [ 65 -> @c4. 92 -> @ready. 110 -> @slot. ]
+    ? @equal [ 146 -> @c4. 100 -> @ready. 43 -> @slot. ]
+    ? (@j>=@done)*(@j<=@wanted) [ 105 -> @c4. 222 -> @ready. 208 -> @slot.
+     ? @equal [ 255 -> @c4. 217 -> @ready. 128 -> @slot. ]
+    ]
+    @file+8192+(@j*96+@i)*3 -> @pointer.
+    !store8[@pointer|@c4]. !store8[@pointer+1|@ready]. !store8[@pointer+2|@slot].
+    @j+1 -> @j.
+   ] @i+1 -> @i.
+  ]
+  !store64[@console+2088|:load64[@console+2088]+1]. 10 -> @state. 0 -> @message.
+ ]
+ ]
+]

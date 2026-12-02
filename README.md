@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.23
+
+**Save a section of a waveform.** Record a take with `mic start` and `mic stop`, or open an existing recording with `rhythm track B:|short.zvoice`. Type `wave` to see it. Move the cursor with the arrow keys, press `A` and `B` to set the first and last frame, and confirm with Enter. `wave save B:|clip.zmedia` writes the selection to a new file. [Guest controls](audio/WAVE-EDIT.ztext)
+
+On Linux or Windows, run `zero-wave-edit INPUT OUTPUT` to drag across the waveform and save the selected frames. For a scripted selection, use `zero-media audio-cut INPUT FIRST LAST OUTPUT`. Both endpoints are included. [Desktop controls and example](media/WAVE-EDIT.ztext)
+
+[Download 0.44.23](https://github.com/newmokee-gif/Zero/releases/tag/v0.44.23) · [Guest checks](verification/zero-0.44.23.ztext) · [Desktop checks](verification/zero-0.44.23-hosts.ztext)
+
 ## Zero OS 0.44.22
 
 Edit a room built from shared tiles

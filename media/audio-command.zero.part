@@ -1,0 +1,48 @@
+# Audio clips. The same checked sample reader and exporter serve zero-wave-edit.
+? :argcount[]>=1 [
+ :argument[1] -> @option. 1 -> @phase.
+ ?? @phase<=5 [
+  "audio-cut" -> @literal. ? @phase==2 [ "audio-info" -> @literal. ]
+  ? @phase==3 [ "audio-pcm" -> @literal. ] ? @phase==4 [ "verify" -> @literal. ]
+  ? @phase==5 [ "info" -> @literal. ]
+  0 -> @i. ?? (:load8[@literal+@i]!=0)*(:load8[@literal+@i]==:load8[@option+@i]) [ @i+1 -> @i. ]
+  ? (:load8[@literal+@i]==0)*(:load8[@option+@i]==0) [ @phase -> @action. ]
+  @phase+1 -> @phase.
+ ]
+]
+# For general verify/info, dispatch audio by its file signature.
+? @action>=4 [
+ 0 -> @same.
+ ? :argcount[]==2 [
+  :fileopen[:argument[2]|0] -> @handle.
+  ? @handle!=-1 [
+   :reserve[16] -> @scratch. 0 -> @i. 0 -> @status.
+   ?? (@i<8)*(@status==0) [
+    :fileread[@handle|@scratch+@i|8-@i] -> @n.
+    ? (@n==0)+(@n>8-@i) [ 1 -> @status. ] ~ [ @i+@n -> @i. ]
+   ]
+   ? @i==8 [ ? (:load64[@scratch]==:load64["ZMEDIAA1"])+(:load64[@scratch]==:load64["ZVOICE01"]) [ 1 -> @same. ] ]
+   ? :fileclose[@handle]!=0 [ !exit[74]. ] -1 -> @handle.
+  ]
+ ]
+ ? @same==0 [ 0 -> @action. ]
+]
+? @action [
+ ? (:host[]!=1)*(:host[]!=2) [ !exit[69]. ]
+ ? ((@action==1)*(:argcount[]!=5))+((@action!=1)*(:argcount[]!=2)) [ !exit[64]. ]
+ :argument[2] -> @source.
+ ? @action==1 [
+  :argument[5] -> @dest. 3 -> @phase.
+  ?? @phase<=4 [
+   :argument[@phase] -> @option. 0 -> @i. 0 -> @value.
+   ? (:load8[@option]<49)+(:load8[@option]>57) [ !exit[64]. ]
+   ?? :load8[@option+@i] [
+    :load8[@option+@i] -> @digit. ? (@digit<48)+(@digit>57)+(@i>=7) [ !exit[64]. ]
+    @value*10+@digit-48 -> @value. @i+1 -> @i.
+   ]
+   ? @value>1440000 [ !exit[65]. ]
+   ? @phase==3 [ @value -> @frameoffset. ] ~ [ @value -> @position. ]
+   @phase+1 -> @phase.
+  ]
+  ? @frameoffset>@position [ !exit[65]. ]
+ ]

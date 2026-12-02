@@ -1,0 +1,720 @@
+# Wave Edit, a hosted interactive mono audio editor for Zero.
+0 => @platform. 0 => @e. 0 => @message. 0 => @keys.
+0 => @api. 0 => @board. 0 => @running. 0 => @dirty.
+0 => @sock. 0 => @status. 0 => @source. 0 => @dest.
+0 => @a. 0 => @mode. 0 => @b. 0 => @i.
+0 => @zj. 0 => @memory. 0 => @input. 0 => @frames.
+0 => @error. 0 => @zw. 0 => @handle. 0 => @size.
+0 => @zi. 0 => @n. 0 => @zt. 0 => @zr.
+0 => @zk. 0 => @zv. 0 => @wanted. 0 => @zu.
+0 => @zs. 0 => @zp. 0 => @j. 0 => @zq.
+0 => @scale. 0 => @view. 0 => @focus. 0 => @hint.
+0 => @pixels. 0 => @font. 0 => @wire. 0 => @c.
+0 => @d. 0 => @failed. 0 => @created. 0 => @base.
+0 => @depth. 0 => @keycols. 0 => @window. 0 => @gc.
+0 => @argIndex. 0 => @key. 0 => @event. 0 => @mousex.
+0 => @mousey. 0 => @first. 0 => @last. 0 => @y.
+0 => @zj2. 0 => @fd. 0 => @row.
+# Zero Wave Edit. The main plot and the overview both read original mono S16LE samples.
+# The positional input and new output are required for interactive use.
+:host[] -> @platform. :hostalloc[1048576] -> @e. ? @e==0 [ !exit[71]. ]
+@e+76800 -> @message. @e+131072 -> @keys. @e+2048 -> @api. @e+700000 -> @board.
+!store64[@board|1]. 1 -> @running. 1 -> @dirty. -1 -> @sock.
+"Wave Edit closed." -> @status.
+? :argcount[] < 2 [ !exit[64]. ]
+:argument[1] -> @source. :argument[2] -> @dest.
+? :argcount[] > 2 [
+ :argument[3] -> @a. 1 -> @mode. ?? @mode<=2 [
+  "--edit" -> @b. ? @mode==2 [ "--capture" -> @b. ] 0 -> @i.
+  ?? (:load8[@b+@i]!=0)*(:load8[@a+@i]==:load8[@b+@i]) [ @i+1 -> @i. ]
+  ? (:load8[@b+@i]==0)*(:load8[@a+@i]==0) [ @mode -> @zj. ]
+  @mode+1 -> @mode.
+ ] @zj -> @mode. ? @mode==0 [ !exit[64]. ]
+]
+# read the complete file and validate its metadata and samples before presenting a window
+# clip_read
+# In: @source is a NUL-terminated path. Out: @memory, @input, @frames, @error.
+# The caller owns the 2883168-byte allocation on success. Output is empty on error.
+0 -> @memory. 0 -> @input. 0 -> @frames. 0 -> @error. 0 -> @zw.
+:fileopen[@source|0] -> @handle. ? @handle == -1 [ 66 -> @error. ]
+? @error == 0 [
+ :filesize[@handle] -> @size.
+ ? @size == -1 [ 74 -> @error. ] ~ [ ? (@size < 66)+(@size > 2883136) [ 65 -> @error. ] ]
+ ? @error == 0 [
+  :hostalloc[2883168] -> @memory. ? @memory == 0 [ 71 -> @error. ]
+ ]
+ 0 -> @zi. ?? (@error == 0)*(@zi < @size) [
+  :fileread[@handle|@memory+@zi|@size-@zi] -> @n.
+  ? (@n == 0)+(@n > @size-@zi) [ 74 -> @error. ] ~ [ @zi+@n -> @zi. ]
+ ]
+ ? @error == 0 [
+  ? (:fileread[@handle|@memory+2883136|1] != 0)+(:filesize[@handle] != @size) [ 74 -> @error. ]
+ ]
+ ? :fileclose[@handle] != 0 [ 74 -> @error. ]
+]
+? @error == 0 [
+ ? :load64[@memory] == :load64["ZMEDIAA1"] [ 1 -> @zw. ]
+ ? :load64[@memory] == :load64["ZVOICE01"] [ 2 -> @zw. ]
+ :load64[@memory+24] -> @frames.
+ ? (@zw == 0)+(:load32[@memory+8] != 64)+(:load32[@memory+12] != 48000)+(:load16[@memory+16] != 1)+(:load16[@memory+18] != 16)+(@frames < 1)+(@frames > 1440000) [ 65 -> @error. ]
+]
+? (@error == 0)*(@zw == 1) [
+ 64 -> @zt. 0 -> @zr.
+ ? (:load32[@memory+20] != 2)+(:load64[@memory+32] != @zt)+(:load64[@memory+40] != @size)+(@size != @zt+@frames*2)+(:load64[@memory+56] != 0) [ 65 -> @error. ]
+]
+? (@error == 0)*(@zw == 2) [
+ :load32[@memory+32] -> @zr. :load64[@memory+40] -> @zt.
+ ? (:load32[@memory+20] != 48)+(@zr > 64)+(@zt != 64+@zr*48)+(:load64[@memory+48] != @size)+(@size != @zt+@frames*2) [ 65 -> @error. ]
+]
+# Check the header and the PCM. ZVOICE01 also protects the complete table.
+0 -> @zk. ?? (@error == 0)*(@zk < @zw+1) [
+ @memory -> @zv. 52 -> @zi. :load32[@memory+52] -> @wanted.
+ ? (@zk == 0)*(@zw == 2) [ 60 -> @zi. :load32[@memory+60] -> @wanted. ]
+ ? @zk == 1 [
+  @memory+@zt -> @zv. @frames*2 -> @zi. :load32[@memory+48] -> @wanted.
+  ? @zw == 2 [ :load32[@memory+56] -> @wanted. ]
+ ]
+ ? @zk == 2 [ @memory+64 -> @zv. @zr*48 -> @zi. :load32[@memory+36] -> @wanted. ]
+ 2166136261 -> @zu. 0 -> @i. ?? @i < @zi [
+  :bitand[:bitxor[@zu|:load8[@zv+@i]]*16777619|4294967295] -> @zu. @i+1 -> @i.
+ ]
+ ? @zu != @wanted [ 65 -> @error. ] @zk+1 -> @zk.
+]
+# Check even unselected marks, including zero padding and monotonic one-based samples.
+0 -> @zs. 0 -> @zk. ?? (@error == 0)*(@zw == 2)*(@zk < @zr) [
+ @memory+64+@zk*48 -> @zp. :load64[@zp] -> @n.
+ ? (@n < 1)+(@n < @zs)+(@n > @frames+1)+(:load64[@zp+40] != 0) [ 65 -> @error. ]
+ @n -> @zs. 0 -> @j. ?? (@j < 32)*(:load8[@zp+8+@j] != 0)*(@error == 0) [
+  :load8[@zp+8+@j] -> @zq. ? (@zq < 32)+(@zq > 126) [ 65 -> @error. ] @j+1 -> @j.
+ ]
+ ? (@j == 0)+(@j >= 32)+(:load8[@zp+8] == 32) [ 65 -> @error. ]
+ ? (@error == 0)*(:load8[@zp+7+@j] == 32) [ 65 -> @error. ]
+ ?? (@error == 0)*(@j < 32) [
+  ? :load8[@zp+8+@j] != 0 [ 65 -> @error. ] @j+1 -> @j.
+ ] @zk+1 -> @zk.
+]
+? @error == 0 [ @memory+@zt -> @input. ] ~ [
+ ? @memory [ :hostfree[@memory|2883168] -> @n. ]
+ 0 -> @memory. 0 -> @input. 0 -> @frames.
+]
+# clip_read_done
+? @error [ !exit[@error]. ]
+? @frames==0 [ "The recording has no samples." -> @a. 0 -> @i.
+ ?? :load8[@a+@i] [ !put[:load8[@a+@i]]. @i+1 -> @i. ] !put[10]. !exit[65]. ]
+!store64[@board+32|@input]. !store64[@board+40|@frames]. !store64[@board+48|@memory].
+!store64[@board+56|@dest]. !store64[@board+64|1]. !store64[@board+72|1].
+1 -> @scale. ?? @scale*512<@frames [ @scale*2 -> @scale. ]
+!store64[@board+96|@scale]. 1 -> @view. 1 -> @focus.
+"Drag across the waveform." -> @hint.
+:hostalloc[1536000] -> @pixels. ? @pixels==0 [ !exit[71]. ]
+"00000004444404:::0000:O::O:04?D>5N4IJ248;C<BD8EB=44800002488842842224804E>E40044O4400000448000O0000000004122488@>ACEIA>4<4444>>A1248ON11611N26:BO22O@@N11N68@NAA>O124888>AA>AA>>AA?12<04004000400448124842100O0O00@84248@>A12404>AGEG@>>AAOAAANAANAAN?@@@@@?NAAAAANO@@N@@OO@@N@@@?@@GAA?AAAOAAA>44444>72222B<ABDHDBA@@@@@@OAKEEAAAAIIECCA>AAAAA>NAAN@@@>AAAEB=NAANDBA?@@>11NO444444AAAAAA>AAAAA:4AAAEEKAAA:4:AAAA:4444O1248@O>88888>@884221>22222>4:A0000000000O842000000>1?A?@@NAAAN00?@@@?11?AAA?00>AO@?698N8880?AA?1>@@NAAAA40<444>20622B<@@BDHDB<44444>00JEEEE00NAAAA00>AAA>0NAAN@@0?AA?1100FI@@@00?@>1N88N889600AAAA?00AAA:400AAEE:00A:4:A0AAA?1>00O248O34484434444444H44244H009F000" -> @font.
+? @mode==0 [ :hostalloc[262144] -> @wire. ? @wire==0 [ !exit[71]. ]
+# Original X11 wire protocol client. No Xlib, toolkit or external GUI process.
+# Local DISPLAY and MIT-MAGIC-COOKIE-1 are read from this process's environment.
+? @platform == 1 [
+ @e + 327680 -> @a. :fileopen["/proc/self/environ" | 0] -> @handle. 0 -> @n.
+ ? @handle != -1 [ :fileread[@handle | @a | 65535] -> @n. :fileclose[@handle] -> @c. -1 -> @handle. ]
+ ? @n > 65535 [ 0 -> @n. ] !store8[@a + @n | 0].
+ 0 -> @i. ?? @i < @n [
+  @i -> @j. ?? (@j < @n) * (:load8[@a + @j] != 0) [ @j + 1 -> @j. ]
+  ? @j - @i > 8 [ ? :load64[@a + @i] == 0x3d59414c50534944 [ !store64[@e + 32 | @a + @i + 8]. ] ]
+  ? @j - @i > 11 [
+   ? (:load64[@a + @i] == 0x49524f4854554158) * (:load16[@a + @i + 8] == 0x5954) * (:load8[@a + @i + 10] == 61) [ !store64[@e + 40 | @a + @i + 11]. ]
+  ]
+  ? @j - @i > 5 [ ? (:load32[@a + @i] == 0x454d4f48) * (:load8[@a + @i + 4] == 61) [ !store64[@e + 48 | @a + @i + 5]. ] ]
+  @j + 1 -> @i.
+ ]
+ :load64[@e + 32] -> @a. "0" -> @b. 1 -> @d.
+ ? @a != 0 [
+  ? :load32[@a] == 0x78696e75 [ @a + 4 -> @a. ]
+  ? :load8[@a] != 58 [ "Wave Edit needs a local X11 DISPLAY (Xwayland is supported)." -> @status. 0 -> @running. 1 -> @failed. ] ~ [
+   @a + 1 -> @b. 0 -> @d. ?? (:load8[@b + @d] >= 48) * (:load8[@b + @d] <= 57) * (@d < 6) [ @d + 1 -> @d. ]
+   ? (@d == 0) + (@d > 5) [ 0 -> @running. 1 -> @failed. "Invalid DISPLAY number." -> @status. ]
+   ? :load8[@b + @d] != 0 [
+    ? (:load8[@b + @d] != 46) + (:load8[@b + @d + 1] != 48) + (:load8[@b + @d + 2] != 0) [ 0 -> @running. 1 -> @failed. "Only X11 screen zero is supported." -> @status. ]
+   ]
+  ]
+ ]
+ !store64[@e + 56 | @b]. !store64[@e + 64 | @d].
+ !store16[@e + 80 | 1]. "/tmp/.X11-unix/X" -> @a. 0 -> @i.
+ ?? :load8[@a + @i] [ !store8[@e + 82 + @i | :load8[@a + @i]]. @i + 1 -> @i. ]
+ 0 -> @j. ?? @j < @d [ !store8[@e + 82 + @i | :load8[@b + @j]]. @j + 1 -> @j. @i + 1 -> @i. ]
+ !store8[@e + 82 + @i | 0]. !store64[@e + 72 | @i + 3].
+ ? @running [
+  :hostsyscall[41 | 1 | 0x80001 | 0 | 0 | 0 | 0] -> @sock.
+  ? @sock > 2147483647 [ "Cannot create the X11 socket." -> @status. 0 -> @running. 1 -> @failed. ] ~ [
+   ? :hostsyscall[42 | @sock | @e + 80 | :load64[@e + 72] | 0 | 0 | 0] != 0 [ "Cannot connect to the local X11 display." -> @status. 0 -> @running. 1 -> @failed. ]
+  ]
+ ]
+ # Cookie source. An absent authority file also permits local access-controlled
+ # servers that explicitly grant this process's operating-system account access.
+ 0 -> @created. :load64[@e + 40] -> @a.
+ ? @a == 0 [
+  :load64[@e + 48] -> @b. ? @b != 0 [
+   @e + 300000 -> @a. 0 -> @i. ?? (:load8[@b + @i] != 0) * (@i < 4000) [ !store8[@a + @i | :load8[@b + @i]]. @i + 1 -> @i. ]
+   "/.Xauthority" -> @b. 0 -> @j. ?? :load8[@b + @j] [ !store8[@a + @i | :load8[@b + @j]]. @j + 1 -> @j. @i + 1 -> @i. ] !store8[@a + @i | 0].
+  ]
+ ]
+ ? @a != 0 [
+  :fileopen[@a | 0] -> @handle. ? @handle != -1 [
+   :fileread[@handle | @e + 393216 | 65536] -> @n. :fileclose[@handle] -> @c. -1 -> @handle.
+   ? @n > 65536 [ 0 -> @n. ] 0 -> @i. @e + 393216 -> @a.
+   ?? @i + 2 <= @n [
+    @i + 2 -> @i. 0 -> @zj. 1 -> @zs. 0 -> @zr.
+    ?? (@zj < 4) * (@i + 2 <= @n) [
+     :load8[@a + @i] * 256 + :load8[@a + @i + 1] -> @c. @i + 2 -> @i.
+     ? @i + @c > @n [ @n + 1 -> @i. 0 -> @zs. ] ~ [
+      ? @zj == 1 [
+       ? @c != :load64[@e + 64] [ 0 -> @zs. ] ~ [
+        0 -> @j. ?? @j < @c [ ? :load8[@a + @i + @j] != :load8[:load64[@e + 56] + @j] [ 0 -> @zs. ] @j + 1 -> @j. ]
+       ]
+      ]
+      ? @zj == 2 [
+       ? @c != 18 [ 0 -> @zs. ] ~ [ "MIT-MAGIC-COOKIE-1" -> @b. 0 -> @j. ?? @j < 18 [ ? :load8[@a + @i + @j] != :load8[@b + @j] [ 0 -> @zs. ] @j + 1 -> @j. ] ]
+      ]
+      ? (@zj == 3) * (@c == 16) * @zs [ @a + @i -> @zr. ]
+      @i + @c -> @i.
+     ] @zj + 1 -> @zj.
+    ]
+    ? @zr != 0 [ 0 -> @j. ?? @j < 16 [ !store8[@e + 256 + @j | :load8[@zr + @j]]. @j + 1 -> @j. ] 16 -> @created. ]
+    ? @zj < 4 [ @n + 1 -> @i. ]
+   ]
+  ]
+ ]
+ 0 -> @i. ?? @i < 64 [ !store8[@wire + @i | 0]. @i + 1 -> @i. ]
+ !store8[@wire | 108]. !store16[@wire + 2 | 11]. 12 -> @zr.
+ ? @created == 16 [
+  !store16[@wire + 6 | 18]. !store16[@wire + 8 | 16]. "MIT-MAGIC-COOKIE-1" -> @a.
+  0 -> @i. ?? @i < 18 [ !store8[@wire + 12 + @i | :load8[@a + @i]]. @i + 1 -> @i. ]
+  0 -> @i. ?? @i < 16 [ !store8[@wire + 32 + @i | :load8[@e + 256 + @i]]. @i + 1 -> @i. ] 48 -> @zr.
+ ]
+ # Startup transactions: connect handshake, setup body, keyboard mapping reply.
+ 0 -> @zj. ?? (@zj < 4) * @running [
+  ? (@zj == 0) + (@zj == 2) [
+   0 -> @n. ?? (@n < @zr) * @running [
+    :hostsyscall[44 | @sock | @wire + @n | @zr - @n | 16384 | 0 | 0] -> @c.
+    ? (@c == 0) + (@c > @zr - @n) [ 0 -> @running. 1 -> @failed. "X11 request failed." -> @status. ] ~ [ @n + @c -> @n. ]
+   ]
+   8 -> @zr. ? @zj == 2 [ 32 -> @zr. ]
+  ]
+  0 -> @n. ?? (@n < @zr) * @running [
+   !store32[@e + 240 | @sock]. !store16[@e + 244 | 1]. !store16[@e + 246 | 0].
+   :hostsyscall[7 | @e + 240 | 1 | 3000 | 0 | 0 | 0] -> @c.
+   ? @c != 1 [ 0 -> @running. 1 -> @failed. "X11 server did not complete startup." -> @status. ] ~ [
+    :hostsyscall[0 | @sock | @wire + @n | @zr - @n | 0 | 0 | 0] -> @c.
+    ? (@c == 0) + (@c > @zr - @n) [ 0 -> @running. 1 -> @failed. "X11 connection ended during startup." -> @status. ] ~ [ @n + @c -> @n. ]
+   ]
+  ]
+  ? @zj == 0 [
+   ? :load8[@wire] != 1 [ 0 -> @running. 1 -> @failed. "X11 authentication failed; check DISPLAY and XAUTHORITY." -> @status. ]
+   :load16[@wire + 6] * 4 -> @zr. ? (@zr < 32) + (@zr > 262144) [ 0 -> @running. 1 -> @failed. ]
+  ]
+  ? @zj == 1 [
+   :load32[@wire + 4] -> @base. :load32[@wire + 8] -> @zs.
+   ? (:bitand[@zs | 7] != 7) + (:load8[@wire + 22] != 0) + (:load8[@wire + 20] == 0) + (:load16[@wire + 18] < 38406) [ "Unsupported X11 pixel layout or request limit." -> @status. 0 -> @running. 1 -> @failed. ]
+   :load16[@wire + 16] -> @i. :bitand[@i + 3 | 0xfffffffffffffffc] + 32 -> @i.
+   0 -> @j. 0 -> @c.
+   ?? @j < :load8[@wire + 21] [
+    ? @i + @j * 8 + 8 <= @zr [
+     ? (:load8[@wire + @i + @j * 8] == 24) * (:load8[@wire + @i + @j * 8 + 1] == 32) * (:load8[@wire + @i + @j * 8 + 2] == 32) [ 1 -> @c. ]
+    ] @j + 1 -> @j.
+   ]
+   ? @c == 0 [ 0 -> @running. 1 -> @failed. "X11 screen needs 32-bit padded TrueColor pixels." -> @status. ]
+   @i + :load8[@wire + 21] * 8 -> @i.
+   ? @i + 40 > @zr [ 0 -> @running. 1 -> @failed. "Truncated X11 screen description." -> @status. ] ~ [
+    !store64[@e + 432 | :load32[@wire + @i]]. :load32[@wire + @i + 32] -> @d. :load8[@wire + @i + 38] -> @depth.
+    !store64[@e + 280 | @d].
+    ? @depth != 24 [ 0 -> @running. 1 -> @failed. "This editor requires a 24-bit X11 TrueColor screen." -> @status. ]
+   ]
+   :load8[@wire + 26] -> @i. :load8[@wire + 27] -> @j.
+   !store64[@e + 288 | @i]. !store64[@e + 296 | @j - @i + 1].
+   !store8[@wire | 101]. !store8[@wire + 1 | 0]. !store16[@wire + 2 | 2]. !store8[@wire + 4 | @i]. !store8[@wire + 5 | @j - @i + 1]. !store16[@wire + 6 | 0]. 8 -> @zr.
+  ]
+  ? @zj == 2 [
+   ? :load8[@wire] != 1 [ 0 -> @running. 1 -> @failed. ] :load8[@wire + 1] -> @keycols.
+   :load32[@wire + 4] * 4 -> @zr.
+   ? (@keycols == 0) + (@zr > 65536) + (@zr != :load64[@e + 296] * @keycols * 4) [ 0 -> @running. 1 -> @failed. "Invalid X11 keyboard map." -> @status. ]
+  ]
+  ? @zj == 3 [ 0 -> @i. ?? @i < @zr [ !store8[@keys + @i | :load8[@wire + @i]]. @i + 1 -> @i. ] ]
+  @zj + 1 -> @zj.
+ ]
+ ? @running [
+  @base + 1 -> @window. @base + 2 -> @gc.
+  0 -> @i. ?? @i < 256 [ !store8[@wire + @i | 0]. @i + 1 -> @i. ]
+  !store8[@wire | 1]. !store8[@wire + 1 | @depth]. !store16[@wire + 2 | 10]. !store32[@wire + 4 | @window]. !store32[@wire + 8 | :load64[@e + 432]].
+  !store16[@wire + 12 | 30]. !store16[@wire + 14 | 30]. !store16[@wire + 16 | 800]. !store16[@wire + 18 | 480]. !store16[@wire + 22 | 1].
+  !store32[@wire + 24 | :load64[@e + 280]]. !store32[@wire + 28 | 2050]. !store32[@wire + 32 | 0x141824]. !store32[@wire + 36 | 2261261].
+  !store8[@wire + 40 | 55]. !store16[@wire + 42 | 4]. !store32[@wire + 44 | @gc]. !store32[@wire + 48 | @window].
+  !store8[@wire + 56 | 18]. !store16[@wire + 58 | 10]. !store32[@wire + 60 | @window]. !store32[@wire + 64 | 39]. !store32[@wire + 68 | 31]. !store8[@wire + 72 | 8]. !store32[@wire + 76 | 16].
+  "Zero Wave Editor" -> @a. 0 -> @i. ?? @i < 16 [ !store8[@wire + 80 + @i | :load8[@a + @i]]. @i + 1 -> @i. ]
+  :hostsyscall[44 | @sock | @wire | 96 | 16384 | 0 | 0] -> @c. ? @c != 96 [ 0 -> @running. 1 -> @failed. "X11 window creation failed." -> @status. ]
+  # Register the normal window-manager close event before mapping.
+  0 -> @zj. ?? (@zj < 2) * @running [
+   "WM_PROTOCOLS" -> @a. 12 -> @b. ? @zj == 1 [ "WM_DELETE_WINDOW" -> @a. 16 -> @b. ]
+   !store8[@wire | 16]. !store8[@wire + 1 | 0]. !store16[@wire + 2 | :shr[@b + 8 | 2]]. !store16[@wire + 4 | @b]. !store16[@wire + 6 | 0].
+   0 -> @i. ?? @i < @b [ !store8[@wire + 8 + @i | :load8[@a + @i]]. @i + 1 -> @i. ]
+   :hostsyscall[44 | @sock | @wire | @b + 8 | 16384 | 0 | 0] -> @c.
+   ? @c != @b + 8 [ 0 -> @running. 1 -> @failed. ]
+   0 -> @n. ?? (@n < 32) * @running [
+    !store32[@e + 240 | @sock]. !store16[@e + 244 | 1]. !store16[@e + 246 | 0].
+    :hostsyscall[7 | @e + 240 | 1 | 3000 | 0 | 0 | 0] -> @c.
+    ? @c != 1 [ 0 -> @running. 1 -> @failed. ] ~ [
+     :hostsyscall[0 | @sock | @wire + @n | 32 - @n | 0 | 0 | 0] -> @c.
+     ? (@c == 0) + (@c > 32 - @n) [ 0 -> @running. 1 -> @failed. ] ~ [ @n + @c -> @n. ]
+    ]
+   ]
+   ? :load8[@wire] != 1 [ 0 -> @running. 1 -> @failed. ]
+   !store64[@e + 304 + @zj * 8 | :load32[@wire + 8]]. @zj + 1 -> @zj.
+  ]
+  ? @running [
+   !store8[@wire | 18]. !store8[@wire + 1 | 0]. !store16[@wire + 2 | 7]. !store32[@wire + 4 | @window]. !store32[@wire + 8 | :load64[@e + 304]].
+   !store32[@wire + 12 | 4]. !store8[@wire + 16 | 32]. !store8[@wire + 17 | 0]. !store16[@wire + 18 | 0]. !store32[@wire + 20 | 1]. !store32[@wire + 24 | :load64[@e + 312]].
+   !store8[@wire + 28 | 8]. !store8[@wire + 29 | 0]. !store16[@wire + 30 | 2]. !store32[@wire + 32 | @window].
+   :hostsyscall[44 | @sock | @wire | 36 | 16384 | 0 | 0] -> @c. ? @c != 36 [ 0 -> @running. 1 -> @failed. ]
+  ]
+  ? @running == 0 [ "Cannot register the X11 window-close protocol." -> @status. ]
+ ]
+ 0 -> @created.
+]
+# Win32 is a host interface, not a bundled GUI toolkit. STATIC supplies a native
+# top-level message queue; the editor paints its own original pixel canvas.
+? @platform == 2 [
+ :hostlibrary["user32.dll"] -> @a. :hostlibrary["gdi32.dll"] -> @b. :hostlibrary["kernel32.dll"] -> @d.
+ ? (@a == 0) + (@b == 0) + (@d == 0) [ !exit[20]. ]
+ !store64[@api | :hostsymbol[@a | "CreateWindowExA"]].
+ !store64[@api + 8 | :hostsymbol[@a | "PeekMessageA"]].
+ !store64[@api + 16 | :hostsymbol[@a | "TranslateMessage"]].
+ !store64[@api + 24 | :hostsymbol[@a | "DispatchMessageA"]].
+ !store64[@api + 32 | :hostsymbol[@a | "GetDC"]].
+ !store64[@api + 40 | :hostsymbol[@a | "ReleaseDC"]].
+ !store64[@api + 48 | :hostsymbol[@a | "ValidateRect"]].
+ !store64[@api + 56 | :hostsymbol[@a | "DestroyWindow"]].
+ !store64[@api + 64 | :hostsymbol[@a | "GetKeyState"]].
+ !store64[@api + 72 | :hostsymbol[@b | "SetDIBitsToDevice"]].
+ !store64[@api + 80 | :hostsymbol[@a | "LoadCursorA"]].
+ !store64[@api + 88 | :hostsymbol[@a | "SetCursor"]].
+ !store64[@api + 96 | :hostsymbol[@a | "SetForegroundWindow"]].
+ !store64[@api + 104 | :hostsymbol[@a | "SetFocus"]].
+ !store64[@api + 112 | :hostsymbol[@d | "MoveFileExA"]].
+ !store64[@api + 120 | :hostsymbol[@a | "AdjustWindowRectEx"]].
+ !store64[@api + 128 | :hostsymbol[@d | "MoveFileExW"]].
+ !store64[@api + 136 | :hostsymbol[@a | "SetCapture"]].
+ !store64[@api + 144 | :hostsymbol[@a | "ReleaseCapture"]].
+ !store64[@api + 152 | :hostsymbol[@a | "IsWindow"]].
+ 0 -> @i. ?? @i < 160 [ ? :load64[@api + @i] == 0 [ !exit[21]. ] @i + 8 -> @i. ]
+ # SS_NOTIFY lets this top-level STATIC accept client mouse hits.
+ # Fixed client canvas fits a 1080p desktop. Caption + system menu + minimize.
+ !store32[@e + 3144 | 800]. !store32[@e + 3148 | 480].
+ :hostcall12[:load64[@api + 120] | @e + 3136 | 0x10ca0100 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @c.
+ :bitand[:load32[@e + 3144] - :load32[@e + 3136] | 0xffffffff] -> @a.
+ :bitand[:load32[@e + 3148] - :load32[@e + 3140] | 0xffffffff] -> @b.
+ :hostcall12[:load64[@api] | 0 | "STATIC" | "Zero Wave Editor" | 0x10ca0100 | 30 | 30 | @a | @b | 0 | 0 | 0 | 0] -> @window.
+ ? @window == 0 [ !exit[22]. ]
+ :hostcall12[:load64[@api + 96] | @window | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @c.
+ :hostcall12[:load64[@api + 104] | @window | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @c.
+ :hostcall12[:load64[@api + 80] | 0 | 32512 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @gc.
+ # BITMAPINFOHEADER: 32-bit BGRX, negative height is top-down.
+ !store32[@e + 3072 | 40]. !store32[@e + 3076 | 800]. !store32[@e + 3080 | -480].
+ !store16[@e + 3084 | 1]. !store16[@e + 3086 | 32].
+]
+]
+4 -> @argIndex.
+?? @running [
+ 0 -> @key. 0 -> @event.
+ ? @mode == 0 [
+? @platform == 1 [
+ :load64[@e + 16] -> @n.
+ :hostsyscall[45 | @sock | @message + @n | 32 - @n | 64 | 0 | 0] -> @c.
+ ? @c <= 32 - @n [
+  ? @c == 0 [ 0 -> @running. 1 -> @failed. "X11 display disconnected." -> @status. ] ~ [ @n + @c -> @n. ]
+ ] ~ [ ? (@c != -11) * (@c != -4) [ 0 -> @running. 1 -> @failed. "X11 event read failed." -> @status. ] ]
+ !store64[@e + 16 | @n].
+ ? @n == 32 [
+  !store64[@e + 16 | 0]. :bitand[:load8[@message] | 127] -> @b.
+  ? @b == 0 [ "X11 rejected a drawing request." -> @status. 0 -> @running. 1 -> @failed. ]
+  ? @b == 12 [ 1 -> @dirty. ]
+  ? @b == 17 [ 1004 -> @key. ]
+  ? @b == 33 [ ? :load32[@message + 12] == :load64[@e + 312] [ 1004 -> @key. ] ]
+  ? @b == 4 [
+   :load8[@message + 1] -> @c.
+   ? @c == 1 [ :load16[@message + 24] -> @mousex. :load16[@message + 26] -> @mousey. 2 -> @event. ]
+   ? @c == 4 [ 7 -> @key. ] ? @c == 5 [ 8 -> @key. ]
+  ]
+  ? (@b == 5) * (:load8[@message + 1] == 1) + (@b == 6) [
+   :load16[@message + 24] -> @mousex. :load16[@message + 26] -> @mousey.
+   ? @b == 5 [ 4 -> @event. ] ~ [ 3 -> @event. ]
+  ]
+  ? @b == 10 [ ? :load64[@board + 8] [ !store64[@board + 8 | 0]. 1 -> @dirty. ] ]
+  ? @b == 2 [
+   :load8[@message + 1] -> @c. :load16[@message + 28] -> @zw.
+   ? (@c >= :load64[@e + 288]) * (@c < :load64[@e + 288] + :load64[@e + 296]) [
+    @keys + (@c - :load64[@e + 288]) * @keycols * 4 -> @a.
+    :load32[@a] -> @c.
+    ? :bitand[@zw | 1] [ ? @keycols > 1 [ :load32[@a + 4] -> @c. ? @c == 0 [ :load32[@a] -> @c. ] ] ]
+    ? :bitand[@zw | 2] [ ? (@c >= 97) * (@c <= 122) [ @c - 32 -> @c. ] ~ [ ? (@c >= 65) * (@c <= 90) [ @c + 32 -> @c. ] ] ]
+    ? (@c >= 32) * (@c <= 126) [ @c -> @key. ]
+    ? @c == 65361 [ 1 -> @key. ] ? @c == 65363 [ 2 -> @key. ] ? @c == 65362 [ 3 -> @key. ] ? @c == 65364 [ 4 -> @key. ]
+    ? @c == 65360 [ 5 -> @key. ] ? @c == 65367 [ 6 -> @key. ] ? @c == 65365 [ 7 -> @key. ] ? @c == 65366 [ 8 -> @key. ]
+    ? @c == 65535 [ 9 -> @key. ] ? @c == 65288 [ 10 -> @key. ] ? @c == 65293 [ 11 -> @key. ] ? @c == 65289 [ 12 -> @key. ]
+    ? @c == 65307 [ 1006 -> @key. ] ? @c == 65474 [ 1003 -> @key. ]
+    ? @c == 65475 [ 1007 -> @key. ] ? @c == 65476 [ 1008 -> @key. ] ? @c == 65477 [ 1010 -> @key. ]
+    ? @c == 65478 [ 1013 -> @key. ] ? @c == 65479 [ 1014 -> @key. ] ? @c == 65480 [ 1016 -> @key. ]
+    ? :bitand[@zw | 4] [
+     0 -> @key. ? (@c == 111) + (@c == 79) [ 1001 -> @key. ] ? (@c == 115) + (@c == 83) [ 1002 -> @key. ] ? (@c == 113) + (@c == 81) [ 1004 -> @key. ]
+     ? (@c == 122) + (@c == 90) [ 1015 -> @key. ]
+     ? (@c == 103) + (@c == 71) [ 1009 -> @key. ]
+    ]
+   ]
+  ]
+ ]
+]
+? @platform == 2 [
+ :hostcall12[:load64[@api + 8] | @message | 0 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a.
+ ? @a != 0 [
+  :load32[@message + 8] -> @b. :load64[@message + 16] -> @c.
+  ? (@b == 256) + ((@b == 260) * (@c == 121)) [
+   :hostcall12[:load64[@api + 64] | 17 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @zw.
+   :bitand[@zw | 32768] -> @zw.
+   ? @c == 37 [ 1 -> @key. ] ? @c == 39 [ 2 -> @key. ] ? @c == 38 [ 3 -> @key. ] ? @c == 40 [ 4 -> @key. ]
+   ? @c == 36 [ 5 -> @key. ] ? @c == 35 [ 6 -> @key. ] ? @c == 33 [ 7 -> @key. ] ? @c == 34 [ 8 -> @key. ]
+   ? @c == 46 [ 9 -> @key. ] ? @c == 27 [ 1006 -> @key. ] ? @c == 116 [ 1003 -> @key. ]
+   ? @c == 117 [ 1007 -> @key. ] ? @c == 118 [ 1008 -> @key. ] ? @c == 119 [ 1010 -> @key. ]
+   ? @c == 120 [ 1013 -> @key. ] ? @c == 121 [ 1014 -> @key. ] ? @c == 122 [ 1016 -> @key. ]
+   ? @zw != 0 [
+    ? @c == 79 [ 1001 -> @key. ] ? @c == 83 [ 1002 -> @key. ] ? @c == 81 [ 1004 -> @key. ]
+    ? @c == 71 [ 1009 -> @key. ]
+    ? @c == 90 [ 1015 -> @key. ]
+   ]
+   :hostcall12[:load64[@api + 16] | @message | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a.
+  ]
+  ? @b == 258 [
+   ? (@c >= 32) * (@c <= 126) [ @c -> @key. ]
+   ? @c == 8 [ 10 -> @key. ] ? @c == 13 [ 11 -> @key. ] ? @c == 9 [ 12 -> @key. ]
+  ]
+  ? (@b == 513) + (@b == 515) + (@b == 512) + (@b == 514) [
+   :bitand[:load64[@message + 24] | 65535] -> @mousex.
+   :bitand[:shr[:load64[@message + 24] | 16] | 65535] -> @mousey.
+   ? (@b == 513) + (@b == 515) [ 2 -> @event.
+    ? :load64[@board] [ !store64[@board + 288 | 1]. :hostcall12[:load64[@api + 136] | @window | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a. ]
+   ]
+   ? @b == 512 [ 3 -> @event. ]
+   ? @b == 514 [ 4 -> @event.
+    ? :load64[@board + 288] [ !store64[@board + 288 | 0]. :hostcall12[:load64[@api + 144] | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a. ]
+   ]
+  ]
+  ? @b == 533 [ !store64[@board + 288 | 0]. ]
+  ? (@b == 8) + (@b == 31) + (@b == 533) [ ? :load64[@board + 8] [ !store64[@board + 8 | 0]. 1 -> @dirty. ] ]
+  ? @b == 15 [ 1 -> @dirty. ]
+  ? @b == 32 [ :hostcall12[:load64[@api + 88] | @gc | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a. ]
+  ? (@b == 16) + (@b == 18) [ 1004 -> @key. ]
+  ? (@b != 16) * (@b != 18) * (@b != 15) * (@b != 32) * (@b != 256) * (@b != 258) * (@b != 513) * (@b != 514) * (@b != 515) * ((@b != 260) + (@c != 121)) [
+   :hostcall12[:load64[@api + 24] | @message | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a.
+  ]
+ ]
+ # The system menu can destroy a top-level STATIC synchronously during dispatch.
+ # Such a window has no private window procedure to post WM_QUIT.
+ :hostcall12[:load64[@api + 152] | @window | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a.
+ ? @a == 0 [ 0 -> @window. 0 -> @running. 0 -> @dirty. 0 -> @key. 0 -> @event. ]
+]
+ ] ~ [
+# In capture mode events are replayed through the same selection code. A sample
+# coordinate is entered as a 1-based plot column with p/m/r, or o for overview.
+  ? @argIndex<=:argcount[] [
+   :argument[@argIndex] -> @a. :load8[@a] -> @c. 0 -> @key.
+   ? (@c==112)+(@c==109)+(@c==114)+(@c==111) [
+    0 -> @b. 1 -> @i. ?? :load8[@a+@i] [
+     :load8[@a+@i] -> @d. ? (@d<48)+(@d>57)+(@i>3) [ !exit[64]. ]
+     @b*10+@d-48 -> @b. @i+1 -> @i.
+    ] ? (@b==0)+(@b>512) [ !exit[64]. ]
+    @b+31 -> @mousex. 156 -> @mousey. 2 -> @event.
+    ? @c==109 [ 3 -> @event. ] ? @c==114 [ 4 -> @event. ]
+    ? @c==111 [ 335 -> @mousey. ]
+   ] ~ [
+    ? :load8[@a+1] [ !exit[64]. ]
+    ? @c==60 [ 1 -> @key. ] ? @c==62 [ 2 -> @key. ] ? @c==116 [ 12 -> @key. ]
+    ? @c==104 [ 5 -> @key. ] ? @c==101 [ 6 -> @key. ]
+    ? (@c==43)+(@c==45)+(@c==49)+(@c==97)+(@c==102)+(@c==115) [ @c -> @key. ]
+    ? @key==0 [ !exit[64]. ]
+   ] @argIndex+1 -> @argIndex.
+  ] ~ [ 0 -> @running. ]
+ ]
+ 0 -> @zi.
+ ? @event==2 [
+  !store64[@board+8|0].
+  ? (@mousex>=32)*(@mousex<544)*(@mousey>=104)*(@mousey<296) [ !store64[@board+8|1]. ]
+  ? (@mousex>=32)*(@mousex<544)*(@mousey>=320)*(@mousey<372) [ !store64[@board+8|2]. ]
+  ? (@mousex>=566)*(@mousex<770)*(@mousey>=304)*(@mousey<340) [
+   45 -> @key. ? @mousex>=632 [ 43 -> @key. ] ? @mousex>=701 [ 49 -> @key. ]
+  ]
+  ? (@mousex>=566)*(@mousex<770)*(@mousey>=353)*(@mousey<391) [ 115 -> @key. ]
+ ]
+ ? @event*(:load64[@board+8]!=0) [
+  # Captured mouse coordinates outside the client are signed 16-bit values.
+  @mousex -> @a. ? (@a<32)+(@a>32767) [ 32 -> @a. ] ? @a>543 [ 543 -> @a. ] @a-32 -> @a.
+  ? :load64[@board+8]==1 [
+   @view+@a*@scale -> @zq. ? @zq>@frames [ @frames -> @zq. ]
+   ? @event==2 [ !store64[@board+64|@zq]. 1 -> @focus. ]
+   !store64[@board+72|@zq]. "Selection changed." -> @hint.
+  ] ~ [
+   :shr[@a*@frames|9]+1 -> @zq. ? @a==511 [ @frames -> @zq. ] 2 -> @zi.
+  ] 1 -> @dirty.
+ ]
+ ? @event==4 [ !store64[@board+8|0]. ]
+ ? @key [
+  1 -> @dirty.
+  ? (@key==1004)+(@key==1006) [ 0 -> @running. ]
+  ? @key==12 [ 1-@focus -> @focus. ]
+  @board+64+@focus*8 -> @zp. :load64[@zp] -> @zq.
+  ? (@key==1)*(@zq>1) [ @zq-1 -> @zq. ] ? (@key==2)*(@zq<@frames) [ @zq+1 -> @zq. ]
+  ? @key==5 [ 1 -> @zq. ] ? @key==6 [ @frames -> @zq. ]
+  ? (@key==1)+(@key==2)+(@key==5)+(@key==6) [ !store64[@zp|@zq]. 1 -> @zi. "Selection changed." -> @hint. ]
+  ? (@key==97)+(@key==65) [ !store64[@board+64|1]. !store64[@board+72|@frames]. 1 -> @focus. "Entire recording selected." -> @hint. ]
+  ? (@key==43)+(@key==61)+(@key==7) [ ? @scale>1 [ :shr[@scale|1] -> @scale. ] 2 -> @zi. ]
+  ? (@key==45)+(@key==8) [ ? @scale<:load64[@board+96] [ @scale*2 -> @scale. ] 2 -> @zi. ]
+  ? @key==49 [ 1 -> @scale. 2 -> @zi. ]
+  ? (@key==102)+(@key==70) [ :load64[@board+96] -> @scale. 1 -> @view. ]
+ ]
+ ? @zi [
+  ? (@zi==2)+(@zq<@view)+(@zq>=@view+512*@scale) [
+   1 -> @view. ? @zq>256*@scale [ @zq-256*@scale -> @view. ]
+   ? @frames<=512*@scale [ 1 -> @view. ] ~ [ ? @view>@frames-512*@scale+1 [ @frames-512*@scale+1 -> @view. ] ]
+  ]
+ ]
+ :load64[@board+64] -> @first. :load64[@board+72] -> @last.
+ ? @first>@last [ @first -> @a. @last -> @first. @a -> @last. ]
+ ? (@key==115)+(@key==83)+(@key==1002)+(@key==11) [
+  :load64[@board+32]+(@first-1)*2 -> @input. @last-@first+1 -> @frames. :load64[@board+56] -> @dest.
+# Write a fresh mono S16LE 48000-Hz ZMEDIAA1 clip and verify it before publishing.
+# Input: @input PCM, @frames count, @dest path. Result: @error. Caller owns the PCM.
+0 -> @error. 0 -> @created. -1 -> @handle. 0 -> @zp.
+? (@input==0)+(@frames<1)+(@frames>1440000)+(@dest==0) [ 65 -> @error. ]
+? @error==0 [
+ 0 -> @zi. ?? (@zi<4097)*(:load8[@dest+@zi]!=0) [ @zi+1 -> @zi. ]
+ ? (@zi==0)+(@zi>4096) [ 65 -> @error. ] ~ [
+  :hostalloc[8192] -> @zp. ? @zp==0 [ 71 -> @error. ]
+ ]
+]
+? @error==0 [
+ !store64[@zp|:load64["ZMEDIAA1"]]. !store32[@zp+8|64]. !store32[@zp+12|48000].
+ !store16[@zp+16|1]. !store16[@zp+18|16]. !store32[@zp+20|2].
+ !store64[@zp+24|@frames]. !store64[@zp+32|64]. !store64[@zp+40|64+@frames*2]. !store64[@zp+56|0].
+ 0 -> @zk. ?? @zk<2 [
+  @input -> @zq. @frames*2 -> @zr. ? @zk [ @zp -> @zq. 52 -> @zr. ]
+  2166136261 -> @zs. 0 -> @zj. ?? @zj<@zr [
+   :bitand[:bitxor[@zs|:load8[@zq+@zj]]*16777619|0xffffffff] -> @zs. @zj+1 -> @zj.
+  ] !store32[@zp+48+@zk*4|@zs]. @zk+1 -> @zk.
+ ]
+ @zp+64 -> @zq. 0 -> @zi. ?? :load8[@dest+@zi] [
+  !store8[@zq+@zi|:load8[@dest+@zi]]. @zi+1 -> @zi.
+ ]
+ ".zmedia-stage-" -> @zr. 0 -> @zj. ?? :load8[@zr+@zj] [
+  !store8[@zq+@zi+@zj|:load8[@zr+@zj]]. @zj+1 -> @zj.
+ ]
+ @zi+@zj -> @zi. 0 -> @zk. 0 -> @zs. 0 -> @zt.
+ ?? (@zk<100)*(@created==0) [
+  !store8[@zq+@zi|48+@zs]. !store8[@zq+@zi+1|48+@zt]. !store8[@zq+@zi+2|0].
+  :fileopen[@zq|1] -> @handle. ? @handle!=-1 [ 1 -> @created. ]
+  @zk+1 -> @zk. @zt+1 -> @zt. ? @zt==10 [ 0 -> @zt. @zs+1 -> @zs. ]
+ ]
+ ? @created==0 [ 73 -> @error. ] ~ [
+  0 -> @zk. ?? (@zk<2)*(@error==0) [
+   @zp -> @zr. 64 -> @zs. ? @zk [ @input -> @zr. @frames*2 -> @zs. ]
+   0 -> @zj. ?? (@zj<@zs)*(@error==0) [
+    :filewrite[@handle|@zr+@zj|@zs-@zj] -> @zt.
+    ? (@zt==0)+(@zt>@zs-@zj) [ 74 -> @error. ] ~ [ @zj+@zt -> @zj. ]
+   ] @zk+1 -> @zk.
+  ]
+  ? :filesync[@handle]!=0 [ 74 -> @error. ] ? :fileclose[@handle]!=0 [ 74 -> @error. ] -1 -> @handle.
+  ? @error==0 [
+   :fileopen[@zq|0] -> @handle. ? @handle==-1 [ 74 -> @error. ] ~ [
+    ? :filesize[@handle]!=64+@frames*2 [ 74 -> @error. ]
+    0 -> @zk. ?? (@zk<2)*(@error==0) [
+     @zp -> @zr. 64 -> @zs. ? @zk [ @input -> @zr. @frames*2 -> @zs. ]
+     0 -> @zj. ?? (@zj<@zs)*(@error==0) [
+      @zs-@zj -> @zt. ? @zt>1024 [ 1024 -> @zt. ]
+      :fileread[@handle|@zp+5000|@zt] -> @zu. ? (@zu==0)+(@zu>@zt) [ 74 -> @error. ] ~ [
+       0 -> @zv. ?? (@zv<@zu)*(@error==0) [
+        ? :load8[@zp+5000+@zv]!=:load8[@zr+@zj+@zv] [ 74 -> @error. ] @zv+1 -> @zv.
+       ] @zj+@zu -> @zj.
+      ]
+     ] @zk+1 -> @zk.
+    ]
+    ? :fileread[@handle|@zp+5000|1]!=0 [ 74 -> @error. ]
+    ? :fileclose[@handle]!=0 [ 74 -> @error. ] -1 -> @handle.
+   ]
+  ]
+  ? @error==0 [ ? :filemove[@zq|@dest]!=0 [ 73 -> @error. ] ]
+  ? @error [ ? :filedelete[@zq]!=0 [ 74 -> @error. ] ]
+ ]
+]
+? @zp [ :hostfree[@zp|8192] -> @zt. ]
+  :load64[@board+40] -> @frames.
+  "Saved selection." -> @hint. ? @error [ "Save failed. Check new output name." -> @hint. ]
+  !store64[@board+152|@error].
+ ]
+ ? @dirty*(@mode!=1)*((@mode==0)+(@running==0)) [
+ # Both plots preserve the true extrema of each covered group of source samples.
+ # Cache these ranges while only the endpoints change. View changes rebuild the main cache.
+  0 -> @i. ?? @i<1536000 [ !store64[@pixels+@i|0x00eff2e900eff2e9]. @i+8 -> @i. ]
+  0 -> @zk. ?? @zk<9 [
+   ? @zk==0 [ 0 -> @a. 0 -> @b. 800 -> @c. 68 -> @d. 0x132e39 -> @size. ]
+   ? @zk==1 [ 32 -> @a. 104 -> @b. 512 -> @c. 192 -> @d. 0x192e39 -> @size. ]
+   ? @zk==2 [ 32 -> @a. 320 -> @b. 512 -> @c. 52 -> @d. 0x253d49 -> @size. ]
+   ? @zk==3 [ 552 -> @a. 82 -> @b. 1 -> @c. 310 -> @d. 0xb1c0bb -> @size. ]
+   ? @zk==4 [ 566 -> @a. 304 -> @b. 64 -> @c. 36 -> @d. 0xd2e2d8 -> @size. ]
+   ? @zk==5 [ 633 -> @a. 304 -> @b. 64 -> @c. 36 -> @d. 0xd2e2d8 -> @size. ]
+   ? @zk==6 [ 701 -> @a. 304 -> @b. 69 -> @c. 36 -> @d. 0xd2e2d8 -> @size. ]
+   ? @zk==7 [ 566 -> @a. 353 -> @b. 204 -> @c. 38 -> @d. 0x176b63 -> @size. ]
+   ? @zk==8 [ 0 -> @a. 409 -> @b. 800 -> @c. 71 -> @d. 0xdde7df -> @size. ]
+    0 -> @y. ?? @y < @d [ @pixels+((@b+@y)*800+@a)*4 -> @zr. 0 -> @zj2.
+     ?? @zj2 < @c [ !store32[@zr+@zj2*4|@size]. @zj2+1 -> @zj2. ] @y+1 -> @y.
+    ] @zk+1 -> @zk.
+
+  ]
+  0 -> @zk. ?? @zk<2 [
+   @board+4096 -> @zp. ? @zk [ @board+8192 -> @zp. ]
+   0 -> @zi.
+   ? @zk==0 [ ? ( :load64[@board+128]!=@view)+(:load64[@board+136]!=@scale) [
+    1 -> @zi. !store64[@board+128|@view]. !store64[@board+136|@scale]. ]
+   ] ~ [ ? :load64[@board+144]==0 [ 1 -> @zi. !store64[@board+144|1]. ] ]
+   0 -> @zj2. ?? @zj2<512 [
+    @view+@zj2*@scale -> @a. @a+@scale-1 -> @b.
+    ? @zk [
+     :shr[@zj2*@frames|9]+1 -> @a. :shr[(@zj2+1)*@frames|9] -> @b.
+     ? @b<@a [ @a -> @b. ]
+    ]
+    ? @b>@frames [ @frames -> @b. ]
+    ? @a<=@frames [
+     ? @zi [
+      65535 -> @c. 0 -> @d. @a -> @i.
+      ?? @i<=@b [
+       :bitxor[:load16[:load64[@board+32]+(@i-1)*2]|32768] -> @n.
+       ? @n<@c [ @n -> @c. ] ? @n>@d [ @n -> @d. ] @i+1 -> @i.
+      ]
+      !store16[@zp+@zj2*4|@c]. !store16[@zp+@zj2*4+2|@d].
+     ]
+     104 -> @j. 192 -> @zj. 0x65cfb5 -> @size.
+     ? @zk [ 320 -> @j. 52 -> @zj. 0x92c4bd -> @size. ]
+     0 -> @n.
+     ? (@b>=@first)*(@a<=@last) [ 0xead38d -> @size. 0x3e4d44 -> @n. ]
+     ? @zk*(@b>=@view)*(@a<@view+512*@scale) [ 0x3c5863 -> @n. ]
+     ? @n [ @j -> @y. ?? @y<@j+@zj [
+      !store32[@pixels+(@y*800+32+@zj2)*4|@n]. @y+1 -> @y. ] ]
+     !store32[@pixels+((@j+:shr[@zj|1])*800+32+@zj2)*4|0x506570].
+     :shr[(65535-:load16[@zp+@zj2*4+2])*@zj|16]+@j -> @y.
+     :shr[(65535-:load16[@zp+@zj2*4])*@zj|16]+@j -> @a.
+     ?? @y<=@a [ !store32[@pixels+(@y*800+32+@zj2)*4|@size]. @y+1 -> @y. ]
+    ] @zj2+1 -> @zj2.
+   ] @zk+1 -> @zk.
+  ]
+ # Format inclusive endpoints, signed PCM values, count and zoom without locale dependencies.
+  0 -> @zk. ?? @zk<6 [
+   @board+640+@zk*24 -> @zp. 0 -> @j.
+   ? @zk==0 [ @first -> @zu. ] ? @zk==1 [ @last -> @zu. ]
+   ? @zk==2 [ @last-@first+1 -> @zu. ] ? @zk==3 [ @scale -> @zu. ]
+   ? @zk>=4 [
+    @first -> @n. ? @zk==5 [ @last -> @n. ]
+    :load16[:load64[@board+32]+(@n-1)*2] -> @zu.
+    ? @zu>=32768 [ 65536-@zu -> @zu. !store8[@zp|45]. 1 -> @j. ]
+   ]
+   1000000 -> @zj. 0 -> @n. 7 -> @d. ?? @d [
+    0 -> @i. ?? @zu>=@zj [ @zu-@zj -> @zu. @i+1 -> @i. ]
+    ? @i+@n+(@d==1) [ !store8[@zp+@j|48+@i]. @j+1 -> @j. 1 -> @n. ]
+    @d-1 -> @d. ? @d==6 [ 100000 -> @zj. ] ? @d==5 [ 10000 -> @zj. ]
+    ? @d==4 [ 1000 -> @zj. ] ? @d==3 [ 100 -> @zj. ] ? @d==2 [ 10 -> @zj. ] ? @d==1 [ 1 -> @zj. ]
+   ] !store8[@zp+@j|0]. @zk+1 -> @zk.
+  ]
+
+  "Editing first endpoint" -> @fd. ? @focus [ "Editing last endpoint" -> @fd. ]
+  0 -> @zk. ?? @zk<23 [
+   ? @zk==0 [ "Wave Edit" -> @wanted. 32 -> @a. 20 -> @b. 4 -> @zt. 0xeff2e9 -> @size. ]
+   ? @zk==1 [ "48000 HZ / MONO" -> @wanted. 580 -> @a. 30 -> @b. 2 -> @zt. 0xa2d9ce -> @size. ]
+   ? @zk==2 [ "Waveform" -> @wanted. 32 -> @a. 82 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==3 [ "Recording overview" -> @wanted. 32 -> @a. 304 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+   ? @zk==4 [ "SELECTION" -> @wanted. 566 -> @a. 84 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==5 [ "First" -> @wanted. 566 -> @a. 118 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+   ? @zk==6 [ @board+640 -> @wanted. 566 -> @a. 132 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==7 [ "Last" -> @wanted. 566 -> @a. 160 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+   ? @zk==8 [ @board+664 -> @wanted. 566 -> @a. 174 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==9 [ "Samples" -> @wanted. 566 -> @a. 202 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+   ? @zk==10 [ @board+688 -> @wanted. 566 -> @a. 216 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==11 [ "First / last amplitude" -> @wanted. 566 -> @a. 249 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+   ? @zk==12 [ @board+736 -> @wanted. 566 -> @a. 264 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+   ? @zk==13 [ @board+760 -> @wanted. 637 -> @a. 264 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+   ? @zk==14 [ "-" -> @wanted. 592 -> @a. 316 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==15 [ "+" -> @wanted. 660 -> @a. 316 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==16 [ "1:1" -> @wanted. 717 -> @a. 317 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==17 [ "Save .zmedia" -> @wanted. 592 -> @a. 365 -> @b. 2 -> @zt. 0xe5f5ed -> @size. ]
+   ? @zk==18 [ "Samples/column" -> @wanted. 32 -> @a. 384 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+   ? @zk==19 [ @board+712 -> @wanted. 125 -> @a. 382 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==20 [ "Tab: choose endpoint   Arrows: one sample   +/-: zoom   F: fit" -> @wanted. 32 -> @a. 426 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+   ? @zk==21 [ @hint -> @wanted. 32 -> @a. 450 -> @b. 2 -> @zt. 0x24464c -> @size. ]
+   ? @zk==22 [ @fd -> @wanted. 570 -> @a. 426 -> @b. 1 -> @zt. 0x24464c -> @size. ]
+  0 -> @i. ?? :load8[@wanted+@i] [
+   @font+(:load8[@wanted+@i]-32)*7 -> @zr. 0 -> @row. ?? @row<7 [
+    :load8[@zr+@row]-48 -> @zu. 0 -> @j. ?? @j<5 [
+     ? :bitand[@zu|:shr[16|@j]] [
+      @pixels+((@b+@row*@zt)*800+@a+(@i*6+@j)*@zt)*4 -> @zv.
+      0 -> @y. ?? @y<@zt [ 0 -> @zj2. ?? @zj2<@zt [
+       !store32[@zv+(@y*800+@zj2)*4|@size]. @zj2+1 -> @zj2. ] @y+1 -> @y. ]
+     ] @j+1 -> @j.
+    ] @row+1 -> @row.
+   ] @i+1 -> @i.
+  ] @zk+1 -> @zk.
+   ]
+
+   ? @mode == 0 [
+? @platform == 1 [
+ 0 -> @y. ?? (@y < 480) * @running [
+  48 -> @row. ? @row > 480 - @y [ 480 - @y -> @row. ]
+  @row * 3200 -> @zr.
+  !store8[@wire | 72]. !store8[@wire + 1 | 2]. !store16[@wire + 2 | :shr[@zr + 24 | 2]].
+  !store32[@wire + 4 | @window]. !store32[@wire + 8 | @gc]. !store16[@wire + 12 | 800]. !store16[@wire + 14 | @row].
+  !store16[@wire + 16 | 0]. !store16[@wire + 18 | @y]. !store8[@wire + 20 | 0]. !store8[@wire + 21 | @depth]. !store16[@wire + 22 | 0].
+  0 -> @i. ?? @i < @zr [ !store64[@wire + 24 + @i | :load64[@pixels + @y * 3200 + @i]]. @i + 8 -> @i. ]
+  @zr + 24 -> @zr. 0 -> @n.
+  ?? (@n < @zr) * @running [
+   :hostsyscall[44 | @sock | @wire + @n | @zr - @n | 16384 | 0 | 0] -> @c.
+   ? (@c == 0) + (@c > @zr - @n) [ 0 -> @running. 1 -> @failed. "X11 presentation failed." -> @status. ] ~ [ @n + @c -> @n. ]
+  ] @y + @row -> @y.
+ ]
+]
+? @platform == 2 [
+ :hostcall12[:load64[@api + 32] | @window | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @a.
+ ? @a != 0 [
+  :hostcall12[:load64[@api + 72] | @a | 0 | 0 | 800 | 480 | 0 | 0 | 0 | 480 | @pixels | @e + 3072 | 0] -> @b.
+  :hostcall12[:load64[@api + 40] | @window | @a | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @b.
+ ]
+ :hostcall12[:load64[@api + 48] | @window | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0] -> @b.
+]
+   ]
+
+  0 -> @dirty.
+ ]
+ ? @mode==0 [ :hostwait[10] -> @a. ]
+]
+? @mode == 0 [
+ ? @platform==1 [ ? @sock<=2147483647 [ :hostsyscall[3|@sock|0|0|0|0|0] -> @a. ] ] ~ [
+  ? @window [ :hostcall12[:load64[@api+56]|@window|0|0|0|0|0|0|0|0|0|0|0] -> @a. ]
+ ]
+ ? @failed [ 0 -> @i. ?? :load8[@status+@i] [ !put[:load8[@status+@i]]. @i+1 -> @i. ] !put[10]. ] !exit[@failed].
+]
+? :load64[@board+152] [ !exit[:load64[@board+152]]. ] ? @mode==1 [ !exit[0]. ]
+# Serialize actual pixels as a Zero Picture v1 RLE stream. No external codec.
+800 -> @base. 480 -> @d.
+@base*@d -> @n. :hostalloc[64+@n*4] -> @wire. ? @wire==0 [ !exit[71]. ]
+!store64[@wire|0x313030305849505a]. !store32[@wire+8|@base]. !store32[@wire+12|@d].
+!store32[@wire+16|3]. !store32[@wire+20|1]. !store64[@wire+24|@n].
+2166136261 -> @zs. 64 -> @mousex. 0 -> @i. 0 -> @zj. 0 -> @zj2. 0 -> @y.
+?? @i < @n [
+ :load32[@pixels+@i*4] -> @size.
+ ? (@zj==0)+(@zj==255)+(@size!=@zr) [
+  @mousex -> @a. @mousex+4 -> @mousex. @size -> @zr. 0 -> @zj.
+  !store8[@a+@wire+1|:shr[@size|16]]. !store8[@a+@wire+2|:shr[@size|8]]. !store8[@a+@wire+3|@size].
+ ] @zj+1 -> @zj. !store8[@a+@wire|@zj].
+ 1 -> @j. ?? @j<=3 [ :bitand[:bitxor[@zs|:load8[@a+@wire+@j]]*16777619|4294967295] -> @zs. @j+1 -> @j. ] @i+1 -> @i.
+]
+!store64[@wire+32|@mousex-64]. !store64[@wire+40|@zs]. !store64[@wire+48|@mousex]. !store64[@wire+56|0].
+0 -> @i. ?? @i<@mousex [ :write[@wire+@i|@mousex-@i] -> @c.
+ ? (@c==0)+(@c>@mousex-@i) [ !exit[74]. ] @i+@c -> @i.
+]

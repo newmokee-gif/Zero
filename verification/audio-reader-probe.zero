@@ -1,0 +1,72 @@
+0 => @source. 0 => @memory. 0 => @input. 0 => @frames. 0 => @error. 0 => @handle. 0 => @size. 0 => @zi. 0 => @n. 0 => @i. 0 => @j. 0 => @zk. 0 => @zp. 0 => @zq. 0 => @zr. 0 => @zs. 0 => @zt. 0 => @zu. 0 => @zv. 0 => @wanted. 0 => @zw.
+? :argcount[] != 1 [ !exit[64]. ] :argument[1] -> @source.
+# clip_read
+# In: @source is a NUL-terminated path. Out: @memory, @input, @frames, @error.
+# The caller owns the 2883168-byte allocation on success. Output is empty on error.
+0 -> @memory. 0 -> @input. 0 -> @frames. 0 -> @error. 0 -> @zw.
+:fileopen[@source|0] -> @handle. ? @handle == -1 [ 66 -> @error. ]
+? @error == 0 [
+ :filesize[@handle] -> @size.
+ ? @size == -1 [ 74 -> @error. ] ~ [ ? (@size < 66)+(@size > 2883136) [ 65 -> @error. ] ]
+ ? @error == 0 [
+  :hostalloc[2883168] -> @memory. ? @memory == 0 [ 71 -> @error. ]
+ ]
+ 0 -> @zi. ?? (@error == 0)*(@zi < @size) [
+  :fileread[@handle|@memory+@zi|@size-@zi] -> @n.
+  ? (@n == 0)+(@n > @size-@zi) [ 74 -> @error. ] ~ [ @zi+@n -> @zi. ]
+ ]
+ ? @error == 0 [
+  ? (:fileread[@handle|@memory+2883136|1] != 0)+(:filesize[@handle] != @size) [ 74 -> @error. ]
+ ]
+ ? :fileclose[@handle] != 0 [ 74 -> @error. ]
+]
+? @error == 0 [
+ ? :load64[@memory] == :load64["ZMEDIAA1"] [ 1 -> @zw. ]
+ ? :load64[@memory] == :load64["ZVOICE01"] [ 2 -> @zw. ]
+ :load64[@memory+24] -> @frames.
+ ? (@zw == 0)+(:load32[@memory+8] != 64)+(:load32[@memory+12] != 48000)+(:load16[@memory+16] != 1)+(:load16[@memory+18] != 16)+(@frames < 1)+(@frames > 1440000) [ 65 -> @error. ]
+]
+? (@error == 0)*(@zw == 1) [
+ 64 -> @zt. 0 -> @zr.
+ ? (:load32[@memory+20] != 2)+(:load64[@memory+32] != @zt)+(:load64[@memory+40] != @size)+(@size != @zt+@frames*2)+(:load64[@memory+56] != 0) [ 65 -> @error. ]
+]
+? (@error == 0)*(@zw == 2) [
+ :load32[@memory+32] -> @zr. :load64[@memory+40] -> @zt.
+ ? (:load32[@memory+20] != 48)+(@zr > 64)+(@zt != 64+@zr*48)+(:load64[@memory+48] != @size)+(@size != @zt+@frames*2) [ 65 -> @error. ]
+]
+# Check the header and the PCM. ZVOICE01 also protects the complete table.
+0 -> @zk. ?? (@error == 0)*(@zk < @zw+1) [
+ @memory -> @zv. 52 -> @zi. :load32[@memory+52] -> @wanted.
+ ? (@zk == 0)*(@zw == 2) [ 60 -> @zi. :load32[@memory+60] -> @wanted. ]
+ ? @zk == 1 [
+  @memory+@zt -> @zv. @frames*2 -> @zi. :load32[@memory+48] -> @wanted.
+  ? @zw == 2 [ :load32[@memory+56] -> @wanted. ]
+ ]
+ ? @zk == 2 [ @memory+64 -> @zv. @zr*48 -> @zi. :load32[@memory+36] -> @wanted. ]
+ 2166136261 -> @zu. 0 -> @i. ?? @i < @zi [
+  :bitand[:bitxor[@zu|:load8[@zv+@i]]*16777619|4294967295] -> @zu. @i+1 -> @i.
+ ]
+ ? @zu != @wanted [ 65 -> @error. ] @zk+1 -> @zk.
+]
+# Check even unselected marks, including zero padding and monotonic one-based samples.
+0 -> @zs. 0 -> @zk. ?? (@error == 0)*(@zw == 2)*(@zk < @zr) [
+ @memory+64+@zk*48 -> @zp. :load64[@zp] -> @n.
+ ? (@n < 1)+(@n < @zs)+(@n > @frames+1)+(:load64[@zp+40] != 0) [ 65 -> @error. ]
+ @n -> @zs. 0 -> @j. ?? (@j < 32)*(:load8[@zp+8+@j] != 0)*(@error == 0) [
+  :load8[@zp+8+@j] -> @zq. ? (@zq < 32)+(@zq > 126) [ 65 -> @error. ] @j+1 -> @j.
+ ]
+ ? (@j == 0)+(@j >= 32)+(:load8[@zp+8] == 32) [ 65 -> @error. ]
+ ? (@error == 0)*(:load8[@zp+7+@j] == 32) [ 65 -> @error. ]
+ ?? (@error == 0)*(@j < 32) [
+  ? :load8[@zp+8+@j] != 0 [ 65 -> @error. ] @j+1 -> @j.
+ ] @zk+1 -> @zk.
+]
+? @error == 0 [ @memory+@zt -> @input. ] ~ [
+ ? @memory [ :hostfree[@memory|2883168] -> @n. ]
+ 0 -> @memory. 0 -> @input. 0 -> @frames.
+]
+# clip_read_done
+? @error [ ? @memory+@frames+@input [ !exit[70]. ] !exit[@error]. ]
+0 -> @i. ?? @i < @frames*2 [ :write[@input+@i|@frames*2-@i] -> @n.
+ ? (@n==0)+(@n>@frames*2-@i) [ !exit[74]. ] @i+@n -> @i.
+] :hostfree[@memory|2883168] -> @n. !exit[0].

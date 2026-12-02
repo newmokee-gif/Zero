@@ -1,0 +1,64 @@
+# Write a fresh mono S16LE 48000-Hz ZMEDIAA1 clip and verify it before publishing.
+# Input: @input PCM, @frames count, @dest path. Result: @error. Caller owns the PCM.
+0 -> @error. 0 -> @created. -1 -> @handle. 0 -> @zp.
+? (@input==0)+(@frames<1)+(@frames>1440000)+(@dest==0) [ 65 -> @error. ]
+? @error==0 [
+ 0 -> @zi. ?? (@zi<4097)*(:load8[@dest+@zi]!=0) [ @zi+1 -> @zi. ]
+ ? (@zi==0)+(@zi>4096) [ 65 -> @error. ] ~ [
+  :hostalloc[8192] -> @zp. ? @zp==0 [ 71 -> @error. ]
+ ]
+]
+? @error==0 [
+ !store64[@zp|:load64["ZMEDIAA1"]]. !store32[@zp+8|64]. !store32[@zp+12|48000].
+ !store16[@zp+16|1]. !store16[@zp+18|16]. !store32[@zp+20|2].
+ !store64[@zp+24|@frames]. !store64[@zp+32|64]. !store64[@zp+40|64+@frames*2]. !store64[@zp+56|0].
+ 0 -> @zk. ?? @zk<2 [
+  @input -> @zq. @frames*2 -> @zr. ? @zk [ @zp -> @zq. 52 -> @zr. ]
+  2166136261 -> @zs. 0 -> @zj. ?? @zj<@zr [
+   :bitand[:bitxor[@zs|:load8[@zq+@zj]]*16777619|0xffffffff] -> @zs. @zj+1 -> @zj.
+  ] !store32[@zp+48+@zk*4|@zs]. @zk+1 -> @zk.
+ ]
+ @zp+64 -> @zq. 0 -> @zi. ?? :load8[@dest+@zi] [
+  !store8[@zq+@zi|:load8[@dest+@zi]]. @zi+1 -> @zi.
+ ]
+ ".zmedia-stage-" -> @zr. 0 -> @zj. ?? :load8[@zr+@zj] [
+  !store8[@zq+@zi+@zj|:load8[@zr+@zj]]. @zj+1 -> @zj.
+ ]
+ @zi+@zj -> @zi. 0 -> @zk. 0 -> @zs. 0 -> @zt.
+ ?? (@zk<100)*(@created==0) [
+  !store8[@zq+@zi|48+@zs]. !store8[@zq+@zi+1|48+@zt]. !store8[@zq+@zi+2|0].
+  :fileopen[@zq|1] -> @handle. ? @handle!=-1 [ 1 -> @created. ]
+  @zk+1 -> @zk. @zt+1 -> @zt. ? @zt==10 [ 0 -> @zt. @zs+1 -> @zs. ]
+ ]
+ ? @created==0 [ 73 -> @error. ] ~ [
+  0 -> @zk. ?? (@zk<2)*(@error==0) [
+   @zp -> @zr. 64 -> @zs. ? @zk [ @input -> @zr. @frames*2 -> @zs. ]
+   0 -> @zj. ?? (@zj<@zs)*(@error==0) [
+    :filewrite[@handle|@zr+@zj|@zs-@zj] -> @zt.
+    ? (@zt==0)+(@zt>@zs-@zj) [ 74 -> @error. ] ~ [ @zj+@zt -> @zj. ]
+   ] @zk+1 -> @zk.
+  ]
+  ? :filesync[@handle]!=0 [ 74 -> @error. ] ? :fileclose[@handle]!=0 [ 74 -> @error. ] -1 -> @handle.
+  ? @error==0 [
+   :fileopen[@zq|0] -> @handle. ? @handle==-1 [ 74 -> @error. ] ~ [
+    ? :filesize[@handle]!=64+@frames*2 [ 74 -> @error. ]
+    0 -> @zk. ?? (@zk<2)*(@error==0) [
+     @zp -> @zr. 64 -> @zs. ? @zk [ @input -> @zr. @frames*2 -> @zs. ]
+     0 -> @zj. ?? (@zj<@zs)*(@error==0) [
+      @zs-@zj -> @zt. ? @zt>1024 [ 1024 -> @zt. ]
+      :fileread[@handle|@zp+5000|@zt] -> @zu. ? (@zu==0)+(@zu>@zt) [ 74 -> @error. ] ~ [
+       0 -> @zv. ?? (@zv<@zu)*(@error==0) [
+        ? :load8[@zp+5000+@zv]!=:load8[@zr+@zj+@zv] [ 74 -> @error. ] @zv+1 -> @zv.
+       ] @zj+@zu -> @zj.
+      ]
+     ] @zk+1 -> @zk.
+    ]
+    ? :fileread[@handle|@zp+5000|1]!=0 [ 74 -> @error. ]
+    ? :fileclose[@handle]!=0 [ 74 -> @error. ] -1 -> @handle.
+   ]
+  ]
+  ? @error==0 [ ? :filemove[@zq|@dest]!=0 [ 73 -> @error. ] ]
+  ? @error [ ? :filedelete[@zq]!=0 [ 74 -> @error. ] ]
+ ]
+]
+? @zp [ :hostfree[@zp|8192] -> @zt. ]

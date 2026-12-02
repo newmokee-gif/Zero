@@ -803,6 +803,12 @@
       ? @ready==3 [ "TAB ROUTE / DAY   ESC CLOSE" -> @message. ]
       ? @ready==4 [ "DAY PLAN" -> @message. ]
      ]
+     ? @io_ok==27 [
+      ? @ready==0 [ "ZERO / AUDIO" -> @message. ]
+      ? @ready==2 [ "WAVE" -> @message. ]
+      ? @ready==3 [ "ARROWS MOVE   A FIRST   B LAST   ENTER KEEP   ESC CANCEL" -> @message. ]
+      ? @ready==4 [ "WAVEFORM" -> @message. ]
+     ]
      ? @io_ok == 6 [
       ? @ready == 0 [ "ZERO / FRACTAL" -> @message. ]
       ? @ready == 2 [
@@ -1889,7 +1895,7 @@
   ]
  ]
 ]
-      (@io_ok==6) -> @ready.
+      ((@io_ok==6)+((@io_ok==27)*(@io_count>=128)*(@io_write>=136))) -> @ready.
       ? @io_ok==4 [ (:load64[:load64[@console+2400]+163880]==0) -> @ready. ]
       ? @io_ok==28 [ ((@io_count>=720)+(:load64[:load64[@console+2400]+164104]!=0))*(@io_count>=160)*(@io_write>=200) -> @ready. ]
       ? @ready*(@valid==0) [
@@ -1993,6 +1999,7 @@
        ? (@io_ok==1)*(:load64[@console+2472]==9) [ "CIRCUIT WORKSHOP" -> @message. 16 -> @name_length. ]
        ? @io_ok == 2 [ "ZERO BROWSER" -> @message. 12 -> @name_length. ]
        ? @io_ok == 3 [ "ZERO STUDIO" -> @message. 11 -> @name_length. ]
+       ? @io_ok==27 [ "AUDIO WAVEFORM" -> @message. 14 -> @name_length. ]
        ? @io_ok==12 [ "TASK BOARD" -> @message. 10 -> @name_length. ]
        ? @io_ok==11 [ "DISK PANELS" -> @message. 11 -> @name_length. ]
        ? @io_ok==10 [ "FILE SHELF" -> @message. 10 -> @name_length. ]
@@ -2035,6 +2042,9 @@
          ? (@io_count<360)+(@io_write<190) [ "Larger panel needed for this view." -> @message. 34 -> @name_length. ]
         ]
         ? @io_ok==9 [ :load64[:load64[@console+2400]+163936] -> @message. 0 -> @name_length. ?? :load8[@message+@name_length] [ @name_length+1 -> @name_length. ] ]
+        ? @io_ok==27 [ :load64[@console+2400]+164096 -> @message. 29 -> @name_length.
+         ? (@io_count<128)+(@io_write<136) [ "ENLARGE THIS PANE" -> @message. 17 -> @name_length. ]
+        ]
         ? @io_ok==6 [ "CLICK A REGION TO MAGNIFY IT" -> @message. 28 -> @name_length. ]
         ? @pointer==@disk_ready [
          "F6 SAVE   F8 BUILD/RUN" -> @message. 22 -> @name_length.
@@ -3988,7 +3998,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.44.22 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.44.23 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -10117,6 +10127,10 @@
   ]
  ]
 ]
+# The waveform command is evaluated after ordinary shell recognition.
+? (:load32[@command]==:load32["wave"])*(:load8[@command+4]==0) [
+ 0 -> @operation. 9820 -> @state. 0 -> @message.
+]
 # Save a complete stopped take to an explicitly named, previously absent
 # ext4 root file; parsing does not change the active console's drive or CWD.
 ? (:load32[@command]==0x0063696d)*(:load32[@arguments]==:load32["save"])*(:load8[@arguments+4]==32) [
@@ -10767,7 +10781,7 @@
    ]
   ]
   ? @operation == 1 [
-   "help | info | devices | disks | tasks | windows | clear\r\ndisks errors [probes] - last ATA rejection this boot\r\nbrush - paint and measure tool footprints\r\nlatch - mark the capture on a timing diagram\r\nadder / open B:|NAME.zlogic - logic patch board\r\nfractal [save A:|NAME / open V:|NAME] - Mandelbrot workshop\r\npathgame - find a file in a read-only lesson on Q:|\r\nmic - record, mark, play or save a microphone take\r\nmaze - draw walls and inspect a shortest route\r\nrhythm - mark and replay your recording\r\ntyping - Zero expression typing practice\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\ncontacts find NAME-PART / contacts pick PERSON ADDRESS MESSAGE\r\nmail - local notes; mail open shows your Ethernet address\r\npair - transfer a file by code on local Ethernet\r\nnotes B:|note-ID.ztext - drag a picture; S opens the file shelf\r\nshelf B:|note-ID.ztext - stage files and attach them together\r\ntaskboard [new] PATH.ztboard - open or create a task board\r\npanels [A:|FROM [B:|TO]] - open the two-pane file manager\r\nmix panel - program volume controls for player and game\r\nwifi - wireless connection interface\r\nsettings [pointer|pointerlab] - display, pointer weights and input tests\r\nsettings sample [A:|]NAME - save a Trail hit and pointer profile\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:|folder - open a directory; GO mark NAME PATH / GO NAME\r\ntimers start NAME SECONDS / pause NAME / resume NAME / status - countdown timers\r\nwatch changes [PATH] / watch changes next / watch changes stop - directory events\r\nwatch [B:|] - list the current/selected root\r\nfiles - select and rename a file on ZeroFS; copy copies its path\r\nclip [1-8|paste] - history; Studio Ctrl+G mark, Ctrl+C copy, Ctrl+V paste\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]]\r\ndel PATH - move a file to trash; trash [PATH] / restore PATH\r\nrename FILE NEWNAME / move FILE V:|FOLDER / undo; help journal\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nread NAME [# or FIRST[-LAST]] print - 80 columns, 60 rows per LPT1 page\r\nprint [B:|]NAME - LPT1\r\nfatfiles [capacity] / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch text PHRASE [--] [depth 1..8] [size BYTES] / search open RESULT\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
+   "help | info | devices | disks | tasks | windows | clear\r\ndisks errors [probes] - last ATA rejection this boot\r\nbrush - paint and measure tool footprints\r\nwave [FIRST] / wave save V:|NAME.zmedia - select and export audio\r\nlatch - mark the capture on a timing diagram\r\nadder / open B:|NAME.zlogic - logic patch board\r\nfractal [save A:|NAME / open V:|NAME] - Mandelbrot workshop\r\npathgame - find a file in a read-only lesson on Q:|\r\nmic - record, mark, play or save a microphone take\r\nmaze - draw walls and inspect a shortest route\r\nrhythm - mark and replay your recording\r\ntyping - Zero expression typing practice\r\nnet | net profile [B:|]NAME | net auto | net check HOST\r\ncontacts find NAME-PART / contacts pick PERSON ADDRESS MESSAGE\r\nmail - local notes; mail open shows your Ethernet address\r\npair - transfer a file by code on local Ethernet\r\nnotes B:|note-ID.ztext - drag a picture; S opens the file shelf\r\nshelf B:|note-ID.ztext - stage files and attach them together\r\ntaskboard [new] PATH.ztboard - open or create a task board\r\npanels [A:|FROM [B:|TO]] - open the two-pane file manager\r\nmix panel - program volume controls for player and game\r\nwifi - wireless connection interface\r\nsettings [pointer|pointerlab] - display, pointer weights and input tests\r\nsettings sample [A:|]NAME - save a Trail hit and pointer profile\r\nF11 - display scale / F12 - locate the pointer\r\napps / system / storage / network - keyboard apps\r\nfetch HOST[:PORT][/PATH] - bounded HTTP client\r\nbrowser [HTTP_ADDRESS] - open the page reader\r\nedit [NAME] - open Zero Studio (Zero/Ezero)\r\nrun NAME.ezero - compile and run source from ext4\r\nworkspace new [EHT [B:|FILE]] / save NAME / open NAME / status\r\nwindow new|close|next|prev|tile|scroll|toggle|ID\r\nF1 new / F2 close / F3 next / F4 prev / F5 layout\r\nGO B:|folder - open a directory; GO mark NAME PATH / GO NAME\r\ntimers start NAME SECONDS / pause NAME / resume NAME / status - countdown timers\r\nwatch changes [PATH] / watch changes next / watch changes stop - directory events\r\nwatch [B:|] - list the current/selected root\r\nfiles - select and rename a file on ZeroFS; copy copies its path\r\nclip [1-8|paste] - history; Studio Ctrl+G mark, Ctrl+C copy, Ctrl+V paste\r\nspace [#PAGE] [B:|FOLDER] - largest entries on ext4\r\ncreate NAME / save NAME TEXT / read NAME [page or # or FIRST[-LAST]]\r\ndel PATH - move a file to trash; trash [PATH] / restore PATH\r\nrename FILE NEWNAME / move FILE V:|FOLDER / undo; help journal\r\ncreate dir [B:|]PARENT|CHILD - create ext4 directories\r\ncreate note NAME [TEXT] / create picture|program NAME - ext4 templates; open FILE\r\nread NAME [# or FIRST[-LAST]] print - 80 columns, 60 rows per LPT1 page\r\nprint [B:|]NAME - LPT1\r\nfatfiles [capacity] / fatcopy LONG NAME or #N - import from UEFI USB snapshot\r\nsearch text PHRASE [--] [depth 1..8] [size BYTES] / search open RESULT\r\nsearch [A:|]PATTERN [depth 1..8] [size BYTES] [modified YYYY-MM-DD]\r\nPaths: NAME or A:|NAME; names <=31, text <=400.\r\nzero SOURCE / ezero SOURCE - compile and run (line <=480 bytes)\r\nwrite TEXT - print text / write replace NAME [TEXT] - durable ZeroFS replacement\r\npause 2|3 / resume 2|3 / reset - threads\r\nanimate / theme - toggle display\r\npixel X Y R G B - draw a true-color pixel\r\nformat ZERO - erase the selected dedicated ZeroFS disk\r\n" -> @message.
   ]
   ? @operation == 2 [
    "x86-64 monolithic kernel, entirely Zero.\r\n3 cooperative native threads; private stacks.\r\nTerminal sessions share one command engine.\r\n32-bit pixel colors; animated status indicators.\r\nATA volumes: ZeroFS, ext4, NTFS, Btrfs.\r\nBounded file profiles; roots A:| through Z:|.\r\nSingle CPU; automatic PCnet IPv4 networking.\r\n" -> @message.
@@ -12619,6 +12633,7 @@
     ? :load8[:load64[@memory+24600]+@i] != :load8[:load64[@memory+24616]+@i] [ 0 -> @valid. ] @i+1 -> @i.
    ]
    9 -> @state. "FAT32 copy verified and flushed.\r\n" -> @message.
+   ? @valid*(:load64[@console+3056]==9820) [ "Selected audio saved and verified.\r\n" -> @message. ]
    ? :load64[@console+3056] == 2052 [
     "Template created and verified. Use open " -> @text. @listing -> @message. 0 -> @j.
     ?? :load8[@text+@j] [ !store8[@listing+@j|:load8[@text+@j]]. @j+1 -> @j. ]
@@ -12646,6 +12661,7 @@
    ? :load64[@console+3064]==2054 [ 811 -> @state. ]
   ]
   ? (@current == 768)*(@status != 0)*(:load64[@console+3056] != 2053) * (:load64[@console+3056] != 9887) [ "Copy was published; destination read-back failed. Check the disk.\r\n" -> @message. ]
+  ? ((@current==768)+((@current==767)*(@status!=0)))*(:load64[@console+3056]==9820) [ !store64[@console+3056|0]. ]
  ]
 
 # A selected application keeps a short checked launch reference on the two-bank
@@ -13357,6 +13373,177 @@
 0 -> @line_length. 0 -> @overflow. 10 -> @state.
   ]
  ] ~ [ "The circuit board needs a graphical display.\r\n" -> @message. ]
+]
+# Called after command dispatch and before the next event dispatch. No switch
+# or disk I/O occurs while copying from the recording's live allocation.
+? (@state==9820)+((@current==10)*(:load64[@console+2416]==27)) [
+ 0 -> @c5.
+ ? :load64[@console+2400] [ :load64[:load64[@console+2400]+848] -> @c5. ]
+ ? @c5==0 [ 9 -> @state. "AC97 waveform workspace unavailable.\r\n" -> @message. ]
+ ? @c5 [
+  @c5+20480 -> @c5.
+  # The mixer's tail is exactly 4096 bytes past eight 2048-byte output
+  # buffers. It remains owned after mic clear. No live window slots are taken.
+  ? (@state==9820)*(:load64[@console+2416]!=0) [
+   9 -> @state. "Close the active application before opening or saving a wave.\r\n" -> @message.
+  ]
+ ? @state==9820 [
+  9 -> @state. "Use wave [FIRST], wave clear or wave save V:|NAME.zmedia.\r\n" -> @message.
+  1 -> @valid. 1 -> @wanted. 0 -> @operation.
+  ? :load8[@arguments] [
+   0 -> @valid. 0 -> @wanted. 0 -> @i.
+   ?? (@i<6)*(:load8[@arguments+@i]>=48)*(:load8[@arguments+@i]<=57) [
+    @wanted*10+:load8[@arguments+@i]-48 -> @wanted. @i+1 -> @i.
+   ]
+   ? (@wanted>0)*(:load8[@arguments+@i]==0) [ 1 -> @valid. ]
+   ? (:load32[@arguments]==:load32["clea"])*(:load16[@arguments+4]==114) [
+    0 -> @i. ?? @i<4096 [ !store64[@c5+@i|0]. @i+8 -> @i. ]
+    "Wave snapshot cleared.\r\n" -> @message.
+   ]
+   ? (:load32[@arguments]==:load32["save"])*(:load8[@arguments+4]==32) [ 2 -> @operation. ]
+  ]
+  ? @valid [
+   "A stopped AC97 recording and a graphical display are required.\r\n" -> @message.
+   :load64[@console+2400] -> @pointer. 0 -> @file.
+   ? @pointer [ :load64[@pointer+848] -> @file. ]
+   ? @file [
+    ? (:load64[@console+2048]!=0)*(:load64[@console]==2)*(:load64[@console+264]==1)*(:load64[@file+768]==2)*(:load64[@file+848]==0)*(:load64[@file+776]!=0) [
+     :load64[@file+800] -> @k.
+     "Frame is outside this recording.\r\n" -> @message.
+     ? (@k>=@wanted)*(@k<=262144) [
+      @k-@wanted+1 -> @k. ? @k>1984 [ 1984 -> @k. ]
+      !store64[@c5|@k]. !store64[@c5+8|@wanted]. !store64[@c5+16|1].
+      !store64[@c5+24|1]. !store64[@c5+32|@k]. !store64[@c5+40|0].
+      :load64[@file+776]+(@wanted-1)*4 -> @pointer. 0 -> @i.
+      ?? @i<@k [
+       :bitxor[:load16[@pointer+@i*4]|32768] -> @c0.
+       :bitxor[:load16[@pointer+@i*4+2]|32768] -> @c1.
+       !store16[@c5+128+@i*2|:bitxor[:shr[@c0+@c1|1]|32768]]. @i+1 -> @i.
+      ]
+      !store64[@console+2424|:load64[@console+2064]]. !store64[@console+2448|0].
+      !store64[@console+2416|27]. 9821 -> @state. 0 -> @message.
+     ]
+    ]
+   ]
+  ]
+  ? @operation==2 [
+   "Enter the waveform and confirm a range with Enter first.\r\n" -> @message.
+   ? :load64[@c5+40]==1 [
+    "Use wave save V:|NAME.zmedia in an ext4 root.\r\n" -> @message.
+    :load8[@arguments+5] -> @slot. ? (@slot>=97)*(@slot<=122) [ @slot-32 -> @slot. ]
+    (@slot>=65)*(@slot<=90)*(:load8[@arguments+6]==58)*(:load8[@arguments+7]==124) -> @valid.
+    0 -> @k.
+    ?? @valid*(@k<32)*(:load8[@arguments+8+@k]!=0) [
+     :load8[@arguments+8+@k] -> @character.
+     ? (@character<33)+(@character>126)+(@character==124)+(@character==47) [ 0 -> @valid. ]
+     !store8[@c5+64+@k|@character]. @k+1 -> @k.
+    ]
+    ? @valid*(@k>7)*(@k<=31) [
+     ? (:load32[@c5+64+@k-7]==:load32[".zme"])*(:load16[@c5+64+@k-3]==:load16["di"])*(:load8[@c5+64+@k-1]==97) [
+      @slot-65 -> @slot. "A writable ext4 destination is required.\r\n" -> @message.
+      ? @slot<:load64[@memory+24704] [
+       @memory+24832+@slot*24 -> @file.
+       ? (:load8[@file+17]==1)*(:load8[@file+19]==0) [
+        !store8[@c5+64+@k|0]. :load64[@console+2400]+163840+32768 -> @pointer.
+        :load64[@c5+32]-:load64[@c5+24]+1 -> @wanted.
+        0 -> @i. ?? @i<64 [ !store64[@pointer+@i|0]. @i+8 -> @i. ]
+        !store32[@pointer|:load32["ZMED"]]. !store32[@pointer+4|:load32["IAA1"]].
+        !store32[@pointer+8|64]. !store32[@pointer+12|48000].
+        !store16[@pointer+16|1]. !store16[@pointer+18|16]. !store32[@pointer+20|2].
+        !store64[@pointer+24|@wanted]. !store64[@pointer+32|64]. !store64[@pointer+40|64+@wanted*2].
+        @c5+128+(:load64[@c5+24]-1)*2 -> @text. 0 -> @i. 2166136261 -> @checksum.
+        ?? @i<@wanted*2 [
+         :load8[@text+@i] -> @c1. !store8[@pointer+64+@i|@c1].
+         :bitand[:bitxor[@checksum|@c1]*16777619|4294967295] -> @checksum. @i+1 -> @i.
+        ]
+        !store32[@pointer+48|@checksum]. 0 -> @i. 2166136261 -> @checksum.
+        ?? @i<52 [
+         :bitand[:bitxor[@checksum|:load8[@pointer+@i]]*16777619|4294967295] -> @checksum. @i+1 -> @i.
+        ]
+        !store32[@pointer+52|@checksum].
+        !store64[@memory+24576|4]. !store64[@memory+24584|@c5+64]. !store64[@memory+24592|@k].
+        !store64[@memory+24600|@pointer]. !store64[@memory+24608|64+@wanted*2].
+        !store64[@memory+24616|:load64[@console+2400]+163840+43008]. !store64[@memory+24624|4097]. !store64[@memory+24648|767].
+        !store64[@memory+24656|:load64[@file]]. !store64[@memory+24664|:load64[@file+8]].
+        !store64[@memory+24696|@slot]. !store64[@memory+24672|1]. !store64[@memory+24680|0].
+        !store64[@memory+24712|0]. !store64[@memory+26224|1]. !store64[@console+3056|9820].
+        :load8[@file+16] -> @disk_select. 200 -> @state. 0 -> @message.
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ ]
+ ? (@current==10)*(:load64[@console+2416]==27) [
+  :load64[@console+2448] -> @character. !store64[@console+2448|0].
+  :load64[@c5] -> @k. :load64[@c5+16] -> @wanted. 0 -> @ready.
+  ? @character==258 [ ? @wanted>1 [ @wanted-1 -> @wanted. ] 1 -> @ready. ]
+  ? @character==259 [ ? @wanted<@k [ @wanted+1 -> @wanted. ] 1 -> @ready. ]
+  ? @character==256 [ ? @wanted>64 [ @wanted-64 -> @wanted. ] ~ [ 1 -> @wanted. ] 1 -> @ready. ]
+  ? @character==257 [ @wanted+64 -> @wanted. ? @wanted>@k [ @k -> @wanted. ] 1 -> @ready. ]
+  ? (@character==72)+(@character==104) [ 1 -> @wanted. 1 -> @ready. ]
+  ? (@character==69)+(@character==101) [ @k -> @wanted. 1 -> @ready. ]
+  !store64[@c5+16|@wanted].
+  ? (@character==65)+(@character==97) [
+   !store64[@c5+24|@wanted]. ? @wanted>:load64[@c5+32] [ !store64[@c5+32|@wanted]. ] 1 -> @ready.
+  ]
+  ? (@character==66)+(@character==98) [
+   !store64[@c5+32|@wanted]. ? @wanted<:load64[@c5+24] [ !store64[@c5+24|@wanted]. ] 1 -> @ready.
+  ]
+  ? @ready [ 9821 -> @state. ]
+  ? (@character==10)+(@character==13)+(@character==27) [
+   !store64[@c5+40|1]. "Range ready. Use wave save V:|NAME.zmedia.\r\n" -> @message.
+   ? @character==27 [ !store64[@c5+40|0]. "Wave selection cancelled.\r\n" -> @message. ]
+   !store64[@console+2416|0]. !store64[@console+2424|0].
+   !store64[@console+2088|:load64[@console+2088]+1]. 9 -> @state.
+  ]
+ ]
+ ? @state==9821 [
+  :load64[@console+2400]+163840 -> @file.
+  !store64[@file|96]. !store64[@file+8|44].
+  # Six-digit absolute coordinates in the status line. Public frames start at 1.
+  "AT 000000  A 000000  B 000000" -> @text. 0 -> @i.
+  ?? @i<30 [ !store8[@file+256+@i|:load8[@text+@i]]. @i+1 -> @i. ]
+  0 -> @i. ?? @i<3 [
+   :load64[@c5+8]-1+:load64[@c5+16+@i*8] -> @c0. @file+259+@i*10 -> @pointer.
+   0 -> @j. ?? @j<6 [
+    1 -> @c1. ? @j==0 [ 100000 -> @c1. ] ? @j==1 [ 10000 -> @c1. ]
+    ? @j==2 [ 1000 -> @c1. ] ? @j==3 [ 100 -> @c1. ] ? @j==4 [ 10 -> @c1. ]
+    48 -> @c2. ?? @c0>=@c1 [ @c0-@c1 -> @c0. @c2+1 -> @c2. ]
+    !store8[@pointer+@j|@c2]. @j+1 -> @j.
+   ] @i+1 -> @i.
+  ]
+  # Accumulate the exact bin boundaries. A short window repeats each sample
+  # across adjacent columns. A long bin retains both of its amplitude extrema.
+  0 -> @i. 0 -> @c0. 0 -> @c1. :load64[@c5] -> @k.
+  ?? @i<96 [
+   @c0 -> @c2. @c1+@k -> @c1. ?? @c1>=96 [ @c1-96 -> @c1. @c0+1 -> @c0. ]
+   @c0 -> @c3. ? @c3==@c2 [ @c2+1 -> @c3. ]
+   @c2 -> @j. 65535 -> @wanted. 0 -> @done.
+   ?? @j<@c3 [
+    :bitxor[:load16[@c5+128+@j*2]|32768] -> @c4.
+    ? @c4<@wanted [ @c4 -> @wanted. ] ? @c4>@done [ @c4 -> @done. ] @j+1 -> @j.
+   ]
+   5+:shr[65535-@done|11] -> @done. 5+:shr[65535-@wanted|11] -> @wanted.
+   ((@c3>=:load64[@c5+24])*(@c2<:load64[@c5+32])) -> @valid.
+   ((@c3>=:load64[@c5+16])*(@c2<:load64[@c5+16])) -> @equal.
+   0 -> @j. ?? @j<44 [
+    14 -> @c4. 25 -> @ready. 38 -> @slot.
+    ? @valid [ 26 -> @c4. 64 -> @ready. 76 -> @slot. ]
+    ? @j==20 [ 65 -> @c4. 92 -> @ready. 110 -> @slot. ]
+    ? @equal [ 146 -> @c4. 100 -> @ready. 43 -> @slot. ]
+    ? (@j>=@done)*(@j<=@wanted) [ 105 -> @c4. 222 -> @ready. 208 -> @slot.
+     ? @equal [ 255 -> @c4. 217 -> @ready. 128 -> @slot. ]
+    ]
+    @file+8192+(@j*96+@i)*3 -> @pointer.
+    !store8[@pointer|@c4]. !store8[@pointer+1|@ready]. !store8[@pointer+2|@slot].
+    @j+1 -> @j.
+   ] @i+1 -> @i.
+  ]
+  !store64[@console+2088|:load64[@console+2088]+1]. 10 -> @state. 0 -> @message.
+ ]
+ ]
 ]
 # History header: capacity, oldest physical slot, count, chosen physical
 # slot, pending kind, pending source and byte count. Each 4112-byte slot
@@ -15575,7 +15762,7 @@
  ? (@slot>=65)*(@slot<=90)*(:load16[@arguments+7]==0x7c3a) [
   @slot-65 -> @slot. @arguments+9 -> @name. 0 -> @i. 1 -> @valid.
   ?? (:load8[@name+@i]!=0)*(@i<=31) [
-   :load8[@name+@i] -> @k. ? ((@k>=65)*(@k<=90)+(@k>=97)*(@k<=122)+(@k>=48)*(@k<=57)+(@k==45)+(@k==95)+(@k==46))==0 [ 0 -> @valid. ] @i+1 -> @i.
+   :load8[@name+@i] -> @k. ? (@k<33)+(@k>126)+(@k==47)+(@k==124) [ 0 -> @valid. ] @i+1 -> @i.
   ]
   ? (@i>=8)*(@i<=31)*@valid [
    0 -> @k. ? :load64[@name+@i-7]==:load64[".zvoice"] [ 2 -> @k. ]
