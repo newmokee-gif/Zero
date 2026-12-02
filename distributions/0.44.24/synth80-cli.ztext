@@ -1,0 +1,32 @@
+ZTEXT00100000d891a5b70f40000000
+Zero OS 0.44.24 | Idea 80 | Verify the drawn period and the rendered PCM
+
+Implementation: tools/synth.zero. The playback sample stage is audio/synth-sample.zero.part. Independent checker: verification/synth-octave.zero. Use the installed Linux SDK from its root with new output names:
+
+  ./zero-synth example example.zwave
+  ./zero-text read verification/synth-example.ztext | ./zero-synth draw drawn.zwave
+  ./zero-synth verify drawn.zwave
+  ./zero-sha256 example.zwave
+  ./zero-sha256 drawn.zwave
+  ./zero-synth play drawn.zwave Z 4096 > low.pcm
+  ./zero-synth play drawn.zwave X 4096 > high.pcm
+  ./zero verification/synth-octave.zero check-octave --host
+  ./check-octave drawn.zwave low.pcm high.pcm
+
+The Windows SDK uses the same arguments with .exe names and zero.exe verification/synth-octave.zero check-octave.exe --windows. Run binary redirection in cmd.exe. The two example files are byte-identical. Each is 160 bytes; SHA-256 898dc33745b6d639f97d4c165ae9163daba5d16ff9a58df96e9d90b1ccf76424. The checker printed:
+
+Z: 256 samples, 187.5 Hz
+X: 128 samples, 375 Hz
+8192 rendered samples match the drawing.
+
+Repeat the render with both uppercase and lowercase keys. Linux ELF and Windows x64 PE under Wine each matched all samples against a separate integer model at frame counts 1, 127, 128, 255, 256, 257, 2047, 2048, 2049 and 1440000. These values cross table and block boundaries. Invalid keys, zero, leading zeroes, nondigits, a negative duration and an eight-digit count returned 64. The count 1440001 returned 65. A missing form returned 66.
+
+The documented shell pipeline reproduced the example in Linux and Windows cmd.exe under Wine. Three previously saved ZWAVE001 drawings also passed verify on both hosts. Feeding CRLF input in separate three-byte writes with the last line terminated by EOF produced exactly the same 160-byte example.
+
+The drawing tests exercised LF, CRLF, a final line without LF, a full 64-anchor drawing, a one-column rise from -32768 to +32767 then fall, a descending full-range span and a constant table. Every valid cell and its waveform agreed with independently interpolated expected values. A constant table renders a constant signal. The octave checker rejected the constant input as unsuitable for a pitch measurement. Invalid endpoints, repeated columns, out-of-range levels, malformed signs, misplaced whitespace, incomplete CRLF, embedded NUL, a non-ASCII trailing byte and oversized input returned 65 without leaving a destination file.
+
+Changing any signature, layout, checksum or table field in the test fixture made verify, play and check-octave return 65. Test a checksum alone by toggling one bit of the stored checksum at byte 28 in a copy of drawn.zwave and run the checker with the original two PCM files. Truncated or extended forms also returned 65. Changing only the last sample of one PCM stream was detected.
+
+Two simultaneous draw commands with different inputs to the same output produced exactly one complete winning form. The other process returned 73. Occupying all 100 names from guard.zwave.zwave-stage-00 through guard.zwave.zwave-stage-99 prevented creation of guard.zwave. Removing only slot 43 allowed a successful retry. All other guard contents stayed intact. A new draw to that existing output returned 73 and preserved the waveform.
+
+The desktop playback device tests and actual window captures are in verification/synth80-hosts.ztext. This CLI emits raw PCM through standard output.
