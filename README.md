@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.44
+
+Run `apps/assembly top:base,rail rail:base base feet` to list the parts in assembly order. Each prerequisite comes before the part that uses it. When several parts are ready, the program chooses the earliest one in the input. A cycle or missing part produces a diagnostic before the list is printed.
+
+[Try the example](verification/zero-0.44.44.ztext) · [Download 0.44.44](distributions/0.44.44/)
+
 ## Zero OS 0.44.43
 
 Make matching labels for both ends of a cable with `apps/cable-label "J12 to P4" rig.page`. In Zero OS, `print rig.page` sends both rows to the parallel printer. For a 1200 mm shelf board, `apps/shelf split 1200 3.2 3` allows for two 3.2 mm cuts and gives piece lengths of 397.9, 397.9 and 397.8 mm.

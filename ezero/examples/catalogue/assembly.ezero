@@ -1,0 +1,152 @@
+# A rule is PART or PART:PRIOR,PRIOR. The first declared ready part wins ties.
+indexOf :: values | key [
+    1 => i
+    values => each value [
+        value == key => when [ i => return ]
+        i + 1 => i
+    ]
+    0 => return
+]
+
+symbol :: code | alphabet [
+    (code >= 65) * (code <= 90) => when [ alphabet[code - 64] => return ]
+    (code >= 97) * (code <= 122) => when [ alphabet[code - 70] => return ]
+    (code >= 48) * (code <= 57) => when [ empty + (code - 48) => return ]
+    code == 45 => when [ "-" => return ]
+    code == 95 => when [ "_" => return ]
+    empty => return
+]
+
+rule :: text | alphabet [
+    size(text) > 152 => when [ [] => return ]
+    [] => names
+    empty => word
+    scalars(text) => each code [
+        (code == 58) + (code == 44) => when [
+            word == empty => when [ [] => return ]
+            (code == 58) != (size(names) == 0) => when [ [] => return ]
+            size(names) >= 8 => when [ [] => return ]
+            names + [word] => names
+            empty => word
+        ] ~ [
+            symbol(code | alphabet) => glyph
+            glyph == empty => when [ [] => return ]
+            word == empty => when [
+                ((code >= 65) * (code <= 90) + (code >= 97) * (code <= 122)) == 0 => when [ [] => return ]
+            ]
+            size(word) == 16 => when [ [] => return ]
+            word + glyph => word
+        ]
+    ]
+    word == empty => when [ [] => return ]
+    names + [word] => return
+]
+
+nextPart :: rules | placed [
+    rules => each row [
+        indexOf(placed | row[1]) == 0 => when [
+            1 => ready
+            row[2] => each dep [
+                indexOf(placed | dep) == 0 => when [ 0 => ready ]
+            ]
+            ready => when [ row[1] => return ]
+        ]
+    ]
+    empty => return
+]
+
+assemble :: inputRows | count [
+    (count == 0) + (count > 16) => when [
+        "Declare 1 through 16 parts." => show
+        0 => return
+    ]
+    lines("A\nB\nC\nD\nE\nF\nG\nH\nI\nJ\nK\nL\nM\nN\nO\nP\nQ\nR\nS\nT\nU\nV\nW\nX\nY\nZ\na\nb\nc\nd\ne\nf\ng\nh\ni\nj\nk\nl\nm\nn\no\np\nq\nr\ns\nt\nu\nv\nw\nx\ny\nz") => alphabet
+    [] => names
+    [] => rules
+    1 => number
+    count => repeat [
+        rule(inputRows[number] | alphabet) => tokens
+        size(tokens) == 0 => when [ ("Invalid part rule on line " + number + ".") => show
+            0 => return ]
+        tokens[1] => part
+        indexOf(names | part) => when [ ("Duplicate part: " + part) => show
+            0 => return ]
+        names + [part] => names
+        [] => deps
+        2 => i
+        size(tokens) - 1 => repeat [
+            tokens[i] => dep
+            dep == part => when [ ("Part depends on itself: " + part) => show
+                0 => return ]
+            indexOf(deps | dep) => when [ ("Duplicate prerequisite for " + part + ": " + dep) => show
+                0 => return ]
+            deps + [dep] => deps
+            i + 1 => i
+        ]
+        rules + [[part | deps]] => rules
+        number + 1 => number
+    ]
+    rules => each row [
+        row[2] => each dep [
+            indexOf(names | dep) == 0 => when [ ("Unknown prerequisite for " + row[1] + ": " + dep) => show
+                0 => return ]
+        ]
+    ]
+    [] => placed
+    size(names) => repeat [
+        nextPart(rules | placed) => next
+        next == empty => when [ "Assembly dependencies contain a cycle." => show
+            0 => return ]
+        placed + [next] => placed
+    ]
+    "Assembly order" => show
+    1 => i
+    placed => each part [
+        (empty + i + ". " + part) => show
+        i + 1 => i
+    ]
+]
+
+fromFile :: path [
+    0 => readable
+    path != empty => when [ fileexists(path) => readable ]
+    readable == 0 => when [ "Cannot read assembly input." => show
+        0 => return ]
+    read(path) => plan
+    size(plan) => length
+    length > 2464 => when [ "Assembly input is too long." => show
+        0 => return ]
+    # At most 16 rules of 152 ASCII bytes each, plus 16 CRLF pairs.
+    # size() counts scalars. Inspect bounded windows before allocating lines.
+    length => bytes
+    0 => separators
+    [1 | 1025 | 2049] => each first [
+        first <= length => when [
+            scalars(plan | first | 1024) => each c [
+                bytes + (c > 127) + (c > 2047) + (c > 65535) => bytes
+                c == 10 => when [ separators + 1 => separators ]
+            ]
+        ]
+    ]
+    bytes > 2464 => when [ "Assembly input is too long." => show
+        0 => return ]
+    separators > 16 => when [ "Declare 1 through 16 parts." => show
+        0 => return ]
+    lines(plan) => rows
+    size(rows) => count
+    count > 0 => when [ rows[count] == empty => when [ count - 1 => count ] ]
+    assemble(rows | count) => return
+]
+
+host() => when [
+    arguments() => args
+    size(args) == 0 => when [
+        "Usage: assembly PART[:PRIOR,...] ... | assembly --file INPUT" => show
+    ] ~ [
+        args[1] == "--file" => when [
+            size(args) == 2 => when [ fromFile(args[2]) => done ] ~ [
+                "Usage: assembly PART[:PRIOR,...] ... | assembly --file INPUT" => show
+            ]
+        ] ~ [ assemble(args | size(args)) => done ]
+    ]
+] ~ [ fromFile(assembly.in) => done ]
