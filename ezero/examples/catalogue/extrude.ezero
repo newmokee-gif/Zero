@@ -1,0 +1,282 @@
+# Geometry uses an offset of 1000 for signed planar coordinates.
+# Both sides of orientation tests fit in 32 bits throughout the input range.
+coordinate :: token [
+    size(token) => n
+    (n == 0) + (n > 5) => when [ 2001 => return ]
+    scalars(token) => chars
+    1 => i
+    chars[1] == 45 => negative
+    negative + (chars[1] == 43) => when [ 2 => i ]
+    i > n => when [ 2001 => return ]
+    (n - i + 1 > 4) => when [ 2001 => return ]
+    0 => value
+    n - i + 1 => repeat [
+        chars[i] => c
+        (c < 48) + (c > 57) => when [ 2001 => return ]
+        value * 10 + c - 48 => value
+        i + 1 => i
+    ]
+    value > 1000 => when [ 2001 => return ]
+    negative => when [ 1000 - value => return ]
+    1000 + value => return
+]
+
+signedText :: number [
+    number < 1000 => when [ "-" + (1000 - number) => return ]
+    empty + (number - 1000) => return
+]
+
+side :: a | b | c [
+    a[1] * b[2] + b[1] * c[2] + c[1] * a[2] => left
+    a[2] * b[1] + b[2] * c[1] + c[2] * a[1] => right
+    left > right => when [ 1 => return ]
+    right > left => when [ 2 => return ]
+    0 => return
+]
+
+between :: v | a | b [
+    (v >= a) * (v <= b) + (v >= b) * (v <= a) => return
+]
+
+onSegment :: p | a | b [
+    between(p[1] | a[1] | b[1]) * between(p[2] | a[2] | b[2]) => return
+]
+
+intersect :: a | b | c | d [
+    side(a | b | c) => p
+    side(a | b | d) => q
+    side(c | d | a) => s
+    side(c | d | b) => t
+    (p == 0) * onSegment(c | a | b) => when [ 1 => return ]
+    (q == 0) * onSegment(d | a | b) => when [ 1 => return ]
+    (s == 0) * onSegment(a | c | d) => when [ 1 => return ]
+    (t == 0) * onSegment(b | c | d) => when [ 1 => return ]
+    p * q * s * t * (p != q) * (s != t) => return
+]
+
+nextIndex :: i | count [
+    i == count => when [ 1 => return ]
+    i + 1 => return
+]
+
+# Return counterclockwise points, preserving the first point in both windings.
+outline :: points [
+    size(points) => n
+    0 => positive
+    0 => negative
+    1 => i
+    n => repeat [
+        nextIndex(i | n) => j
+        nextIndex(j | n) => k
+        points[i] => a
+        points[j] => b
+        points[k] => c
+        (a[1] == b[1]) * (a[2] == b[2]) => when [ [] => return ]
+        side(a | b | c) == 0 => when [ onSegment(b | a | c) == 0 => when [ [] => return ] ]
+        positive + a[1] * b[2] => positive
+        negative + a[2] * b[1] => negative
+        i + 1 => other
+        n - i => repeat [
+            nextIndex(other | n) => endPoint
+            (other != j) * (endPoint != i) => when [
+                intersect(a | b | points[other] | points[endPoint]) => when [ [] => return ]
+            ]
+            other + 1 => other
+        ]
+        i + 1 => i
+    ]
+    positive == negative => when [ [] => return ]
+    positive > negative => when [ points => return ]
+    [points[1]] => ordered
+    n => i
+    n - 1 => repeat [ ordered + [points[i]] => ordered
+        i - 1 => i ]
+    ordered => return
+]
+
+# The ring contains indices into the original counterclockwise boundary.
+# Blocking points on an ear edge preserves collinear boundary vertices.
+ear :: points | ring | prev | mid | next [
+    points[prev] => a
+    points[mid] => b
+    points[next] => c
+    side(a | b | c) != 1 => when [ 0 => return ]
+    ring => each id [
+        (id != prev) * (id != mid) * (id != next) => when [
+            points[id] => p
+            (side(a | b | p) != 2) * (side(b | c | p) != 2) * (side(c | a | p) != 2) => when [
+                0 => return
+            ]
+        ]
+    ]
+    1 => return
+]
+
+firstEar :: points | ring [
+    size(ring) => n
+    ring[n] => prev
+    1 => i
+    ring => each mid [
+        ring[nextIndex(i | n)] => next
+        ear(points | ring | prev | mid | next) => when [ [prev | mid | next] => return ]
+        mid => prev
+        i + 1 => i
+    ]
+    [] => return
+]
+
+triangulate :: points [
+    [] => ring
+    1 => i
+    size(points) => repeat [ ring + [i] => ring
+        i + 1 => i ]
+    [] => caps
+    size(ring) - 3 => repeat [
+        firstEar(points | ring) => cut
+        size(cut) == 0 => when [ [] => return ]
+        caps + [cut] => caps
+        [] => remaining
+        ring => each id [ id != cut[2] => when [ remaining + [id] => remaining ] ]
+        remaining => ring
+    ]
+    caps + [ring] => return
+]
+
+mesh :: points | height | triangles [
+    size(points) => n
+    [] => rows
+    [0 | height] => each z [
+        points => each p [
+            rows + ["v " + signedText(p[1]) + " " + signedText(p[2]) + " " + z] => rows
+        ]
+    ]
+    triangles => when [
+        triangulate(points) => caps
+        size(caps) == 0 => when [ [] => return ]
+        caps => each t [ rows + ["f " + t[3] + " " + t[2] + " " + t[1]] => rows ]
+        caps => each t [ rows + ["f " + (n + t[1]) + " " + (n + t[2]) + " " + (n + t[3])] => rows ]
+    ] ~ [
+        "f" => bottom
+        "f" => top
+        1 => i
+        n => repeat [
+            bottom + " " + (n + 1 - i) => bottom
+            top + " " + (n + i) => top
+            i + 1 => i
+        ]
+        rows + [bottom | top] => rows
+    ]
+    1 => i
+    n => repeat [
+        nextIndex(i | n) => j
+        "f " + i + " " + j + " " + (n + j) => wall
+        triangles => when [
+            rows + [wall | "f " + i + " " + (n + j) + " " + (n + i)] => rows
+        ] ~ [
+            rows + [wall + " " + (n + i)] => rows
+        ]
+        i + 1 => i
+    ]
+    rows => return
+]
+
+usage :: [
+    "Usage: extrude [save OUT] [tri] HEIGHT X Y X Y X Y ... | extrude --file INPUT" => show
+]
+
+model :: args | n [
+    n == 0 => when [ usage() => return ]
+    1 => start
+    args[1] == "save" => saving
+    saving => when [
+        n < 3 => when [ usage() => return ]
+        args[2] == empty => when [ "Choose a new OBJ filename." => show
+            0 => return ]
+        3 => start
+    ]
+    args[start] == "tri" => triangles
+    start + triangles => start
+    0 => count
+    3 => pairs
+    15 => repeat [
+        n == start + pairs * 2 => when [ pairs => count ]
+        pairs + 1 => pairs
+    ]
+    count == 0 => when [ usage() => return ]
+    coordinate(args[start]) => h
+    (h <= 1000) + (h > 2000) => when [ "Height must be an integer from 1 to 1000." => show
+        0 => return ]
+    [] => points
+    start + 1 => arg
+    1 => i
+    count => repeat [
+        coordinate(args[arg]) => x
+        coordinate(args[arg + 1]) => y
+        (x > 2000) + (y > 2000) => when [
+            "Coordinates must be integers from -1000 to 1000." => show
+            0 => return
+        ]
+        1 => keep
+        (i == count) * (i > 1) => when [
+            points[1] => first
+            (x == first[1]) * (y == first[2]) => when [ 0 => keep ]
+        ]
+        keep => when [ points + [[x | y]] => points ]
+        arg + 2 => arg
+        i + 1 => i
+    ]
+    (size(points) < 3) + (size(points) > 16) => when [ "Use 3 to 16 contour vertices." => show
+        0 => return ]
+    outline(points) => ordered
+    size(ordered) == 0 => when [ "Contour must be a simple polygon with nonzero area." => show
+        0 => return ]
+    mesh(ordered | h - 1000 | triangles) => rows
+    size(rows) == 0 => when [ "Could not triangulate contour." => show
+        0 => return ]
+    saving == 0 => when [ rows => each row [ row => show ]
+        0 => return ]
+    args[2] => path
+    fileexists(path) => when [ "OBJ filename already exists." => show
+        0 => return ]
+    join(rows | "\n") + "\n" => data
+    host() == 0 => when [ size(data) > 400 => when [
+        "Guest OBJ files are limited to 400 bytes. Omit save to view this model." => show
+        0 => return
+    ] ]
+    writefile(path | data) != size(data) => when [ "Could not create OBJ file." => show
+        0 => return ]
+    ("Saved " + path + ".") => show
+]
+
+fromFile :: path [
+    0 => present
+    path != empty => when [ fileexists(path) => present ]
+    present == 0 => when [ "Cannot read extrusion input." => show
+        0 => return ]
+    read(path) => text
+    size(text) => bytes
+    0 => breaks
+    bytes <= 400 => when [
+        scalars(text) => each c [
+            bytes + (c > 127) + (c > 2047) + (c > 65535) => bytes
+            breaks + (c == 10) => breaks
+        ]
+    ]
+    bytes > 400 => when [ "Extrusion input exceeds 400 bytes." => show
+        0 => return ]
+    breaks > 38 => when [ usage() => return ]
+    lines(text) => rows
+    size(rows) => n
+    n => when [ rows[n] == empty => when [ n - 1 => n ] ]
+    model(rows | n) => return
+]
+
+host() => when [
+    arguments() => args
+    size(args) => n
+    n == 0 => when [ usage() => done ] ~ [
+        args[1] == "--file" => when [
+            n == 2 => when [ fromFile(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ model(args | n) => done ]
+    ]
+] ~ [ fromFile(solid.in) => done ]

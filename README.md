@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.49
+
+Run `apps/extrude 5 0 0 3 0 3 2 1 1 0 2` to turn a concave five-vertex contour into a closed prism five units high. The command prints a Wavefront OBJ mesh. Add `tri` before the height for a mesh made entirely of triangles, or use `save` and a fresh filename to export it.
+
+[Build and save the example](verification/zero-0.44.49.ztext) · [Download 0.44.49](distributions/0.44.49/)
+
 ## Zero OS 0.44.48
 
 Use `apps/orthoview` to print the front, top and right views of a part made from occupied grid cells. The default output uses a filled silhouette for each view. Add `depth` to see how far into the grid each line of sight first meets material. A value of 1 means the surface touches the side facing the viewer.
