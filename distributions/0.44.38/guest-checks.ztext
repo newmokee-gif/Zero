@@ -1,0 +1,32 @@
+ZTEXT001000010b7b0b455830000000
+Zero OS 0.44.38 | AIFF on five guest boot paths
+
+Source revision 97df05e0cedfc032d71fffd3477fd2d6f633e3ec
+Guest ISO SHA-256 40fbda5f1fb0234bd3426d0c459704c1d616d30296fe293b2466b1efa7dace9e
+Both clean builds produced these ISO bytes. The five machines opened the same snapshot disk containing only test recordings. All AIFF parsing, byte conversion, Rhythm scoring, waveform display and selection export in these runs executed in the guest kernel. QEMU 10.0.13 used TCG, 128 MiB, a standard VGA device and AC97. The audio backend had no physical audio output.
+
+SeaBIOS booted IA32 and AMD64 from the ISO. OVMF booted IA32 and AMD64 from the ISO. A fifth AMD64 machine used OVMF to boot the package created by zero-setup deploy. Its only boot medium was a FAT volume with the deployed loader at EFI/BOOT/BOOTX64.EFI and system.iso beside it. Its command line has no CD device. The Zero folder loader reported leaving boot services. Linux and Windows x64 under Wine both ran prepare, deploy and status and accepted each other's products. The copied ISO, EFI file and initial storage were byte-identical across hosts. The manifest records its creating host and associated checksum.
+
+Reproduction
+
+  zero-archive read aiff986-guest-fixtures.zpack guest-data
+
+Attach guest-data/tracks.ext4 as the first IDE hard disk, in snapshot mode so guest writes are isolated. For example, append this drive to a working QEMU launch of this release.
+
+  -drive file=guest-data/tracks.ext4,if=ide,index=0,snapshot=on,format=raw
+
+Each of the five accompanying Zero Text transcripts contains the complete terminal command sequence starting at the Zero OS banner. Read one with zero-text read guest-data/UEFI64.ztext. If the mounted letter differs, use the ext4 letter from disks. AIFF profile for this test is ordinary FORM AIFF, one channel, 16-bit signed samples at 48000 Hz and SSND block size zero. The lower-case .aif and .aiff suffixes were both exercised.
+
+  rhythm track A:|cross.aiff
+  mic sample 1
+  mic sample 7
+
+cross.aiff has three bytes of SSND offset, unknown chunks with odd lengths and COMM after SSND. The seven signed reference samples are -32768, -21931, -257, 0, 257, 21931 and 32767. All five machines printed those 16-bit bit patterns in both microphone channels. A malformed frame count was rejected before a recording existed. With one.aif active, a second load was blocked and the existing first word remained 32769 (-32767). Clear the recording with mic clear before the next load.
+
+The independent blocks.aiff contains 5001 samples and an SSND identifier beginning at byte offset 4094, split across two disk blocks. With a three-byte offset and COMM following the sample data, the kernel produced the checked words for frames 1, 2, 17, 2048, 4095 and 5001. As regression checks, the same guest entry point loaded a ZMEDIAA1 file, a four-mark ZVOICE01 file and a PCM WAV file containing an odd-length metadata chunk. Each returned five known PCM words in both channels.
+
+All five runs loaded 65536 frames and read the final word correctly. Both BIOS configurations also accepted 65537 frames. The IA32 and AMD64 UEFI machines and the installed AMD64 machine rejected 65537 in the available capture pool and then successfully loaded a smaller recording. All rejected 262145 frames. The code allows at most 262144 frames and 524736 file bytes, subject to available contiguous recording memory. These runs do not establish that all supported machines can allocate the theoretical maximum.
+
+After loading blocks.aiff, rhythm chart and rhythm taps used samples 2, 2048 and 5001. The score was 300 with 3/3 hits, zero misses and zero extra taps. Each run saved the chart and take, cleared the session, reopened both files and reproduced the score with rhythm replay.
+
+The actual guest Wave window was opened with wave 2000. The screenshots from all five guest framebuffers have identical RGB pixels. The complete 1920 by 1080 RGB buffer SHA-256 is a332e5a7a42503dc327576b533a0eb5d81fadaaeb78aba537b35f686c0dd3b52. The PNG aiff986-guest.png is the lossless UEFI AMD64 image. Pressing Enter captured frames 2000 through 3983. wave save wrote and verified clip.zmedia. After mic clear the guest reloaded that clip and returned the expected words 13552 and 4654 at frames 1 and 1984.
