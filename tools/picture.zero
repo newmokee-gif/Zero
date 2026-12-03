@@ -55,15 +55,16 @@
 -1 => @handle.
 0 => @listing. 0 => @listed. 1 => @pictureCount. 0 => @pictureIndex.
 0 => @swatch. 0 => @matches. 0 => @badFiles. 0 => @visibleWeight. 0 => @colorWeight.
-"Usage: zero-picture make INPUT.ppm NEW.zpix | cellmap INPUT NEW.zpix [SCALE_1_TO_8] | verify FILE.zpix | corners FILE.zpix\n       zero-picture point FILE.zpix X Y (coordinates start at 1)\n       zero-picture flatten FILE.zpix NEW.zpix RRGGBB\n       zero-picture onion PREVIOUS.zpix CURRENT.zpix NEW.zpix\n       zero-picture read FILE.zpix NEW.ppm | raw FILE.zpix NEW.rgb | rgba FILE.zpix NEW.rgba\n       zero-picture gallery [red|green|blue] FOLDER\nRGB images: width 1..3840, height 1..2160; P6 input must use maxval 255.\n" -> @message.
+"Usage: zero-picture make INPUT.ppm NEW.zpix | import-bmp INPUT.bmp NEW.zpix | cellmap INPUT NEW.zpix [SCALE_1_TO_8] | verify FILE.zpix | corners FILE.zpix\n       zero-picture point FILE.zpix X Y (coordinates start at 1)\n       zero-picture flatten FILE.zpix NEW.zpix RRGGBB\n       zero-picture onion PREVIOUS.zpix CURRENT.zpix NEW.zpix\n       zero-picture read FILE.zpix NEW.ppm | raw FILE.zpix NEW.rgb | rgba FILE.zpix NEW.rgba\n       zero-picture gallery [red|green|blue] FOLDER\nRGB images: width 1..3840, height 1..2160; P6 input must use maxval 255.\n" -> @message.
 ? (:argcount[] < 2)+(:argcount[] > 4) [ 64 -> @error. ]
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @option. 1 -> @phase.
- ?? @phase <= 11 [
+ ?? @phase <= 12 [
   "make" -> @literal. ? @phase == 2 [ "read" -> @literal. ] ? @phase == 3 [ "verify" -> @literal. ] ? @phase == 4 [ "raw" -> @literal. ] ? @phase == 5 [ "corners" -> @literal. ] ? @phase == 6 [ "cellmap" -> @literal. ]
   ? @phase == 7 [ "point" -> @literal. ] ? @phase == 8 [ "rgba" -> @literal. ] ? @phase == 9 [ "flatten" -> @literal. ]
   ? @phase == 10 [ "gallery" -> @literal. ] ? @phase == 11 [ "onion" -> @literal. ]
+  ? @phase == 12 [ "import-bmp" -> @literal. ]
   0 -> @i. 1 -> @same.
   ?? :load8[@literal+@i]*@same [
    ? :load8[@option+@i] != :load8[@literal+@i] [ 0 -> @same. ] ~ [ @i+1 -> @i. ]
@@ -340,6 +341,43 @@
 ]
 
 ? @mode == 6 [ 1 -> @mode. ]
+
+# External Windows BMP, BITMAPINFOHEADER with uncompressed BGR or BGRX rows.
+# payload is the pixel-array offset, field the pixel size, bytes the padded row size.
+? (@mode == 12)*(@error == 0) [
+ "Invalid BMP header, dimensions or RGB row bounds. Use uncompressed 24-bit or 32-bit Windows BMP.\n" -> @message.
+ ? @size < 54 [ 65 -> @error. ]
+ ? @error == 0 [
+  ? (:load16[@input] != 0x4d42)+(:load32[@input+2] != @size)+(:load32[@input+6] != 0) [ 65 -> @error. ]
+  ? (:load32[@input+14] != 40)+(:load16[@input+26] != 1)+(:load32[@input+30] != 0) [ 65 -> @error. ]
+  :load32[@input+10] -> @payload. :load32[@input+18] -> @width. :load32[@input+22] -> @height.
+  :load16[@input+28] -> @value. 3 -> @field. ? @value == 32 [ 4 -> @field. ]
+  ? (@value != 24)*(@value != 32) [ 65 -> @error. ]
+  0 -> @started.
+  ? :bitand[@height|0x80000000] [ 1 -> @started. :bitxor[@height|0xffffffff]+1 -> @height. ]
+  ? (@width == 0)+(@width > 3840)+(@height == 0)+(@height > 2160) [ 65 -> @error. ]
+  ? (@payload < 54)+(@payload > @size) [ 65 -> @error. ]
+ ]
+ ? @error == 0 [
+  :bitand[@width*@field+3|0xfffffffc] -> @bytes.
+  @bytes*@height -> @length. :load32[@input+34] -> @value.
+  ? (@length > @size-@payload)+((@value != 0)*(@value != @length)) [ 65 -> @error. ]
+  ? :load32[@input+46] > :shr[@payload-54|2] [ 65 -> @error. ]
+ ]
+ ? @error == 0 [
+  @output -> @raster. 0 -> @cell_y. @raster -> @position.
+  ?? @cell_y < @height [
+   @height-1-@cell_y -> @copy_y. ? @started [ @cell_y -> @copy_y. ]
+   @input+@payload+@copy_y*@bytes -> @k. 0 -> @cell_x.
+   ?? @cell_x < @width [
+    !store8[@position|:load8[@k+2]]. !store8[@position+1|:load8[@k+1]]. !store8[@position+2|:load8[@k]].
+    @k+@field -> @k. @position+3 -> @position. @cell_x+1 -> @cell_x.
+   ]
+   @cell_y+1 -> @cell_y.
+  ]
+  @width*@height -> @pixels. @input -> @output. 1 -> @mode.
+ ]
+]
 
 # Dispatch RGBA to its own versioned decoder. Preserve the stable RGB decoder
 # shared with the picture regression program and disk recording tools.

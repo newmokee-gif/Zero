@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.35
+
+Convert a Windows bitmap to a Zero picture in either native SDK. Run `zero-picture import-bmp drawing.bmp drawing.zpix` with a new output filename, then `zero-picture verify drawing.zpix`. On Windows use `zero-picture.exe`. The importer reads uncompressed 24-bit BGR and 32-bit BGRX rows in either order and preserves their colors when the BMP includes row padding.
+
+[Try the six-pixel example](verification/picture-bmp-980.ztext) · [Download 0.44.35](distributions/0.44.35/)
+
 ## Zero OS 0.44.34
 
 Import a 48 kHz, 16-bit mono PCM WAV recording with extra RIFF chunks. In Zero OS, place the file in the root of a mounted ext4 volume, then enter `rhythm track A:|extra.wav`. Try `mic sample 193` on the sample in `verification/wav984/extra.wav`. On Linux or Windows, `zero-wave-edit` can open the same file and save a selected range.
