@@ -55,16 +55,16 @@
 -1 => @handle.
 0 => @listing. 0 => @listed. 1 => @pictureCount. 0 => @pictureIndex.
 0 => @swatch. 0 => @matches. 0 => @badFiles. 0 => @visibleWeight. 0 => @colorWeight.
-"Usage: zero-picture make INPUT.ppm NEW.zpix | import-bmp INPUT.bmp NEW.zpix | cellmap INPUT NEW.zpix [SCALE_1_TO_8] | verify FILE.zpix | corners FILE.zpix\n       zero-picture point FILE.zpix X Y (coordinates start at 1)\n       zero-picture flatten FILE.zpix NEW.zpix RRGGBB\n       zero-picture onion PREVIOUS.zpix CURRENT.zpix NEW.zpix\n       zero-picture read FILE.zpix NEW.ppm | raw FILE.zpix NEW.rgb | rgba FILE.zpix NEW.rgba\n       zero-picture gallery [red|green|blue] FOLDER\nRGB images: width 1..3840, height 1..2160; P6 input must use maxval 255.\n" -> @message.
+"Usage: zero-picture make INPUT.ppm NEW.zpix | extract-ico INPUT.ico NEW.ico SIDE_1_TO_256 | import-bmp INPUT.bmp NEW.zpix | cellmap INPUT NEW.zpix [SCALE_1_TO_8] | verify FILE.zpix | corners FILE.zpix\n       zero-picture point FILE.zpix X Y (coordinates start at 1)\n       zero-picture flatten FILE.zpix NEW.zpix RRGGBB\n       zero-picture onion PREVIOUS.zpix CURRENT.zpix NEW.zpix\n       zero-picture read FILE.zpix NEW.ppm | raw FILE.zpix NEW.rgb | rgba FILE.zpix NEW.rgba\n       zero-picture gallery [red|green|blue] FOLDER\nRGB images: width 1..3840, height 1..2160; P6 input must use maxval 255.\n" -> @message.
 ? (:argcount[] < 2)+(:argcount[] > 4) [ 64 -> @error. ]
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @option. 1 -> @phase.
- ?? @phase <= 12 [
+ ?? @phase <= 13 [
   "make" -> @literal. ? @phase == 2 [ "read" -> @literal. ] ? @phase == 3 [ "verify" -> @literal. ] ? @phase == 4 [ "raw" -> @literal. ] ? @phase == 5 [ "corners" -> @literal. ] ? @phase == 6 [ "cellmap" -> @literal. ]
   ? @phase == 7 [ "point" -> @literal. ] ? @phase == 8 [ "rgba" -> @literal. ] ? @phase == 9 [ "flatten" -> @literal. ]
   ? @phase == 10 [ "gallery" -> @literal. ] ? @phase == 11 [ "onion" -> @literal. ]
-  ? @phase == 12 [ "import-bmp" -> @literal. ]
+  ? @phase == 12 [ "import-bmp" -> @literal. ] ? @phase == 13 [ "extract-ico" -> @literal. ]
   0 -> @i. 1 -> @same.
   ?? :load8[@literal+@i]*@same [
    ? :load8[@option+@i] != :load8[@literal+@i] [ 0 -> @same. ] ~ [ @i+1 -> @i. ]
@@ -77,11 +77,20 @@
   4 -> @n. :argument[4] -> @scratch. :load8[@scratch] -> @c.
   ? (@c < 49)+(@c > 56)+(:load8[@scratch+1] != 0) [ 64 -> @error. ] ~ [ @c-48 -> @cell_scale. ]
  ]
- ? (@mode == 7)+(@mode == 9)+(@mode == 11) [ 4 -> @n. ]
+ ? (@mode == 7)+(@mode == 9)+(@mode == 11)+(@mode == 13) [ 4 -> @n. ]
  ? (@mode == 10)*(:argcount[] == 2) [ 2 -> @n. ]
  ? (@mode == 0)+(:argcount[] != @n) [ 64 -> @error. ]
  :argument[2] -> @source. ? (@n >= 3)*(@mode != 7) [ :argument[3] -> @destination. ]
  ? @mode == 11 [ :argument[4] -> @destination. 2 -> @pictureCount. ]
+]
+? (@mode == 13)*(@error == 0) [
+ :argument[4] -> @literal. 0 -> @i. 0 -> @point_x.
+ ?? (:load8[@literal+@i] != 0)*(@error == 0) [
+  :load8[@literal+@i] -> @c.
+  ? (@i >= 3)+(@c < 48)+(@c > 57) [ 64 -> @error. ] ~ [ @point_x*10+@c-48 -> @point_x. ]
+  @i+1 -> @i.
+ ]
+ ? (@point_x < 1)+(@point_x > 256) [ 64 -> @error. ]
 ]
 ? (@mode == 9)*(@error == 0) [
  # The matte is precisely six hexadecimal digits in display order R, G, B.
@@ -237,6 +246,128 @@
  ? (@mode == 1)+(@mode == 6)+(:load64[@input] != 0x323030305849505a) [ "Picture input exceeds the 32 MiB RGB input limit.\n" -> @message. 65 -> @error. ]
 ]
 
+# Extract the best icon resource without re-encoding its PNG or DIB pixels.
+? @mode == 13 [
+ ? @error == 0 [
+  "Invalid ICO directory or unsupported PNG/DIB resource.\n" -> @message.
+  ? @size < 22 [ 65 -> @error. ] ~ [
+   :load16[@input+4] -> @listed. 6+@listed*16 -> @length.
+   ? (:load32[@input] != 0x00010000)+(@listed == 0)+(@length > @size) [ 65 -> @error. ]
+  ]
+  # Retain the chosen directory entry in swatch, its rank in wanted and its color depth in colorWeight.
+  0 -> @i. 0 -> @wanted. 0 -> @colorWeight. 0 -> @swatch.
+  ?? (@i < @listed)*(@error == 0) [
+   @input+6+@i*16 -> @position. :load8[@position] -> @width. :load8[@position+1] -> @height.
+   ? @width == 0 [ 256 -> @width. ] ? @height == 0 [ 256 -> @height. ]
+   :load32[@position+8] -> @bytes. :load32[@position+12] -> @payload.
+   ? (:load8[@position+3] != 0)+(@payload < @length)+(@payload > @size)+(@bytes < 12) [ 65 -> @error. ] ~ [
+    ? @bytes > @size-@payload [ 65 -> @error. ]
+   ]
+   ? @error == 0 [
+    @input+@payload -> @raster.
+    ? :load64[@raster] == 0x0a1a0a0d474e5089 [
+     ? @bytes < 57 [ 65 -> @error. ] ~ [
+      ? (:load32[@raster+8] != 0x0d000000)+(:load32[@raster+12] != :load32["IHDR"])+(:load16[@raster+16] != 0)+(:load16[@raster+20] != 0) [ 65 -> @error. ]
+      ? (:load8[@raster+18]*256+:load8[@raster+19] != @width)+(:load8[@raster+22]*256+:load8[@raster+23] != @height) [ 65 -> @error. ]
+      :load8[@raster+24] -> @digits. :load8[@raster+25] -> @field. 0 -> @c.
+      ? (@field == 0)+(@field == 3) [
+       ? (@digits == 1)+(@digits == 2)+(@digits == 4)+(@digits == 8)+((@field == 0)*(@digits == 16)) [ 1 -> @c. ]
+      ] ~ [
+       ? (@digits == 8)+(@digits == 16) [
+        ? @field == 2 [ 3 -> @c. ] ? @field == 4 [ 2 -> @c. ] ? @field == 6 [ 4 -> @c. ]
+       ]
+      ]
+      ? (@c == 0)+(:load16[@raster+26] != 0)+(:load8[@raster+28] > 1) [ 65 -> @error. ]
+      @digits*@c -> @digits.
+      ? (:load32[@raster+@bytes-12] != 0)+(:load32[@raster+@bytes-8] != :load32["IEND"]) [ 65 -> @error. ]
+     ]
+    ] ~ [
+     :load32[@raster] -> @field.
+     ? ((@field != 40)*(@field != 108)*(@field != 124))+(@field > @bytes) [ 65 -> @error. ] ~ [
+      :load16[@raster+14] -> @digits.
+      ? (:load32[@raster+4] != @width)+(:load32[@raster+8] != @height*2)+(:load16[@raster+12] != 1)+(:load32[@raster+16] != 0) [ 65 -> @error. ]
+      ? (@digits != 1)*(@digits != 4)*(@digits != 8)*(@digits != 16)*(@digits != 24)*(@digits != 32) [ 65 -> @error. ]
+      :load32[@raster+32] -> @c.
+      ? @digits <= 8 [
+       1 -> @value. 0 -> @j. ?? @j < @digits [ @value*2 -> @value. @j+1 -> @j. ]
+       ? @c == 0 [ @value -> @c. ] ? @c > @value [ 65 -> @error. ]
+      ]
+      @field+@c*4+:shr[@width*@digits+31|5]*4*@height -> @value.
+      ? (@digits != 32)+(@bytes != @value) [ @value+:shr[@width+31|5]*4*@height -> @value. ]
+      ? @value > @bytes [ 65 -> @error. ]
+     ]
+    ]
+   ]
+   ? @error == 0 [
+    ? @width >= @point_x [ @width-@point_x -> @copy_x. ] ~ [ @point_x-@width -> @copy_x. ]
+    ? @height >= @point_x [ @height-@point_x -> @copy_y. ] ~ [ @point_x-@height -> @copy_y. ]
+    @copy_x -> @value. ? @copy_y > @value [ @copy_y -> @value. ]
+    @value*512+@copy_x+@copy_y -> @value.
+    ? (@width < @point_x)+(@height < @point_x) [ @value+262144 -> @value. ]
+    ? (@swatch == 0)+(@value < @wanted)+((@value == @wanted)*(@digits > @colorWeight)) [
+     @position -> @swatch. @value -> @wanted. @digits -> @colorWeight.
+    ]
+   ]
+   @i+1 -> @i.
+  ]
+  ? @error == 0 [
+   :load32[@swatch+8] -> @length. @input+:load32[@swatch+12] -> @raster.
+   ? :load64[@raster] == 0x0a1a0a0d474e5089 [
+    # Preserve the compressed stream; verify the selected PNG chunk CRCs and ordering.
+    # The 256-entry CRC lookup table lives in the command's temporary scratch buffer.
+    0 -> @j. ?? @j < 256 [
+     @j -> @hash. 0 -> @k. ?? @k < 8 [
+      :bitand[@hash|1] -> @c. :shr[@hash|1] -> @hash.
+      ? @c [ :bitxor[@hash|3988292384] -> @hash. ] @k+1 -> @k.
+     ]
+     !store32[@scratch+512+@j*4|@hash]. @j+1 -> @j.
+    ]
+    8 -> @i. 0 -> @count. 0 -> @phase. 0 -> @started.
+    ?? (@i < @length)*(@error == 0) [
+     ? @length-@i < 12 [ 65 -> @error. ] ~ [
+      0 -> @n. 0 -> @j. ?? @j < 4 [ @n*256+:load8[@raster+@i+@j] -> @n. @j+1 -> @j. ]
+      ? @n > @length-12-@i [ 65 -> @error. ] ~ [
+       :load32[@raster+@i+4] -> @field. @raster+@i+4 -> @position.
+       4294967295 -> @hash. 0 -> @j. ?? @j < @n+4 [
+        :bitand[:bitxor[@hash|:load8[@position+@j]]|255] -> @k.
+        :bitxor[:shr[@hash|8]|:load32[@scratch+512+@k*4]] -> @hash. @j+1 -> @j.
+       ]
+       0 -> @value. 0 -> @j. ?? @j < 4 [ @value*256+:load8[@position+4+@n+@j] -> @value. @j+1 -> @j. ]
+       ? :bitxor[@hash|4294967295] != @value [ 65 -> @error. ]
+       ? @field == :load32["IHDR"] [
+        ? @i != 8 [ 65 -> @error. ]
+       ] ~ [ ? @field == :load32["PLTE"] [
+        ? (@phase != 0)+@started+(@n < 3)+(@n > 768)+(:load8[@raster+25] == 0)+(:load8[@raster+25] == 4) [ 65 -> @error. ]
+        0 -> @j. ?? (@j < @n)*(@error == 0) [ @j+3 -> @j. ] ? @j != @n [ 65 -> @error. ]
+        ? :load8[@raster+25] == 3 [
+         3 -> @value. 0 -> @j. ?? @j < :load8[@raster+24] [ @value*2 -> @value. @j+1 -> @j. ]
+         ? @n > @value [ 65 -> @error. ]
+        ]
+        1 -> @started.
+       ] ~ [ ? @field == :load32["IDAT"] [
+        ? (@phase == 2)+((:load8[@raster+25] == 3)*(@started == 0)) [ 65 -> @error. ]
+        @count+@n -> @count. 1 -> @phase.
+       ] ~ [
+        ? @phase == 1 [ 2 -> @phase. ]
+        ? @field == :load32["IEND"] [
+         ? (@n != 0)+(@i+12 != @length) [ 65 -> @error. ]
+        ] ~ [ ? :bitand[:load8[@position]|32] == 0 [ 65 -> @error. ] ]
+       ] ] ]
+       @i+12+@n -> @i.
+      ]
+     ]
+    ]
+    ? @count == 0 [ 65 -> @error. ]
+   ]
+   ? @error == 0 [
+    !store32[@output|0x00010000]. !store16[@output+4|1].
+    !store64[@output+6|:load64[@swatch]]. !store32[@output+14|@length]. !store32[@output+18|22].
+    0 -> @i. ?? @i < @length [ !store8[@output+22+@i|:load8[@raster+@i]]. @i+1 -> @i. ]
+    @length+22 -> @bytes.
+   ]
+  ]
+ ]
+] ~ [
 # P6 is accepted only as an external RGB interchange source. The final raster
 # starts after one required whitespace separator (CRLF counts as one).
 ? (@mode == 1)*(@error == 0) [
@@ -517,6 +648,7 @@
    @i+1 -> @i.
   ]
  ]
+]
  @pictureIndex+1 -> @pictureIndex.
 ]
 ? (@mode == 11)*(@error == 0) [ @input -> @output. 3 -> @channels. 1 -> @mode. ]
@@ -563,7 +695,7 @@
   !store64[@output+48|@bytes]. !store64[@output+56|0].
 ]
 
-? (@mode != 1)*(@mode != 10)*(@error == 0) [
+? (@mode != 1)*(@mode != 10)*(@mode != 13)*(@error == 0) [
  ? @error == 0 [
   @output+64 -> @output. @pixels*3 -> @bytes.
   ? @mode == 8 [
@@ -662,7 +794,7 @@
   ]
  ]
 ]
-? (@error == 0)*((@mode == 1)+(@mode == 2)+(@mode == 4)+(@mode == 8)) [
+? (@error == 0)*((@mode == 1)+(@mode == 2)+(@mode == 4)+(@mode == 8)+(@mode == 13)) [
  :fileopen[@destination|1] -> @handle.
  ? @handle == -1 [ "Cannot create output; existing files are preserved.\n" -> @message. 73 -> @error. ] ~ [ 1 -> @created. ]
  0 -> @count.
@@ -681,6 +813,7 @@
  ? @status != 0 [ "Partial picture output could not be removed.\n" -> @message. ]
 ]
 ? @error == 0 [ "ZPIX0001 operation completed.\n" -> @message. ? @channels == 4 [ "ZPIX0002 operation completed.\n" -> @message. ] ? (@mode == 5)+(@mode == 7) [ "" -> @message. ] ]
+? (@mode == 13)*(@error == 0) [ "ICO frame extracted.\n" -> @message. ]
 ? (@mode == 10)*(@error == 0) [
  "" -> @message. ? @matches == 0 [ "No matching pictures.\n" -> @message. ]
  ? @badFiles [ 65 -> @error. "Gallery scan incomplete.\n" -> @message. ]
