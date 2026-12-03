@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.51
+
+Inspect the inside of a voxel part one plane at a time. `apps/cutplane diff z 1 2 3 2 ".#./#.#" "#.#/#.#"` moves from the first layer to the second. A plus sign marks material that appears and a minus sign marks material that disappears. The command also reads models saved by `mirror-half`.
+
+[Inspect the example part](verification/zero-0.44.51.ztext) · [Download 0.44.51](distributions/0.44.51/)
+
 ## Zero OS 0.44.50
 
 Build both sides of a symmetric voxel part from one half. Try `apps/mirror-half high x odd 2 2 "#./.#"` to complete a three-column model around its middle column. Save the result to a fresh file and open it with `apps/orthoview` to see the front, top and right views.

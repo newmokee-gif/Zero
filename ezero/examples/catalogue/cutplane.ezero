@@ -1,0 +1,175 @@
+# Slide an axis-aligned section through one to six voxel layers.
+usage :: [
+    "Usage: cutplane [diff] x|y|z FIRST LAST WIDTH DEPTH LAYER ... | cutplane [diff] x|y|z FIRST LAST --model MODEL | cutplane --file INPUT" => show
+]
+
+dimension :: text [
+    size(text) != 1 => when [ 0 => return ]
+    scalars(text) => digits
+    digits[1] => c
+    (c < 49) + (c > 54) => when [ 0 => return ]
+    c - 48 => return
+]
+
+records :: path | request [
+    path == empty => when [ "Cannot read section file." => show
+        [] => return ]
+    fileexists(path) == 0 => when [ "Cannot read section file." => show
+        [] => return ]
+    read(path) => text
+    size(text) => bytes
+    0 => breaks
+    bytes <= 400 => when [
+        scalars(text) => each c [
+            bytes + (c > 127) + (c > 2047) + (c > 65535) => bytes
+            breaks + (c == 10) => breaks
+        ]
+    ]
+    bytes > 400 => when [ "Section files are limited to 400 bytes." => show
+        [] => return ]
+    breaks > 11 + request => when [ usage() => done
+        [] => return ]
+    lines(text) => fields
+    breaks == 12 => when [ fields[1] != "diff" => when [ usage() => done
+        [] => return ] ]
+    size(fields) => count
+    count => when [ fields[count] == empty => when [ count - 1 => count ] ]
+    count == 0 => when [ "Empty section file." => show
+        [] => return ]
+    [] => parsed
+    1 => i
+    count => repeat [ parsed + [fields[i]] => parsed
+        i + 1 => i ]
+    parsed => return
+]
+
+materialAt :: axis | position | u | v | w | layers [
+    u => x
+    position => y
+    v => z
+    axis == "x" => when [ position => x
+        u => y ]
+    axis == "z" => when [ v => y
+        position => z ]
+    layers[z] => layer
+    layer[(y - 1) * (w + 1) + x] == 35 => return
+]
+
+# X sections display Y/Z; Y sections display X/Z; Z sections display X/Y.
+# Within every frame the highest vertical coordinate appears first.
+frame :: axis | pos | previous | extent | w | d | h | layers [
+    h => rows
+    w => columns
+    "Y" => label
+    "X/Z" => axes
+    axis == "x" => when [ d => columns
+        "X" => label
+        "Y/Z" => axes ]
+    axis == "z" => when [ d => rows
+        "Z" => label
+        "X/Y" => axes ]
+    (label + "=" + pos + "/" + extent + " (" + axes + ")") => show
+    rows => v
+    rows => repeat [
+        empty => line
+        1 => u
+        columns => repeat [
+            materialAt(axis | pos | u | v | w | layers) => current
+            current => when [ "#" => pixel ] ~ [ "." => pixel ]
+            previous => when [
+                materialAt(axis | previous | u | v | w | layers) != current => when [
+                    current => when [ "+" => pixel ] ~ [ "-" => pixel ]
+                ]
+            ]
+            line + pixel => line
+            u + 1 => u
+        ]
+        line => show
+        v - 1 => v
+    ]
+]
+
+section :: axis | first | last | args | start | diff [
+    size(args) - start + 1 => n
+    (n < 3) + (n > 8) => when [ usage() => return ]
+    dimension(args[start]) => w
+    dimension(args[start + 1]) => d
+    (w == 0) + (d == 0) => when [ "Width and depth must each be 1 to 6." => show
+        0 => return ]
+    n - 2 => h
+    h => extent
+    axis == "x" => when [ w => extent ]
+    axis == "y" => when [ d => extent ]
+    (first == 0) + (last == 0) + (first > extent) + (last > extent) => when [
+        "Section positions must be within the selected axis." => show
+        0 => return
+    ]
+    [] => layers
+    0 => material
+    1 => z
+    h => repeat [
+        args[start + 1 + z] => text
+        size(text) != (w + 1) * d - 1 => when [ ("Layer " + z + " has the wrong size.") => show
+            0 => return ]
+        scalars(text) => layer
+        1 => index
+        1 => y
+        d => repeat [
+            w => repeat [
+                layer[index] => c
+                (c != 35) * (c != 46) => when [ "Use # for material and . for air." => show
+                    0 => return ]
+                c == 35 => when [ 1 => material ]
+                index + 1 => index
+            ]
+            y < d => when [
+                layer[index] != 47 => when [ "Separate rows in a layer with /." => show
+                    0 => return ]
+                index + 1 => index
+            ]
+            y + 1 => y
+        ]
+        layers + [layer] => layers
+        z + 1 => z
+    ]
+    material == 0 => when [ "The part contains no material." => show
+        0 => return ]
+    first => pos
+    0 => previous
+    first <= last => forward
+    forward => when [ last - first + 1 => steps ] ~ [ first - last + 1 => steps ]
+    steps => repeat [
+        frame(axis | pos | previous | extent | w | d | h | layers) => done
+        diff => when [ pos => previous ]
+        forward => when [ pos + 1 => pos ] ~ [ pos - 1 => pos ]
+    ]
+]
+
+inspect :: args [
+    size(args) => n
+    n < 4 => when [ usage() => return ]
+    args[1] == "diff" => diff
+    n < 4 + diff => when [ usage() => return ]
+    args[1 + diff] => axis
+    (axis != "x") * (axis != "y") * (axis != "z") => when [ "Choose x, y or z as the section axis." => show
+        0 => return ]
+    dimension(args[2 + diff]) => first
+    dimension(args[3 + diff]) => last
+    args[4 + diff] == "--model" => when [
+        n != 5 + diff => when [ usage() => return ]
+        records(args[5 + diff] | 0) => model
+        size(model) => when [ section(axis | first | last | model | 1 | diff) => done ]
+    ] ~ [ section(axis | first | last | args | 4 + diff | diff) => done ]
+]
+
+host() => when [
+    arguments() => args
+    size(args) => n
+    n == 0 => when [ usage() => done ] ~ [
+        args[1] == "--file" => when [
+            n == 2 => when [ records(args[2] | 1) => cmd
+                size(cmd) => when [ inspect(cmd) => done ] ] ~ [ usage() => done ]
+        ] ~ [ inspect(args) => done ]
+    ]
+] ~ [ records(slice.in | 1) => cmd
+    size(cmd) => when [ inspect(cmd) => done ] ]
