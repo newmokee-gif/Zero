@@ -200,7 +200,10 @@
   ? (@ez_op == 28) + (@ez_op == 33) + (@ez_op == 38) [ 2 -> @ez_n. ]
   ? (@ez_op >= 27) * (@ez_op <= 40) [ ? (@ez_a != 0) + (@ez_b != 0) [ 1 -> @ez_error. ] ]
   ? (@ez_op >= 42) * (@ez_op <= 45) [ 1 -> @ez_n. ? @ez_op == 43 [ 2 -> @ez_n. ] ? (@ez_a != 0) + (@ez_b != 0) [ 1 -> @ez_error. ] ]
-  ? (@ez_op >= 47)*(@ez_op <= 54) [ 1 -> @ez_n. ? (@ez_a != 0)+(@ez_b != 0) [ 1 -> @ez_error. ] ]
+  ? (@ez_op >= 47)*(@ez_op <= 54) [
+   1 -> @ez_n. ? (@ez_op==53)*(@ez_a==2) [ 3 -> @ez_n. ]
+   ? (@ez_a!=@ez_n-1)+(@ez_b!=0) [ 1 -> @ez_error. ]
+  ]
   ? @ez_op==55 [
    1 -> @ez_n. ? (@ez_b!=0)+(@ez_a>=262144) [ 1 -> @ez_error. ]
    0 -> @ez_i. ?? (@ez_i<3)*(@ez_error==0) [
@@ -834,9 +837,15 @@
   16 + :shr[@ez_n + 15 | 4] * 16 -> @ez_need.
  ]
 ]
-# Decode to the 64 KiB I/O scratch, which stays live across this GC only.
+# Decode only the requested scalar window into scratch before GC.
 ? (@ez_op==53)*(@ez_error==0) [
- @ez_stack+(@ez_sp-1)*16 -> @ez_src.
+ @ez_stack+(@ez_sp-1-@ez_a)*16 -> @ez_src.
+ 0 -> @ez_k. 262144 -> @ez_scan.
+ ? @ez_a [
+  ? (:load64[@ez_src+16]!=1)+(:load64[@ez_src+32]!=1)+(:load64[@ez_src+24]==0) [ 47 -> @ez_error. ] ~ [
+   :load64[@ez_src+24]-1 -> @ez_k. :load64[@ez_src+40] -> @ez_scan.
+  ]
+ ]
  ? :load64[@ez_src]!=2 [ 45 -> @ez_error. ] ~ [
   :load64[@ez_src+8] -> @ez_src. :load64[@ez_src+8] -> @ez_limit.
   0 -> @ez_i. 0 -> @ez_n.
@@ -856,7 +865,9 @@
     @ez_x*64+@ez_z-128 -> @ez_x. @ez_i+1 -> @ez_i. @ez_j-1 -> @ez_j.
    ]
    ? (@ez_x==0)+(@ez_x<@ez_y)+((@ez_x>=55296)*(@ez_x<=57343))+(@ez_x>1114111) [ 18 -> @ez_error. ]
-   ? @ez_n>=16383 [ 10 -> @ez_error. ] ~ [ !store32[@ez_mem+1323008+@ez_n*4|@ez_x]. @ez_n+1 -> @ez_n. ]
+   ? @ez_k [ @ez_k-1 -> @ez_k. ] ~ [ ? @ez_n<@ez_scan [
+    ? @ez_n>=16383 [ 10 -> @ez_error. ] ~ [ !store32[@ez_mem+1323008+@ez_n*4|@ez_x]. @ez_n+1 -> @ez_n. ]
+   ] ]
   ]
   16+@ez_n*16 -> @ez_need.
  ]
@@ -1325,15 +1336,14 @@
 ]
 
 ? @ez_op==53 [
- @ez_sp-1 -> @ez_sp. 3 -> @ez_type. @ez_heap+@ez_used -> @ez_result.
+ @ez_sp-1-@ez_a -> @ez_sp. 3 -> @ez_type. @ez_heap+@ez_used -> @ez_result.
  !store64[@ez_result|3]. !store64[@ez_result+8|:shr[@ez_need|4]-1].
  @ez_mem+1323008 -> @ez_src. 16 -> @ez_i. ?? @ez_i<@ez_need [
   !store64[@ez_result+@ez_i|1]. !store64[@ez_result+@ez_i+8| :load32[@ez_src]]. @ez_src+4 -> @ez_src. @ez_i+16 -> @ez_i.
  ] @ez_used+@ez_need -> @ez_used.
 ]
 
-# CHECKSUM returns the same unsigned FNV-1a value stored in original Ztext
-# records. Text keeps its exact UTF-8 bytes and carries their physical length.
+# FNV-1a over the exact text bytes.
 ? @ez_op == 50 [
  @ez_sp-1 -> @ez_sp. @ez_stack+@ez_sp*16 -> @ez_base.
  ? :load64[@ez_base] != 2 [ 42 -> @ez_error. ] ~ [
@@ -1346,8 +1356,7 @@
  ]
 ]
 
-# decimal32 accepts an entire unsigned ASCII field, with the same upper
-# bound on every target. The fallback is a caller-supplied number.
+# decimal32 parses an entire unsigned ASCII field or returns its fallback.
 ? @ez_op == 46 [
  @ez_sp - 2 -> @ez_sp. @ez_stack + @ez_sp * 16 -> @ez_base.
  ? (:load64[@ez_base] != 2) + (:load64[@ez_base+16] != 1) [ 40 -> @ez_error. ] ~ [
@@ -1504,6 +1513,7 @@
  ? @ez_error == 43 [ ": windowspath requires a Path" -> @ez_msg. ]
  ? @ez_error == 44 [ ": fromwindows requires absolute Windows drive text" -> @ez_msg. ]
  ? @ez_error == 46 [ ": exit requires an ordinary number from 0 through 255" -> @ez_msg. ]
+ ? @ez_error == 47 [ ": scalar window needs a positive first index and a numeric count" -> @ez_msg. ]
  ? @ez_error == 45 [ ": scalars requires text" -> @ez_msg. ]
  ? @ez_error == 42 [ ": checksum requires text" -> @ez_msg. ]
  ? @ez_error == 41 [ ": incompatible units or nonnumeric unit argument" -> @ez_msg. ]

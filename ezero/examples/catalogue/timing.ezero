@@ -1,0 +1,93 @@
+# One input level per clock sample. Each sample spans four console columns.
+draw :: levels [
+    size(levels) => count
+    " samples)" => suffix
+    count == 1 => when [ " sample)" => suffix ]
+    ("Digital timing diagram (" + count + suffix) => show
+    1 => first
+    1 => pos
+    count => repeat [
+        pos == first => when [
+            "Sample " => axis
+            "High 1 " => high
+            "       " => edge
+            "Low  0 " => low
+        ]
+        levels[pos] => level
+        empty + pos => label
+        4 - size(label) => repeat [ label + " " => label ]
+        axis + label => axis
+        "    " => top
+        "    " => mid
+        "    " => bottom
+        level == 1 => when [ "----" => top ] ~ [ "----" => bottom ]
+        pos > 1 => when [
+            levels[pos - 1] != level => when [
+                "|   " => mid
+                level == 1 => when [
+                    "+---" => top
+                    "+   " => bottom
+                ] ~ [
+                    "+   " => top
+                    "+---" => bottom
+                ]
+            ]
+        ]
+        high + top => high
+        edge + mid => edge
+        low + bottom => low
+        ((pos == count) + (pos - first == 15)) => when [
+            axis => show
+            high => show
+            edge => show
+            low => show
+            pos + 1 => first
+        ]
+        pos + 1 => pos
+    ]
+]
+
+trace :: text [
+    [] => levels
+    1 => first
+    size(text) + 1 => repeat [
+        scalars(text | first | 1024) => block
+        block => each c [
+            (c == 48) + (c == 49) => when [
+                size(levels) == 64 => when [ "A diagram accepts at most 64 samples." => show
+                    0 => return ]
+                levels + [c - 48] => levels
+            ] ~ [
+                (c != 32) * (c != 9) * (c != 10) * (c != 13) => when [
+                    "Use 0 or 1 at each sample." => show
+                    0 => return
+                ]
+            ]
+        ]
+        size(block) < 1024 => when [
+            size(levels) == 0 => when [ "Provide at least one sample." => show
+                0 => return ]
+            draw(levels) => return
+        ]
+        first + 1024 => first
+    ]
+]
+
+fromFile :: path [
+    fileexists(path) == 0 => when [ "Cannot read timing input." => show
+        0 => return ]
+    trace(read(path)) => return
+]
+
+host() => when [
+    arguments() => args
+    size(args) == 0 => when [
+        "Usage: timing LEVELS ... | timing --file INPUT" => show
+    ] ~ [
+        args[1] == "--file" => when [
+            size(args) == 2 => when [ fromFile(args[2]) => done ] ~ [
+                "Usage: timing LEVELS ... | timing --file INPUT" => show
+            ]
+        ] ~ [ trace(join(args | " ")) => done ]
+    ]
+] ~ [ fromFile(timing.in) => done ]

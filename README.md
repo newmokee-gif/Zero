@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.41
+
+Draw a digital timing diagram for one node from a sequence of equally spaced samples. From the Linux SDK root, run `apps/timing 001101` to see the rising edges at samples 3 and 6 and the falling edge at sample 5. The guest runs the same Ezero source and reads the levels from `timing.in` on the current volume.
+
+[Draw the six-sample trace](verification/zero-0.44.41.ztext) · [Download 0.44.41](distributions/0.44.41/)
+
 ## Zero OS 0.44.40
 
 Read a resistor's color bands in either direction or generate them from its nominal resistance. The native SDK command `apps/bands read yellow violet red gold` gives 4700 ohms with 5% tolerance. Use `apps/bands reverse gold red violet yellow` when reading the same part from the opposite end. Zero OS runs the same Ezero source with its input in `bands.in`.
