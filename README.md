@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.50
+
+Build both sides of a symmetric voxel part from one half. Try `apps/mirror-half high x odd 2 2 "#./.#"` to complete a three-column model around its middle column. Save the result to a fresh file and open it with `apps/orthoview` to see the front, top and right views.
+
+[Mirror and view the example](verification/zero-0.44.50.ztext) · [Download 0.44.50](distributions/0.44.50/)
+
 ## Zero OS 0.44.49
 
 Run `apps/extrude 5 0 0 3 0 3 2 1 1 0 2` to turn a concave five-vertex contour into a closed prism five units high. The command prints a Wavefront OBJ mesh. Add `tri` before the height for a mesh made entirely of triangles, or use `save` and a fresh filename to export it.

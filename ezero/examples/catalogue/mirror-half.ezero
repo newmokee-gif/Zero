@@ -1,0 +1,161 @@
+# Complete a model from either coordinate half along one axis.
+usage :: [
+    "Usage: mirror-half [save OUT] [high] x|y|z even|odd WIDTH DEPTH LAYER ... | mirror-half --file INPUT" => show
+]
+
+dimension :: token [
+    size(token) != 1 => when [ 0 => return ]
+    scalars(token) => digits
+    digits[1] => c
+    (c < 49) + (c > 54) => when [ 0 => return ]
+    c - 48 => return
+]
+
+# Fold positions on the reflected side back into the stored half.
+sourceCell :: cell | half | total | high [
+    high => when [
+        total - half => offset
+        cell > offset => when [ cell - offset => return ]
+        half + 1 - cell => return
+    ]
+    cell > half => when [ total + 1 - cell => return ]
+    cell => return
+]
+
+complete :: args | count [
+    count == 0 => when [ usage() => return ]
+    1 => start
+    args[1] == "save" => saving
+    saving => when [
+        count < 3 => when [ usage() => return ]
+        args[2] == empty => when [ "Choose a fresh model filename." => show
+            0 => return ]
+        3 => start
+    ]
+    args[start] == "high" => high
+    start + high => start
+    count < start + 4 => when [ usage() => return ]
+    count > start + 9 => when [ usage() => return ]
+    args[start] => axis
+    (axis != "x") * (axis != "y") * (axis != "z") => when [
+        "Choose x, y or z as the mirror axis." => show
+        0 => return
+    ]
+    args[start + 1] => mode
+    (mode != "even") * (mode != "odd") => when [
+        "Choose even for a plane between cells or odd for a central cell." => show
+        0 => return
+    ]
+    dimension(args[start + 2]) => w
+    dimension(args[start + 3]) => d
+    (w == 0) + (d == 0) => when [ "Width and depth must each be 1 to 6." => show
+        0 => return ]
+    count - start - 3 => h
+    mode == "odd" => shared
+    w => fullW
+    d => fullD
+    h => fullH
+    axis == "x" => when [ w * 2 - shared => fullW ]
+    axis == "y" => when [ d * 2 - shared => fullD ]
+    axis == "z" => when [ h * 2 - shared => fullH ]
+    (fullW > 6) + (fullD > 6) + (fullH > 6) => when [
+        "The completed model exceeds 6 cells on the mirror axis." => show
+        0 => return
+    ]
+    [] => layers
+    0 => material
+    1 => z
+    h => repeat [
+        args[start + 3 + z] => text
+        size(text) != (w + 1) * d - 1 => when [
+            ("Layer " + z + " has the wrong size.") => show
+            0 => return
+        ]
+        scalars(text) => layer
+        1 => i
+        1 => y
+        d => repeat [
+            w => repeat [
+                layer[i] => cell
+                (cell != 35) * (cell != 46) => when [ "Use # for material and . for air." => show
+                    0 => return ]
+                cell == 35 => when [ 1 => material ]
+                i + 1 => i
+            ]
+            y < d => when [
+                layer[i] != 47 => when [ "Separate rows in a layer with /." => show
+                    0 => return ]
+                i + 1 => i
+            ]
+            y + 1 => y
+        ]
+        layers + [layer] => layers
+        z + 1 => z
+    ]
+    material == 0 => when [ "The half contains no material." => show
+        0 => return ]
+
+    [empty + fullW | empty + fullD] => rows
+    1 => z
+    fullH => repeat [
+        layers[sourceCell(z | h | fullH | high)] => layer
+        empty => slice
+        1 => y
+        fullD => repeat [
+            (sourceCell(y | d | fullD | high) - 1) * (w + 1) => offset
+            y > 1 => when [ slice + "/" => slice ]
+            1 => x
+            fullW => repeat [
+                layer[offset + sourceCell(x | w | fullW | high)] == 35 => when [
+                    slice + "#" => slice
+                ] ~ [ slice + "." => slice ]
+                x + 1 => x
+            ]
+            y + 1 => y
+        ]
+        rows + [slice] => rows
+        z + 1 => z
+    ]
+    saving == 0 => when [ rows => each row [ row => show ]
+        0 => return ]
+    args[2] => path
+    fileexists(path) => when [ "Model filename already exists." => show
+        0 => return ]
+    join(rows | "\n") + "\n" => data
+    writefile(path | data) != size(data) => when [ "Could not create model file." => show
+        0 => return ]
+    ("Saved " + path + ".") => show
+]
+
+fromFile :: path [
+    0 => present
+    path != empty => when [ fileexists(path) => present ]
+    present == 0 => when [ "Cannot read mirror input." => show
+        0 => return ]
+    read(path) => data
+    size(data) => bytes
+    0 => breaks
+    bytes <= 400 => when [
+        scalars(data) => each c [
+            bytes + (c > 127) + (c > 2047) + (c > 65535) => bytes
+            breaks + (c == 10) => breaks
+        ]
+    ]
+    bytes > 400 => when [ "Mirror input exceeds 400 bytes." => show
+        0 => return ]
+    breaks > 13 => when [ usage() => return ]
+    lines(data) => args
+    size(args) => n
+    n => when [ args[n] == empty => when [ n - 1 => n ] ]
+    complete(args | n) => return
+]
+
+host() => when [
+    arguments() => args
+    size(args) => n
+    n == 0 => when [ usage() => done ] ~ [
+        args[1] == "--file" => when [
+            n == 2 => when [ fromFile(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ complete(args | n) => done ]
+    ]
+] ~ [ fromFile(mirror.in) => done ]
