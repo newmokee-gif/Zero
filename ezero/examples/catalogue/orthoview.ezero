@@ -1,0 +1,154 @@
+# Read a rectangular stack of voxel layers, then project parallel lines of sight.
+usage :: [
+    "Usage: orthoview [depth] WIDTH DEPTH LAYER ... | orthoview --file INPUT" => show
+]
+
+dimension :: token [
+    size(token) != 1 => when [ 0 => return ]
+    scalars(token) => chars
+    chars[1] => c
+    (c < 49) + (c > 54) => when [ 0 => return ]
+    c - 48 => return
+]
+
+# The front and right views start at the top. The top view starts at the back.
+drawView :: layers | width | depth | height | view | distances [
+    height => rows
+    width => columns
+    depth => rays
+    view == 2 => when [ depth => rows
+        height => rays ]
+    view == 3 => when [ depth => columns
+        width => rays ]
+    rows => row
+    rows => repeat [
+        empty => line
+        1 => column
+        columns => repeat [
+            "." => pixel
+            1 => along
+            rays => repeat [
+                column => x
+                along => y
+                row => z
+                view == 2 => when [ row => y
+                    height + 1 - along => z ]
+                view == 3 => when [ width + 1 - along => x
+                    column => y ]
+                layers[z] => layer
+                (y - 1) * (width + 1) + x => index
+                (layer[index] == 35) * (pixel == ".") => when [
+                    distances => when [ empty + along => pixel ] ~ [ "#" => pixel ]
+                ]
+                along + 1 => along
+            ]
+            line + pixel => line
+            column + 1 => column
+        ]
+        line => show
+        row - 1 => row
+    ]
+]
+
+project :: args | count [
+    count == 0 => when [ usage() => return ]
+    args[1] == "depth" => distances
+    count - distances => fields
+    (fields < 3) + (fields > 8) => when [ usage() => return ]
+    dimension(args[1 + distances]) => width
+    dimension(args[2 + distances]) => depth
+    (width == 0) + (depth == 0) => when [
+        "Width and depth must each be one digit from 1 to 6." => show
+        0 => return
+    ]
+    fields - 2 => height
+    [] => layers
+    0 => solid
+    3 => i
+    height => repeat [
+        args[i + distances] => text
+        size(text) != (width + 1) * depth - 1 => when [
+            ("Layer " + (i - 2) + " has the wrong size.") => show
+            0 => return
+        ]
+        scalars(text) => layer
+        1 => pos
+        1 => y
+        depth => repeat [
+            width => repeat [
+                layer[pos] => cell
+                (cell != 35) * (cell != 46) => when [
+                    "Use # for material and . for air." => show
+                    0 => return
+                ]
+                cell == 35 => when [ 1 => solid ]
+                pos + 1 => pos
+            ]
+            y < depth => when [
+                layer[pos] != 47 => when [ "Separate layer rows with /." => show
+                    0 => return ]
+                pos + 1 => pos
+            ]
+            y + 1 => y
+        ]
+        layers + [layer] => layers
+        i + 1 => i
+    ]
+    solid == 0 => when [ "The part contains no material." => show
+        0 => return ]
+    "Front (X/Z)" => show
+    drawView(layers | width | depth | height | 1 | distances) => done
+    "Top (X/Y)" => show
+    drawView(layers | width | depth | height | 2 | distances) => done
+    "Right (Y/Z)" => show
+    drawView(layers | width | depth | height | 3 | distances) => done
+]
+
+# Inspect only a bounded prefix before admitting the full line and scalar lists.
+depthHeader :: data [
+    scalars(data | 1 | 7) => header
+    size(header) < 6 => when [ 0 => return ]
+    1 => i
+    scalars("depth") => each c [
+        header[i] != c => when [ 0 => return ]
+        i + 1 => i
+    ]
+    header[6] == 10 => when [ 1 => return ]
+    size(header) < 7 => when [ 0 => return ]
+    (header[6] == 13) * (header[7] == 10) => return
+]
+
+fromFile :: path [
+    0 => present
+    path != empty => when [ fileexists(path) => present ]
+    present == 0 => when [ "Cannot read projection input." => show
+        0 => return ]
+    read(path) => data
+    depthHeader(data) => distances
+    264 + 7 * distances => limit
+    size(data) => bytes
+    0 => breaks
+    bytes <= limit => when [
+        scalars(data) => each c [
+            bytes + (c > 127) + (c > 2047) + (c > 65535) => bytes
+            breaks + (c == 10) => breaks
+        ]
+    ]
+    bytes > limit => when [ ("Projection input exceeds " + limit + " bytes.") => show
+        0 => return ]
+    breaks > (8 + distances) => when [ usage() => return ]
+    lines(data) => records
+    size(records) => count
+    count => when [ records[count] == empty => when [ count - 1 => count ] ]
+    project(records | count) => return
+]
+
+host() => when [
+    arguments() => args
+    size(args) => count
+    count == 0 => when [ usage() => done ] ~ [
+        args[1] == "--file" => when [
+            count == 2 => when [ fromFile(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ project(args | count) => done ]
+    ]
+] ~ [ fromFile(views.in) => done ]

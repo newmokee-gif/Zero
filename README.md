@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.48
+
+Use `apps/orthoview` to print the front, top and right views of a part made from occupied grid cells. The default output uses a filled silhouette for each view. Add `depth` to see how far into the grid each line of sight first meets material. A value of 1 means the surface touches the side facing the viewer.
+
+[Compare both views of one part](verification/zero-0.44.48.ztext) · [Download 0.44.48](distributions/0.44.48/)
+
 ## Zero OS 0.44.47
 
 Use `apps/tool-hours` to keep a maintenance log for a tool. Enter each period of actual use. For a drill with a two-hour service interval, 2 hours 15 minutes of use makes service 15 minutes overdue. Recording maintenance starts the next service interval at the same lifetime meter reading. Earlier logs remain available by filename.
