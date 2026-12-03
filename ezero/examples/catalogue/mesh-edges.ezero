@@ -1,0 +1,258 @@
+# Highlight indexed OBJ edges incident to a single face.
+usage :: [
+    "Usage: mesh-edges xy|xz|yz MODEL.obj | mesh-edges --file REQUEST" => show
+]
+
+# Offsetting signed coordinates by 1000 keeps all geometry nonnegative.
+value :: digits [
+    size(digits) => n
+    n == 0 => when [ 2001 => return ]
+    (digits[1] == 45) + (digits[1] == 43) => sign
+    (n <= sign) + (n > 4 + sign) => when [ 2001 => return ]
+    sign + 1 => i
+    0 => total
+    n - sign => repeat [
+        digits[i] => c
+        (c < 48) + (c > 57) => when [ 2001 => return ]
+        total * 10 + c - 48 => total
+        i + 1 => i
+    ]
+    total > 1000 => when [ 2001 => return ]
+    digits[1] == 45 => when [ 1000 - total => return ]
+    1000 + total => return
+]
+
+tokens :: line [
+    [] => out
+    [] => token
+    0 => comment
+    scalars(line) => each c [
+        c == 35 => when [ 1 => comment ]
+        comment == 0 => when [
+            (c == 32) + (c == 9) => when [
+                size(token) => when [ out + [token] => out
+                    [] => token ]
+            ] ~ [ token + [c] => token ]
+        ]
+    ]
+    size(token) => when [ out + [token] => out ]
+    out => return
+]
+
+has :: values | what [
+    values => each v [ v == what => when [ 1 => return ] ]
+    0 => return
+]
+
+# Resolve a face index against the vertices declared before that face.
+vertexIndex :: token | count [
+    value(token) => encoded
+    (encoded == 1000) + (encoded < 1000 - count) + (encoded > 1000 + count) => when [ 0 => return ]
+    encoded < 1000 => when [ count + 1 - (1000 - encoded) => return ]
+    encoded - 1000 => return
+]
+
+# Preserve index identity when vertices overlap in a projection.
+parse :: rows [
+    [] => verts
+    [] => sides
+    [] => pairs
+    [] => used
+    0 => faces
+    rows => each line [
+        size(line) > 160 => when [ [] => return ]
+        tokens(line) => t
+        size(t) => n
+        n => when [
+            t[1] => kind
+            size(kind) != 1 => when [ [] => return ]
+            kind[1] == 118 => when [
+                (n != 4) + (size(verts) == 32) => when [ [] => return ]
+                [] => vertex
+                [2 | 3 | 4] => each i [
+                    value(t[i]) => c
+                    c > 2000 => when [ [] => return ]
+                    vertex + [c] => vertex
+                ]
+                verts + [vertex] => verts
+            ] ~ [
+                (kind[1] != 102) + (n < 4) + (n > 17) + (faces == 60) => when [ [] => return ]
+                size(sides) + n - 1 > 192 => when [ [] => return ]
+                [] => loop
+                2 => i
+                n - 1 => repeat [
+                    vertexIndex(t[i] | size(verts)) => id
+                    (id == 0) + has(loop | id) => when [ [] => return ]
+                    loop + [id] => loop
+                    i + 1 => i
+                ]
+                loop[size(loop)] => prior
+                loop => each current [
+                    prior => a
+                    current => b
+                    a > b => when [ current => a
+                        prior => b ]
+                    a * 33 + b => key
+                    sides + [key] => sides
+                    has(used | key) == 0 => when [
+                        used + [key] => used
+                        pairs + [[a | b | key]] => pairs
+                    ]
+                    current => prior
+                ]
+                faces + 1 => faces
+            ]
+        ]
+    ]
+    faces == 0 => when [ [] => return ]
+    [verts | sides | pairs] => return
+]
+
+lower :: a | b [ a < b => when [ a => return ]
+    b => return ]
+upper :: a | b [ a > b => when [ a => return ]
+    b => return ]
+distance :: a | b [ a >= b => when [ a - b => return ]
+    b - a => return ]
+
+# Map to a square plotting area using one scale for both axes.
+scale :: offset | span [
+    span == 0 => when [ 4 => return ]
+    0 => cell
+    1 => i
+    8 => repeat [ offset * 16 >= (2 * i - 1) * span => when [ i => cell ]
+        i + 1 => i ]
+    cell => return
+]
+
+# The strip covers a half pixel either side of the projected segment.
+mark :: u | v | edges [
+    "." => glyph
+    edges => each e [
+        (u >= e[5]) * (u <= e[6]) * (v >= e[7]) * (v <= e[8]) => when [
+            e[1] * e[4] + e[3] * v + u * e[2] => left
+            e[2] * e[3] + e[4] * u + v * e[1] => right
+            distance(left | right) * 2 <= e[9] => when [
+                e[10] == 1 => when [ "#" => return ]
+                "+" => glyph
+            ]
+        ]
+    ]
+    glyph => return
+]
+
+display :: model | plane [
+    model[1] => verts
+    model[2] => sides
+    model[3] => pairs
+    1 => ix
+    2 => iy
+    plane != "xy" => when [ 3 => iy ]
+    plane == "yz" => when [ 2 => ix ]
+    2000 => x0
+    0 => x1
+    2000 => y0
+    0 => y1
+    # Fit the indexed faces, ignoring unused OBJ vertices.
+    pairs => each e [
+        [e[1] | e[2]] => each i [
+            verts[i] => p
+            lower(x0 | p[ix]) => x0
+            upper(x1 | p[ix]) => x1
+            lower(y0 | p[iy]) => y0
+            upper(y1 | p[iy]) => y1
+        ]
+    ]
+    upper(x1 - x0 | y1 - y0) => span
+    [] => segments
+    [] => open
+    0 => many
+    pairs => each e [
+        0 => count
+        sides => each k [ k == e[3] => when [ count + 1 => count ] ]
+        count == 1 => when [ open + [e] => open ]
+        count > 2 => when [ many + 1 => many ]
+        verts[e[1]] => a
+        verts[e[2]] => b
+        scale(a[ix] - x0 | span) => ax
+        scale(a[iy] - y0 | span) => ay
+        scale(b[ix] - x0 | span) => bx
+        scale(b[iy] - y0 | span) => by
+        segments + [[ax | ay | bx | by | lower(ax | bx) | upper(ax | bx) | lower(ay | by) | upper(ay | by) | upper(distance(ax | bx) | distance(ay | by)) | count]] => segments
+    ]
+    ("View " + plane + "   # open   + shared") => show
+    8 => v
+    9 => repeat [
+        empty => line
+        0 => u
+        9 => repeat [ line + mark(u | v | segments) => line
+            u + 1 => u ]
+        line => show
+        v => when [ v - 1 => v ]
+    ]
+    ("Open edges: " + size(open)) => show
+    open => each pair [ ("edge " + pair[1] + " " + pair[2]) => show ]
+    ("Edges with 3+ faces: " + many) => show
+]
+
+inspect :: args | n [
+    n != 2 => when [ usage() => return ]
+    args[1] => plane
+    (plane != "xy") * (plane != "xz") * (plane != "yz") => when [ "Choose xy, xz or yz." => show
+        0 => return ]
+    args[2] => file
+    file == empty => when [ "Cannot read OBJ." => show
+        0 => return ]
+    fileexists(file) == 0 => when [ "Cannot read OBJ." => show
+        0 => return ]
+    read(file) => data
+    size(data) > 2048 => when [ "OBJ exceeds 2048 bytes." => show
+        0 => return ]
+    size(data) => bytes
+    0 => breaks
+    10 => last
+    scalars(data) => each c [
+        bytes + (c > 127) + (c > 2047) + (c > 65535) => bytes
+        breaks + (c == 10) => breaks
+        c => last
+    ]
+    bytes > 2048 => when [ "OBJ exceeds 2048 bytes." => show
+        0 => return ]
+    breaks + (last != 10) > 120 => when [ "Too many OBJ lines." => show
+        0 => return ]
+    parse(lines(data)) => model
+    size(model) == 0 => when [ "Invalid or unsupported OBJ mesh." => show
+        0 => return ]
+    display(model | plane) => done
+]
+
+request :: path [
+    path == empty => when [ "Cannot read edge request." => show
+        0 => return ]
+    fileexists(path) == 0 => when [ "Cannot read edge request." => show
+        0 => return ]
+    read(path) => data
+    size(data) > 400 => when [ "Edge request exceeds 400 bytes." => show
+        0 => return ]
+    size(data) => bytes
+    0 => breaks
+    scalars(data) => each c [ bytes + (c > 127) + (c > 2047) + (c > 65535) => bytes
+        breaks + (c == 10) => breaks ]
+    bytes > 400 => when [ "Edge request exceeds 400 bytes." => show
+        0 => return ]
+    breaks > 2 => when [ usage() => return ]
+    lines(data) => args
+    size(args) => n
+    n => when [ args[n] == empty => when [ n - 1 => n ] ]
+    inspect(args | n) => done
+]
+
+host() => when [
+    arguments() => args
+    size(args) => n
+    n => when [
+        args[1] == "--file" => when [
+            n == 2 => when [ request(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ inspect(args | n) => done ]
+    ] ~ [ usage() => done ]
+] ~ [ request(edges.in) => done ]

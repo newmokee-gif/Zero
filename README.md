@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.52
+
+Find the open edges of an OBJ mesh. From the SDK root, run `apps/mesh-edges xy verification/edges1061/opened.obj`. The `#` marks trace the boundary left by a missing triangle. Under the view, the program lists the three edges by vertex number.
+
+[Inspect the two example meshes](verification/zero-0.44.52.ztext) · [Download 0.44.52](distributions/0.44.52/)
+
 ## Zero OS 0.44.51
 
 Inspect the inside of a voxel part one plane at a time. `apps/cutplane diff z 1 2 3 2 ".#./#.#" "#.#/#.#"` moves from the first layer to the second. A plus sign marks material that appears and a minus sign marks material that disappears. The command also reads models saved by `mirror-half`.
