@@ -16,6 +16,121 @@
 # Each record has a name and two sets of five 64-bit counters.
 :reserve[1320] => @totals. :reserve[288] => @owners. :reserve[82200] => @growthctx.
 0 => @growth. 0 => @side. 0 => @pool. 0 => @pos.
+# PE32 and PE32+ metadata. Read only through the last section header. Publish a
+# listing after all raw section ranges and all file reads have been checked.
+? :argcount[] >= 1 [
+ "--pe" -> @label. :argument[1] -> @arg. 0 -> @i.
+ ?? :load8[@label+@i]*(:load8[@label+@i] == :load8[@arg+@i]) [ @i+1 -> @i. ]
+ ? (:load8[@label+@i] == 0)*(:load8[@arg+@i] == 0) [
+  ? :argcount[] != 2 [
+   "Usage: zero-image-map --pe FILE\n" -> @message. 0 -> @i.
+   ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[64].
+  ]
+  "Invalid or unsupported PE headers.\n" -> @message.
+  :fileopen[:argument[2]|0] -> @fd.
+  ? @fd == -1 [ 66 -> @error. "Cannot open the PE image.\n" -> @message. ] ~ [
+   :filesize[@fd] -> @imageBytes.
+   ? @imageBytes == -1 [ 74 -> @error. ] ~ [
+    @imageBytes -> @cap. ? @cap > 1048576 [ 1048576 -> @cap. ]
+    ? @cap < 64 [ 65 -> @error. ] ~ [
+     :hostalloc[@cap] -> @memory. ? @memory == 0 [ 71 -> @error. ]
+    ]
+   ]
+   0 -> @stage. 0 -> @cursor. 64 -> @to.
+   ?? (@stage < 3)*(@error == 0) [
+    ? @to > @cap [ 65 -> @error. ]
+    ?? (@cursor < @to)*(@error == 0) [
+     @to-@cursor -> @want. ? @want > 65536 [ 65536 -> @want. ]
+     :fileread[@fd|@memory+@cursor|@want] -> @n.
+     ? @n != -4 [
+      ? (@n == 0)+(@n > @want) [ 74 -> @error. ] ~ [ @cursor+@n -> @cursor. ]
+     ]
+    ]
+    ? @error == 0 [
+     ? @stage == 0 [
+      :load32[@memory+60] -> @base.
+      ? (:load16[@memory] != 0x5a4d)+(@base < 64) [ 65 -> @error. ]
+      @base+24 -> @to.
+     ] ~ [ ? @stage == 1 [
+      @memory+@base -> @entry. :load16[@entry+4] -> @kind.
+      :load16[@entry+6] -> @count. :load16[@entry+20] -> @size.
+      ? (:load32[@entry] != 0x4550)+(@count < 1)+(@count > 96)+(@size < 96) [ 65 -> @error. ]
+      @base+24+@size -> @from. @from+@count*40 -> @to.
+     ] ]
+     @stage+1 -> @stage.
+    ]
+   ]
+   ? @error == 0 [
+    @memory+@base+24 -> @entry. :load16[@entry] -> @mode.
+    # Reject a contradictory word size for a machine explicitly named below.
+    ? (@mode == 0x20b)*((@kind == 0x14c)+(@kind == 0x1c0)+(@kind == 0x1c2)+(@kind == 0x1c4)+(@kind == 0x5032)) [ 65 -> @error. ]
+    ? (@mode == 0x10b)*((@kind == 0x8664)+(@kind == 0xaa64)+(@kind == 0x200)+(@kind == 0xa641)+(@kind == 0xa64e)+(@kind == 0x5064)) [ 65 -> @error. ]
+    96 -> @span. ? @mode == 0x20b [ 112 -> @span. ]
+    ? ((@mode != 0x10b)*(@mode != 0x20b))+(@size < @span) [ 65 -> @error. ] ~ [
+     :load32[@entry+60] -> @end.
+     ? (@end < @to)+(@end > @imageBytes)+(@span+:load32[@entry+@span-4]*8 > @size) [ 65 -> @error. ]
+    ]
+   ]
+   0 -> @index. ?? (@index < @count)*(@error == 0) [
+    @memory+@from+@index*40 -> @entry. :load32[@entry+16] -> @sz. :load32[@entry+20] -> @pos.
+    ? @sz [ ? (@pos < @end)+(@pos+@sz > @imageBytes) [ 65 -> @error. ] ]
+    0 -> @i. ?? (@i < 8)*(:load8[@entry+@i] != 0) [ @i+1 -> @i. ]
+    ?? @i < 8 [ ? :load8[@entry+@i] [ 65 -> @error. ] @i+1 -> @i. ]
+    @index+1 -> @index.
+   ]
+   ? @error == 0 [ ? :filesize[@fd] != @imageBytes [ 74 -> @error. ] ]
+   ? :fileclose[@fd] != 0 [ 74 -> @error. ]
+  ]
+  ? @error == 0 [
+   # The longest possible listing is under 8 KiB, including escaped name bytes.
+   "other" -> @name. ? @kind == 0x14c [ "x86" -> @name. ]
+   ? @kind == 0x8664 [ "x86-64" -> @name. ] ? @kind == 0xaa64 [ "ARM64" -> @name. ]
+   ? @kind == 0x1c0 [ "ARM" -> @name. ] ? @kind == 0x1c2 [ "Thumb" -> @name. ]
+   ? @kind == 0x1c4 [ "ARM Thumb-2" -> @name. ] ? @kind == 0x200 [ "IA-64" -> @name. ]
+   ? @kind == 0xa641 [ "ARM64EC" -> @name. ] ? @kind == 0xa64e [ "ARM64X" -> @name. ]
+   ? @kind == 0x5032 [ "RISC-V 32" -> @name. ] ? @kind == 0x5064 [ "RISC-V 64" -> @name. ]
+   0 -> @used. 0 -> @index. "0123456789abcdef" -> @data.
+   ?? @index <= @count [
+    ? @index == 0 [
+     "PE32 " -> @label. ? @mode == 0x20b [ "PE32+ " -> @label. ]
+     0 -> @i. ?? :load8[@label+@i] [ !store8[@piece+@used|:load8[@label+@i]]. @i+1 -> @i. @used+1 -> @used. ]
+     0 -> @i. ?? :load8[@name+@i] [ !store8[@piece+@used|:load8[@name+@i]]. @i+1 -> @i. @used+1 -> @used. ]
+     " | machine 0x" -> @label. @kind -> @number. 4 -> @k.
+    ] ~ [
+     @memory+@from+(@index-1)*40 -> @entry.
+     "SECTION " -> @label. 0 -> @i. ?? :load8[@label+@i] [
+      !store8[@piece+@used|:load8[@label+@i]]. @i+1 -> @i. @used+1 -> @used.
+     ]
+     0 -> @i. ?? (@i < 8)*(:load8[@entry+@i] != 0) [
+      :load8[@entry+@i] -> @c.
+      ? (@c < 33)+(@c > 126)+(@c == 92) [
+       !store8[@piece+@used|92]. !store8[@piece+@used+1|120].
+       !store8[@piece+@used+2|:load8[@data+:shr[@c|4]]].
+       !store8[@piece+@used+3|:load8[@data+:bitand[@c|15]]]. @used+4 -> @used.
+      ] ~ [ !store8[@piece+@used|@c]. @used+1 -> @used. ] @i+1 -> @i.
+     ]
+     " | raw bytes 0x" -> @label. :load32[@entry+16] -> @number. 8 -> @k.
+    ]
+    0 -> @i. ?? :load8[@label+@i] [ !store8[@piece+@used|:load8[@label+@i]]. @i+1 -> @i. @used+1 -> @used. ]
+    ?? @k [ @k-1 -> @k. :bitand[:shr[@number|@k*4]|15] -> @c.
+     !store8[@piece+@used|:load8[@data+@c]]. @used+1 -> @used.
+    ]
+    !store8[@piece+@used|10]. @used+1 -> @used. @index+1 -> @index.
+   ]
+  ] ~ [
+   ? @error == 71 [ "Cannot allocate the PE header buffer.\n" -> @message. ]
+   ? @error == 74 [ "PE image read or close failed.\n" -> @message. ]
+   0 -> @used. ?? :load8[@message+@used] [ !store8[@piece+@used|:load8[@message+@used]]. @used+1 -> @used. ]
+  ]
+  ? @memory [ :hostfree[@memory|@cap] -> @rc. ]
+  0 -> @i. ?? @i < @used [
+   :write[@piece+@i|@used-@i] -> @n.
+   ? @n != -4 [ ? (@n == 0)+(@n > @used-@i) [ !exit[74]. ] @i+@n -> @i. ]
+  ]
+  !exit[@error].
+ ]
+]
+
 # A single-volume ISO 9660 primary root, read from the image itself.
 # This entry exits before the project/build map workers are started.
 ? :argcount[] == 2 [
@@ -295,7 +410,7 @@
  !store64[@args+88|@count]. !store64[@args+96|@span]. !store64[@args+104|@error].
  !switch[@growthctx+128|@growthctx].
 ] ]
-"Usage: zero-image-map PROJECT BUILD FIRST_BYTE LAST_BYTE | --growth OLD_PROJECT OLD_BUILD NEW_PROJECT NEW_BUILD | --root IMAGE.iso\n" -> @message.
+"Usage: zero-image-map PROJECT BUILD FIRST_BYTE LAST_BYTE | --growth OLD_PROJECT OLD_BUILD NEW_PROJECT NEW_BUILD | --root IMAGE.iso | --pe FILE\n" -> @message.
 ? :argcount[] == 5 [
  :argument[1] -> @arg. "--growth" -> @label. 0 -> @i.
  ?? :load8[@label+@i]*(:load8[@label+@i] == :load8[@arg+@i]) [ @i+1 -> @i. ]

@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.36
+
+Inspect a Windows executable or a UEFI loader from either native SDK. Run `zero-image-map --pe BOOTIA32.EFI` in the release directory with the SDK on your path. On Windows use `zero-image-map.exe`. The IA32 loader reports x86 and the X64 loader reports x86-64. Each section appears in file-table order with its name and its size on disk.
+
+[Commands and expected output](verification/zero-0.44.36.ztext) · [Download 0.44.36](distributions/0.44.36/)
+
 ## Zero OS 0.44.35
 
 Convert a Windows bitmap to a Zero picture in either native SDK. Run `zero-picture import-bmp drawing.bmp drawing.zpix` with a new output filename, then `zero-picture verify drawing.zpix`. On Windows use `zero-picture.exe`. The importer reads uncompressed 24-bit BGR and 32-bit BGRX rows in either order and preserves their colors when the BMP includes row padding.
