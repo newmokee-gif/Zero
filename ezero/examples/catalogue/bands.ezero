@@ -1,0 +1,186 @@
+# Through-hole resistor bands. Keep the nominal value exact in milliohms.
+digits :: [
+    [black | brown | red | orange | yellow | green | blue | violet | grey | white] => return
+]
+multipliers :: [
+    [pink | silver | gold] + digits() => return
+]
+tolerances :: [
+    [[brown | "1"] | [red | "2"] | [orange | "0.05"] | [yellow | "0.02"] |
+     [green | "0.5"] | [blue | "0.25"] |
+     [violet | "0.1"] | [grey | "0.01"] | [gold | "5"] | [silver | "10"]] => return
+]
+tempco :: [
+    [[black | "250"] | [brown | "100"] | [red | "50"] | [orange | "15"] |
+     [yellow | "25"] | [green | "20"] | [blue | "10"] | [violet | "5"] | [grey | "1"]] => return
+]
+indexOf :: values | key [
+    1 => i
+    values => each v [ v == key => when [ i => return ]
+        i + 1 => i ]
+    0 => return
+]
+lookup :: table | key | column | other [
+    table => each row [ row[column] == key => when [ row[other] => return ] ]
+    empty => return
+]
+quot :: n | step [
+    n < step => when [ [0 | n] => return ]
+    quot(n | step * 2) => half
+    half[1] * 2 => q
+    half[2] >= step => when [ [q + 1 | half[2] - step] => return ]
+    [q | half[2]] => return
+]
+ohms :: value [
+    quot(value | 1000) => parts
+    empty + parts[1] => result
+    parts[2] => rem
+    rem => when [
+        result + "." => result
+        3 => repeat [ rem => when [
+            quot(rem * 10 | 1000) => d
+            result + d[1] => result
+            d[2] => rem
+        ] ]
+    ]
+    result => return
+]
+decode :: colors [
+    size(colors) => n
+    2 => places
+    n >= 5 => when [ 3 => places ]
+    0 => sig
+    1 => i
+    places => repeat [
+        indexOf(digits() | colors[i]) => d
+        (d == 0) + ((i == 1) * (d == 1)) => when [ [] => return ]
+        sig * 10 + d - 1 => sig
+        i + 1 => i
+    ]
+    indexOf(multipliers() | colors[i]) => pos
+    pos == 0 => when [ [] => return ]
+    1 => scale
+    pos - 1 => repeat [ scale * 10 => scale ]
+    "20" => tol
+    n >= 4 => when [
+        lookup(tolerances() | colors[i + 1] | 1 | 2) => tol
+        tol == empty => when [ [] => return ]
+    ]
+    empty => tc
+    n == 6 => when [
+        lookup(tempco() | colors[6] | 1 | 2) => tc
+        tc == empty => when [ [] => return ]
+    ]
+    [sig * scale | tol | tc] => return
+]
+display :: colors | result [
+    ("Bands: " + join(colors | " ")) => show
+    ("Resistance: " + ohms(result[1]) + " ohm") => show
+    ("Tolerance: +/-" + result[2] + "%") => show
+    result[3] != empty => when [ ("Temperature coefficient: " + result[3] + " ppm/K") => show ]
+]
+makeBands :: args [
+    indexOf(["3" | "4" | "5" | "6"] | args[2]) => layout
+    layout == 0 => when [ [] => return ]
+    layout + 2 => n
+    4 => expected
+    n >= 4 => when [ 5 => expected ]
+    n == 6 => when [ 6 => expected ]
+    size(args) != expected => when [ [] => return ]
+    decimal32(args[3] | 0) => amount
+    (amount == 0) + (amount > 999999) => when [ [] => return ]
+    indexOf([mohm | ohm | kohm | Mohm | Gohm] | args[4]) => unit
+    unit == 0 => when [ [] => return ]
+    unit - 1 => repeat [ amount * 1000 => amount ]
+    10 => minSig
+    n >= 5 => when [ 100 => minSig ]
+    1 => scale
+    1 => pos
+    size(multipliers()) - 1 => repeat [ amount >= minSig * scale * 10 => when [ scale * 10 => scale
+        pos + 1 => pos ] ]
+    amount >= minSig * scale * 10 => when [ [] => return ]
+    quot(amount | scale) => parts
+    (parts[2] != 0) + (parts[1] < minSig) => when [ [] => return ]
+    digits() => names
+    [] => colors
+    parts[1] => rest
+    2 => places
+    n >= 5 => when [ 3 => places ]
+    places => repeat [
+        quot(rest | 10) => digit
+        [names[digit[2] + 1]] + colors => colors
+        digit[1] => rest
+    ]
+    multipliers() => mult
+    colors + [mult[pos]] => colors
+    n >= 4 => when [
+        lookup(tolerances() | args[5] | 2 | 1) => c
+        c == empty => when [ [] => return ]
+        colors + [c] => colors
+    ]
+    n == 6 => when [
+        lookup(tempco() | args[6] | 2 | 1) => c
+        c == empty => when [ [] => return ]
+        colors + [c] => colors
+    ]
+    colors => return
+]
+run :: args [
+    0 => jumper
+    size(args) == 2 => when [
+        ((args[1] == "read") + (args[1] == reverse)) * (args[2] == black) => jumper
+    ]
+    size(args) == 4 => when [
+        (args[1] == make) * (args[2] == "1") * (args[3] == "0") * (args[4] == ohm) => jumper
+    ]
+    jumper => when [
+        "Bands: black" => show
+        "Resistance: 0 ohm (jumper)" => show
+        1 => return
+    ]
+    size(args) >= 4 => when [
+        args[1] == make => when [
+            makeBands(args) => colors
+            size(colors) == 0 => when [ "No exact band code for these inputs." => show
+                0 => return ]
+            display(colors | decode(colors)) => return
+        ]
+        ((args[1] == "read") + (args[1] == reverse)) * (size(args) <= 7) => when [
+            [] => colors
+            2 => i
+            size(args) - 1 => repeat [
+                args[i] => c
+                c == gray => when [ grey => c ]
+                args[1] == reverse => when [ [c] + colors => colors ] ~ [ colors + [c] => colors ]
+                i + 1 => i
+            ]
+            decode(colors) => result
+            size(result) == 0 => when [ "Invalid band sequence for this direction." => show
+                0 => return ]
+            display(colors | result) => return
+        ]
+    ]
+    "Usage: bands read|reverse COLOR COLOR ... (3 to 6 bands)" => show
+    "       bands make COUNT VALUE mohm|ohm|kohm|Mohm|Gohm [PERCENT [PPM]]" => show
+    "       bands read black | bands make 1 0 ohm | bands --file INPUT" => show
+]
+fromFile :: path [
+    fileexists(path) == 0 => when [ "Input file is missing or unreadable." => show
+        0 => return ]
+    lines(read(path)) => rows
+    size(rows) => n
+    n > 0 => when [ rows[n] == empty => when [ n - 1 => n ] ]
+    n > 7 => when [ "Too many input lines." => show
+        0 => return ]
+    [] => args
+    1 => i
+    n => repeat [ args + [rows[i]] => args
+        i + 1 => i ]
+    run(args) => return
+]
+host() => when [
+    arguments() => args
+    0 => fromDisk
+    size(args) == 2 => when [ args[1] == "--file" => fromDisk ]
+    fromDisk => when [ fromFile(args[2]) => done ] ~ [ run(args) => done ]
+] ~ [ fromFile(bands.in) => done ]

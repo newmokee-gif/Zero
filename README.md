@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.40
+
+Read a resistor's color bands in either direction or generate them from its nominal resistance. The native SDK command `apps/bands read yellow violet red gold` gives 4700 ohms with 5% tolerance. Use `apps/bands reverse gold red violet yellow` when reading the same part from the opposite end. Zero OS runs the same Ezero source with its input in `bands.in`.
+
+[Try the color code](verification/zero-0.44.40.ztext) · [Download 0.44.40](distributions/0.44.40/)
+
 ## Zero OS 0.44.39
 
 Choose standard resistors for an unloaded voltage divider. From the Linux SDK root, run `apps/units divider 1 3 E24` for one third of the input voltage. The calculator selects 3600 ohms from the input to the output and 1800 ohms from the output to ground. On Windows use `apps/units.exe`. The same Ezero source reads a `units.in` file in Zero OS.
