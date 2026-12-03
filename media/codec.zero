@@ -39,7 +39,7 @@
     :fileread[@handle|@scratch+@i|8-@i] -> @n.
     ? (@n==0)+(@n>8-@i) [ 1 -> @status. ] ~ [ @i+@n -> @i. ]
    ]
-   ? @i==8 [ ? (:load64[@scratch]==:load64["ZMEDIAA1"])+(:load64[@scratch]==:load64["ZVOICE01"])+(:load32[@scratch]==:load32["RIFF"]) [ 1 -> @same. ] ]
+   ? @i==8 [ ? (:load64[@scratch]==:load64["ZMEDIAA1"])+(:load64[@scratch]==:load64["ZVOICE01"])+(:load32[@scratch]==:load32["RIFF"])+(:load32[@scratch]==:load32["FORM"]) [ 1 -> @same. ] ]
    ? :fileclose[@handle]!=0 [ !exit[74]. ] -1 -> @handle.
   ]
  ]
@@ -88,6 +88,7 @@
  ? :load64[@memory] == :load64["ZMEDIAA1"] [ 1 -> @zw. ]
  ? :load64[@memory] == :load64["ZVOICE01"] [ 2 -> @zw. ]
  ? (:load32[@memory] == :load32["RIFF"])*(:load32[@memory+8] == :load32["WAVE"]) [ 3 -> @zw. ]
+ ? (:load32[@memory] == :load32["FORM"])*(:load32[@memory+8] == :load32["AIFF"]) [ 4 -> @zw. ]
  ? @zw == 0 [ 65 -> @error. ]
  ? (@zw == 1)+(@zw == 2) [
   ? @size < 66 [ 65 -> @error. ] ~ [
@@ -128,6 +129,47 @@
   ]
  ]
  ? @zt == 0 [ 65 -> @error. ]
+]
+# Uncompressed AIFF. Chunk lengths, offsets, frame counts and signed samples
+# are big-endian. Validate both required chunks before changing sample bytes.
+? (@error == 0)*(@zw == 4) [
+ @memory+4 -> @zp.
+ :load8[@zp]*16777216+:load8[@zp+1]*65536+:load8[@zp+2]*256+:load8[@zp+3] -> @zq.
+ ? @zq != @size-8 [ 65 -> @error. ]
+ 12 -> @zi. 0 -> @frames. 0 -> @zt. 0 -> @zs.
+ ?? (@error == 0)*(@zi < @size) [
+  ? @size-@zi < 8 [ 65 -> @error. ] ~ [
+   @memory+@zi -> @zp. @zi+8 -> @zi.
+   :load8[@zp+4]*16777216+:load8[@zp+5]*65536+:load8[@zp+6]*256+:load8[@zp+7] -> @zq.
+   @zq+:bitand[@zq|1] -> @zu.
+   ? @zu > @size-@zi [ 65 -> @error. ] ~ [
+    @memory+@zi -> @zv.
+    ? :load32[@zp] == :load32["COMM"] [
+     ? (@frames != 0)+(@zq != 18) [ 65 -> @error. ] ~ [
+      :load8[@zv+2]*16777216+:load8[@zv+3]*65536+:load8[@zv+4]*256+:load8[@zv+5] -> @frames.
+      # 48000 exactly in 80-bit extended format is 40 0e bb 80 00 00 00 00 00 00.
+      ? (:load16[@zv] != 0x0100)+(:load16[@zv+6] != 0x1000)+(:load32[@zv+8] != 0x80bb0e40)+(:load32[@zv+12] != 0)+(:load16[@zv+16] != 0)+(@frames < 1)+(@frames > 1440000) [ 65 -> @error. ]
+     ]
+    ]
+    ? :load32[@zp] == :load32["SSND"] [
+     ? (@zt != 0)+(@zq < 8) [ 65 -> @error. ] ~ [
+      :load8[@zv]*16777216+:load8[@zv+1]*65536+:load8[@zv+2]*256+:load8[@zv+3] -> @zk.
+      ? (@zk > @zq-8)+(:load32[@zv+4] != 0) [ 65 -> @error. ] ~ [
+       @zi+8+@zk -> @zt. @zq-8-@zk -> @zs.
+      ]
+     ]
+    ]
+    @zi+@zu -> @zi.
+   ]
+  ]
+ ]
+ ? (@zt == 0)+(@frames == 0)+(@zs != @frames*2) [ 65 -> @error. ]
+ ? @error == 0 [
+  @memory+@zt -> @zp. 0 -> @zi. ?? @zi < @frames [
+   :load8[@zp]*256+:load8[@zp+1] -> @zq. !store16[@zp|@zq].
+   @zp+2 -> @zp. @zi+1 -> @zi.
+  ]
+ ]
 ]
 ? (@error == 0)*(@zw == 1) [
  64 -> @zt. 0 -> @zr.

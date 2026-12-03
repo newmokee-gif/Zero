@@ -1,7 +1,7 @@
-# Select a Zero recording or mono PCM RIFF/WAVE in the root of a mounted ext4 volume. The public
+# Select a Zero recording or mono PCM WAVE or AIFF in the root of a mounted ext4 volume. The public
 # microphone buffer is published only after all maps, checksums, samples and labels pass.
 ? @boot_information*(@state==9888) [
- 9 -> @state. "Use rhythm track V:|NAME.zvoice, .zmedia or .wav on ext4.\r\n" -> @message.
+ 9 -> @state. "Use rhythm track V:|NAME.zvoice, .zmedia, .wav, .aif or .aiff on ext4.\r\n" -> @message.
  :load64[:load64[@console+2400]+872] -> @c5. :load64[:load64[@console+2400]+848] -> @file.
  :load8[@arguments+6] -> @slot. ? (@slot>=97)*(@slot<=122) [ @slot-32 -> @slot. ]
  ? (@slot>=65)*(@slot<=90)*(:load16[@arguments+7]==0x7c3a) [
@@ -16,6 +16,8 @@
     ? :load64[@name+@i-7]==:load64[".zmedia"] [ 1 -> @k. ]
    ]
    ? :load32[@name+@i-4]==:load32[".wav"] [ 3 -> @k. ]
+   ? :load32[@name+@i-4]==:load32[".aif"] [ 4 -> @k. ]
+   ? @i>=6 [ ? (:load32[@name+@i-5]==:load32[".aif"])*(:load8[@name+@i-1]==102) [ 4 -> @k. ] ]
    ? @k*(@slot<:load64[@memory+24704]) [
     @memory+24832+@slot*24 -> @pointer. "Select a mounted ext4 recording.\r\n" -> @message.
     ? :load8[@pointer+17]==1 [
@@ -44,7 +46,7 @@
  ? @status==0 [
   "Track size is outside the guest audio profile.\r\n" -> @message.
   :load64[:load64[@console+2400]+872] -> @c5.
-  66 -> @k. ? :load64[@c5+368]==3 [ 46 -> @k. ]
+  66 -> @k. ? :load64[@c5+368]==3 [ 46 -> @k. ] ? :load64[@c5+368]==4 [ 56 -> @k. ]
   :load64[@memory+25712] -> @j. ? (@j>=@k)*(@j<=524736) [
    !store64[@c5+448|@j].
    !store64[@c5+456|0]. 9889 -> @state. 0 -> @message.
@@ -68,10 +70,13 @@
  ? @io_ok [
   1 -> @valid. ? :load64[@c5+456]==0 [
    @memory+61440 -> @file. 0 -> @valid.
-   ? :load64[@c5+368]==3 [
-    ? (:load32[@file]==:load32["RIFF"])*(:load32[@file+8]==:load32["WAVE"])*(:load32[@file+4]==:load64[@c5+448]-8) [
+   ? :load64[@c5+368]>=3 [
+    ? (:load64[@c5+368]==3)*(:load32[@file]==:load32["RIFF"])*(:load32[@file+8]==:load32["WAVE"])*(:load32[@file+4]==:load64[@c5+448]-8) [
      # The data header can follow a metadata chunk larger than this disk block.
      :shr[:load64[@c5+448]-44|1] -> @k. 1 -> @valid.
+    ]
+    ? (:load64[@c5+368]==4)*(:load32[@file]==:load32["FORM"])*(:load32[@file+8]==:load32["AIFF"]) [
+     :shr[:load64[@c5+448]-54|1] -> @k. 1 -> @valid.
     ]
    ] ~ [
     :load64[@file+24] -> @k.
@@ -80,8 +85,8 @@
    ? @valid [
     0 -> @valid. 32 -> @done. ? @k>65536 [ 64 -> @done. ] ? @k>131072 [ 128 -> @done. ]
     :load64[@console+2056] -> @j. :load64[@console+2048] -> @pointer.
-    ? :load64[@c5+368]==3 [
-     # Prefer room for the largest possible stereo result. Metadata-heavy WAVs
+    ? :load64[@c5+368]>=3 [
+     # Prefer room for the largest possible stereo result. Metadata-heavy tracks
      # can fit a smaller available tier; check the actual frames before expanding.
      ? (@done==128)*(@j<144) [ 64 -> @done. ]
      ? (@done==64)*(@j<80) [ 32 -> @done. ]
@@ -142,7 +147,48 @@
  ]
  ? @c2 == 0 [ 65 -> @status. ]
 ]
-? (@status == 0)*(@c1 == 3) [
+# Uncompressed AIFF. Chunk lengths, offsets, frame counts and signed samples
+# are big-endian. Validate both required chunks before changing sample bytes.
+? (@status == 0)*(@c1 == 4) [
+ @file+4 -> @name.
+ :load8[@name]*16777216+:load8[@name+1]*65536+:load8[@name+2]*256+:load8[@name+3] -> @k.
+ ? @k != @text_length-8 [ 65 -> @status. ]
+ 12 -> @i. 0 -> @wanted. 0 -> @c2. 0 -> @slot.
+ ?? (@status == 0)*(@i < @text_length) [
+  ? @text_length-@i < 8 [ 65 -> @status. ] ~ [
+   @file+@i -> @name. @i+8 -> @i.
+   :load8[@name+4]*16777216+:load8[@name+5]*65536+:load8[@name+6]*256+:load8[@name+7] -> @k.
+   @k+:bitand[@k|1] -> @done.
+   ? @done > @text_length-@i [ 65 -> @status. ] ~ [
+    @file+@i -> @pointer.
+    ? :load32[@name] == :load32["COMM"] [
+     ? (@wanted != 0)+(@k != 18) [ 65 -> @status. ] ~ [
+      :load8[@pointer+2]*16777216+:load8[@pointer+3]*65536+:load8[@pointer+4]*256+:load8[@pointer+5] -> @wanted.
+      # 48000 exactly in 80-bit extended format is 40 0e bb 80 00 00 00 00 00 00.
+      ? (:load16[@pointer] != 0x0100)+(:load16[@pointer+6] != 0x1000)+(:load32[@pointer+8] != 0x80bb0e40)+(:load32[@pointer+12] != 0)+(:load16[@pointer+16] != 0)+(@wanted < 1)+(@wanted > 262144) [ 65 -> @status. ]
+     ]
+    ]
+    ? :load32[@name] == :load32["SSND"] [
+     ? (@c2 != 0)+(@k < 8) [ 65 -> @status. ] ~ [
+      :load8[@pointer]*16777216+:load8[@pointer+1]*65536+:load8[@pointer+2]*256+:load8[@pointer+3] -> @ready.
+      ? (@ready > @k-8)+(:load32[@pointer+4] != 0) [ 65 -> @status. ] ~ [
+       @i+8+@ready -> @c2. @k-8-@ready -> @slot.
+      ]
+     ]
+    ]
+    @i+@done -> @i.
+   ]
+  ]
+ ]
+ ? (@c2 == 0)+(@wanted == 0)+(@slot != @wanted*2) [ 65 -> @status. ]
+ ? @status == 0 [
+  @file+@c2 -> @name. 0 -> @i. ?? @i < @wanted [
+   :load8[@name]*256+:load8[@name+1] -> @k. !store16[@name|@k].
+   @name+2 -> @name. @i+1 -> @i.
+  ]
+ ]
+]
+? (@status == 0)*(@c1 >= 3) [
  ? @wanted*4 > :load64[@c5+432]*8192 [ 65 -> @status. ]
 ]
 ? (@status == 0)*(@c1 == 1) [

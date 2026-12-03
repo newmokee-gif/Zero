@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.38
+
+Read a mono, 48 kHz, 16-bit AIFF recording in Zero Media, Wave Edit or Rhythm. Run `zero-media audio-info track.aiff` in the native SDK to see its frame count. In the guest, place the recording in the root of an ext4 disk and use `rhythm track A:|track.aiff` with that disk's letter.
+
+[Try the seven-sample recording](verification/zero-0.44.38.ztext) · [Download 0.44.38](distributions/0.44.38/)
+
 ## Zero OS 0.44.37
 
 Extract a single frame from a Windows icon with either native SDK. Run `zero-picture extract-ico icons.ico selected.ico 32` to request a 32 × 32 frame. Choose a new output path. The selected frame keeps its original dimensions, colors and transparency. On Windows use `zero-picture.exe`.
