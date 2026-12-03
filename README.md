@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.42
+
+Compare an oscillator's measured period with its nominal period. Run `apps/period 19.998 us 1 us 20` from the Linux SDK. Over 20 complete cycles the average is 999,900 ps, which is 100 ps shorter than the nominal period of 1 µs. Zero OS runs the same source using the measurements in `period.in`.
+
+[Reproduce the comparison](verification/zero-0.44.42.ztext) · [Download 0.44.42](distributions/0.44.42/)
+
 ## Zero OS 0.44.41
 
 Draw a digital timing diagram for one node from a sequence of equally spaced samples. From the Linux SDK root, run `apps/timing 001101` to see the rising edges at samples 3 and 6 and the falling edge at sample 5. The guest runs the same Ezero source and reads the levels from `timing.in` on the current volume.

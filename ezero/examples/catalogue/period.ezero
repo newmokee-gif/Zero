@@ -1,0 +1,171 @@
+divide :: amount | divisor [
+    amount < divisor => when [ [0 | amount] => return ]
+    divide(amount | divisor + divisor) => higher
+    higher[1] + higher[1] => whole
+    higher[2] => remainder
+    remainder >= divisor => when [ [whole + 1 | remainder - divisor] => return ]
+    [whole | remainder] => return
+]
+
+distance :: a | b [
+    a >= b => when [ a - b => return ]
+    b - a => return
+]
+
+positive :: token [
+    (size(token) == 0) + (size(token) > 4) => when [ 0 => return ]
+    scalars(token) => points
+    points[1] == 48 => when [ 0 => return ]
+    0 => value
+    points => each digit [
+        (digit < 48) + (digit > 57) => when [ 0 => return ]
+        value * 10 + digit - 48 => value
+    ]
+    value => return
+]
+
+# Parse positive durations as whole picoseconds. Each table row names the unit,
+# its scale, and the largest whole part in that unit at the 100-second bound.
+duration :: token | label [
+    [] => unitRow
+    [[ps | 1 | 100000000000000] | [ns | 1000 | 100000000000] |
+     [us | 1000000 | 100000000] | [ms | 1000000000 | 100000] |
+     [s | 1000000000000 | 100]] => each row [
+        row[1] == label => when [ row => unitRow ]
+    ]
+    (size(unitRow) == 0) + (size(token) > 19) => when [ 0 => return ]
+    0 => whole
+    0 => wholeDigits
+    0 => dotted
+    0 => fraction
+    1 => divisor
+    scalars(token) => each c [
+        c == 46 => when [
+            dotted + (wholeDigits == 0) => when [ 0 => return ]
+            1 => dotted
+        ] ~ [
+            (c < 48) + (c > 57) => when [ 0 => return ]
+            dotted => when [
+                divisor == 1000 => when [ 0 => return ]
+                fraction * 10 + c - 48 => fraction
+                divisor * 10 => divisor
+            ] ~ [
+                whole * 10 + c - 48 => whole
+                whole > unitRow[3] => when [ 0 => return ]
+                wholeDigits + 1 => wholeDigits
+            ]
+        ]
+    ]
+    dotted * (divisor == 1) => when [ 0 => return ]
+    divide(fraction * unitRow[2] | divisor) => part
+    whole * unitRow[2] + part[1] => value
+    (part[2] != 0) + (value > 100000000000000) => when [ 0 => return ]
+    value => return
+]
+
+gcd :: a | b [
+    b == 0 => when [ a => return ]
+    divide(a | b) => pair
+    gcd(b | pair[2]) => return
+]
+
+perCycle :: value | cycles [
+    divide(value | cycles) => pair
+    pair[2] == 0 => when [ empty + pair[1] => return ]
+    gcd(cycles | pair[2]) => common
+    divide(value | common) => num
+    divide(cycles | common) => den
+    empty + num[1] + "/" + den[1] => return
+]
+
+# Divide before scaling so the 100-second endpoint remains exact.
+percentError :: difference | reference [
+    divide(difference | reference) => pair
+    pair[1] => whole
+    pair[2] => remainder
+    2 => repeat [
+        divide(remainder * 10 | reference) => digit
+        whole * 10 + digit[1] => whole
+        digit[2] => remainder
+    ]
+    0 => fraction
+    3 => repeat [
+        divide(remainder * 10 | reference) => digit
+        fraction * 10 + digit[1] => fraction
+        digit[2] => remainder
+    ]
+    remainder * 2 >= reference => when [ fraction + 1 => fraction ]
+    fraction == 1000 => when [ whole + 1 => whole
+        0 => fraction ]
+    empty + whole + "." => result
+    fraction < 100 => when [ result + "0" => result ]
+    fraction < 10 => when [ result + "0" => result ]
+    result + fraction + "%" => return
+]
+
+usage :: [
+    "Usage: period ELAPSED UNIT NOMINAL UNIT [CYCLES] | period --file INPUT" => show
+]
+
+period :: args [
+    size(args) => count
+    (count != 4) * (count != 5) => when [ usage() => return ]
+    duration(args[1] | args[2]) => elapsed
+    duration(args[3] | args[4]) => nominal
+    (elapsed == 0) + (nominal == 0) => when [
+        "Use positive durations from 1 ps to 100 s in ps, ns, us, ms or s." => show
+        0 => return
+    ]
+    1 => cycles
+    count == 5 => when [ positive(args[5]) => cycles ]
+    (cycles == 0) + (cycles > 1000) => when [
+        "Enter 1 through 1000 whole cycles." => show
+        0 => return
+    ]
+    nominal * cycles => reference
+    distance(elapsed | reference) => difference
+    empty => sign
+    "matches nominal" => relation
+    elapsed > reference => when [ "+" => sign
+        "is longer than nominal" => relation ]
+    elapsed < reference => when [ "-" => sign
+        "is shorter than nominal" => relation ]
+    ("Measured period: " + perCycle(elapsed | cycles) + " ps") => show
+    ("Nominal period: " + nominal + " ps") => show
+    ("Difference: " + sign + perCycle(difference | cycles) + " ps") => show
+    ("Relative deviation: " + sign + percentError(difference | reference)) => show
+    ("Measured period " + relation + ".") => show
+]
+
+fromFile :: path [
+    0 => readable
+    path != empty => when [ fileexists(path) => readable ]
+    readable == 0 => when [ "Input file is missing or unreadable." => show
+        0 => return ]
+    read(path) => input
+    # Two 19-byte durations, two 2-byte units, four cycle digits and five CRLFs.
+    size(input) > 56 => when [ "Period input exceeds 56 bytes." => show
+        0 => return ]
+    lines(input) => records
+    size(records) => count
+    count > 0 => when [ records[count] == empty => when [ count - 1 => count ] ]
+    count > 5 => when [ "Too many input lines." => show
+        0 => return ]
+    [] => args
+    1 => i
+    count => repeat [ args + [records[i]] => args
+        i + 1 => i ]
+    period(args) => return
+]
+
+command :: args [
+    size(args) > 0 => when [
+        args[1] == "--file" => when [
+            size(args) == 2 => when [ fromFile(args[2]) => return ]
+            usage() => return
+        ]
+    ]
+    period(args) => return
+]
+
+host() => when [ command(arguments()) => done ] ~ [ fromFile(period.in) => done ]
