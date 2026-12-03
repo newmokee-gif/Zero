@@ -1,0 +1,124 @@
+# Select among measured usable interiors. All inputs are whole millimetres.
+dimension :: token [
+    (size(token) == 0) + (size(token) > 4) => when [ 1001 => return ]
+    0 => value
+    scalars(token) => each c [
+        (c < 48) + (c > 57) => when [ 1001 => return ]
+        value * 10 + c - 48 => value
+    ]
+    value => return
+]
+
+validName :: name [
+    size(name) => n
+    (n == 0) + (n > 16) => when [ 0 => return ]
+    scalars(name) => chars
+    (chars[1] == 32) + (chars[n] == 32) => when [ 0 => return ]
+    chars => each c [ (c < 32) + (c > 126) => when [ 0 => return ] ]
+    1 => return
+]
+
+usage :: [
+    "Usage: enclosure X Y Z LEFT RIGHT FRONT BACK BELOW ABOVE fixed|turn NAME X Y Z ... | enclosure --file INPUT" => show
+]
+
+selectBox :: args | count [
+    (count < 14) + (count > 50) => when [ usage() => return ]
+    0 => candidates
+    1 => row
+    10 => repeat [
+        count == 10 + row * 4 => when [ row => candidates ]
+        row + 1 => row
+    ]
+    candidates == 0 => when [ usage() => return ]
+    args[10] => mode
+    (mode != "fixed") * (mode != "turn") => when [ usage() => return ]
+    [] => measurements
+    1 => i
+    9 => repeat [
+        dimension(args[i]) => value
+        (value > 1000) + ((i <= 3) * (value == 0)) => when [
+            "Board dimensions must be 1 to 1000 mm and clearances 0 to 1000 mm." => show
+            0 => return
+        ]
+        measurements + [value] => measurements
+        i + 1 => i
+    ]
+    measurements[1] + measurements[4] + measurements[5] => needX
+    measurements[2] + measurements[6] + measurements[7] => needY
+    measurements[3] + measurements[8] + measurements[9] => needZ
+
+    [] => names
+    [] => fits
+    empty => best
+    0 => bestVolume
+    11 => i
+    candidates => repeat [
+        args[i] => name
+        validName(name) == 0 => when [
+            "Use a 1 to 16 character printable ASCII box name without outer spaces." => show
+            0 => return
+        ]
+        names => each previous [ previous == name => when [ ("Duplicate box name: " + name) => show
+            0 => return ] ]
+        names + [name] => names
+        dimension(args[i + 1]) => x
+        dimension(args[i + 2]) => y
+        dimension(args[i + 3]) => z
+        (x == 0) + (y == 0) + (z == 0) + (x > 1000) + (y > 1000) + (z > 1000) => when [
+            ("Use inside dimensions 1 to 1000 mm for " + name + ".") => show
+            0 => return
+        ]
+        empty => orientation
+        z >= needZ => when [
+            (x >= needX) * (y >= needY) => when [ "as drawn" => orientation ] ~ [
+                (mode == "turn") * (x >= needY) * (y >= needX) => when [ "quarter-turn" => orientation ]
+            ]
+        ]
+        orientation != empty => when [
+            fits + [name + " (" + orientation + ")"] => fits
+            x * y * z => volume
+            (best == empty) + (volume < bestVolume) => when [ name => best
+                volume => bestVolume ]
+        ]
+        i + 4 => i
+    ]
+    ("Required interior: " + needX + " x " + needY + " x " + needZ + " mm.") => show
+    best == empty => when [ "No listed enclosure fits." => show
+        0 => return ]
+    fits => each item [ ("Fits: " + item) => show ]
+    ("Smallest fitting volume: " + best + ", " + bestVolume + " mm3.") => show
+]
+
+fromFile :: path [
+    0 => readable
+    path != empty => when [ fileexists(path) => readable ]
+    readable == 0 => when [ "Cannot read enclosure input." => show
+        0 => return ]
+    read(path) => data
+    size(data) => bytes
+    0 => separators
+    bytes <= 421 => when [
+        scalars(data) => each c [
+            bytes + (c > 127) + (c > 2047) + (c > 65535) => bytes
+            c == 10 => when [ separators + 1 => separators ]
+        ]
+    ]
+    bytes > 421 => when [ "Enclosure input exceeds 421 bytes." => show
+        0 => return ]
+    separators > 50 => when [ usage() => return ]
+    lines(data) => rows
+    size(rows) => n
+    n => when [ rows[n] == empty => when [ n - 1 => n ] ]
+    selectBox(rows | n) => return
+]
+
+host() => when [
+    arguments() => args
+    size(args) => count
+    count == 0 => when [ usage() => done ] ~ [
+        args[1] == "--file" => when [
+            count == 2 => when [ fromFile(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ selectBox(args | count) => done ]
+    ]
+] ~ [ fromFile(box.in) => done ]

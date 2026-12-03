@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.46
+
+Use `apps/enclosure` to choose a case for a populated circuit board. An 80 × 50 × 18 mm board with a plug that needs 12 mm of space on the right requires an interior of at least 92 × 50 × 18 mm in that orientation. The program lists the cases that fit and recommends the one with the smallest usable interior volume. Enable `turn` to also try a horizontal quarter-turn.
+
+[Run the enclosure example](verification/zero-0.44.46.ztext) · [Download 0.44.46](distributions/0.44.46/)
+
 ## Zero OS 0.44.45
 
 Count components for three copies with `apps/parts 3 M3-8 4 "Socket 2x3" 1 M3-8 2`. The two rows for M3-8 combine to 18 pieces. The three sockets bring the total to 21.
