@@ -39,7 +39,7 @@
 :fileopen[@source|0] -> @handle. ? @handle == -1 [ 66 -> @error. ]
 ? @error == 0 [
  :filesize[@handle] -> @size.
- ? @size == -1 [ 74 -> @error. ] ~ [ ? (@size < 66)+(@size > 2883136) [ 65 -> @error. ] ]
+ ? @size == -1 [ 74 -> @error. ] ~ [ ? (@size < 12)+(@size > 2883136) [ 65 -> @error. ] ]
  ? @error == 0 [
   :hostalloc[2883168] -> @memory. ? @memory == 0 [ 71 -> @error. ]
  ]
@@ -55,8 +55,47 @@
 ? @error == 0 [
  ? :load64[@memory] == :load64["ZMEDIAA1"] [ 1 -> @zw. ]
  ? :load64[@memory] == :load64["ZVOICE01"] [ 2 -> @zw. ]
- :load64[@memory+24] -> @frames.
- ? (@zw == 0)+(:load32[@memory+8] != 64)+(:load32[@memory+12] != 48000)+(:load16[@memory+16] != 1)+(:load16[@memory+18] != 16)+(@frames < 1)+(@frames > 1440000) [ 65 -> @error. ]
+ ? (:load32[@memory] == :load32["RIFF"])*(:load32[@memory+8] == :load32["WAVE"]) [ 3 -> @zw. ]
+ ? @zw == 0 [ 65 -> @error. ]
+ ? (@zw == 1)+(@zw == 2) [
+  ? @size < 66 [ 65 -> @error. ] ~ [
+   :load64[@memory+24] -> @frames.
+   ? (:load32[@memory+8] != 64)+(:load32[@memory+12] != 48000)+(:load16[@memory+16] != 1)+(:load16[@memory+18] != 16)+(@frames < 1)+(@frames > 1440000) [ 65 -> @error. ]
+  ]
+ ]
+]
+# External RIFF/WAVE. Walk all chunks before exposing the sample span. The
+# little-endian chunk size excludes the alignment byte after an odd payload.
+? (@error == 0)*(@zw == 3) [
+ ? :load32[@memory+4] != @size-8 [ 65 -> @error. ]
+ 12 -> @zi. 0 -> @zk. 0 -> @zt.
+ ?? (@zi < @size)*(@error == 0) [
+  ? @size-@zi < 8 [ 65 -> @error. ] ~ [
+   @memory+@zi -> @zp. :load32[@zp+4] -> @zq. @zi+8 -> @zi.
+   @zq+:bitand[@zq|1] -> @zu.
+   ? @zu > @size-@zi [ 65 -> @error. ] ~ [
+    ? :load32[@zp] == :load32["fmt "] [
+     ? @zk+(@zq < 16) [ 65 -> @error. ] ~ [
+      @memory+@zi -> @zv.
+      ? (:load16[@zv] != 1)+(:load16[@zv+2] != 1)+(:load32[@zv+4] != 48000)+(:load32[@zv+8] != 96000)+(:load16[@zv+12] != 2)+(:load16[@zv+14] != 16) [ 65 -> @error. ]
+      ? @zq != 16 [
+       ? @zq < 18 [ 65 -> @error. ] ~ [
+        ? :load16[@zv+16] != @zq-18 [ 65 -> @error. ]
+       ]
+      ]
+      1 -> @zk.
+     ]
+    ]
+    ? :load32[@zp] == :load32["data"] [
+     ? (@zk == 0)+(@zt != 0)+(@zq == 0)+:bitand[@zq|1]+(@zq > 2880000) [ 65 -> @error. ] ~ [
+      @zi -> @zt. :shr[@zq|1] -> @frames.
+     ]
+    ]
+    @zi+@zu -> @zi.
+   ]
+  ]
+ ]
+ ? @zt == 0 [ 65 -> @error. ]
 ]
 ? (@error == 0)*(@zw == 1) [
  64 -> @zt. 0 -> @zr.
@@ -67,7 +106,7 @@
  ? (:load32[@memory+20] != 48)+(@zr > 64)+(@zt != 64+@zr*48)+(:load64[@memory+48] != @size)+(@size != @zt+@frames*2) [ 65 -> @error. ]
 ]
 # Check the header and the PCM. ZVOICE01 also protects the complete table.
-0 -> @zk. ?? (@error == 0)*(@zk < @zw+1) [
+0 -> @zk. ?? (@error == 0)*(@zw < 3)*(@zk < @zw+1) [
  @memory -> @zv. 52 -> @zi. :load32[@memory+52] -> @wanted.
  ? (@zk == 0)*(@zw == 2) [ 60 -> @zi. :load32[@memory+60] -> @wanted. ]
  ? @zk == 1 [

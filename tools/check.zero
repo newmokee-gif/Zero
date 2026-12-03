@@ -61,20 +61,31 @@
 0 => @stage.
 0 => @got.
 
-"Usage: zero-check PROJECT_ROOT NEW_TEST_DIRECTORY\n" -> @message.
-? :argcount[] != 2 [ 64 -> @error. ]
+0 => @direct. 0 => @diff. 16777216 => @workbytes.
+"Usage: zero-check PROJECT_ROOT NEW_TEST_DIRECTORY\n       zero-check --diff EXPECTED.ztext ACTUAL_OUTPUT\n" -> @message.
+? :argcount[] == 3 [
+ :argument[1] -> @input. "--diff" -> @filename. 1 -> @direct.
+ ?? :load8[@filename+@i]*@direct [
+  ? :load8[@input+@i] != :load8[@filename+@i] [ 0 -> @direct. ] ~ [ @i+1 -> @i. ]
+ ]
+ ? (@direct == 0)+(:load8[@input+@i] != 0) [ 64 -> @error. ] ~ [ 3276832 -> @workbytes. ]
+] ~ [ ? :argcount[] != 2 [ 64 -> @error. ] ]
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
-? @error == 0 [
+? (@error == 0)*(@direct == 0) [
  :argument[1] -> @root. :argument[2] -> @scratch.
  ?? (:load8[@root+@rootlen] != 0)*(@rootlen < 3800) [ @rootlen+1 -> @rootlen. ]
  ?? (:load8[@scratch+@scratchlen] != 0)*(@scratchlen < 3800) [ @scratchlen+1 -> @scratchlen. ]
  ? (@rootlen == 0)+(@rootlen >= 3800)+(@scratchlen == 0)+(@scratchlen >= 3800) [ 64 -> @error. ]
 ]
 ? @error == 0 [
- :hostalloc[16777216] -> @work. :hostalloc[4194304] -> @code.
- ? (@work == 0)+(@code == 0) [ "Cannot allocate verifier memory.\n" -> @message. 70 -> @error. ]
+ :hostalloc[@workbytes] -> @work.
+ ? @direct == 0 [ :hostalloc[4194304] -> @code. ]
+ ? (@work == 0)+((@direct == 0)*(@code == 0)) [ "Cannot allocate verifier memory.\n" -> @message. 70 -> @error. ]
  @work -> @context. @work+512 -> @path. @work+4608 -> @name.
 ]
+
+# Direct comparison uses the same expected-file decoder and S comparison as the suite.
+? @direct [ 7 -> @phase. 1 -> @manifestbytes. ]
 
 # Load owned seed, compile current compiler/frontend/packer, then runtime/data.
 ?? (@phase < 7)*(@error == 0) [
@@ -199,7 +210,7 @@
  ]
  @phase+1 -> @phase.
 ]
-? @error == 0 [
+? (@error == 0)*(@direct == 0) [
  ? :makedir[@scratch] != 0 [ "Test directory must be a new writable path; existing contents are never reused.\n" -> @message. 73 -> @error. ] ~ [ 1 -> @owned. ]
 ]
 
@@ -207,6 +218,9 @@
 # S compares exact output; C/R require the expected diagnostic substring.
 ?? (@cursor < @manifestbytes)*(@error == 0) [
  0 -> @namelen. 0 -> @wantedstatus. 1 -> @pass. 0 -> @done.
+ ? @direct [
+  1 -> @cursor. 83 -> @kind. "output" -> @name. 6 -> @namelen.
+ ] ~ [
  @work+8192+@cursor -> @temporary.
  ? @manifestbytes-@cursor < 7 [ 65 -> @error. ]
  ? @error == 0 [
@@ -238,20 +252,29 @@
   !store8[@name+@namelen|0].
  ]
  ? @error != 0 [ "Invalid verifier manifest.\n" -> @message. ]
+ ]
 
  # Load the authored source and its expected data without mutating either.
  0 -> @phase.
  ?? (@phase < 2)*(@error == 0) [
+  ? @direct [
+   :argument[3] -> @path. @work+524288 -> @buffer. 1048576 -> @capacity.
+   ? @phase == 1 [ :argument[2] -> @path. @work+2228224 -> @buffer. 1048608 -> @capacity. ]
+  ] ~ [
   "checks/cases/" -> @filename. @work+131072 -> @buffer. 262144 -> @capacity.
-  ? @phase == 1 [ "checks/expected/" -> @filename. @work+2228224 -> @buffer. 65536 -> @capacity. ]
+  ? @phase == 1 [
+   "checks/expected/" -> @filename. @work+2228224 -> @buffer. 65536 -> @capacity.
+   ? @kind == 83 [ 65568 -> @capacity. ]
+  ]
   0 -> @i. ?? @i < @rootlen [ !store8[@path+@i|:load8[@root+@i]]. @i+1 -> @i. ]
   !store8[@path+@i|47]. @i+1 -> @i. 0 -> @j.
   ?? :load8[@filename+@j] [ !store8[@path+@i|:load8[@filename+@j]]. @i+1 -> @i. @j+1 -> @j. ]
   0 -> @j. ?? @j < @namelen [ !store8[@path+@i|:load8[@name+@j]]. @i+1 -> @i. @j+1 -> @j. ]
   ".ezero" -> @filename. ? @language == 90 [ ".zero" -> @filename. ] ? @phase == 1 [ ".ztext" -> @filename. ]
   0 -> @j. ?? :load8[@filename+@j] [ !store8[@path+@i|:load8[@filename+@j]]. @i+1 -> @i. @j+1 -> @j. ]
-  !store8[@path+@i|0]. 0 -> @count.
-  :fileopen[@path|0] -> @handle.
+  !store8[@path+@i|0].
+  ]
+  0 -> @count. :fileopen[@path|0] -> @handle.
   ? @handle == -1 [ "Cannot open check fixture.\n" -> @message. 66 -> @error. ]
   ? @error == 0 [ :filesize[@handle] -> @size. ? @size > @capacity [ "Check fixture exceeds capacity.\n" -> @message. 65 -> @error. ] ]
   ?? (@count < @size)*(@error == 0) [
@@ -322,6 +345,7 @@
  ? @error == 0 [
   0 -> @stage. ? @language == 90 [ 2 -> @stage. ]
   0 -> @done. 0 -> @actualstatus. 0 -> @outputbytes.
+  ? @direct [ @work+524288 -> @output. @sourcebytes -> @outputbytes. ] ~ [
   ? :hostprotect[@code+3145728|1048576|0] != 0 [ "Cannot prepare application memory.\n" -> @message. 70 -> @error. ]
   ?? (@done == 0)*(@error == 0)*@pass [
    @code+1048576 -> @module. @work+131072 -> @input. @sourcebytes -> @inputbytes.
@@ -369,13 +393,18 @@
     ]
    ]
   ]
+  ]
   ? @error == 0 [
    ? @actualstatus != @wantedstatus [ 0 -> @pass. ]
    ? @kind == 83 [
-    ? @outputbytes != @expectedbytes [ 0 -> @pass. ]
-    0 -> @i. ?? (@i < @expectedbytes)*@pass [
-     ? :load8[@output+@i] != :load8[@work+2228224+@i] [ 0 -> @pass. ] @i+1 -> @i.
+    # Compare the common prefix even if the two lengths differ. diff is one-based.
+    0 -> @i. 0 -> @diff.
+    ?? (@i < @expectedbytes)*(@i < @outputbytes)*(@diff == 0) [
+     ? :load8[@output+@i] != :load8[@work+2228224+@i] [ @i+1 -> @diff. ]
+     @i+1 -> @i.
     ]
+    ? (@diff == 0)*(@expectedbytes != @outputbytes) [ @i+1 -> @diff. ]
+    ? @diff [ 0 -> @pass. ]
    ] ~ [
     0 -> @matched. 0 -> @scan.
     ? @expectedbytes == 0 [ 1 -> @matched. ]
@@ -393,12 +422,59 @@
    0 -> @i. ?? :load8[@filename+@i] [ !put[:load8[@filename+@i]]. @i+1 -> @i. ]
    0 -> @i. ?? @i < @namelen [ !put[:load8[@name+@i]]. @i+1 -> @i. ] !put[10].
    ? @pass == 0 [
-    "  Exit: 0x" -> @filename. 0 -> @i. ?? :load8[@filename+@i] [ !put[:load8[@filename+@i]]. @i+1 -> @i. ]
+    ? @direct == 0 [
+     "  Exit: 0x" -> @filename. 0 -> @i. ?? :load8[@filename+@i] [ !put[:load8[@filename+@i]]. @i+1 -> @i. ]
     4 -> @j. 0 -> @i. ?? @i < 2 [
      :bitand[:shr[@actualstatus|@j]|15] -> @n. ? @n < 10 [ !put[48+@n]. ] ~ [ !put[87+@n]. ]
      0 -> @j. @i+1 -> @i.
     ] !put[10].
-    ? @output == @work+524288 [
+    ]
+    ? (@kind == 83)*(@diff != 0) [
+     "  First difference at byte " -> @filename. 0 -> @i.
+     ?? :load8[@filename+@i] [ !put[:load8[@filename+@i]]. @i+1 -> @i. ]
+     # Print the full one-based byte position, including seven-digit offsets.
+     @diff -> @number. 0 -> @flag. 0 -> @i.
+     ?? @i < 7 [
+      1000000 -> @place. ? @i == 1 [ 100000 -> @place. ] ? @i == 2 [ 10000 -> @place. ]
+      ? @i == 3 [ 1000 -> @place. ] ? @i == 4 [ 100 -> @place. ]
+      ? @i == 5 [ 10 -> @place. ] ? @i == 6 [ 1 -> @place. ]
+      0 -> @n. ?? @number >= @place [ @number-@place -> @number. @n+1 -> @n. ]
+      ? @n+@flag+(@place == 1) [ !put[48+@n]. 1 -> @flag. ] @i+1 -> @i.
+     ] !put[10].
+     # Show eight preceding and eight following bytes. Brackets mark the mismatch.
+     0 -> @phase.
+     ?? @phase < 2 [
+      @work+2228224 -> @input. @expectedbytes -> @inputbytes. "  Expected: " -> @filename.
+      ? @phase [ @output -> @input. @outputbytes -> @inputbytes. "  Actual:   " -> @filename. ]
+      0 -> @j. ?? :load8[@filename+@j] [ !put[:load8[@filename+@j]]. @j+1 -> @j. ]
+      0 -> @i. ? @diff > 9 [ @diff-9 -> @i. !put[46]. !put[46]. !put[46]. ]
+      ?? (@i < @diff+8)*(@i <= @inputbytes) [
+       ? @i+1 == @diff [ !put[91]. ]
+       ? @i == @inputbytes [
+        "<EOF>" -> @filename.
+       ] ~ [
+        :load8[@input+@i] -> @c. "" -> @filename.
+        ? @c == 32 [ "<SP>" -> @filename. ] ~ [
+         ? @c == 9 [ "<TAB>" -> @filename. ] ~ [
+          ? @c == 13 [ "<CR>" -> @filename. ] ~ [
+           ? @c == 10 [ "<LF>" -> @filename. ] ~ [
+            ? (@c < 32)+(@c > 126)+(@c == 60)+(@c == 62)+(@c == 91)+(@c == 92)+(@c == 93) [
+             !put[92]. !put[120]. "0123456789ABCDEF" -> @temporary.
+             !put[:load8[@temporary+:shr[@c|4]]]. !put[:load8[@temporary+:bitand[@c|15]]].
+            ] ~ [ !put[@c]. ]
+           ]
+          ]
+         ]
+        ]
+       ]
+       0 -> @j. ?? :load8[@filename+@j] [ !put[:load8[@filename+@j]]. @j+1 -> @j. ]
+       ? @i+1 == @diff [ !put[93]. ] @i+1 -> @i.
+      ]
+      ? @i <= @inputbytes [ !put[46]. !put[46]. !put[46]. ] !put[10].
+      @phase+1 -> @phase.
+     ]
+    ]
+    ? (@output == @work+524288)*((@kind != 83)+(@diff == 0)) [
      0 -> @i. ?? (@i < @outputbytes)*(@i < 2048) [ !put[:load8[@output+@i]]. @i+1 -> @i. ] !put[10].
     ]
    ]
@@ -625,7 +701,7 @@
 ]
 " failed.\n" -> @filename. 0 -> @i. ?? :load8[@filename+@i] [ !put[:load8[@filename+@i]]. @i+1 -> @i. ]
 ? @code [ :hostfree[@code|4194304] -> @status. ]
-? @work [ :hostfree[@work|16777216] -> @status. ]
+? @work [ :hostfree[@work|@workbytes] -> @status. ]
 ? @error [ !exit[@error]. ]
 ? @failed [ !exit[1]. ]
 !exit[0].

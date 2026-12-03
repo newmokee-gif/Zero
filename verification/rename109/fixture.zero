@@ -1,0 +1,47 @@
+# Rebuild the six large input/output fixtures of the native Ezero rename matrix.
+# zero-rename-fixture NAME > NEW_FILE; output is binary LF on both host ABIs.
+0 => @mode. 0 => @word. 0 => @name. 0 => @index. 
+0 => @buffer. 0 => @size. 0 => @i. 0 => @n.
+0 => @tens. 0 => @ones. 0 => @source. 0 => @line. 0 => @limit.
+? :argcount[] != 1 [ !exit[64]. ] :argument[1] -> @name.
+0 -> @index.
+?? @index < 6 [
+ "limit" -> @word. ? @index == 1 [ "limit-expected" -> @word. ]
+ ? @index == 2 [ "compile-size" -> @word. ] ? @index == 3 [ "long-input" -> @word. ]
+ ? @index == 4 [ "large-vm" -> @word. ] ? @index == 5 [ "large-vm-expected" -> @word. ]
+ 0 -> @i. ?? :load8[@word+@i]*(:load8[@word+@i]==:load8[@name+@i]) [ @i+1 -> @i. ]
+ ? (:load8[@word+@i]==0)*(:load8[@name+@i]==0) [ @index+1 -> @mode. ]
+ @index+1 -> @index.
+]
+? @mode == 0 [ !exit[64]. ] :reserve[65544] -> @buffer.
+? @mode <= 4 [
+ "f :: [ 7 => return ]\nf() => show\n#" -> @source. 65534 -> @limit.
+ ? @mode == 2 [ "ff :: [ 7 => return ]\nff() => show\n#" -> @source. 65536 -> @limit. ]
+ ? @mode == 3 [ 65535 -> @limit. ] ? @mode == 4 [ 65537 -> @limit. ]
+ 0 -> @i. ?? :load8[@source+@i] [ !store8[@buffer+@size|:load8[@source+@i]]. @size+1 -> @size. @i+1 -> @i. ]
+ ?? @size < @limit [ !store8[@buffer+@size|120]. @size+1 -> @size. ]
+] ~ [
+ # 41 helper declarations and 652 string displays push the compiled VM above 64 KiB.
+ "total :: x [ x => return ]\n" -> @source. ? @mode==6 [ "grand :: x [ x => return ]\n" -> @source. ]
+ 0 -> @i. ?? :load8[@source+@i] [ !store8[@buffer+@size|:load8[@source+@i]]. @size+1 -> @size. @i+1 -> @i. ]
+ 0 -> @line. ?? @line<41 [
+  !store8[@buffer+@size|102]. @size+1 -> @size. 0 -> @tens. @line -> @ones.
+  ?? @ones>=10 [ @tens+1 -> @tens. @ones-10 -> @ones. ]
+  ? @tens [ !store8[@buffer+@size|48+@tens]. @size+1 -> @size. ]
+  !store8[@buffer+@size|48+@ones]. @size+1 -> @size.
+  " :: [ 1 => return ]\n" -> @source. 0 -> @i.
+  ?? :load8[@source+@i] [ !store8[@buffer+@size|:load8[@source+@i]]. @size+1 -> @size. @i+1 -> @i. ]
+  @line+1 -> @line.
+ ]
+ "\"zzzzzzzzzzzzzzzzzzzzzzzzz\" => show\n" -> @source. 0 -> @line.
+ ?? @line<652 [
+  0 -> @i. ?? :load8[@source+@i] [ !store8[@buffer+@size|:load8[@source+@i]]. @size+1 -> @size. @i+1 -> @i. ]
+  @line+1 -> @line.
+ ]
+ "total(5) => show\n" -> @source. ? @mode==6 [ "grand(5) => show\n" -> @source. ]
+ 0 -> @i. ?? :load8[@source+@i] [ !store8[@buffer+@size|:load8[@source+@i]]. @size+1 -> @size. @i+1 -> @i. ]
+]
+0 -> @i. ?? @i<@size [
+ :write[@buffer+@i|@size-@i] -> @n.
+ ? @n!=-4 [ ? (@n==0)+(@n>@size-@i) [ !exit[74]. ] @i+@n -> @i. ]
+]

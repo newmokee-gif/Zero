@@ -1,0 +1,67 @@
+# Read-only ISO 9660 root listing fixtures for Zero image-map, idea 991.
+# Generate a temporary input by redirecting stdout to a new file.
+# 1: two root sectors, 2: bad endian copy in final file, 3: empty root.
+:reserve[71680] => @image.
+0 => @mode. 0 => @p. 0 => @i. 0 => @j. 0 => @k. 0 => @n.
+0 => @root. 0 => @primary. 0 => @record. 0 => @name. 0 => @length.
+0 => @extent. 0 => @bytes. 0 => @flags. 0 => @position. 0 => @result.
+? :argcount[] != 1 [ !exit[64]. ]
+:argument[1] -> @p.
+? (:load8[@p] < 49)+(:load8[@p] > 51)+(:load8[@p+1] != 0) [ !exit[64]. ]
+:load8[@p]-48 -> @mode.
+0 -> @i. ?? @i < 71680 [ !store64[@image+@i|0]. @i+8 -> @i. ]
+@image+32768 -> @primary. @image+51200 -> @root.
+0 -> @i. ?? @i < 2 [
+ @primary+@i*2048 -> @p.
+ !store8[@p|1]. ? @i [ !store8[@p|255]. ]
+ !store32[@p+1|0x30304443]. !store8[@p+5|49]. !store8[@p+6|1]. @i+1 -> @i.
+]
+8 -> @i. ?? @i < 72 [ !store8[@primary+@i|32]. @i+1 -> @i. ]
+"ZERO" -> @name. 0 -> @i. ?? @i < 4 [ !store8[@primary+8+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+"ROOT_TEST" -> @name. 0 -> @i. ?? @i < 9 [ !store8[@primary+40+@i|:load8[@name+@i]]. @i+1 -> @i. ]
+!store32[@primary+80|35]. !store8[@primary+87|35].
+!store32[@primary+120|0x01000001]. !store32[@primary+124|0x01000001]. !store32[@primary+128|0x00080800].
+# The little- and big-endian path tables identify root and optional MANUAL.
+10 -> @n. ? @mode != 3 [ 24 -> @n. ]
+!store32[@primary+132|@n]. !store8[@primary+139|@n]. !store32[@primary+140|21]. !store8[@primary+151|22].
+0 -> @i. ?? @i < 2 [
+ @image+43008+@i*2048 -> @p. !store8[@p|1].
+ ? @i == 0 [ !store32[@p+2|25]. !store16[@p+6|1]. ] ~ [ !store8[@p+5|25]. !store8[@p+7|1]. ]
+ ? @mode != 3 [
+  @p+10 -> @p. !store8[@p|6]. "MANUAL" -> @name.
+  ? @i == 0 [ !store32[@p+2|30]. !store16[@p+6|1]. ] ~ [ !store8[@p+5|30]. !store8[@p+7|1]. ]
+  0 -> @j. ?? @j < 6 [ !store8[@p+8+@j|:load8[@name+@j]]. @j+1 -> @j. ]
+ ]
+ @i+1 -> @i.
+]
+!store8[@primary+881|1].
+# Primary root, dot and dot-dot, root children, then the empty subdirectory.
+0 -> @record. @primary+156 -> @p.
+?? @record < 8 [
+ 25 -> @extent. 4096 -> @bytes. 2 -> @flags. 1 -> @length. 0 -> @name.
+ ? @record == 1 [ @root -> @p. ]
+ ? @record == 3 [ "MANUAL" -> @name. 6 -> @length. 30 -> @extent. 2048 -> @bytes. ]
+ ? @record == 4 [ "README.TXT;1" -> @name. 12 -> @length. 31 -> @extent. 2 -> @bytes. 0 -> @flags. ]
+ ? @record == 5 [ @root+2048 -> @p. "ZERO.BIN;2" -> @name. 10 -> @length. 32 -> @extent. 1 -> @bytes. 0 -> @flags. ]
+ ? @record == 6 [ @image+61440 -> @p. 30 -> @extent. 2048 -> @bytes. ]
+ 33+@length -> @n. ? :bitand[@n|1] [ @n+1 -> @n. ]
+ !store8[@p|@n]. !store32[@p+2|@extent]. !store8[@p+9|@extent].
+ !store32[@p+10|@bytes]. !store8[@p+16|:shr[@bytes|8]]. !store8[@p+17|:bitand[@bytes|255]].
+ ? (@record == 5)*(@mode == 2) [ !store8[@p+17|2]. ]
+ !store8[@p+18|126]. !store8[@p+19|12]. !store8[@p+20|3].
+ !store8[@p+25|@flags]. !store32[@p+28|0x01000001]. !store8[@p+32|@length].
+ ? @name [ 0 -> @j. ?? @j < @length [ !store8[@p+33+@j|:load8[@name+@j]]. @j+1 -> @j. ] ]
+ ? (@record == 2)+(@record == 7) [ !store8[@p+33|1]. ]
+ @p+@n -> @p. @record+1 -> @record.
+ ? (@record == 3)*(@mode == 3) [ 8 -> @record. ]
+]
+!store16[@image+63488|0x4b4f]. !store8[@image+65536|90].
+0 -> @position.
+?? @position < 71680 [
+ :write[@image+@position|71680-@position] -> @result.
+ ? @result != -4 [
+  ? (@result == 0)+(@result > 71680-@position) [ !exit[74]. ]
+  @position+@result -> @position.
+ ]
+]
+!exit[0].

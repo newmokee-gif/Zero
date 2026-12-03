@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.34
+
+Import a 48 kHz, 16-bit mono PCM WAV recording with extra RIFF chunks. In Zero OS, place the file in the root of a mounted ext4 volume, then enter `rhythm track A:|extra.wav`. Try `mic sample 193` on the sample in `verification/wav984/extra.wav`. On Linux or Windows, `zero-wave-edit` can open the same file and save a selected range.
+
+The native SDKs also provide Ezero function renaming across modules, exact captured-output comparisons, UTF-16 import, external UTF-8 line-ending conversion and primary ISO 9660 root listings. Run `zero-image-map --root zero-os.iso` to list the five files in the boot image.
+
+[WAV example](verification/wav984/extra.wav) · [Commands and checks](verification/zero-0.44.34.ztext) · [Download 0.44.34](distributions/0.44.34/)
+
 ## Zero OS 0.44.33
 
 Play a four-bar drum pattern in the Zero OS terminal. Enter `seq 120 x...x...x...x...` to put a drum hit on every quarter note. Move a hit one character to the right to delay it by one sixteenth. The metronome keeps the beat. Use `seq stop` to stop playback.

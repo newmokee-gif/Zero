@@ -34,6 +34,7 @@
 0 => @files.
 0 => @keep.
 0 => @record.
+0 => @markerCount.
 0 => @table.
 0 => @match.
 0 => @kind.
@@ -50,17 +51,17 @@
 0 => @action.
 0 => @raw.
 0 => @mode.
-"Usage: zero-integrate PROJECT_DIRECTORY NEW_SOURCE.zero [--ezero|--picture|--picture-check|--browser|--browser-check|--typing|--booklet|--synth|--wave-studio|--captions|--cue-probe|--media-player]\nDefault: kernel. Source inputs are preserved; an existing output is refused.\n" -> @message.
+"Usage: zero-integrate PROJECT_DIRECTORY NEW_SOURCE.zero [--ezero|--picture|--picture-check|--browser|--browser-check|--typing|--booklet|--synth|--wave-studio|--captions|--cue-probe|--media-player|--rename-function]\nDefault: kernel. Source inputs are preserved; an existing output is refused.\n" -> @message.
 ? (:argcount[] != 2)*(:argcount[] != 3) [ 64 -> @error. ]
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @project. :argument[2] -> @destination.
  ? :argcount[] == 3 [
   :argument[3] -> @pointer. 1 -> @key.
-  ?? @key <= 12 [
+  ?? @key <= 13 [
    "--ezero" -> @needle. ? @key == 2 [ "--picture" -> @needle. ] ? @key == 3 [ "--picture-check" -> @needle. ]
    ? @key == 4 [ "--browser" -> @needle. ] ? @key == 5 [ "--browser-check" -> @needle. ] ? @key == 6 [ "--typing" -> @needle. ] ? @key == 7 [ "--booklet" -> @needle. ] ? @key == 8 [ "--synth" -> @needle. ] ? @key == 9 [ "--wave-studio" -> @needle. ]
-  ? @key == 10 [ "--captions" -> @needle. ] ? @key == 11 [ "--cue-probe" -> @needle. ] ? @key == 12 [ "--media-player" -> @needle. ] 0 -> @i. 1 -> @match.
+  ? @key == 10 [ "--captions" -> @needle. ] ? @key == 11 [ "--cue-probe" -> @needle. ] ? @key == 12 [ "--media-player" -> @needle. ] ? @key == 13 [ "--rename-function" -> @needle. ] 0 -> @i. 1 -> @match.
    ?? :load8[@needle+@i]*@match [ ? :load8[@pointer+@i] != :load8[@needle+@i] [ 0 -> @match. ] ~ [ @i+1 -> @i. ] ]
    ? @match [ ? :load8[@pointer+@i] == 0 [ @key -> @mode. ] ] @key+1 -> @key.
   ]
@@ -280,10 +281,19 @@
  !store64[@table+6336|"# INCLUDE FONT values.zero.part"]. !store64[@table+6352|"learn/font/values.zero.part|"].
  !store64[@table+6368|"# INCLUDE FONT paint.zero.part"]. !store64[@table+6384|"learn/font/paint.zero.part|"].
  !store64[@table+6400|"# INCLUDE FONT mouse.zero.part"]. !store64[@table+6416|"learn/font/mouse.zero.part|"].
+ 201 -> @markerCount.
+ ? (@mode == 1)+(@mode == 13) [
+  !store64[@table+6432|"# EZERO RENAME begin.zero.part"]. ? @mode == 13 [ !store64[@table+6448|"ezero/rename/begin.zero.part|"]. ]
+  !store64[@table+6464|"# EZERO RENAME declaration.zero.part"]. ? @mode == 13 [ !store64[@table+6480|"ezero/rename/declaration.zero.part|"]. ]
+  !store64[@table+6496|"# EZERO RENAME call.zero.part"]. ? @mode == 13 [ !store64[@table+6512|"ezero/rename/call.zero.part|"]. ]
+  !store64[@table+6528|"# EZERO RENAME handler.zero.part"]. ? @mode == 13 [ !store64[@table+6544|"ezero/rename/handler.zero.part|"]. ]
+  !store64[@table+6560|"# EZERO RENAME finish.zero.part"]. ? @mode == 13 [ !store64[@table+6576|"ezero/rename/finish.zero.part|"]. ]
+  206 -> @markerCount.
+ ]
  "kernel.zero" -> @name. 0 -> @action.
  ? @mode == 2 [ "tools/picture.zero" -> @name. ]
  ? @mode == 3 [ "media/picture-check.zero" -> @name. ]
- ? @mode == 1 [
+ ? (@mode == 1)+(@mode == 13) [
   !store64[@frames+32|"ezero/frontend/head.zero.part|ezero/frontend/lexer.zero.part|ezero/frontend/parser.zero.part|ezero/frontend/expression.zero.part|ezero/frontend/finish.zero.part|"].
   1 -> @action.
  ]
@@ -374,7 +384,7 @@
      ? @match [ :load64[@frame+24] -> @keep. !store64[@frame+16|0]. ]
     ] ~ [
      0 -> @key.
-     ?? @key < 201 [
+     ?? @key < @markerCount [
       @table+@key*32 -> @record. :load64[@record] -> @needle.
       0 -> @i. 1 -> @match.
       ?? :load8[@needle+@i] [
@@ -384,6 +394,10 @@
       ? @trim+@i != @endtrim [ 0 -> @match. ]
       ? ((@key == 13)+(@key == 21))*(:load64[@frame+48] != 0) [ 0 -> @match. ]
       ? @match [
+       ? @key >= 201 [
+        ? :load64[@seen+@key*8] != 0 [ "Duplicate rename marker.\n" -> @message. 65 -> @error. ]
+        !store64[@seen+@key*8|1].
+       ]
        1 -> @found. :load64[@record+24] -> @keep.
        ? (@key < 14)+((@key >= 21)*(@key <= 25))+((@key >= 29)*(@key <= 31))+((@key >= 34)*(@key <= 37))+(@key == 71)+(@key == 117)+(@key == 136)+(@key == 137)+((@key == 143)+(@key == 144)) [
         ? :load64[@seen+@key*8] != 0 [ "Duplicate source marker.\n" -> @message. 65 -> @error. ]
@@ -414,6 +428,11 @@
     ]
    ]
   ]
+ ]
+]
+? (@error == 0)*(@mode == 13) [
+ 201 -> @key. ?? @key < @markerCount [
+  ? :load64[@seen+@key*8] == 0 [ "Missing rename marker.\n" -> @message. 65 -> @error. ] @key+1 -> @key.
  ]
 ]
 ? (@error == 0)*(@mode == 0) [

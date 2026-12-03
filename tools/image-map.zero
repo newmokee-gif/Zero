@@ -16,6 +16,131 @@
 # Each record has a name and two sets of five 64-bit counters.
 :reserve[1320] => @totals. :reserve[288] => @owners. :reserve[82200] => @growthctx.
 0 => @growth. 0 => @side. 0 => @pool. 0 => @pos.
+# A single-volume ISO 9660 primary root, read from the image itself.
+# This entry exits before the project/build map workers are started.
+? :argcount[] == 2 [
+ "--root" -> @label. :argument[1] -> @arg. 0 -> @i.
+ ?? :load8[@label+@i]*(:load8[@label+@i] == :load8[@arg+@i]) [ @i+1 -> @i. ]
+ ? (:load8[@label+@i] == 0)*(:load8[@arg+@i] == 0) [
+  "Invalid or unsupported ISO 9660 primary root.\n" -> @message.
+  :fileopen[:argument[2]|0] -> @fd.
+  ? @fd == -1 [ 66 -> @error. "Cannot open the optical image.\n" -> @message. ] ~ [
+   :filesize[@fd] -> @imageBytes.
+   ? @imageBytes == -1 [ 74 -> @error. ] ~ [
+    ? (@imageBytes < 36864)+:bitand[@imageBytes|2047] [ 65 -> @error. ]
+   ]
+   # Read the system area, the descriptors, the gap and the directory in order.
+   # @cursor is the absolute byte position, @to the next required position.
+   0 -> @stage. 32768 -> @to. 0 -> @cursor. 0 -> @from.
+   ?? (@stage < 4)*(@error == 0) [
+    ?? (@cursor < @to)*(@error == 0) [
+     @to-@cursor -> @want. ? @want > 65536 [ 65536 -> @want. ]
+     @piece -> @data.
+     ? @stage == 1 [ @piece+2048-(@to-@cursor) -> @data. ]
+     ? @stage == 3 [ @memory+@cursor-@from -> @data. ]
+     :fileread[@fd|@data|@want] -> @n.
+     ? (@n == 0)+(@n > @want) [ 74 -> @error. ] ~ [ @cursor+@n -> @cursor. ]
+    ]
+    ? @error == 0 [
+     ? @stage == 0 [ 1 -> @stage. @cursor+2048 -> @to. ] ~ [
+      ? @stage == 1 [
+       :load8[@piece] -> @kind.
+       ? (:load32[@piece+1] != 0x30304443)+(:load8[@piece+5] != 49) [ 65 -> @error. ]
+       ? (:load8[@piece+6] != 1)*((@kind != 2)+(:load8[@piece+6] != 2)) [ 65 -> @error. ]
+       ? (@kind > 3)*(@kind != 255) [ 65 -> @error. ]
+       ? (@kind == 1)*(@error == 0) [
+        # Compare the little and big endian volume, extent and length fields.
+        ? @from [ 65 -> @error. ]
+        :load32[@piece+80] -> @cap. @piece+156 -> @entry.
+        ? (@cap > :shr[@imageBytes|11])+(@cap < 18) [ 65 -> @error. ]
+        ? (:load32[@piece+120] != 0x01000001)+(:load32[@piece+124] != 0x01000001)+(:load32[@piece+128] != 0x00080800) [ 65 -> @error. ]
+        ? (:load8[@entry] != 34)+(:load8[@entry+25] != 2)+(:load16[@entry+26] != 0)+(:load32[@entry+28] != 0x01000001)+(:load16[@entry+32] != 1) [ 65 -> @error. ]
+        0 -> @i. ?? @i < 4 [
+         ? (:load8[@piece+80+@i] != :load8[@piece+87-@i])+(:load8[@entry+2+@i] != :load8[@entry+9-@i])+(:load8[@entry+10+@i] != :load8[@entry+17-@i]) [ 65 -> @error. ]
+         @i+1 -> @i.
+        ]
+        :load32[@entry+2] -> @first. :load8[@entry+1] -> @part.
+        (@first+@part)*2048 -> @from. :load32[@entry+10] -> @span.
+        ? (@span < 68)+(@span > 16777216)+(@from+@span > @cap*2048) [ 65 -> @error. ]
+       ]
+       ? @kind == 255 [
+        ? (@from < @cursor)+(@first*2048 < @cursor) [ 65 -> @error. ]
+        ? @error == 0 [
+         :hostalloc[@span] -> @memory. ? @memory == 0 [ 71 -> @error. ]
+         2 -> @stage. @from -> @to.
+        ]
+       ] ~ [
+        @cursor+2048 -> @to.
+        ? (@to > @imageBytes)+((@from != 0)*(@to > @cap*2048)) [ 65 -> @error. ]
+       ]
+      ] ~ [
+       ? @stage == 2 [ 3 -> @stage. @from+@span -> @to. ] ~ [ 4 -> @stage. ]
+      ]
+     ]
+    ]
+   ]
+   ? @error == 0 [ ? :filesize[@fd] != @imageBytes [ 74 -> @error. ] ]
+   ? :fileclose[@fd] != 0 [ 74 -> @error. ]
+  ]
+  # Validate the entire directory before printing any file names. Both passes
+  # use the same record walk over a private snapshot of the directory bytes.
+  0 -> @stage.
+  ?? (@stage < 2)*(@error == 0) [
+   0 -> @pos. 0 -> @count.
+   ? @stage [ "ISO 9660 primary root\n" -> @label. 0 -> @i.
+    ?? :load8[@label+@i] [ !put[:load8[@label+@i]]. @i+1 -> @i. ]
+   ]
+   ?? (@pos < @span)*(@error == 0) [
+    @memory+@pos -> @entry. :load8[@entry] -> @size.
+    2048-:bitand[@pos|2047] -> @end. ? @end > @span-@pos [ @span-@pos -> @end. ]
+    ? @size == 0 [
+     0 -> @i. ?? @i < @end [ ? :load8[@entry+@i] [ 65 -> @error. ] @i+1 -> @i. ]
+     @pos+@end -> @pos.
+    ] ~ [
+     ? (@size < 34)+(@size > @end)+:bitand[@size|1] [ 65 -> @error. ] ~ [
+      :load8[@entry+32] -> @used. @entry+33 -> @name.
+      33+@used -> @want. ? :bitand[@used|1] == 0 [ @want+1 -> @want. ]
+      ? (@used == 0)+(@want > @size) [ 65 -> @error. ]
+      ? @error == 0 [
+       ? :bitand[@used|1] == 0 [ ? :load8[@name+@used] [ 65 -> @error. ] ]
+       :load8[@entry+25] -> @kind.
+       ? :bitand[@kind|224]+(:load16[@entry+26] != 0)+(:load32[@entry+28] != 0x01000001) [ 65 -> @error. ]
+       0 -> @i. ?? @i < 4 [
+        ? (:load8[@entry+2+@i] != :load8[@entry+9-@i])+(:load8[@entry+10+@i] != :load8[@entry+17-@i]) [ 65 -> @error. ] @i+1 -> @i.
+       ]
+       :load32[@entry+2] -> @base. :load32[@entry+10] -> @sz.
+       ? (@base+:load8[@entry+1])*2048+@sz > @cap*2048 [ 65 -> @error. ]
+       ? @count < 2 [
+        ? (@used != 1)+(:load8[@name] != @count)+(:bitand[@kind|2] == 0)+(@base != @first)+(:load8[@entry+1] != @part)+(@sz != @span) [ 65 -> @error. ]
+       ] ~ [
+        0 -> @i. ?? @i < @used [
+         :load8[@name+@i] -> @c.
+         ? (@c < 32)+(@c > 126)+(@c == 47)+(@c == 92) [ 65 -> @error. ]
+         @i+1 -> @i.
+        ]
+        ? @stage [
+         "FILE " -> @label. ? :bitand[@kind|2] [ "DIR  " -> @label. ]
+         0 -> @i. ?? :load8[@label+@i] [ !put[:load8[@label+@i]]. @i+1 -> @i. ]
+         0 -> @i. ?? @i < @used [ !put[:load8[@name+@i]]. @i+1 -> @i. ] !put[10].
+        ]
+       ]
+      ]
+      @pos+@size -> @pos. @count+1 -> @count.
+     ]
+    ]
+   ]
+   ? @count < 2 [ 65 -> @error. ] @stage+1 -> @stage.
+  ]
+  ? @memory [ :hostfree[@memory|@span] -> @status. ]
+  ? @error [
+   ? @error == 71 [ "Cannot allocate the root directory.\n" -> @message. ]
+   ? @error == 74 [ "Optical image read or close failed.\n" -> @message. ]
+   0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+  ]
+  !exit[@error].
+ ]
+]
+
 # Own decimal output worker.
 :fork[@ctx+128|@ctx+256|81920] -> @status.
 ? @status == 1 [ ?? 1 [
@@ -170,7 +295,7 @@
  !store64[@args+88|@count]. !store64[@args+96|@span]. !store64[@args+104|@error].
  !switch[@growthctx+128|@growthctx].
 ] ]
-"Usage: zero-image-map PROJECT BUILD FIRST_BYTE LAST_BYTE | --growth OLD_PROJECT OLD_BUILD NEW_PROJECT NEW_BUILD\n" -> @message.
+"Usage: zero-image-map PROJECT BUILD FIRST_BYTE LAST_BYTE | --growth OLD_PROJECT OLD_BUILD NEW_PROJECT NEW_BUILD | --root IMAGE.iso\n" -> @message.
 ? :argcount[] == 5 [
  :argument[1] -> @arg. "--growth" -> @label. 0 -> @i.
  ?? :load8[@label+@i]*(:load8[@label+@i] == :load8[@arg+@i]) [ @i+1 -> @i. ]

@@ -1,0 +1,82 @@
+# Compile the original and the prospective project in the same frontend.
+# Record only source spans resolved to the selected user function.
+0 => @renameWork. 0 => @phase. 0 => @declID. 0 => @oldName.
+0 => @oldLen. 0 => @sourceIndex. 0 => @rawIndex. 0 => @index.
+# Workspace holds original and replacement files, first bytecode, selected
+# bytes, logical-to-physical offsets, staging path and scalar state.
+# Offsets 0/65540 hold the two 65536-byte input files. Offset 131080 has
+# 70016 bytes for the first VM image. 201096 holds original byte marks,
+# 266636 the 65536 four-byte source offsets and 528796 the staging name.
+# Slots from 590000 hold input size, output size, package flag, new name
+# length, first VM size and destination path length, in that order.
+:reserve[610000] -> @renameWork.
+? (:argcount[]<3)+(:argcount[]>4) [ "Use zero-rename-function OLD NEW NEW_FILE [--project] with the source or package on stdin.\n" -> @tmp. ]
+? :argcount[]==4 [
+ :argument[4] -> @r. "--project" -> @t. 0 -> @index.
+ ?? :load8[@t+@index] * (:load8[@r+@index]==:load8[@t+@index]) [ @index+1 -> @index. ]
+ ? (:load8[@r+@index]!=0)+(:load8[@t+@index]!=0) [ "Expected --project after the output path.\n" -> @tmp. ] ~ [ !store64[@renameWork+590016|1]. ]
+]
+? @tmp==0 [
+ :argument[1] -> @oldName.
+ 0 -> @x. ?? @x<2 [
+  @oldName -> @r. ? @x [ :argument[2] -> @r. ] 0 -> @index.
+  ?? :load8[@r+@index] [
+   :load8[@r+@index] -> @c.
+   (@c==95)+((@c>=65)*(@c<=90))+((@c>=97)*(@c<=122))+((@index!=0)*(@c>=48)*(@c<=57)) -> @state.
+   ? @state==0 [ "Function names require ASCII letters, digits and underscores with a non-digit first character.\n" -> @tmp. ]
+   @index+1 -> @index.
+  ]
+  ? (@index==0)+(@index>31) [ "Function names contain 1 to 31 bytes.\n" -> @tmp. ]
+  ? @x==0 [ @index -> @oldLen. ] ~ [ !store64[@renameWork+590024|@index]. ] @x+1 -> @x.
+ ]
+ 0 -> @i. ?? (@i<@oldLen)*(:load8[@oldName+@i]==:load8[:argument[2]+@i]) [ @i+1 -> @i. ]
+ ? (@i==@oldLen)*(@i==:load64[@renameWork+590024]) [ "Choose a different new function name.\n" -> @tmp. ]
+ !store64[@renameWork+590040|0]. ?? :load8[:argument[3]+:load64[@renameWork+590040]] [ !store64[@renameWork+590040|:load64[@renameWork+590040]+1]. ]
+ ? (:load64[@renameWork+590040]==0)+(:load64[@renameWork+590040]>3850) [ "Invalid destination path.\n" -> @tmp. ]
+]
+? @tmp [ 0 -> @i. ?? :load8[@tmp+@i] [ !put[:load8[@tmp+@i]]. @i+1 -> @i. ] !exit[64]. ]
+? @fail [ "Cannot read source within the Ezero size limit.\n" -> @tmp. 0 -> @i. ?? :load8[@tmp+@i] [ !put[:load8[@tmp+@i]]. @i+1 -> @i. ] !exit[65]. ]
+!store64[@renameWork+590000|@n]. 0 -> @i. ?? @i<@n [ !store8[@renameWork+@i|:load8[@source+@i]]. @i+1 -> @i. ]
+0 -> @phase.
+?? @phase<2 [
+ @renameWork -> @p. :load64[@renameWork+590000] -> @n. ? @phase [ @renameWork+65540 -> @p. :load64[@renameWork+590008] -> @n. ]
+ 0 -> @scope. 1 -> @nf. 0 -> @nt. 0 -> @nc. 0 -> @ni. 1 -> @line. 1 -> @errline. 0 -> @fail.
+ 0 -> @i. ?? @i<528384 [ !store64[@functions+@i|0]. @i+8 -> @i. ]
+ ? :load64[@renameWork+590016]==0 [
+  0 -> @i. ?? @i<@n [ !store8[@source+@i|:load8[@p+@i]]. !store32[@renameWork+266636+@i*4|@i]. @i+1 -> @i. ]
+ ] ~ [
+  # Read the one through eight ordered units of a ZAPPCODE1 application package.
+  # Header and count rows stay in the package. The frontend sees the joined body.
+  @n -> @length. 0 -> @n. 0 -> @start. 0 -> @emitline. 0 -> @count.
+  0 -> @arg. 0 -> @returnstate.
+  ?? (@start<@length)*(@tmp==0) [
+   @start -> @q.
+   ?? (@q<@length)*(:load8[@p+@q]!=10)*(:load8[@p+@q]!=13) [ @q+1 -> @q. ]
+   @q -> @pos.
+   ? @pos<@length [
+    @pos+1 -> @pos.
+    ? (:load8[@p+@q]==13)*(@pos<@length)*(:load8[@p+@pos]==10) [ @pos+1 -> @pos. ]
+   ]
+   @emitline+1 -> @emitline.
+   ? @arg [
+    @start -> @i. ?? @i<@pos [
+     !store8[@source+@n|:load8[@p+@i]]. !store32[@renameWork+266636+@n*4|@i]. @n+1 -> @n. @i+1 -> @i.
+    ]
+    @arg-1 -> @arg.
+   ] ~ [
+    ? (@emitline==1)+((@emitline>2)*(@count==0)) [
+     "ZAPPCODE1" -> @t. ? @emitline!=1 [ "END-ZAPPCODE1" -> @t. 1 -> @returnstate. ]
+     0 -> @i. ?? (@i<@q-@start)*(:load8[@t+@i]!=0)*(:load8[@t+@i]==:load8[@p+@start+@i]) [ @i+1 -> @i. ]
+     ? (:load8[@t+@i]!=0)+(@i!=@q-@start)+(@returnstate*(@pos!=@length)) [ "Invalid application package header, terminator or trailing data.\n" -> @tmp. ]
+    ] ~ [
+     0 -> @b. @start -> @i.
+     ?? (@i<@q)*(@b<=96)*(:load8[@p+@i]>=48)*(:load8[@p+@i]<=57) [ @b*10+:load8[@p+@i]-48 -> @b. @i+1 -> @i. ]
+     ? (@i!=@q)+(@b==0)+(@b>96)+((@emitline==2)*(@b>8)) [ "Invalid application package module or line count.\n" -> @tmp. ]
+     ? @emitline==2 [ @b -> @count. ] ~ [ @count-1 -> @count. @b -> @arg. ]
+    ]
+   ]
+   @pos -> @start.
+  ]
+  ? @returnstate==0 [ "Incomplete application package.\n" -> @tmp. ]
+ ]
+ ? @tmp [ 0 -> @i. ?? :load8[@tmp+@i] [ !put[:load8[@tmp+@i]]. @i+1 -> @i. ] !exit[65]. ]

@@ -1,7 +1,7 @@
-# Select a Zero audio file in the root of a mounted ext4 volume. The public
+# Select a Zero recording or mono PCM RIFF/WAVE in the root of a mounted ext4 volume. The public
 # microphone buffer is published only after all maps, checksums, samples and labels pass.
 ? @boot_information*(@state==9888) [
- 9 -> @state. "Use rhythm track V:|NAME.zvoice or V:|NAME.zmedia on ext4.\r\n" -> @message.
+ 9 -> @state. "Use rhythm track V:|NAME.zvoice, .zmedia or .wav on ext4.\r\n" -> @message.
  :load64[:load64[@console+2400]+872] -> @c5. :load64[:load64[@console+2400]+848] -> @file.
  :load8[@arguments+6] -> @slot. ? (@slot>=97)*(@slot<=122) [ @slot-32 -> @slot. ]
  ? (@slot>=65)*(@slot<=90)*(:load16[@arguments+7]==0x7c3a) [
@@ -9,9 +9,13 @@
   ?? (:load8[@name+@i]!=0)*(@i<=31) [
    :load8[@name+@i] -> @k. ? (@k<33)+(@k>126)+(@k==47)+(@k==124) [ 0 -> @valid. ] @i+1 -> @i.
   ]
-  ? (@i>=8)*(@i<=31)*@valid [
-   0 -> @k. ? :load64[@name+@i-7]==:load64[".zvoice"] [ 2 -> @k. ]
-   ? :load64[@name+@i-7]==:load64[".zmedia"] [ 1 -> @k. ]
+  ? (@i>=5)*(@i<=31)*@valid [
+   0 -> @k.
+   ? @i>=8 [
+    ? :load64[@name+@i-7]==:load64[".zvoice"] [ 2 -> @k. ]
+    ? :load64[@name+@i-7]==:load64[".zmedia"] [ 1 -> @k. ]
+   ]
+   ? :load32[@name+@i-4]==:load32[".wav"] [ 3 -> @k. ]
    ? @k*(@slot<:load64[@memory+24704]) [
     @memory+24832+@slot*24 -> @pointer. "Select a mounted ext4 recording.\r\n" -> @message.
     ? :load8[@pointer+17]==1 [
@@ -39,8 +43,10 @@
  !store64[@console+3056|0].
  ? @status==0 [
   "Track size is outside the guest audio profile.\r\n" -> @message.
-  :load64[@memory+25712] -> @j. ? (@j>=66)*(@j<=524736) [
-   :load64[:load64[@console+2400]+872] -> @c5. !store64[@c5+448|@j].
+  :load64[:load64[@console+2400]+872] -> @c5.
+  66 -> @k. ? :load64[@c5+368]==3 [ 46 -> @k. ]
+  :load64[@memory+25712] -> @j. ? (@j>=@k)*(@j<=524736) [
+   !store64[@c5+448|@j].
    !store64[@c5+456|0]. 9889 -> @state. 0 -> @message.
   ]
  ]
@@ -61,11 +67,25 @@
  :load64[:load64[@console+2400]+872] -> @c5. 9892 -> @state. 0 -> @message.
  ? @io_ok [
   1 -> @valid. ? :load64[@c5+456]==0 [
-   @memory+61440 -> @file. :load64[@file+24] -> @k. 0 -> @valid.
-   ? (@k>0)*(@k<=262144)*(((:load64[@file]==:load64["ZVOICE01"])*(:load64[@c5+368]==2))+((:load64[@file]==:load64["ZMEDIAA1"])*(:load64[@c5+368]==1))) [
-    # Reserve the smallest compatible microphone allocation. A later mic clear releases it.
-    32 -> @done. ? @k>65536 [ 64 -> @done. ] ? @k>131072 [ 128 -> @done. ]
+   @memory+61440 -> @file. 0 -> @valid.
+   ? :load64[@c5+368]==3 [
+    ? (:load32[@file]==:load32["RIFF"])*(:load32[@file+8]==:load32["WAVE"])*(:load32[@file+4]==:load64[@c5+448]-8) [
+     # The data header can follow a metadata chunk larger than this disk block.
+     :shr[:load64[@c5+448]-44|1] -> @k. 1 -> @valid.
+    ]
+   ] ~ [
+    :load64[@file+24] -> @k.
+    ? (@k>0)*(@k<=262144)*(((:load64[@file]==:load64["ZVOICE01"])*(:load64[@c5+368]==2))+((:load64[@file]==:load64["ZMEDIAA1"])*(:load64[@c5+368]==1))) [ 1 -> @valid. ]
+   ]
+   ? @valid [
+    0 -> @valid. 32 -> @done. ? @k>65536 [ 64 -> @done. ] ? @k>131072 [ 128 -> @done. ]
     :load64[@console+2056] -> @j. :load64[@console+2048] -> @pointer.
+    ? :load64[@c5+368]==3 [
+     # Prefer room for the largest possible stereo result. Metadata-heavy WAVs
+     # can fit a smaller available tier; check the actual frames before expanding.
+     ? (@done==128)*(@j<144) [ 64 -> @done. ]
+     ? (@done==64)*(@j<80) [ 32 -> @done. ]
+    ]
     ? (@pointer!=0)*(@j>=@done+16)*(:load64[@c5+448]<=@done*8192) [
      @pointer+(@j-@done)*8192 -> @c0. 0 -> @i. 1 -> @valid.
      ? (@c0==0)+(:bitand[@c0|15]!=0)+(@c0+@done*8192<=@c0)+(@c0+@done*8192>4294967296) [ 0 -> @valid. ]
@@ -84,12 +104,46 @@
 ? @boot_information*(@state==9891) [
  :load64[:load64[@console+2400]+872] -> @c5.
  :load64[@c5+424] -> @file. :load64[@c5+448] -> @text_length.
- 0 -> @status. 0 -> @c1.
-? @status == 0 [
- ? :load64[@file] == :load64["ZMEDIAA1"] [ 1 -> @c1. ]
- ? :load64[@file] == :load64["ZVOICE01"] [ 2 -> @c1. ]
+ 0 -> @status. :load64[@c5+368] -> @c1. 0 -> @c3.
+? (@c1 == 1)+(@c1 == 2) [
  :load64[@file+24] -> @wanted.
- ? (@c1 == 0)+(:load32[@file+8] != 64)+(:load32[@file+12] != 48000)+(:load16[@file+16] != 1)+(:load16[@file+18] != 16)+(@wanted < 1)+(@wanted > 262144) [ 65 -> @status. ]
+ ? (:load32[@file+8] != 64)+(:load32[@file+12] != 48000)+(:load16[@file+16] != 1)+(:load16[@file+18] != 16)+(@wanted < 1)+(@wanted > 262144) [ 65 -> @status. ]
+]
+# External RIFF/WAVE. Walk all chunks before exposing the sample span. The
+# little-endian chunk size excludes the alignment byte after an odd payload.
+? (@status == 0)*(@c1 == 3) [
+ ? :load32[@file+4] != @text_length-8 [ 65 -> @status. ]
+ 12 -> @i. 0 -> @ready. 0 -> @c2.
+ ?? (@i < @text_length)*(@status == 0) [
+  ? @text_length-@i < 8 [ 65 -> @status. ] ~ [
+   @file+@i -> @name. :load32[@name+4] -> @k. @i+8 -> @i.
+   @k+:bitand[@k|1] -> @done.
+   ? @done > @text_length-@i [ 65 -> @status. ] ~ [
+    ? :load32[@name] == :load32["fmt "] [
+     ? @ready+(@k < 16) [ 65 -> @status. ] ~ [
+      @file+@i -> @pointer.
+      ? (:load16[@pointer] != 1)+(:load16[@pointer+2] != 1)+(:load32[@pointer+4] != 48000)+(:load32[@pointer+8] != 96000)+(:load16[@pointer+12] != 2)+(:load16[@pointer+14] != 16) [ 65 -> @status. ]
+      ? @k != 16 [
+       ? @k < 18 [ 65 -> @status. ] ~ [
+        ? :load16[@pointer+16] != @k-18 [ 65 -> @status. ]
+       ]
+      ]
+      1 -> @ready.
+     ]
+    ]
+    ? :load32[@name] == :load32["data"] [
+     ? (@ready == 0)+(@c2 != 0)+(@k == 0)+:bitand[@k|1]+(@k > 524288) [ 65 -> @status. ] ~ [
+      @i -> @c2. :shr[@k|1] -> @wanted.
+     ]
+    ]
+    @i+@done -> @i.
+   ]
+  ]
+ ]
+ ? @c2 == 0 [ 65 -> @status. ]
+]
+? (@status == 0)*(@c1 == 3) [
+ ? @wanted*4 > :load64[@c5+432]*8192 [ 65 -> @status. ]
 ]
 ? (@status == 0)*(@c1 == 1) [
  64 -> @c2. 0 -> @c3.
@@ -100,7 +154,7 @@
  ? (:load32[@file+20] != 48)+(@c3 > 8)+(@c2 != 64+@c3*48)+(:load64[@file+48] != @text_length)+(@text_length != @c2+@wanted*2) [ 65 -> @status. ]
 ]
 # Check the header and the PCM. ZVOICE01 also protects the complete table.
-0 -> @c4. ?? (@status == 0)*(@c4 < @c1+1) [
+0 -> @c4. ?? (@status == 0)*(@c1 < 3)*(@c4 < @c1+1) [
  @file -> @pointer. 52 -> @slot. :load32[@file+52] -> @temporary.
  ? (@c4 == 0)*(@c1 == 2) [ 60 -> @slot. :load32[@file+60] -> @temporary. ]
  ? @c4 == 1 [

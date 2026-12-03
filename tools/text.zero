@@ -39,12 +39,12 @@
 0 => @cells. 0 => @needed. 0 => @found. 0 => @idx. 0 => @r. 0 => @s.
 0 => @out. 0 => @used. 0 => @rowsOut. 0 => @colsOut.
 0 => @lineStart. 0 => @lineEnd. 0 => @fieldStart. 0 => @fieldEnd. 0 => @anchor. 0 => @pass.
-"Usage: zero-text make INPUT NEW | read FILE | verify FILE | selftest\n       zero-text upgrade INPUT NEW | legacy INPUT NEW | lines FILE | line-endings FILE [PAGE] | sample 1|2 NEW\n       zero-text rotate-cw|rotate-ccw|diagonal INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text thirds INPUT NEW\n       zero-text number-column|align-comma|fill-down INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text trim-after INPUT ROW1 COL ROW2 NEW\n       zero-text compare-return ORIGINAL RETURNED\n       zero-text brackets FILE\n" -> @message.
+"Usage: zero-text make INPUT NEW | read FILE | verify FILE | selftest\n       zero-text upgrade INPUT NEW | legacy INPUT NEW | lines FILE | line-endings FILE [PAGE] | sample 1|2 NEW\n       zero-text rotate-cw|rotate-ccw|diagonal INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text thirds INPUT NEW\n       zero-text number-column|align-comma|fill-down INPUT ROW1 COL1 ROW2 COL2 NEW\n       zero-text trim-after INPUT ROW1 COL ROW2 NEW\n       zero-text compare-return ORIGINAL RETURNED\n       zero-text brackets FILE\n       zero-text convert-eol lf|crlf|cr INPUT NEW\n       zero-text import-utf16 le|be|auto INPUT NEW\n" -> @message.
 ? (:argcount[] < 1)+(:argcount[] > 7) [ 64 -> @error. ]
 ? (:host[] != 1)*(:host[] != 2) [ 64 -> @error. ]
 ? @error == 0 [
  :argument[1] -> @option. 1 -> @phase.
- ?? @phase <= 19 [
+ ?? @phase <= 21 [
   "make" -> @literal. ? @phase == 2 [ "read" -> @literal. ] ? @phase == 3 [ "verify" -> @literal. ] ? @phase == 4 [ "selftest" -> @literal. ]
   ? @phase == 5 [ "rotate-cw" -> @literal. ] ? @phase == 6 [ "rotate-ccw" -> @literal. ]
   ? @phase == 7 [ "diagonal" -> @literal. ] ? @phase == 8 [ "thirds" -> @literal. ]
@@ -55,6 +55,8 @@
   ? @phase == 17 [ "compare-return" -> @literal. ]
   ? @phase == 18 [ "line-endings" -> @literal. ]
   ? @phase == 19 [ "brackets" -> @literal. ]
+  ? @phase == 20 [ "convert-eol" -> @literal. ]
+  ? @phase == 21 [ "import-utf16" -> @literal. ]
   0 -> @i. 1 -> @same.
   ?? :load8[@literal+@i]*@same [
    ? :load8[@option+@i] != :load8[@literal+@i] [ 0 -> @same. ] ~ [ @i+1 -> @i. ]
@@ -103,6 +105,26 @@
    !store32[@coordinates+@phase*4|@value]. @phase+1 -> @phase.
   ]
  ]
+ ? (@mode == 20)+(@mode == 21) [
+  ? :argcount[] != 4 [ 64 -> @error. ] ~ [
+   :argument[2] -> @option. :argument[3] -> @source. :argument[4] -> @destination.
+   1 -> @phase.
+   ?? @phase <= 3 [
+    ? @mode == 20 [
+     "lf" -> @literal. ? @phase == 2 [ "crlf" -> @literal. ] ? @phase == 3 [ "cr" -> @literal. ]
+    ] ~ [
+     "le" -> @literal. ? @phase == 2 [ "be" -> @literal. ] ? @phase == 3 [ "auto" -> @literal. ]
+    ]
+    0 -> @i. 1 -> @same.
+    ?? :load8[@literal+@i]*@same [
+     ? :load8[@literal+@i] != :load8[@option+@i] [ 0 -> @same. ] ~ [ @i+1 -> @i. ]
+    ]
+    ? @same*(:load8[@option+@i] == 0) [ @phase -> @ending. ]
+    @phase+1 -> @phase.
+   ]
+   ? @ending == 0 [ 64 -> @error. ]
+  ]
+ ]
  ? @mode == 17 [ ? :argcount[] != 3 [ 64 -> @error. ] ~ [ 2 -> @testlimit. ] ]
  ? @mode == 4 [ 1 -> @testing. 63 -> @testlimit. ]
 ]
@@ -128,8 +150,19 @@
 ]
 ? (@error == 0)*(@testing == 0)*(@mode != 16) [
  :filesize[@handle] -> @size. 1048608 -> @length.
+ ? @mode == 20 [ 1048576 -> @length. ]
  ? @mode == 1 [ @buffer+32 -> @buffer. 1048576 -> @length. ]
- ? @size > @length [ "Text input exceeds one MiB payload limit.\n" -> @message. 65 -> @error. ]
+ ? @mode == 21 [
+  # Two source bytes per ASCII character, plus an optional initial byte-order mark.
+  ? @size > 2097154 [ "UTF-16 input exceeds 2097154 bytes.\n" -> @message. 65 -> @error. ] ~ [
+   ? :bitand[@size|1] [ "Incomplete UTF-16 code unit.\n" -> @message. 65 -> @error. ] ~ [
+    :hostalloc[@size+1] -> @cells. @cells -> @buffer.
+    ? @cells == 0 [ "Cannot allocate UTF-16 input.\n" -> @message. 70 -> @error. ]
+   ]
+  ]
+ ] ~ [
+  ? @size > @length [ "Text input exceeds one MiB payload limit.\n" -> @message. 65 -> @error. ]
+ ]
  ?? (@count < @size)*(@error == 0) [
   :fileread[@handle|@buffer+@count|@size-@count] -> @n.
   ? (@n == 0)+(@n > @size-@count) [ "Cannot read complete text input.\n" -> @message. 74 -> @error. ] ~ [ @count+@n -> @count. ]
@@ -141,6 +174,55 @@
 ? @handle != -1 [
  :fileclose[@handle] -> @status. -1 -> @handle.
  ? (@status != 0)*(@error == 0) [ "Cannot close text input.\n" -> @message. 74 -> @error. ]
+]
+? @mode == 21 [
+ ? @error == 0 [
+  # ending 1 is little-endian, 2 is big-endian, 3 requires a signature.
+  0 -> @i. 0 -> @found.
+  ? @size >= 2 [
+   :load8[@cells] -> @c. :load8[@cells+1] -> @next.
+   ? (@c == 255)*(@next == 254) [ 1 -> @found. ]
+   ? (@c == 254)*(@next == 255) [ 2 -> @found. ]
+  ]
+  ? @found [
+   ? (@ending != 3)*(@ending != @found) [ 65 -> @error. "UTF-16 byte order conflicts with BOM.\n" -> @message. ]
+   @found -> @ending. 2 -> @i.
+  ] ~ [
+   ? @ending == 3 [ 65 -> @error. "UTF-16 auto mode requires a BOM.\n" -> @message. ]
+  ]
+  @work+32 -> @out. 0 -> @used. 0 -> @anchor.
+  ?? (@i < @size)*(@error == 0) [
+   :load8[@cells+@i] -> @c. :load8[@cells+@i+1] -> @next. @i+2 -> @i.
+   ? @ending == 1 [ @next*256+@c -> @value. ] ~ [ @c*256+@next -> @value. ]
+   # A high surrogate stays pending until its low surrogate arrives.
+   ? @anchor [
+    ? (@value < 56320)+(@value > 57343) [ 65 -> @error. "Expected a UTF-16 low surrogate.\n" -> @message. ] ~ [
+     (@anchor-55296)*1024+(@value-56320)+65536 -> @value. 0 -> @anchor.
+    ]
+   ] ~ [
+    ? (@value >= 55296)*(@value <= 56319) [ @value -> @anchor. ]
+    ? (@value >= 56320)*(@value <= 57343) [ 65 -> @error. "Unpaired UTF-16 low surrogate.\n" -> @message. ]
+   ]
+   ? (@anchor == 0)*(@error == 0) [
+    0 -> @extra. 0 -> @c.
+    ? @value >= 128 [ 1 -> @extra. 192 -> @c. ]
+    ? @value >= 2048 [ 2 -> @extra. 224 -> @c. ]
+    ? @value >= 65536 [ 3 -> @extra. 240 -> @c. ]
+    ? @used+@extra+1 > 1048576 [ 65 -> @error. "Decoded UTF-8 exceeds one MiB.\n" -> @message. ] ~ [
+     !store8[@out+@used|@c+:shr[@value|@extra*6]]. @used+1 -> @used.
+     ?? @extra [
+      @extra-1 -> @extra. !store8[@out+@used|128+:bitand[:shr[@value|@extra*6]|63]]. @used+1 -> @used.
+     ]
+    ]
+   ]
+  ]
+  ? (@error == 0)*(@anchor != 0) [ 65 -> @error. "Truncated UTF-16 surrogate pair.\n" -> @message. ]
+ ]
+ ? @cells [ :hostfree[@cells|@size+1] -> @status. 0 -> @cells. ]
+ ? @error == 0 [
+  # Reuse make's UTF-8 validator, ZTEXT001 header and staged file writer.
+  @out -> @buffer. @used -> @size. 1 -> @mode.
+ ]
 ]
 ? @testing [
  @work -> @buffer. @work+32 -> @payload. 6 -> @length. 0 -> @expectederror.
@@ -239,7 +321,7 @@
  ? @testcase == 38 [ 0 -> @size. ]
 ]
 @buffer -> @payload. @size -> @length.
-? (@error == 0)*((@mode != 1)*(@mode != 16)) [
+? (@error == 0)*((@mode != 1)*(@mode != 16)*(@mode != 20)) [
  "Invalid Ztext header or exact length.\n" -> @message.
  ? @size < 32 [ 65 -> @error. ]
  ? @error == 0 [
@@ -302,7 +384,7 @@
   @i+@extra+1 -> @i.
  ]
  ? @length*(@previousByte != 10)*(@previousByte != 13) [ @lineCount+1 -> @lineCount. ]
- ? (@error == 0)*((@mode != 1)*(@mode != 16)) [
+ ? (@error == 0)*((@mode != 1)*(@mode != 16)*(@mode != 20)) [
   ? @hash != @wanted [ "Ztext checksum does not match payload.\n" -> @message. 65 -> @error. ]
   ? (@edition == 2)*(@lineCount != @declaredLines) [ "Ztext line count mismatch.\n" -> @message. 65 -> @error. ]
  ]
@@ -563,6 +645,28 @@
    !store8[@buffer+24+@i|:load8[@literal+@n]]. @i+1 -> @i.
   ]
  ]
+]
+? (@error == 0)*(@mode == 20) [
+ # Use one output terminator per logical break, including terminal or repeated breaks.
+ :hostalloc[@length*2+1] -> @cells.
+ ? @cells == 0 [ 70 -> @error. "Cannot allocate line-ending output.\n" -> @message. ] ~ [
+  0 -> @i. 0 -> @used.
+  ?? @i < @length [
+   :load8[@payload+@i] -> @c. @i+1 -> @i.
+   ? (@c == 13)+(@c == 10) [
+    ? (@c == 13)*(@i < @length) [
+     ? :load8[@payload+@i] == 10 [ @i+1 -> @i. ]
+    ]
+    ? @ending != 1 [ !store8[@cells+@used|13]. @used+1 -> @used. ]
+    ? @ending != 3 [ !store8[@cells+@used|10]. @used+1 -> @used. ]
+   ] ~ [ !store8[@cells+@used|@c]. @used+1 -> @used. ]
+  ]
+  @cells -> @buffer. @used -> @size.
+ ]
+]
+? (@error == 0)*((@mode == 1)+((@mode >= 5)*(@mode <= 14))+(@mode == 16)+(@mode == 20)) [
+ # The decoded input is no longer needed. Reuse its pointer for verification scratch.
+ @work+1048608 -> @payload. ? @mode == 20 [ @work -> @payload. ]
  # Stage beside the destination. Publish only after the flushed contents pass read-back.
  # After grid processing out is the staging path, colsOut its prefix length and pass its candidate number.
  @work+2097216 -> @out. 0 -> @colsOut. 0 -> @pass.
@@ -599,13 +703,13 @@
   ? :filesize[@handle] != @size [ "Written text output has changed length.\n" -> @message. 74 -> @error. ]
   0 -> @count.
   ?? (@count < @size)*(@error == 0) [
-   :fileread[@handle|@work+1048608+@count|@size-@count] -> @n.
+   :fileread[@handle|@payload+@count|@size-@count] -> @n.
    ? (@n == 0)+(@n > @size-@count) [ "Cannot verify complete text output.\n" -> @message. 74 -> @error. ] ~ [ @count+@n -> @count. ]
   ]
   ? @error == 0 [
    ? :fileread[@handle|@work+2101312|1] != 0 [ "Written text output has trailing data.\n" -> @message. 74 -> @error. ]
    0 -> @i. ?? (@i < @size)*(@error == 0) [
-    ? :load8[@work+@i] != :load8[@work+1048608+@i] [ "Written text output differs from input.\n" -> @message. 74 -> @error. ] @i+1 -> @i.
+    ? :load8[@buffer+@i] != :load8[@payload+@i] [ "Written text output differs from input.\n" -> @message. 74 -> @error. ] @i+1 -> @i.
    ]
   ]
  ]
@@ -799,5 +903,6 @@
  ? :filedelete[@out] != 0 [ "Incomplete text output could not be removed.\n" -> @message. ]
 ]
 ? @error [ 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] ]
+? (@mode == 20)*(@cells != 0) [ :hostfree[@cells|@length*2+1] -> @status. ]
 ? @work [ :hostfree[@work|2101320] -> @status. ]
 !exit[@error].

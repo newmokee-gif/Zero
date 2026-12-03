@@ -1,0 +1,1866 @@
+0 => @memory.
+0 => @source.
+0 => @tokens.
+0 => @constants.
+0 => @code.
+0 => @functions.
+0 => @symbols.
+0 => @actions.
+0 => @blocks.
+0 => @output.
+0 => @scratch.
+0 => @n.
+0 => @nt.
+0 => @nc.
+0 => @ni.
+0 => @nf.
+0 => @scope.
+0 => @line.
+0 => @fail.
+0 => @errline.
+0 => @p.
+0 => @c.
+0 => @d.
+0 => @v.
+0 => @start.
+0 => @length.
+0 => @kind.
+0 => @i.
+0 => @j.
+0 => @x.
+0 => @y.
+0 => @tmp.
+0 => @ok.
+0 => @state.
+0 => @pos.
+0 => @sp.
+0 => @bp.
+0 => @ed.
+0 => @frame.
+0 => @a.
+0 => @b.
+0 => @q.
+0 => @r.
+0 => @t.
+0 => @u.
+0 => @w.
+0 => @name.
+0 => @nlen.
+0 => @id.
+0 => @slot.
+0 => @count.
+0 => @op.
+0 => @arg.
+0 => @argb.
+0 => @emitline.
+0 => @returnstate.
+# Ezero frontend: original Zero tokenizer and explicit parser continuation stack.
+:reserve[2850000] -> @memory.
+@memory -> @source.
+@memory + 65552 -> @tokens.
+@memory + 2162752 -> @constants.
+@memory + 2179136 -> @code.
+@memory + 2228288 -> @functions.
+@memory + 2232384 -> @symbols.
+@memory + 2756672 -> @actions.
+@memory + 2773056 -> @blocks.
+@memory + 2775104 -> @output.
+@memory + 2845120 -> @scratch.
+# Symbols and function records are initialized before any name lookup.
+0 -> @i. ?? @i < 528384 [ !store64[@functions + @i | 0]. @i + 8 -> @i. ]
+1 -> @nf. 1 -> @line. 1 -> @errline.
+0 -> @ok.
+?? (@ok == 0) * (@fail == 0) [
+ :read[@source + @n | 65537 - @n] -> @v.
+ ? @v == 0 [ 1 -> @ok. ] ~ [
+  ? @v != -4 [
+   ? @v > 65537 - @n [ "cannot read source" -> @fail. ] ~ [
+    @n + @v -> @n.
+    ? @n > 65536 [ "source exceeds 65536 bytes" -> @fail. ]
+   ]
+  ]
+ ]
+]
+# Compile the original and the prospective project in the same frontend.
+# Record only source spans resolved to the selected user function.
+0 => @renameWork. 0 => @phase. 0 => @declID. 0 => @oldName.
+0 => @oldLen. 0 => @sourceIndex. 0 => @rawIndex. 0 => @index.
+# Workspace holds original and replacement files, first bytecode, selected
+# bytes, logical-to-physical offsets, staging path and scalar state.
+# Offsets 0/65540 hold the two 65536-byte input files. Offset 131080 has
+# 70016 bytes for the first VM image. 201096 holds original byte marks,
+# 266636 the 65536 four-byte source offsets and 528796 the staging name.
+# Slots from 590000 hold input size, output size, package flag, new name
+# length, first VM size and destination path length, in that order.
+:reserve[610000] -> @renameWork.
+? (:argcount[]<3)+(:argcount[]>4) [ "Use zero-rename-function OLD NEW NEW_FILE [--project] with the source or package on stdin.\n" -> @tmp. ]
+? :argcount[]==4 [
+ :argument[4] -> @r. "--project" -> @t. 0 -> @index.
+ ?? :load8[@t+@index] * (:load8[@r+@index]==:load8[@t+@index]) [ @index+1 -> @index. ]
+ ? (:load8[@r+@index]!=0)+(:load8[@t+@index]!=0) [ "Expected --project after the output path.\n" -> @tmp. ] ~ [ !store64[@renameWork+590016|1]. ]
+]
+? @tmp==0 [
+ :argument[1] -> @oldName.
+ 0 -> @x. ?? @x<2 [
+  @oldName -> @r. ? @x [ :argument[2] -> @r. ] 0 -> @index.
+  ?? :load8[@r+@index] [
+   :load8[@r+@index] -> @c.
+   (@c==95)+((@c>=65)*(@c<=90))+((@c>=97)*(@c<=122))+((@index!=0)*(@c>=48)*(@c<=57)) -> @state.
+   ? @state==0 [ "Function names require ASCII letters, digits and underscores with a non-digit first character.\n" -> @tmp. ]
+   @index+1 -> @index.
+  ]
+  ? (@index==0)+(@index>31) [ "Function names contain 1 to 31 bytes.\n" -> @tmp. ]
+  ? @x==0 [ @index -> @oldLen. ] ~ [ !store64[@renameWork+590024|@index]. ] @x+1 -> @x.
+ ]
+ 0 -> @i. ?? (@i<@oldLen)*(:load8[@oldName+@i]==:load8[:argument[2]+@i]) [ @i+1 -> @i. ]
+ ? (@i==@oldLen)*(@i==:load64[@renameWork+590024]) [ "Choose a different new function name.\n" -> @tmp. ]
+ !store64[@renameWork+590040|0]. ?? :load8[:argument[3]+:load64[@renameWork+590040]] [ !store64[@renameWork+590040|:load64[@renameWork+590040]+1]. ]
+ ? (:load64[@renameWork+590040]==0)+(:load64[@renameWork+590040]>3850) [ "Invalid destination path.\n" -> @tmp. ]
+]
+? @tmp [ 0 -> @i. ?? :load8[@tmp+@i] [ !put[:load8[@tmp+@i]]. @i+1 -> @i. ] !exit[64]. ]
+? @fail [ "Cannot read source within the Ezero size limit.\n" -> @tmp. 0 -> @i. ?? :load8[@tmp+@i] [ !put[:load8[@tmp+@i]]. @i+1 -> @i. ] !exit[65]. ]
+!store64[@renameWork+590000|@n]. 0 -> @i. ?? @i<@n [ !store8[@renameWork+@i|:load8[@source+@i]]. @i+1 -> @i. ]
+0 -> @phase.
+?? @phase<2 [
+ @renameWork -> @p. :load64[@renameWork+590000] -> @n. ? @phase [ @renameWork+65540 -> @p. :load64[@renameWork+590008] -> @n. ]
+ 0 -> @scope. 1 -> @nf. 0 -> @nt. 0 -> @nc. 0 -> @ni. 1 -> @line. 1 -> @errline. 0 -> @fail.
+ 0 -> @i. ?? @i<528384 [ !store64[@functions+@i|0]. @i+8 -> @i. ]
+ ? :load64[@renameWork+590016]==0 [
+  0 -> @i. ?? @i<@n [ !store8[@source+@i|:load8[@p+@i]]. !store32[@renameWork+266636+@i*4|@i]. @i+1 -> @i. ]
+ ] ~ [
+  # Read the one through eight ordered units of a ZAPPCODE1 application package.
+  # Header and count rows stay in the package. The frontend sees the joined body.
+  @n -> @length. 0 -> @n. 0 -> @start. 0 -> @emitline. 0 -> @count.
+  0 -> @arg. 0 -> @returnstate.
+  ?? (@start<@length)*(@tmp==0) [
+   @start -> @q.
+   ?? (@q<@length)*(:load8[@p+@q]!=10)*(:load8[@p+@q]!=13) [ @q+1 -> @q. ]
+   @q -> @pos.
+   ? @pos<@length [
+    @pos+1 -> @pos.
+    ? (:load8[@p+@q]==13)*(@pos<@length)*(:load8[@p+@pos]==10) [ @pos+1 -> @pos. ]
+   ]
+   @emitline+1 -> @emitline.
+   ? @arg [
+    @start -> @i. ?? @i<@pos [
+     !store8[@source+@n|:load8[@p+@i]]. !store32[@renameWork+266636+@n*4|@i]. @n+1 -> @n. @i+1 -> @i.
+    ]
+    @arg-1 -> @arg.
+   ] ~ [
+    ? (@emitline==1)+((@emitline>2)*(@count==0)) [
+     "ZAPPCODE1" -> @t. ? @emitline!=1 [ "END-ZAPPCODE1" -> @t. 1 -> @returnstate. ]
+     0 -> @i. ?? (@i<@q-@start)*(:load8[@t+@i]!=0)*(:load8[@t+@i]==:load8[@p+@start+@i]) [ @i+1 -> @i. ]
+     ? (:load8[@t+@i]!=0)+(@i!=@q-@start)+(@returnstate*(@pos!=@length)) [ "Invalid application package header, terminator or trailing data.\n" -> @tmp. ]
+    ] ~ [
+     0 -> @b. @start -> @i.
+     ?? (@i<@q)*(@b<=96)*(:load8[@p+@i]>=48)*(:load8[@p+@i]<=57) [ @b*10+:load8[@p+@i]-48 -> @b. @i+1 -> @i. ]
+     ? (@i!=@q)+(@b==0)+(@b>96)+((@emitline==2)*(@b>8)) [ "Invalid application package module or line count.\n" -> @tmp. ]
+     ? @emitline==2 [ @b -> @count. ] ~ [ @count-1 -> @count. @b -> @arg. ]
+    ]
+   ]
+   @pos -> @start.
+  ]
+  ? @returnstate==0 [ "Incomplete application package.\n" -> @tmp. ]
+ ]
+ ? @tmp [ 0 -> @i. ?? :load8[@tmp+@i] [ !put[:load8[@tmp+@i]]. @i+1 -> @i. ] !exit[65]. ]
+!store64[@scratch+3856|0].
+# Optional built-in Ezero forms module. Only the exact first source line
+# imports its contextual constructors. Leading comments remain ordinary code.
+? (@n >= 9)*(@fail == 0) [
+ ? (:load64[@source] == 0x6d726f6620657375)*(:load8[@source+8] == 115)*((@n == 9)+(:load8[@source+9] == 10)+(:load8[@source+9] == 13)) [
+  ? @n + 2252 > 65536 [ "source and forms module exceed 65536 bytes" -> @fail. ] ~ [
+   !store8[@source|35]. @n -> @i. ?? @i [ @i-1 -> @i. !store8[@source+@i+2252|:load8[@source+@i]]. ]
+   "label :: caption [ [1 | caption] => return ]\nfield :: caption | initial [ [2 | caption | initial] => return ]\nbutton :: caption [ [3 | caption] => return ]\nquantity :: name | minimum | maximum | initial [ [4 | name | minimum | maximum | initial] => return ]\nslider :: binding [ [5 | binding] => return ]\nnumber :: binding [ [6 | binding] => return ]\nform :: title | controls [\n    size(controls) => items\n    (items != 3) * (items != 5) => when [ \"A form needs a label, field and button. A binding adds both a slider and a number.\" => return ]\n    [0 | empty] => caption\n    [0 | empty | empty] => entry\n    [0 | empty] => action\n    [0 | empty] => rangeControl\n    [0 | empty] => valueControl\n    1 => index\n    items => repeat [\n        controls[index] => item\n        item[1] == 1 => when [ item => caption ]\n        item[1] == 2 => when [ item => entry ]\n        item[1] == 3 => when [ item => action ]\n        item[1] == 5 => when [ item => rangeControl ]\n        item[1] == 6 => when [ item => valueControl ]\n        index + 1 => index\n    ]\n    (caption[1] != 1) + (entry[1] != 2) + (action[1] != 3) => when [ \"A label, field and button must each appear once.\" => return ]\n    items == 3 => when [\n        [\"ZFORM001\" | title | caption[2] | entry[2] | entry[3] | action[2] | empty | \"0\" | \"1\" | \"0\"] => simple\n        join(simple | \"\\n\") => return\n    ]\n    (rangeControl[1] != 5) + (valueControl[1] != 6) => when [ \"The binding needs both a slider and a number.\" => return ]\n    rangeControl[2] => rangeValue\n    valueControl[2] => numberValue\n    (rangeValue[1] != 4) + (numberValue[1] != 4) => when [ \"A numeric control needs a quantity.\" => return ]\n    2 => part\n    4 => repeat [\n        rangeValue[part] != numberValue[part] => when [ \"The slider and number must share one quantity.\" => return ]\n        part + 1 => part\n    ]\n    (rangeValue[3] >= rangeValue[4]) + (rangeValue[4] > 9999) + (rangeValue[5] < rangeValue[3]) + (rangeValue[5] > rangeValue[4]) => when [\n        \"A value must fit its range from 0 to 9999.\" => return\n    ]\n    [\"ZFORM001\" | title | caption[2] | entry[2] | entry[3] | action[2] | rangeValue[2] | empty + rangeValue[3] | empty + rangeValue[4] | empty + rangeValue[5]] => rows\n    join(rows | \"\\n\") => return\n]\n" -> @tmp. 0 -> @i. ?? :load8[@tmp+@i] [ !store8[@source+@i|:load8[@tmp+@i]]. @i+1 -> @i. ]
+   @n+@i -> @n. !store64[@scratch+3856|@i].
+  ]
+ ]
+]
+# Ezero lexer, original Zero implementation. Parent owns all storage/locals.
+# Token = kind,value,length,line as four u64 fields. Source is immutable.
+# First validate UTF-8 over the complete input, including comments and strings.
+0 -> @p. 1 -> @line.
+?? (@p < @n) * (@fail == 0) [
+ ? @p == :load64[@scratch+3856] [ 1 -> @line. ]
+ @line -> @errline. :load8[@source + @p] -> @c.
+ ? @c < 128 [
+  ? (@c < 32) * (@c != 9) * (@c != 10) * (@c != 13) [ "Invalid control byte in source" -> @fail. ]
+  ? @c == 127 [ "Invalid control byte in source" -> @fail. ]
+  ? @c == 10 [ @line + 1 -> @line. ]
+  ? @c == 13 [
+   @line + 1 -> @line.
+   ? @p + 1 < @n [ ? :load8[@source + @p + 1] == 10 [ @p + 1 -> @p. ] ]
+  ]
+  @p + 1 -> @p.
+ ] ~ [
+  0 -> @length.
+  ? (@c >= 194) * (@c <= 223) [ 2 -> @length. ]
+  ? (@c >= 224) * (@c <= 239) [ 3 -> @length. ]
+  ? (@c >= 240) * (@c <= 244) [ 4 -> @length. ]
+  ? @length == 0 [ "Invalid UTF-8 leading byte" -> @fail. ]
+  ? @p + @length > @n [ "Incomplete UTF-8 sequence" -> @fail. ]
+  ? @fail == 0 [
+   1 -> @i.
+   ?? (@i < @length) * (@fail == 0) [
+    :load8[@source + @p + @i] -> @d.
+    ? (@d < 128) + (@d > 191) [ "Invalid UTF-8 continuation byte" -> @fail. ]
+    ? @i == 1 [
+     ? (@c == 224) * (@d < 160) [ "Overlong UTF-8 sequence" -> @fail. ]
+     ? (@c == 237) * (@d > 159) [ "UTF-8 surrogate is not a scalar" -> @fail. ]
+     ? (@c == 240) * (@d < 144) [ "Overlong UTF-8 sequence" -> @fail. ]
+     ? (@c == 244) * (@d > 143) [ "UTF-8 scalar exceeds Unicode range" -> @fail. ]
+    ]
+    @i + 1 -> @i.
+   ]
+  ]
+  @p + @length -> @p.
+ ]
+]
+0 -> @nt. 0 -> @nc. 0 -> @p. 1 -> @line.
+?? (@p < @n) * (@fail == 0) [
+ ? @p == :load64[@scratch+3856] [ 1 -> @line. ]
+ @line -> @errline. :load8[@source + @p] -> @c.
+ 0 -> @kind. 0 -> @v. 0 -> @length. 0 -> @ok.
+ ? (@c == 32) + (@c == 9) [ @p + 1 -> @p. 1 -> @ok. ]
+ ? (@c == 10) + (@c == 13) [
+  10 -> @kind. 1 -> @ok. @p + 1 -> @p.
+  ? (@c == 13) * (@p < @n) [ ? :load8[@source + @p] == 10 [ @p + 1 -> @p. ] ]
+  @line + 1 -> @line.
+ ]
+ ? @c == 35 [
+  1 -> @ok. @p + 1 -> @p. 0 -> @x.
+  ?? (@p < @n) * (@x == 0) [
+   :load8[@source + @p] -> @d.
+   ? (@d == 10) + (@d == 13) [ 1 -> @x. ] ~ [ @p + 1 -> @p. ]
+  ]
+ ]
+ ? (@ok == 0) * (@c >= 48) * (@c <= 57) [
+  1 -> @ok. 256 -> @kind. 0 -> @v. 0 -> @x.
+  ?? (@p < @n) * (@x == 0) * (@fail == 0) [
+   :load8[@source + @p] -> @d.
+   ? (@d >= 48) * (@d <= 57) [
+    @d - 48 -> @d.
+    ? (@v > 1844674407370955161) + ((@v == 1844674407370955161) * (@d > 5)) [
+     "Number exceeds unsigned 64-bit range" -> @fail.
+    ] ~ [ @v * 10 + @d -> @v. @p + 1 -> @p. ]
+   ] ~ [
+    1 -> @x.
+    ? @d == 95 [
+     # A run of underscores followed by a letter starts an adjacent word.
+     @p -> @i.
+     ?? @d == 95 [
+      @i+1 -> @i. 0 -> @d.
+      ? @i < @n [ :load8[@source+@i] -> @d. ]
+     ]
+     ? (@d >= 48)*(@d <= 57)*(@i == @p+1) [
+      @i -> @p. 0 -> @x.
+     ] ~ [
+      ? ((@d >= 65)*(@d <= 90) + (@d >= 97)*(@d <= 122) + (@d >= 128)) == 0 [
+       "Use one underscore between decimal digits" -> @fail.
+      ]
+     ]
+    ]
+   ]
+  ]
+ ]
+ ? (@ok == 0) * (@c == 34) [
+  1 -> @ok. 257 -> @kind. @nc -> @start.
+  @p + 1 -> @p. 0 -> @x. 0 -> @length.
+  ?? (@p < @n) * (@x == 0) * (@fail == 0) [
+   :load8[@source + @p] -> @d.
+   ? @d == 34 [ 1 -> @x. @p + 1 -> @p. ] ~ [
+    ? (@d < 32) + (@d == 127) [ "String needs printable text or an escape" -> @fail. ]
+    ? @d == 92 [
+     @p + 1 -> @p.
+     ? @p >= @n [ "Unfinished string escape" -> @fail. ] ~ [
+      :load8[@source + @p] -> @d. 0 -> @y.
+      ? @d == 110 [ 10 -> @d. 1 -> @y. ]
+      ? @d == 114 [ 13 -> @d. 1 -> @y. ]
+      ? @d == 116 [ 9 -> @d. 1 -> @y. ]
+      ? (@d == 92) + (@d == 34) [ 1 -> @y. ]
+      ? @y == 0 [ "Unknown string escape" -> @fail. ]
+     ]
+    ]
+    ? @fail == 0 [
+     ? @length >= 4096 [ "String exceeds 4096 bytes" -> @fail. ]
+     ? @nc >= 16384 [ "Text constants exceed 16384 bytes" -> @fail. ]
+     ? @fail == 0 [
+      !store8[@constants + @nc | @d].
+      @nc + 1 -> @nc. @length + 1 -> @length. @p + 1 -> @p.
+     ]
+    ]
+   ]
+  ]
+  ? (@x == 0) * (@fail == 0) [ "Unclosed string" -> @fail. ]
+  @start -> @v.
+ ]
+ ? @ok == 0 [
+  0 -> @d. ? @p + 1 < @n [ :load8[@source + @p + 1] -> @d. ]
+  ? (@c == 43) + (@c == 45) + (@c == 42) + (@c == 40) + (@c == 41) + (@c == 91) + (@c == 93) + (@c == 124) + (@c == 126) [ @c -> @kind. ]
+  ? @c == 60 [ 60 -> @kind. ? @d == 61 [ 263 -> @kind. ] ]
+  ? @c == 62 [ 62 -> @kind. ? @d == 61 [ 264 -> @kind. ] ]
+  ? (@c == 61) * (@d == 62) [ 259 -> @kind. ]
+  ? (@c == 58) * (@d == 58) [ 260 -> @kind. ]
+  ? (@c == 61) * (@d == 61) [ 261 -> @kind. ]
+  ? (@c == 33) * (@d == 61) [ 262 -> @kind. ]
+  ? @kind [
+   1 -> @ok. @p + 1 -> @p. ? @kind >= 259 [ @p + 1 -> @p. ]
+  ]
+  ? (@kind == 0) * (@c == 61) [ "Use => for a binding or == for comparison" -> @fail. ]
+ ]
+ ? (@ok == 0) * (@fail == 0) [
+  # Bare word: punctuation such as ! . , : is text, except reserved operators.
+  # ASCII identifiers of at most31 bytes remain NAME tokens for name lookup.
+  # Longer ASCII words, Unicode and punctuation-containing words are WORD269.
+  @p -> @start. 0 -> @length. 0 -> @x. 1 -> @i. 269 -> @kind.
+  ? (((@c >= 65) * (@c <= 90)) + ((@c >= 97) * (@c <= 122)) + (@c == 95)) == 0 [ 0 -> @i. ]
+  ?? (@p < @n) * (@x == 0) * (@fail == 0) [
+   :load8[@source + @p] -> @d. 0 -> @y.
+   ? @p + 1 < @n [ :load8[@source + @p + 1] -> @y. ]
+   0 -> @tmp.
+   ? (@d == 32) + (@d == 9) + (@d == 10) + (@d == 13) + (@d == 35) + (@d == 34) + (@d == 43) + (@d == 45) + (@d == 42) + (@d == 40) + (@d == 41) + (@d == 91) + (@d == 93) + (@d == 124) + (@d == 126) + (@d == 60) + (@d == 62) + (@d == 61) [ 1 -> @tmp. ]
+   # A Zero volume prefix is one bare text value, not an argument separator.
+   ? (@d == 124) * (@length == 2) [
+    :load8[@source + @start] -> @j.
+    ? (((@j >= 65) * (@j <= 90)) + ((@j >= 97) * (@j <= 122))) * (:load8[@source + @start + 1] == 58) [ 0 -> @tmp. ]
+   ]
+   ? ((@d == 58) * (@y == 58)) + ((@d == 33) * (@y == 61)) [ 1 -> @tmp. ]
+   ? @tmp [ 1 -> @x. ] ~ [
+    ? (((@d >= 65) * (@d <= 90)) + ((@d >= 97) * (@d <= 122)) + ((@d >= 48) * (@d <= 57)) + (@d == 95)) == 0 [ 0 -> @i. ]
+    @length + 1 -> @length. @p + 1 -> @p.
+    ? @length > 4096 [ "Text word exceeds 4096 bytes" -> @fail. ]
+   ]
+  ]
+  @start -> @v.
+  ? @length == 0 [ "Unexpected character" -> @fail. ]
+  ? @i * (@length <= 31) [
+   258 -> @kind.
+   "show|return|repeat|when|each|size|true|false|empty|readfile|writefile|fileexists|arguments|host|lines|join|create|del|watch|search|save|read|rm|go|disks|" -> @tmp.
+   0 -> @y. 300 -> @x.
+   ?? (@x < 325) * (@fail == 0) [
+    0 -> @j. 1 -> @i.
+    ?? :load8[@tmp + @y + @j] != 124 [
+     ? @j >= @length [ 0 -> @i. ] ~ [
+      ? :load8[@source + @start + @j] != :load8[@tmp + @y + @j] [ 0 -> @i. ]
+     ]
+     @j + 1 -> @j.
+    ]
+    ? @j != @length [ 0 -> @i. ]
+    ? @i [ @x -> @kind. ]
+    @y + @j + 1 -> @y. @x + 1 -> @x.
+   ]
+   ? @kind == 321 [ 309 -> @kind. ]
+   ? @kind == 322 [ 317 -> @kind. ]
+   ? @kind >= 323 [ @kind - 2 -> @kind. ]
+  ]
+ ]
+ ? (@kind != 0) * (@fail == 0) [
+  !store64[@tokens + @nt * 32 | @kind].
+  !store64[@tokens + @nt * 32 + 8 | @v].
+  !store64[@tokens + @nt * 32 + 16 | @length].
+  !store64[@tokens + @nt * 32 + 24 | @errline].
+  @nt + 1 -> @nt.
+ ]
+]
+? @fail == 0 [
+ !store64[@tokens + @nt * 32 | 0].
+ !store64[@tokens + @nt * 32 + 8 | 0].
+ !store64[@tokens + @nt * 32 + 16 | 0].
+ !store64[@tokens + @nt * 32 + 24 | @line].
+ @nt + 1 -> @nt.
+]
+# Main parser: statement states and explicit expression continuations.
+0 -> @state. 0 -> @pos. 0 -> @sp. 0 -> @bp. 0 -> @ed.
+?? (@state != 999) * (@fail == 0) [
+ ? @state == 0 [
+?? :load64[@tokens + @pos * 32] == 10 [ @pos + 1 -> @pos. ]
+
+ :load64[@tokens + @pos * 32 + 24] -> @errline. @errline -> @emitline.
+ :load64[@tokens + @pos * 32] -> @t.
+ ? @t == 0 [
+  ? @bp [ "unclosed block" -> @fail. ] ~ [
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 0].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+999 -> @state. ]
+ ] ~ [
+  ? @t == 93 [ 30 -> @state. ] ~ [
+   ? (@t == 258) * (:load64[@tokens + (@pos + 1) * 32] == 260) [ 40 -> @state. ] ~ [
+    10 -> @returnstate. 100 -> @state.
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 1].
+ !store64[@actions + @sp * 48 + 8 | 0].
+ !store64[@actions + @sp * 48 + 16 | 0].
+ !store64[@actions + @sp * 48 + 24 | 0].
+ !store64[@actions + @sp * 48 + 32 | 0].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+
+   ]
+  ]
+ ]
+ ]
+ ? @state == 10 [
+  :load64[@tokens + @pos * 32 + 24] -> @errline. @errline -> @emitline.
+  ? :load64[@tokens + @pos * 32] != 259 [ "expected => after value" -> @fail. ] ~ [
+   @pos + 1 -> @pos. :load64[@tokens + @pos * 32] -> @t.
+   11 -> @state.
+   # Only the empty call after => selects exit. A bare name still binds a value.
+   ? @t == 258 [
+    @tokens+@pos*32 -> @frame.
+    ? (:load64[@frame+16] == 4)*(:load64[@frame+32] == 40)*(:load64[@frame+64] == 41) [
+     ? :load32[@source+:load64[@frame+8]] == 0x74697865 [ 325 -> @t. @pos+2 -> @pos. ]
+    ]
+   ]
+   ? (@t == 300)+(@t == 325) [
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 19+35*(@t == 325)].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+ @pos + 1 -> @pos.
+   ] ~ [ ? @t == 301 [
+    ? @scope == 0 [ "return requires a function" -> @fail. ] ~ [
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 24].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+ ] @pos + 1 -> @pos.
+   ] ~ [ ? @t == 258 [
+:load64[@tokens + @pos * 32 + 8] -> @name. :load64[@tokens + @pos * 32 + 16] -> @nlen.
+64 -> @id. 1 -> @i.
+ ?? @i < @nf [
+  1 -> @ok. 0 -> @j.
+  ?? @j < @nlen [
+   ? :load8[@functions + @i * 64 + @j] != :load8[@source + @name + @j] [ 0 -> @ok. ]
+   @j + 1 -> @j.
+  ]
+  ? :load8[@functions + @i * 64 + @nlen] != 0 [ 0 -> @ok. ]
+  ? @ok [ @i -> @id. ]
+  @i + 1 -> @i.
+ ]
+
+    ? @id != 64 [ "variable conflicts with function" -> @fail. ]
+256 -> @slot. 0 -> @i.
+ ?? @i < :load64[@functions + @scope * 64 + 48] [
+  1 -> @ok. 0 -> @j.
+  ?? @j < @nlen [
+   ? :load8[@symbols + @scope * 8192 + @i * 32 + @j] != :load8[@source + @name + @j] [ 0 -> @ok. ]
+   @j + 1 -> @j.
+  ]
+  ? :load8[@symbols + @scope * 8192 + @i * 32 + @nlen] != 0 [ 0 -> @ok. ]
+  ? @ok [ @i -> @slot. ]
+  @i + 1 -> @i.
+ ]
+? @slot == 256 [
+  :load64[@functions + @scope * 64 + 48] -> @slot.
+  ? @slot >= 256 [ "variable limit exceeded" -> @fail. ] ~ [
+   0 -> @j. ?? @j < @nlen [
+    !store8[@symbols + @scope * 8192 + @slot * 32 + @j | :load8[@source + @name + @j]]. @j + 1 -> @j.
+   ]
+   !store8[@symbols + @scope * 8192 + @slot * 32 + @nlen | 0].
+   !store64[@functions + @scope * 64 + 48 | @slot + 1].
+  ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 4 + 2 * (@scope != 0)].
+ !store64[@code + @ni * 32 + 8 | @slot].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+ @pos + 1 -> @pos.
+   ] ~ [ ? (@t == 302) + (@t == 303) + (@t == 304) [
+    20 -> @state.
+   ] ~ [ "expected name, show, return, exit or control action" -> @fail. ] ] ] ]
+  ]
+ ]
+ ? @state == 11 [
+  :load64[@tokens + @pos * 32] -> @t.
+  ? (@t != 0) * (@t != 10) * (@t != 93) [ "expected newline after statement" -> @fail. ]
+  0 -> @state.
+ ]
+ ? @state == 20 [
+  ? @bp >= 32 [ "block nesting limit exceeded" -> @fail. ] ~ [
+   @blocks + @bp * 64 -> @frame.
+   0 -> @i. ?? @i < 64 [ !store64[@frame + @i | 0]. @i + 8 -> @i. ]
+   !store64[@frame + 48 | @emitline].
+   :load64[@tokens + @pos * 32] -> @t. @pos + 1 -> @pos.
+   ? @t == 303 [
+    !store64[@frame | 1]. !store64[@frame + 8 | @ni].
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 22].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+
+   ]
+   ? @t == 302 [
+    !store64[@frame | 3].
+:load64[@functions + @scope * 64 + 48] -> @slot.
+ ? @slot + 1 > 256 [ "variable limit exceeded" -> @fail. ] ~ [
+ !store64[@functions + @scope * 64 + 48 | @slot + 1].
+ ]
+ !store64[@frame + 24 | @slot].
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 4 + 2 * (@scope != 0)].
+ !store64[@code + @ni * 32 + 8 | @slot].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+ !store64[@frame + 16 | @ni].
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 3 + 2 * (@scope != 0)].
+ !store64[@code + @ni * 32 + 8 | @slot].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 1].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 14].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+ !store64[@frame + 8 | @ni].
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 22].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+
+   ]
+   ? @t == 304 [
+    !store64[@frame | 5].
+    ? :load64[@tokens + @pos * 32] != 258 [ "each requires an ASCII binding name" -> @fail. ] ~ [
+:load64[@tokens + @pos * 32 + 8] -> @name. :load64[@tokens + @pos * 32 + 16] -> @nlen.
+64 -> @id. 1 -> @i.
+ ?? @i < @nf [
+  1 -> @ok. 0 -> @j.
+  ?? @j < @nlen [
+   ? :load8[@functions + @i * 64 + @j] != :load8[@source + @name + @j] [ 0 -> @ok. ]
+   @j + 1 -> @j.
+  ]
+  ? :load8[@functions + @i * 64 + @nlen] != 0 [ 0 -> @ok. ]
+  ? @ok [ @i -> @id. ]
+  @i + 1 -> @i.
+ ]
+? @id != 64 [ "binding conflicts with function" -> @fail. ]
+256 -> @slot. 0 -> @i.
+ ?? @i < :load64[@functions + @scope * 64 + 48] [
+  1 -> @ok. 0 -> @j.
+  ?? @j < @nlen [
+   ? :load8[@symbols + @scope * 8192 + @i * 32 + @j] != :load8[@source + @name + @j] [ 0 -> @ok. ]
+   @j + 1 -> @j.
+  ]
+  ? :load8[@symbols + @scope * 8192 + @i * 32 + @nlen] != 0 [ 0 -> @ok. ]
+  ? @ok [ @i -> @slot. ]
+  @i + 1 -> @i.
+ ]
+? @slot == 256 [
+  :load64[@functions + @scope * 64 + 48] -> @slot.
+  ? @slot >= 256 [ "variable limit exceeded" -> @fail. ] ~ [
+   0 -> @j. ?? @j < @nlen [
+    !store8[@symbols + @scope * 8192 + @slot * 32 + @j | :load8[@source + @name + @j]]. @j + 1 -> @j.
+   ]
+   !store8[@symbols + @scope * 8192 + @slot * 32 + @nlen | 0].
+   !store64[@functions + @scope * 64 + 48 | @slot + 1].
+  ]
+ ]
+!store64[@frame + 40 | @slot]. @pos + 1 -> @pos.
+:load64[@functions + @scope * 64 + 48] -> @slot.
+ ? @slot + 2 > 256 [ "variable limit exceeded" -> @fail. ] ~ [
+ !store64[@functions + @scope * 64 + 48 | @slot + 2].
+ ]
+ !store64[@frame + 24 | @slot]. !store64[@frame + 32 | @slot + 1].
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 4 + 2 * (@scope != 0)].
+ !store64[@code + @ni * 32 + 8 | @slot].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 1].
+ !store64[@code + @ni * 32 + 8 | 1].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 4 + 2 * (@scope != 0)].
+ !store64[@code + @ni * 32 + 8 | @slot + 1].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+!store64[@frame + 16 | @ni].
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 3 + 2 * (@scope != 0)].
+ !store64[@code + @ni * 32 + 8 | @slot + 1].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 3 + 2 * (@scope != 0)].
+ !store64[@code + @ni * 32 + 8 | @slot].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 18].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 13].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+!store64[@frame + 8 | @ni].
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 22].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 3 + 2 * (@scope != 0)].
+ !store64[@code + @ni * 32 + 8 | @slot].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 3 + 2 * (@scope != 0)].
+ !store64[@code + @ni * 32 + 8 | @slot + 1].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 17].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 4 + 2 * (@scope != 0)].
+ !store64[@code + @ni * 32 + 8 | :load64[@frame + 40]].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+
+    ]
+   ]
+   ? :load64[@tokens + @pos * 32] != 91 [ "expected [ after control action" -> @fail. ] ~ [
+    @pos + 1 -> @pos. @bp + 1 -> @bp. 0 -> @state.
+   ]
+  ]
+ ]
+ ? @state == 30 [
+  ? @bp == 0 [ "unexpected closing ]" -> @fail. ] ~ [
+   @blocks + (@bp - 1) * 64 -> @frame.
+   :load64[@frame] -> @t. :load64[@frame + 48] -> @emitline.
+   @pos + 1 -> @pos. 11 -> @state.
+   ? @t == 1 [
+    @pos -> @q. ?? :load64[@tokens + @q * 32] == 10 [ @q + 1 -> @q. ]
+    ? :load64[@tokens + @q * 32] == 126 [
+     @ni -> @u.
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 21].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+
+     !store64[@code + :load64[@frame + 8] * 32 + 8 | @ni].
+     !store64[@frame | 2]. !store64[@frame + 8 | @u].
+     @q + 1 -> @pos.
+     ? :load64[@tokens + @pos * 32] != 91 [ "expected [ after ~" -> @fail. ] ~ [ @pos + 1 -> @pos. 0 -> @state. ]
+    ] ~ [ !store64[@code + :load64[@frame + 8] * 32 + 8 | @ni]. @bp - 1 -> @bp. ]
+   ]
+   ? @t == 2 [ !store64[@code + :load64[@frame + 8] * 32 + 8 | @ni]. @bp - 1 -> @bp. ]
+   ? @t == 3 [
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 3 + 2 * (@scope != 0)].
+ !store64[@code + @ni * 32 + 8 | :load64[@frame + 24]].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 1].
+ !store64[@code + @ni * 32 + 8 | 1].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 8].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 4 + 2 * (@scope != 0)].
+ !store64[@code + @ni * 32 + 8 | :load64[@frame + 24]].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 21].
+ !store64[@code + @ni * 32 + 8 | :load64[@frame + 16]].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+
+    !store64[@code + :load64[@frame + 8] * 32 + 8 | @ni]. @bp - 1 -> @bp.
+   ]
+   ? @t == 5 [
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 3 + 2 * (@scope != 0)].
+ !store64[@code + @ni * 32 + 8 | :load64[@frame + 32]].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 1].
+ !store64[@code + @ni * 32 + 8 | 1].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 7].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 4 + 2 * (@scope != 0)].
+ !store64[@code + @ni * 32 + 8 | :load64[@frame + 32]].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 21].
+ !store64[@code + @ni * 32 + 8 | :load64[@frame + 16]].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+
+    !store64[@code + :load64[@frame + 8] * 32 + 8 | @ni]. @bp - 1 -> @bp.
+   ]
+   ? @t == 4 [
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 1].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 24].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+
+    !store64[@code + :load64[@frame + 8] * 32 + 8 | @ni]. @bp - 1 -> @bp. 0 -> @scope.
+   ]
+  ]
+ ]
+ ? @state == 40 [
+  ? (@scope != 0) + (@bp != 0) [ "functions must be defined at top level" -> @fail. ] ~ [
+:load64[@tokens + @pos * 32 + 8] -> @name. :load64[@tokens + @pos * 32 + 16] -> @nlen.
+64 -> @id. 1 -> @i.
+ ?? @i < @nf [
+  1 -> @ok. 0 -> @j.
+  ?? @j < @nlen [
+   ? :load8[@functions + @i * 64 + @j] != :load8[@source + @name + @j] [ 0 -> @ok. ]
+   @j + 1 -> @j.
+  ]
+  ? :load8[@functions + @i * 64 + @nlen] != 0 [ 0 -> @ok. ]
+  ? @ok [ @i -> @id. ]
+  @i + 1 -> @i.
+ ]
+256 -> @slot. 0 -> @i.
+ ?? @i < :load64[@functions + @scope * 64 + 48] [
+  1 -> @ok. 0 -> @j.
+  ?? @j < @nlen [
+   ? :load8[@symbols + @scope * 8192 + @i * 32 + @j] != :load8[@source + @name + @j] [ 0 -> @ok. ]
+   @j + 1 -> @j.
+  ]
+  ? :load8[@symbols + @scope * 8192 + @i * 32 + @nlen] != 0 [ 0 -> @ok. ]
+  ? @ok [ @i -> @slot. ]
+  @i + 1 -> @i.
+ ]
+
+   ? (@id != 64) + (@slot != 256) [ "duplicate or conflicting function name" -> @fail. ]
+   ? @nf >= 64 [ "function limit exceeded" -> @fail. ]
+   ? @fail == 0 [
+# The parser has accepted a declaration at this token in the top-level scope.
+? (@phase==0)*(@nlen==@oldLen) [
+ 0 -> @index. ?? (@index<@nlen)*(:load8[@source+@name+@index]==:load8[@oldName+@index]) [ @index+1 -> @index. ]
+ ? @index==@nlen [
+  :load64[@scratch+3856] -> @sourceIndex.
+  ? @name>=@sourceIndex [
+   @nf -> @declID. :load32[@renameWork+266636+(@name-@sourceIndex)*4] -> @rawIndex. !store8[@renameWork+201096+@rawIndex|1].
+  ]
+ ]
+]
+    @functions + @nf * 64 -> @q.
+    0 -> @j. ?? @j < @nlen [ !store8[@q + @j | :load8[@source + @name + @j]]. @j + 1 -> @j. ]
+    !store8[@q + @nlen | 0].
+    @blocks -> @frame. !store64[@frame | 4]. !store64[@frame + 8 | @ni]. !store64[@frame + 48 | @emitline].
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 21].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+
+    !store64[@q + 32 | @ni]. @nf -> @scope. @nf + 1 -> @nf. @pos + 2 -> @pos.
+    0 -> @count. 0 -> @w.
+
+    ?? (:load64[@tokens + @pos * 32] != 91) * (@fail == 0) [
+     ? @w == 0 [
+      ? :load64[@tokens + @pos * 32] != 258 [ "expected parameter name or [" -> @fail. ] ~ [
+:load64[@tokens + @pos * 32 + 8] -> @name. :load64[@tokens + @pos * 32 + 16] -> @nlen.
+256 -> @slot. 0 -> @i.
+ ?? @i < :load64[@functions + @scope * 64 + 48] [
+  1 -> @ok. 0 -> @j.
+  ?? @j < @nlen [
+   ? :load8[@symbols + @scope * 8192 + @i * 32 + @j] != :load8[@source + @name + @j] [ 0 -> @ok. ]
+   @j + 1 -> @j.
+  ]
+  ? :load8[@symbols + @scope * 8192 + @i * 32 + @nlen] != 0 [ 0 -> @ok. ]
+  ? @ok [ @i -> @slot. ]
+  @i + 1 -> @i.
+ ]
+
+       ? @slot != 256 [ "duplicate parameter" -> @fail. ]
+       ? @count >= 16 [ "parameter limit exceeded" -> @fail. ]
+? @slot == 256 [
+  :load64[@functions + @scope * 64 + 48] -> @slot.
+  ? @slot >= 256 [ "variable limit exceeded" -> @fail. ] ~ [
+   0 -> @j. ?? @j < @nlen [
+    !store8[@symbols + @scope * 8192 + @slot * 32 + @j | :load8[@source + @name + @j]]. @j + 1 -> @j.
+   ]
+   !store8[@symbols + @scope * 8192 + @slot * 32 + @nlen | 0].
+   !store64[@functions + @scope * 64 + 48 | @slot + 1].
+  ]
+ ]
+
+       @count + 1 -> @count. @pos + 1 -> @pos. 1 -> @w.
+      ]
+     ] ~ [
+      ? :load64[@tokens + @pos * 32] != 124 [ "expected | or [ after parameter" -> @fail. ] ~ [ @pos + 1 -> @pos. 0 -> @w. ]
+     ]
+    ]
+    ? (@count > 0) * (@w == 0) [ "missing parameter after |" -> @fail. ]
+    !store64[@functions + @scope * 64 + 40 | @count].
+    @pos + 1 -> @pos. 1 -> @bp. 0 -> @state.
+   ]
+  ]
+ ]
+
+ ? @state == 100 [
+  ? @sp == 0 [ @returnstate -> @state. ] ~ [
+   @sp - 1 -> @sp. @actions + @sp * 48 -> @frame.
+   :load64[@frame] -> @kind. :load64[@frame + 8] -> @a.
+   :load64[@frame + 16] -> @b. :load64[@frame + 24] -> @c.
+   :load64[@frame + 32] -> @d. :load64[@frame + 40] -> @v.
+   :load64[@tokens + @pos * 32 + 24] -> @errline. @errline -> @emitline.
+   ? @kind == 1 [
+    ? @b [
+?? :load64[@tokens + @pos * 32] == 10 [ @pos + 1 -> @pos. ]
+
+    ]
+    :load64[@tokens + @pos * 32 + 24] -> @errline. @errline -> @emitline.
+    @ed + 1 -> @ed. ? @ed > 32 [ "expression nesting limit exceeded" -> @fail. ]
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 9].
+ !store64[@actions + @sp * 48 + 8 | 0].
+ !store64[@actions + @sp * 48 + 16 | 0].
+ !store64[@actions + @sp * 48 + 24 | 0].
+ !store64[@actions + @sp * 48 + 32 | 0].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 2].
+ !store64[@actions + @sp * 48 + 8 | @a].
+ !store64[@actions + @sp * 48 + 16 | @b].
+ !store64[@actions + @sp * 48 + 24 | 0].
+ !store64[@actions + @sp * 48 + 32 | 1].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+
+    :load64[@tokens + @pos * 32] -> @t.
+    :load64[@tokens + @pos * 32 + 8] -> @u.
+    :load64[@tokens + @pos * 32 + 16] -> @w.
+    ? @t == 256 [
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 1].
+ !store64[@code + @ni * 32 + 8 | @u].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+ @pos + 1 -> @pos.
+    ] ~ [ ? @t == 257 [
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 2].
+ !store64[@code + @ni * 32 + 8 | @u].
+ !store64[@code + @ni * 32 + 16 | @w].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+ @pos + 1 -> @pos.
+    ] ~ [ ? (@t == 306) + (@t == 307) [
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 1].
+ !store64[@code + @ni * 32 + 8 | @t == 306].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+ @pos + 1 -> @pos.
+    ] ~ [ ? @t == 308 [
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 2].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+ @pos + 1 -> @pos.
+    ] ~ [ ? (@t == 258) * (:load64[@tokens + (@pos + 1) * 32] == 40) + (@t == 305) + ((@t >= 309) * (@t <= 322)) [
+     64 -> @id.
+     ? (@t >= 309) * (@t <= 322) [ @t - 244 -> @id. ]
+     ? @t == 258 [
+:load64[@tokens + @pos * 32 + 8] -> @name. :load64[@tokens + @pos * 32 + 16] -> @nlen.
+64 -> @id. 1 -> @i.
+ ?? @i < @nf [
+  1 -> @ok. 0 -> @j.
+  ?? @j < @nlen [
+   ? :load8[@functions + @i * 64 + @j] != :load8[@source + @name + @j] [ 0 -> @ok. ]
+   @j + 1 -> @j.
+  ]
+  ? :load8[@functions + @i * 64 + @nlen] != 0 [ 0 -> @ok. ]
+  ? @ok [ @i -> @id. ]
+  @i + 1 -> @i.
+ ]
+# The identifier resolved to a user function before contextual builtins.
+? (@phase==0)*(@declID!=0)*(@declID==@id) [
+ :load64[@scratch+3856] -> @sourceIndex.
+ :load32[@renameWork+266636+(@name-@sourceIndex)*4] -> @rawIndex. !store8[@renameWork+201096+@rawIndex|1].
+]
+ # A contextual builtin keeps existing variables and user functions named path.
+ ? (@id == 64) * (@nlen == 4) [ ? :load32[@source + @name] == 0x68746170 [ 79 -> @id. ] ]
+ # Contextual constructors and operations leave old user functions available.
+ ? @id == 64 [
+  "sequence|take|close|consumed|decimal32|seconds|milliseconds|bytes|checksum|windowspath|fromwindows|scalars|opensequence|" -> @tmp. 0 -> @x. 80 -> @y.
+  ?? @y < 93 [
+   0 -> @j. 1 -> @ok.
+   ?? :load8[@tmp + @x + @j] != 124 [
+    ? @j >= @nlen [ 0 -> @ok. ] ~ [ ? :load8[@source + @name + @j] != :load8[@tmp + @x + @j] [ 0 -> @ok. ] ]
+    @j + 1 -> @j.
+   ]
+   ? @ok * (@j == @nlen) [ @y -> @id. ]
+   @x + @j + 1 -> @x. @y + 1 -> @y.
+  ]
+ ]
+ ? @id == 64 [ "unknown function" -> @fail. ]
+     ]
+     @pos + 1 -> @pos.
+     ? :load64[@tokens + @pos * 32] != 40 [ "expected ( after function name" -> @fail. ] ~ [
+      @pos + 1 -> @pos.
+?? :load64[@tokens + @pos * 32] == 10 [ @pos + 1 -> @pos. ]
+
+      ? :load64[@tokens + @pos * 32] == 41 [
+       ? @id >= 64 [
+        ? @id == 64 [ "size requires one argument" -> @fail. ]
+        ? @id == 65 [ "readfile requires one path" -> @fail. ]
+        ? @id == 66 [ "writefile requires path | text" -> @fail. ]
+        ? @id == 67 [ "fileexists requires one path" -> @fail. ]
+        ? @id == 70 [ "lines requires one text" -> @fail. ]
+        ? @id == 71 [ "join requires list | separator" -> @fail. ]
+        ? @id == 72 [ "create requires one path" -> @fail. ]
+        ? @id == 73 [ "del requires one path" -> @fail. ]
+        ? @id == 74 [ "watch requires one root" -> @fail. ]
+        ? @id == 75 [ "search requires one path pattern" -> @fail. ]
+        ? @id == 76 [ "save requires path | text" -> @fail. ]
+        ? @id == 77 [ "go requires one root" -> @fail. ]
+        ? (@id >= 85)*(@id <= 87) [ "unit constructor requires one number" -> @fail. ]
+       ? @id == 88 [ "checksum requires one text argument" -> @fail. ]
+       ? @id == 89 [ "windowspath requires one Path" -> @fail. ]
+       ? @id == 90 [ "fromwindows requires one text argument" -> @fail. ]
+       ? @id == 92 [ "opensequence requires a path and missing, denied and other handlers" -> @fail. ]
+       ? @id == 91 [ "scalars requires one text argument" -> @fail. ]
+        ? @id == 84 [ "decimal32 requires text | fallback" -> @fail. ]
+        ? (@id >= 80)*(@id <= 83) [ "sequence and close/consumed require one argument; take requires sequence | count" -> @fail. ]
+        ? @id == 79 [ "path requires a drive or a Path and up to 32 segments" -> @fail. ]
+        ? @fail == 0 [
+         ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+          !store64[@code + @ni * 32 | @id - 38].
+          !store64[@code + @ni * 32 + 8 | 0].
+          !store64[@code + @ni * 32 + 16 | 0].
+          !store64[@code + @ni * 32 + 24 | @emitline].
+          @ni + 1 -> @ni.
+         ]
+        ]
+       ] ~ [
+        ? :load64[@functions + @id * 64 + 40] != 0 [ "wrong function argument count" -> @fail. ]
+        ? @fail == 0 [
+         ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+          !store64[@code + @ni * 32 | 23].
+          !store64[@code + @ni * 32 + 8 | @id].
+          !store64[@code + @ni * 32 + 16 | 0].
+          !store64[@code + @ni * 32 + 24 | @emitline].
+          @ni + 1 -> @ni.
+         ]
+        ]
+       ]
+       @pos + 1 -> @pos.
+      ] ~ [
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 5].
+ !store64[@actions + @sp * 48 + 8 | @id].
+ !store64[@actions + @sp * 48 + 16 | 1].
+ !store64[@actions + @sp * 48 + 24 | 0].
+ !store64[@actions + @sp * 48 + 32 | 0].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 1].
+ !store64[@actions + @sp * 48 + 8 | 0].
+ !store64[@actions + @sp * 48 + 16 | 1].
+ !store64[@actions + @sp * 48 + 24 | 0].
+ !store64[@actions + @sp * 48 + 32 | 0].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+
+      ]
+     ]
+    ] ~ [ ? @t == 40 [
+     @pos + 1 -> @pos.
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 4].
+ !store64[@actions + @sp * 48 + 8 | 41].
+ !store64[@actions + @sp * 48 + 16 | 0].
+ !store64[@actions + @sp * 48 + 24 | 0].
+ !store64[@actions + @sp * 48 + 32 | 0].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 1].
+ !store64[@actions + @sp * 48 + 8 | 0].
+ !store64[@actions + @sp * 48 + 16 | 1].
+ !store64[@actions + @sp * 48 + 24 | 0].
+ !store64[@actions + @sp * 48 + 32 | 0].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+
+    ] ~ [ ? @t == 91 [
+     @pos + 1 -> @pos.
+?? :load64[@tokens + @pos * 32] == 10 [ @pos + 1 -> @pos. ]
+
+     ? :load64[@tokens + @pos * 32] == 93 [
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 16].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+ @pos + 1 -> @pos.
+     ] ~ [
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 6].
+ !store64[@actions + @sp * 48 + 8 | 1].
+ !store64[@actions + @sp * 48 + 16 | 0].
+ !store64[@actions + @sp * 48 + 24 | 0].
+ !store64[@actions + @sp * 48 + 32 | 0].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 1].
+ !store64[@actions + @sp * 48 + 8 | 0].
+ !store64[@actions + @sp * 48 + 16 | 1].
+ !store64[@actions + @sp * 48 + 24 | 0].
+ !store64[@actions + @sp * 48 + 32 | 0].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+
+     ]
+    ] ~ [ ? (@t == 258) + (@t == 269) [
+     256 -> @slot. 3 -> @x.
+     ? @t == 258 [
+:load64[@tokens + @pos * 32 + 8] -> @name. :load64[@tokens + @pos * 32 + 16] -> @nlen.
+256 -> @slot. 0 -> @i.
+ ?? @i < :load64[@functions + @scope * 64 + 48] [
+  1 -> @ok. 0 -> @j.
+  ?? @j < @nlen [
+   ? :load8[@symbols + @scope * 8192 + @i * 32 + @j] != :load8[@source + @name + @j] [ 0 -> @ok. ]
+   @j + 1 -> @j.
+  ]
+  ? :load8[@symbols + @scope * 8192 + @i * 32 + @nlen] != 0 [ 0 -> @ok. ]
+  ? @ok [ @i -> @slot. ]
+  @i + 1 -> @i.
+ ]
+
+      ? @scope [ 5 -> @x. ? @slot == 256 [
+256 -> @slot. 0 -> @i.
+ ?? @i < :load64[@functions + 0 * 64 + 48] [
+  1 -> @ok. 0 -> @j.
+  ?? @j < @nlen [
+   ? :load8[@symbols + 0 * 8192 + @i * 32 + @j] != :load8[@source + @name + @j] [ 0 -> @ok. ]
+   @j + 1 -> @j.
+  ]
+  ? :load8[@symbols + 0 * 8192 + @i * 32 + @nlen] != 0 [ 0 -> @ok. ]
+  ? @ok [ @i -> @slot. ]
+  @i + 1 -> @i.
+ ]
+ 3 -> @x. ] ]
+     ]
+     ? @slot != 256 [
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | @x].
+ !store64[@code + @ni * 32 + 8 | @slot].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+ @pos + 1 -> @pos.
+     ] ~ [
+      # Consecutive unbound bare words form one literal UTF-8 text segment.
+      @nc -> @u. 0 -> @length. 0 -> @count. 1 -> @r.
+      ?? @r * (@fail == 0) [
+       :load64[@tokens + @pos * 32] -> @p.
+       ? (@p != 258) * (@p != 269) [ 0 -> @r. ] ~ [
+:load64[@tokens + @pos * 32 + 8] -> @name. :load64[@tokens + @pos * 32 + 16] -> @nlen.
+
+        ? @p == 258 [
+256 -> @slot. 0 -> @i.
+ ?? @i < :load64[@functions + @scope * 64 + 48] [
+  1 -> @ok. 0 -> @j.
+  ?? @j < @nlen [
+   ? :load8[@symbols + @scope * 8192 + @i * 32 + @j] != :load8[@source + @name + @j] [ 0 -> @ok. ]
+   @j + 1 -> @j.
+  ]
+  ? :load8[@symbols + @scope * 8192 + @i * 32 + @nlen] != 0 [ 0 -> @ok. ]
+  ? @ok [ @i -> @slot. ]
+  @i + 1 -> @i.
+ ]
+? (@slot == 256) * (@scope != 0) [
+256 -> @slot. 0 -> @i.
+ ?? @i < :load64[@functions + 0 * 64 + 48] [
+  1 -> @ok. 0 -> @j.
+  ?? @j < @nlen [
+   ? :load8[@symbols + 0 * 8192 + @i * 32 + @j] != :load8[@source + @name + @j] [ 0 -> @ok. ]
+   @j + 1 -> @j.
+  ]
+  ? :load8[@symbols + 0 * 8192 + @i * 32 + @nlen] != 0 [ 0 -> @ok. ]
+  ? @ok [ @i -> @slot. ]
+  @i + 1 -> @i.
+ ]
+ ]
+         ? @slot != 256 [ 0 -> @r. ]
+         ? :load64[@tokens + (@pos + 1) * 32] == 40 [ 0 -> @r. ]
+        ]
+        ? @r [
+         ? @length + @nlen + (@count > 0) > 4096 [ "text segment exceeds 4096 bytes" -> @fail. ]
+         ? @nc + @nlen + (@count > 0) > 16384 [ "text constant limit exceeded" -> @fail. ]
+         ? @fail == 0 [
+          ? @count [ !store8[@constants + @nc | 32]. @nc + 1 -> @nc. @length + 1 -> @length. ]
+          0 -> @j. ?? @j < @nlen [
+           !store8[@constants + @nc | :load8[@source + @name + @j]].
+           @nc + 1 -> @nc. @j + 1 -> @j.
+          ]
+          @length + @nlen -> @length. @count + 1 -> @count. @pos + 1 -> @pos.
+         ]
+        ]
+       ]
+      ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 2].
+ !store64[@code + @ni * 32 + 8 | @u].
+ !store64[@code + @ni * 32 + 16 | @length].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+
+     ]
+    ] ~ [ "expected value" -> @fail. ] ] ] ] ] ] ] ]
+   ]
+   ? @kind == 2 [
+    ? @b [
+?? :load64[@tokens + @pos * 32] == 10 [ @pos + 1 -> @pos. ]
+
+    ]
+    :load64[@tokens + @pos * 32] -> @t.
+    :load64[@tokens + @pos * 32 + 24] -> @emitline. @emitline -> @errline.
+    ? @t == 91 [
+     @pos + 1 -> @pos.
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 2].
+ !store64[@actions + @sp * 48 + 8 | @a].
+ !store64[@actions + @sp * 48 + 16 | @b].
+ !store64[@actions + @sp * 48 + 24 | @c].
+ !store64[@actions + @sp * 48 + 32 | @d].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 7].
+ !store64[@actions + @sp * 48 + 8 | 0].
+ !store64[@actions + @sp * 48 + 16 | 0].
+ !store64[@actions + @sp * 48 + 24 | 0].
+ !store64[@actions + @sp * 48 + 32 | 0].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 1].
+ !store64[@actions + @sp * 48 + 8 | 0].
+ !store64[@actions + @sp * 48 + 16 | 1].
+ !store64[@actions + @sp * 48 + 24 | 0].
+ !store64[@actions + @sp * 48 + 32 | 0].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+
+    ] ~ [
+     0 -> @op. 0 -> @q.
+     ? @t == 42 [ 9 -> @op. 3 -> @q. ]
+     ? @t == 43 [ 7 -> @op. 2 -> @q. ]
+     ? @t == 45 [ 8 -> @op. 2 -> @q. ]
+     ? @t == 261 [ 10 -> @op. 1 -> @q. ]
+     ? @t == 262 [ 11 -> @op. 1 -> @q. ]
+     ? @t == 60 [ 12 -> @op. 1 -> @q. ]
+     ? @t == 263 [ 13 -> @op. 1 -> @q. ]
+     ? @t == 62 [ 14 -> @op. 1 -> @q. ]
+     ? @t == 264 [ 15 -> @op. 1 -> @q. ]
+     ? (@op != 0) * (@q >= @a) [
+      ? @q == 1 [ ? @c [ "chained comparisons require grouping" -> @fail. ] 1 -> @c. ]
+      @pos + 1 -> @pos.
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 2].
+ !store64[@actions + @sp * 48 + 8 | @a].
+ !store64[@actions + @sp * 48 + 16 | @b].
+ !store64[@actions + @sp * 48 + 24 | @c].
+ !store64[@actions + @sp * 48 + 32 | @d].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 3].
+ !store64[@actions + @sp * 48 + 8 | @op].
+ !store64[@actions + @sp * 48 + 16 | 0].
+ !store64[@actions + @sp * 48 + 24 | 0].
+ !store64[@actions + @sp * 48 + 32 | @emitline].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 1].
+ !store64[@actions + @sp * 48 + 8 | @q + 1].
+ !store64[@actions + @sp * 48 + 16 | @b].
+ !store64[@actions + @sp * 48 + 24 | 0].
+ !store64[@actions + @sp * 48 + 32 | 0].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+
+     ] ~ [
+      0 -> @ok.
+      ? (@t == 256) + (@t == 257) + (@t == 258) + (@t == 269) + (@t == 305) + (@t == 306) + (@t == 307) + (@t == 308) + ((@t >= 309) * (@t <= 315)) + (@t == 40) [ 1 -> @ok. ]
+      ? (@a == 0) * @ok [
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 2].
+ !store64[@actions + @sp * 48 + 8 | @a].
+ !store64[@actions + @sp * 48 + 16 | @b].
+ !store64[@actions + @sp * 48 + 24 | 0].
+ !store64[@actions + @sp * 48 + 32 | @d + 1].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 1].
+ !store64[@actions + @sp * 48 + 8 | 1].
+ !store64[@actions + @sp * 48 + 16 | @b].
+ !store64[@actions + @sp * 48 + 24 | 0].
+ !store64[@actions + @sp * 48 + 32 | 0].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+
+      ] ~ [
+       ? (@a == 0) * (@d > 1) [
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 26].
+ !store64[@code + @ni * 32 + 8 | @d].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+
+       ]
+      ]
+     ]
+    ]
+   ]
+   ? @kind == 3 [
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | @a].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @d].
+ @ni + 1 -> @ni.
+ ]
+ ]
+
+   ]
+   ? @kind == 4 [
+?? :load64[@tokens + @pos * 32] == 10 [ @pos + 1 -> @pos. ]
+
+    ? :load64[@tokens + @pos * 32] != @a [ "expected closing )" -> @fail. ] ~ [ @pos + 1 -> @pos. ]
+   ]
+   # opensequence(PATH | missing HANDLER | denied HANDLER | other HANDLER).
+   # Handler references are checked here and invoked lazily by VM opcode 55.
+   ? (@kind==5)*(@a==92) [
+    0 -> @kind. 0 -> @count. 0 -> @slot. 1 -> @q.
+    ?? (@count<3)*(@fail==0) [
+     ?? :load64[@tokens+@pos*32]==10 [ @pos+1 -> @pos. ]
+     :load64[@tokens+@pos*32+24] -> @errline.
+     "missing" -> @tmp. "opensequence requires the missing handler" -> @w.
+     ? @count==1 [ "denied" -> @tmp. "opensequence requires the denied handler" -> @w. ]
+     ? @count==2 [ "other" -> @tmp. "opensequence requires the other handler" -> @w. ]
+     ? :load64[@tokens+@pos*32]!=124 [ @w -> @fail. ] ~ [
+      @pos+1 -> @pos. ?? :load64[@tokens+@pos*32]==10 [ @pos+1 -> @pos. ]
+      @tokens+@pos*32 -> @frame. :load64[@frame+24] -> @errline.
+      @source+:load64[@frame+8] -> @name. 0 -> @j.
+      ?? (:load8[@tmp+@j]!=0)*(@j<:load64[@frame+16])*(:load8[@name+@j]==:load8[@tmp+@j]) [ @j+1 -> @j. ]
+      ? (:load64[@frame]!=258)+(:load8[@tmp+@j]!=0)+(@j!=:load64[@frame+16]) [ @w -> @fail. ] ~ [
+       @pos+1 -> @pos. ?? :load64[@tokens+@pos*32]==10 [ @pos+1 -> @pos. ]
+       @tokens+@pos*32 -> @frame.
+       ? :load64[@frame]==258 [ :load64[@frame+24] -> @errline. ]
+       @source+:load64[@frame+8] -> @name. :load64[@frame+16] -> @nlen.
+       0 -> @id. 1 -> @i. ?? (@i<@nf)*(@id==0)*(:load64[@frame]==258) [
+        0 -> @j. ?? (@j<@nlen)*(:load8[@functions+@i*64+@j]==:load8[@name+@j]) [ @j+1 -> @j. ]
+        ? (@j==@nlen)*(:load8[@functions+@i*64+@j]==0) [ @i -> @id. ] @i+1 -> @i.
+       ]
+       ? @id==0 [
+        "expected a named opensequence handler for missing" -> @fail.
+        ? @count==1 [ "expected a named opensequence handler for denied" -> @fail. ]
+        ? @count==2 [ "expected a named opensequence handler for other" -> @fail. ]
+       ] ~ [
+# This is a resolved opensequence handler reference, even without parentheses.
+? (@phase==0)*(@declID!=0)*(@id==@declID) [
+ :load64[@scratch+3856] -> @sourceIndex.
+ :load32[@renameWork+266636+(:load64[@frame+8]-@sourceIndex)*4] -> @rawIndex. !store8[@renameWork+201096+@rawIndex|1].
+]
+        ? :load64[@functions+@id*64+40]!=1 [
+         "opensequence handler must take exactly one path for missing" -> @fail.
+         ? @count==1 [ "opensequence handler must take exactly one path for denied" -> @fail. ]
+         ? @count==2 [ "opensequence handler must take exactly one path for other" -> @fail. ]
+        ]
+       ]
+       @slot+@id*@q -> @slot. @q*64 -> @q. @pos+1 -> @pos.
+      ]
+     ]
+     @count+1 -> @count.
+    ]
+    ? @fail==0 [
+     ?? :load64[@tokens+@pos*32]==10 [ @pos+1 -> @pos. ]
+     :load64[@tokens+@pos*32+24] -> @errline.
+     ? :load64[@tokens+@pos*32]!=41 [ "expected ) after the other handler" -> @fail. ] ~ [
+      ? @ni>=1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+       !store64[@code+@ni*32|55]. !store64[@code+@ni*32+8|@slot].
+       !store64[@code+@ni*32+16|0]. !store64[@code+@ni*32+24|@emitline].
+       @ni+1 -> @ni. @pos+1 -> @pos.
+      ]
+     ]
+    ]
+   ]
+   ? @kind == 5 [
+?? :load64[@tokens + @pos * 32] == 10 [ @pos + 1 -> @pos. ]
+
+    :load64[@tokens + @pos * 32] -> @t.
+    ? @t == 124 [
+     ? (@a != 79) * (@b >= 16) [ "argument limit exceeded" -> @fail. ]
+     ? (@a == 79) * (@b >= 33) [ "path requires a drive or a Path and up to 32 segments" -> @fail. ]
+     @pos + 1 -> @pos.
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 5].
+ !store64[@actions + @sp * 48 + 8 | @a].
+ !store64[@actions + @sp * 48 + 16 | @b + 1].
+ !store64[@actions + @sp * 48 + 24 | 0].
+ !store64[@actions + @sp * 48 + 32 | 0].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 1].
+ !store64[@actions + @sp * 48 + 8 | 0].
+ !store64[@actions + @sp * 48 + 16 | 1].
+ !store64[@actions + @sp * 48 + 24 | 0].
+ !store64[@actions + @sp * 48 + 32 | 0].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+
+    ] ~ [ ? @t == 41 [
+     ? @a >= 64 [
+      1 -> @x. 18 -> @y.
+      ? @a >= 65 [ @a - 38 -> @y. ]
+      ? @a == 66 [ 2 -> @x. ]
+      ? (@a == 68) + (@a == 69) [ 0 -> @x. ]
+      ? @a == 71 [ 2 -> @x. ]
+      ? (@a == 76) + (@a == 81) + (@a == 84) [ 2 -> @x. ]
+      ? @a == 78 [ 0 -> @x. ]
+      ? (@a == 79) * (@b >= 1) * (@b <= 33) [ @b -> @x. ]
+      ? @b != @x [
+       ? @a == 64 [ "size requires one argument" -> @fail. ]
+       ? @a == 65 [ "readfile requires one path" -> @fail. ]
+       ? @a == 66 [ "writefile requires path | text" -> @fail. ]
+       ? @a == 67 [ "fileexists requires one path" -> @fail. ]
+       ? @a == 68 [ "arguments takes no arguments" -> @fail. ]
+       ? @a == 69 [ "host takes no arguments" -> @fail. ]
+       ? @a == 70 [ "lines requires one text" -> @fail. ]
+       ? @a == 71 [ "join requires list | separator" -> @fail. ]
+       ? @a == 72 [ "create requires one path" -> @fail. ]
+       ? @a == 73 [ "del requires one path" -> @fail. ]
+       ? @a == 74 [ "watch requires one root" -> @fail. ]
+       ? @a == 75 [ "search requires one path pattern" -> @fail. ]
+       ? @a == 76 [ "save requires path | text" -> @fail. ]
+       ? @a == 77 [ "go requires one root" -> @fail. ]
+       ? @a == 78 [ "disks takes no arguments" -> @fail. ]
+       ? (@a >= 85)*(@a <= 87) [ "unit constructor requires one number" -> @fail. ]
+       ? @a == 88 [ "checksum requires one text argument" -> @fail. ]
+       ? @a == 89 [ "windowspath requires one Path" -> @fail. ]
+       ? @a == 90 [ "fromwindows requires one text argument" -> @fail. ]
+       ? @a == 91 [ "scalars requires one text argument" -> @fail. ]
+       ? @a == 84 [  "decimal32 requires text | fallback" -> @fail. ]
+       ? (@a >= 80)*(@a <= 83) [ "wrong number of sequence arguments" -> @fail. ]
+       ? @a == 79 [ "path requires a drive or a Path and up to 32 segments" -> @fail. ]
+      ]
+      ? @fail == 0 [
+       ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+        !store64[@code + @ni * 32 | @y].
+        0 -> @x. ? @a == 79 [ @b -> @x. ]
+        !store64[@code + @ni * 32 + 8 | @x].
+        !store64[@code + @ni * 32 + 16 | 0].
+        !store64[@code + @ni * 32 + 24 | @emitline].
+        @ni + 1 -> @ni.
+       ]
+      ]
+     ] ~ [
+      ? @b != :load64[@functions + @a * 64 + 40] [ "wrong function argument count" -> @fail. ]
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 23].
+ !store64[@code + @ni * 32 + 8 | @a].
+ !store64[@code + @ni * 32 + 16 | @b].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+
+     ]
+     @pos + 1 -> @pos.
+    ] ~ [ "expected | or ) after argument" -> @fail. ] ]
+   ]
+   ? @kind == 6 [
+?? :load64[@tokens + @pos * 32] == 10 [ @pos + 1 -> @pos. ]
+
+    :load64[@tokens + @pos * 32] -> @t.
+    ? @t == 124 [
+     ? @a >= 2048 [ "list item limit exceeded" -> @fail. ]
+     @pos + 1 -> @pos.
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 6].
+ !store64[@actions + @sp * 48 + 8 | @a + 1].
+ !store64[@actions + @sp * 48 + 16 | 0].
+ !store64[@actions + @sp * 48 + 24 | 0].
+ !store64[@actions + @sp * 48 + 32 | 0].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+? @sp >= 256 [ "expression continuation limit exceeded" -> @fail. ] ~ [
+ !store64[@actions + @sp * 48 | 1].
+ !store64[@actions + @sp * 48 + 8 | 0].
+ !store64[@actions + @sp * 48 + 16 | 1].
+ !store64[@actions + @sp * 48 + 24 | 0].
+ !store64[@actions + @sp * 48 + 32 | 0].
+ !store64[@actions + @sp * 48 + 40 | 0].
+ @sp + 1 -> @sp.
+ ]
+
+    ] ~ [ ? @t == 93 [
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 16].
+ !store64[@code + @ni * 32 + 8 | @a].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+ @pos + 1 -> @pos.
+    ] ~ [ "expected | or ] after list item" -> @fail. ] ]
+   ]
+   ? @kind == 7 [
+?? :load64[@tokens + @pos * 32] == 10 [ @pos + 1 -> @pos. ]
+
+    ? :load64[@tokens + @pos * 32] != 93 [ "expected ] after index" -> @fail. ] ~ [
+? @fail == 0 [
+ ? @ni >= 1536 [ "instruction limit exceeded" -> @fail. ] ~ [
+ !store64[@code + @ni * 32 | 17].
+ !store64[@code + @ni * 32 + 8 | 0].
+ !store64[@code + @ni * 32 + 16 | 0].
+ !store64[@code + @ni * 32 + 24 | @emitline].
+ @ni + 1 -> @ni.
+ ]
+ ]
+ @pos + 1 -> @pos.
+    ]
+   ]
+   ? @kind == 9 [ @ed - 1 -> @ed. ]
+  ]
+ ]
+]
+# Track the possible dimensions of values between straight-line blocks.
+# Bits: 1 ordinary, 2 milliseconds, 4 bytes. Function arguments, returns
+# and indexed collection items can be dynamic. Their runtime tags survive.
+0 -> @ok. 0 -> @i.
+?? (@i < @ni) * (@fail == 0) [
+ ? (:load64[@code+@i*32] >= 47)*(:load64[@code+@i*32] <= 49) [ 1 -> @ok. ]
+ @i+1 -> @i.
+]
+? @ok [
+ # Parsing has finished. Reuse token storage for per-block entry states:
+ # mark, reachable, scheduled, five padding bytes, then 256 global and
+ # 256 local dimension masks. The temporary stack uses the actions arena.
+ 0 -> @i. ?? @i < @ni*520 [ !store64[@tokens+@i|0]. @i+8 -> @i. ]
+ !store8[@tokens|1]. !store8[@tokens+1|1]. !store8[@tokens+2|1].
+ 0 -> @i.
+ ?? @i < @ni [
+  :load64[@code+@i*32] -> @op.
+  ? (@op == 21)+(@op == 22) [ !store8[@tokens+:load64[@code+@i*32+8]*520|1]. ]
+  ? ((@op == 0)+(@op == 21)+(@op == 22)+(@op == 24)+(@op == 54))*(@i+1 < @ni) [ !store8[@tokens+(@i+1)*520|1]. ]
+  @i+1 -> @i.
+ ]
+ 1 -> @i.
+ ?? @i < @nf [
+  @functions+@i*64 -> @frame. @tokens+:load64[@frame+32]*520 -> @tmp.
+  !store8[@tmp|1]. !store8[@tmp+1|1]. !store8[@tmp+2|1].
+  0 -> @j. ?? @j < 256+:load64[@frame+40] [ !store8[@tmp+8+@j|7]. @j+1 -> @j. ]
+  @i+1 -> @i.
+ ]
+ # Phase zero propagates incoming masks to a fixed point. Phase one
+ # rejects incompatible operations only after every predecessor contributed.
+ 0 -> @scope.
+ ?? (@scope < 2)*(@fail == 0) [
+  0 -> @count. 0 -> @start.
+  ?? (@start < @ni)*(@fail == 0) [
+   @tokens+@start*520 -> @tmp.
+   ? :load8[@tmp+1]*(:load8[@tmp+2]+@scope) [
+    !store8[@tmp+2|0]. 1 -> @count.
+    0 -> @j. ?? @j < 512 [ !store64[@symbols+@j|:load64[@tmp+8+@j]]. @j+8 -> @j. ]
+    @start -> @pos. 0 -> @sp. 1 -> @ok.
+    ?? @ok*(@fail == 0) [
+     @code+@pos*32 -> @frame. :load64[@frame] -> @op.
+     :load64[@frame+8] -> @a. :load64[@frame+16] -> @b.
+     0 -> @q. 0 -> @kind.
+     # q is the operand count. kind is the result mask, zero for no push.
+     ? (@op == 1)+(@op == 2)+(@op == 30)+(@op == 31)+(@op == 40) [ 1 -> @kind. ]
+     ? (@op == 3)+(@op == 5) [
+      :load8[@symbols+@a+256*(@op == 5)] -> @kind. ? @kind == 0 [ 7 -> @kind. ]
+     ]
+     ? (@op == 4)+(@op == 6)+(@op == 19)+(@op == 20)+(@op == 22)+(@op == 24)+(@op == 54) [ 1 -> @q. ]
+     ? (@op >= 7)*(@op <= 15) [ 2 -> @q. 1 -> @kind. ]
+     ? (@op == 16)+(@op == 26)+(@op == 41) [ @a -> @q. 1 -> @kind. ]
+     ? @op == 17 [ 2 -> @q. 7 -> @kind. ]
+     ? @op == 55 [ 1 -> @q. 7 -> @kind. ]
+     ? @op == 23 [ @b -> @q. 7 -> @kind. ]
+     ? @op == 25 [ :load8[@actions+@sp-1] -> @kind. ]
+     ? (@op == 18)+((@op >= 27)*(@op <= 29))+((@op >= 32)*(@op <= 39))+((@op >= 42)*(@op <= 53)) [
+      1 -> @q. 1 -> @kind.
+      ? (@op == 28)+(@op == 33)+(@op == 38)+(@op == 43)+(@op == 46) [ 2 -> @q. ]
+     ]
+     ? (@op == 47)+(@op == 48) [ 2 -> @kind. ] ? @op == 49 [ 4 -> @kind. ]
+     ? @q > @sp [ "invalid dimension analysis stack" -> @fail. ] ~ [
+      @sp-@q -> @sp.
+      ? (@op == 4)+(@op == 6) [ !store8[@symbols+@a+256*(@op == 6)|:load8[@actions+@sp]]. ]
+      ? (@op == 7)+(@op == 8)+((@op >= 12)*(@op <= 15)) [
+       :bitand[:load8[@actions+@sp]|:load8[@actions+@sp+1]] -> @v.
+       ? (@v == 0)*@scope [ "incompatible units: duration, file size or ordinary value" -> @fail. :load64[@frame+24] -> @errline. ]
+       ? (@op == 7)+(@op == 8) [ @v -> @kind. ? @kind == 0 [ 7 -> @kind. ] ]
+      ]
+      ? @kind [ !store8[@actions+@sp|@kind]. @sp+1 -> @sp. ]
+     ]
+     @pos+1 -> @pos.
+     ? @pos >= @ni [ 0 -> @ok. ] ~ [ ? :load8[@tokens+@pos*520] [ 0 -> @ok. ] ]
+    ]
+    ? @scope == 0 [
+     # Fall-through, and the optional second edge of a conditional jump.
+     0 -> @r.
+     ?? @r < 2 [
+      @ni -> @slot.
+      ? (@r == 0)*(@op != 0)*(@op != 21)*(@op != 24)*(@op != 54) [ @pos -> @slot. ]
+      ? (@r == 1)*((@op == 21)+(@op == 22)) [ @a -> @slot. ]
+      ? @slot < @ni [
+       @tokens+@slot*520 -> @tmp.
+       ? :load8[@tmp+1] == 0 [ !store8[@tmp+1|1]. !store8[@tmp+2|1]. ]
+       0 -> @j. ?? @j < 512 [
+        :load64[@tmp+8+@j] -> @x. :load64[@symbols+@j] -> @v. @x+(@v-:bitand[@x|@v]) -> @y.
+        ? @x != @y [ !store64[@tmp+8+@j|@y]. !store8[@tmp+2|1]. ]
+        @j+8 -> @j.
+       ]
+      ]
+      @r+1 -> @r.
+     ]
+    ]
+   ]
+   @start+1 -> @start.
+  ]
+  ? (@count == 0)+@scope [ @scope+1 -> @scope. ]
+ ]
+]
+
+# Publish a complete binary package only after successful source validation.
+? @fail [
+ "Ezero compile error on line " -> @name. 0 -> @i.
+ ?? :load8[@name + @i] [ !put[:load8[@name + @i]]. @i + 1 -> @i. ]
+ @errline -> @x. 100000 -> @q. 0 -> @ok.
+ ?? @q > 0 [
+  0 -> @v. ?? @x >= @q [ @x - @q -> @x. @v + 1 -> @v. ]
+  ? (@v > 0) + @ok + (@q == 1) [ !put[48 + @v]. 1 -> @ok. ]
+  # q is one of100000,10000,...,1; decimal division by10 via fixed mapping.
+  ? @q == 1 [ 0 -> @q. ]
+  ? @q == 10 [ 1 -> @q. ]
+  ? @q == 100 [ 10 -> @q. ]
+  ? @q == 1000 [ 100 -> @q. ]
+  ? @q == 10000 [ 1000 -> @q. ]
+  ? @q == 100000 [ 10000 -> @q. ]
+ ]
+ !put[58]. !put[32]. 0 -> @i.
+ ?? :load8[@fail + @i] [ !put[:load8[@fail + @i]]. @i + 1 -> @i. ]
+ !put[10]. !exit[1].
+]
+64 + @nf * 32 + @ni * 32 + @nc -> @length.
+!store64[@output | 0x31564d4f52455a45].
+!store64[@output + 8 | @length].
+!store64[@output + 16 | @ni]. !store64[@output + 24 | @nf].
+!store64[@output + 32 | :load64[@functions + 48]].
+!store64[@output + 40 | @nc]. !store64[@output + 48 | 1].
+!store64[@output + 56 | 0].
+0 -> @i.
+?? @i < @nf [
+ !store64[@output + 64 + @i * 32 | :load64[@functions + @i * 64 + 32]].
+ !store64[@output + 72 + @i * 32 | :load64[@functions + @i * 64 + 40]].
+ 0 -> @v. ? @i [ :load64[@functions + @i * 64 + 48] -> @v. ]
+ !store64[@output + 80 + @i * 32 | @v].
+ !store64[@output + 88 + @i * 32 | 0]. @i + 1 -> @i.
+]
+0 -> @i. ?? @i < @ni * 32 [
+ !store64[@output + 64 + @nf * 32 + @i | :load64[@code + @i]]. @i + 8 -> @i.
+]
+0 -> @i. ?? @i < @nc [
+ !store8[@output + 64 + @nf * 32 + @ni * 32 + @i | :load8[@constants + @i]]. @i + 1 -> @i.
+]
+# The compiler has finished its usual type and bytecode checks. A renamed
+# project is emitted only when the second compilation is byte-identical.
+0 -> @tmp.
+? @phase==0 [
+ ? @declID==0 [ "No user declaration of that function in this project.\n" -> @tmp. ] ~ [
+  !store64[@renameWork+590032|@length]. 0 -> @i. ?? @i<@length [ !store8[@renameWork+131080+@i|:load8[@output+@i]]. @i+1 -> @i. ]
+  0 -> @rawIndex. !store64[@renameWork+590008|0].
+  ?? (@rawIndex<:load64[@renameWork+590000])*(@tmp==0) [
+   ? :load8[@renameWork+201096+@rawIndex] [
+    ? :load64[@renameWork+590008]+:load64[@renameWork+590024]>65536 [ "The renamed project exceeds 65536 bytes.\n" -> @tmp. ] ~ [
+     0 -> @i. ?? @i<:load64[@renameWork+590024] [ !store8[@renameWork+65540+:load64[@renameWork+590008]|:load8[:argument[2]+@i]]. !store64[@renameWork+590008|:load64[@renameWork+590008]+1]. @i+1 -> @i. ]
+     @rawIndex+@oldLen -> @rawIndex.
+    ]
+   ] ~ [
+    ? :load64[@renameWork+590008]==65536 [ "The renamed project exceeds 65536 bytes.\n" -> @tmp. ] ~ [
+     !store8[@renameWork+65540+:load64[@renameWork+590008]|:load8[@renameWork+@rawIndex]]. @rawIndex+1 -> @rawIndex. !store64[@renameWork+590008|:load64[@renameWork+590008]+1].
+    ]
+   ]
+  ]
+ ]
+] ~ [
+ 0 -> @i. ?? (@i<@length)*(@i<:load64[@renameWork+590032])*(:load8[@output+@i]==:load8[@renameWork+131080+@i]) [ @i+1 -> @i. ]
+ ? (@i!=@length)+(@i!=:load64[@renameWork+590032]) [ "The new name would change another binding or call. Project preserved.\n" -> @tmp. ]
+]
+? @tmp [ 0 -> @i. ?? :load8[@tmp+@i] [ !put[:load8[@tmp+@i]]. @i+1 -> @i. ] !exit[65]. ]
+@phase+1 -> @phase.
+]
+0 -> @tmp.
+# Commit through an exclusive sibling after complete verification and flush.
+0 -> @i. ?? @i<:load64[@renameWork+590040] [ !store8[@renameWork+528796+@i|:load8[:argument[3]+@i]]. @i+1 -> @i. ]
+".ezrename-part" -> @r. 0 -> @j. ?? :load8[@r+@j] [ !store8[@renameWork+528796+@i+@j|:load8[@r+@j]]. @j+1 -> @j. ]
+!store8[@renameWork+528796+@i+@j|0].
+:fileopen[@renameWork+528796|1] -> @a.
+? @a == -1 [ "Cannot create the new sibling staging file.\n" -> @tmp. ] ~ [
+ 0 -> @i. ?? (@i<:load64[@renameWork+590008])*(@tmp==0) [
+  :filewrite[@a|@renameWork+65540+@i|:load64[@renameWork+590008]-@i] -> @v.
+  ? (@v==0)+(@v>:load64[@renameWork+590008]-@i) [ "Cannot write the new file.\n" -> @tmp. ] ~ [ @i+@v -> @i. ]
+ ]
+ ? :filesync[@a]!=0 [ "Cannot flush the new file.\n" -> @tmp. ]
+ ? :fileclose[@a]!=0 [ "Cannot close the new file.\n" -> @tmp. ]
+ ? @tmp==0 [ ? :filemove[@renameWork+528796|:argument[3]]!=0 [ "Cannot publish at the chosen new path.\n" -> @tmp. ] ]
+ ? @tmp [ :filedelete[@renameWork+528796] -> @v. ]
+]
+? @tmp [ 0 -> @i. ?? :load8[@tmp+@i] [ !put[:load8[@tmp+@i]]. @i+1 -> @i. ] !exit[73]. ]
+"Renamed function. Verified identical Ezero bytecode.\n" -> @tmp.
+0 -> @i. ?? :load8[@tmp+@i] [ !put[:load8[@tmp+@i]]. @i+1 -> @i. ] !exit[0].
+0 -> @i.
+?? @i < @length [
+ :write[@output + @i | @length - @i] -> @v.
+ ? @v != -4 [
+  ? (@v == 0) + (@v > @length - @i) [ !exit[74]. ]
+  @i + @v -> @i.
+ ]
+]

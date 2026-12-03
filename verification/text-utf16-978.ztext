@@ -1,0 +1,56 @@
+ZTEXT00100000bcebcc87eb10000000
+UTF-16 external text import | Catalogue 978
+
+Implementation: tools/text.zero (zero-text on Linux and zero-text.exe on
+Windows). The user entry is import-utf16 le|be|auto INPUT NEW_ZTEXT.
+The private source catalog identifies the requirement at line 952 in
+the 149-1148 collection. This report uses the public behavior only.
+
+Reproduce with the candidate program on either host. First extract the
+test inputs into a new directory:
+  zero-archive read verification/text-utf16-978.zpack u16
+  zero-text import-utf16 auto u16/music-be.utf16 be.ztext
+  zero-text import-utf16 auto u16/music-le.utf16 le.ztext
+  zero-text make u16/music.utf8 expected.ztext
+  zero-text verify be.ztext
+  zero-text read be.ztext
+  zero-text line-endings be.ztext
+
+Both imported files must equal expected.ztext byte for byte. The payload
+is 41 F0 9F 8E B5 0D 0A (A, musical note U+1F3B5, CRLF). The CRLF starts
+at payload byte six. The final empty display row starts at byte eight.
+The source and expected files remain unchanged.
+
+Run import-utf16 be on scalars-be.utf16 and le on scalars-le.utf16.
+Both must equal zero-text make on scalars.utf8. The 33-byte result has
+FNV-1a32 2bb09848. It includes U+D7FF, U+E000, U+FFFF, U+10000,
+U+1F600 and U+10FFFF. Auto rejects these signatureless files (65).
+Use auto on double-bom.utf16: the result contains just EF BB BF. Use
+auto on bom-only.utf16 or le/be on empty.utf16 to get an empty payload.
+Auto on empty.utf16 and explicit le on music-be.utf16 return 65.
+
+Run auto on high-only, low-only, high-ascii, odd and embedded-zero
+(each ends in .utf16). Expect code 65 and no new file. After a successful
+import, reusing that destination or the source path returns 73 and
+preserves both files. A missing input returns 66, invalid mode or
+argument count returns 64. Use fresh destinations for positive checks.
+
+To reproduce the size cases, compile u16/edge.zero with the project's
+Zero compiler for the test host. Run the executable with one argument
+from 1 through 4 and redirect its binary stdout to an external input
+file using a byte-preserving shell. Import each with auto.
+  1  2097154 bytes, BOM and 1048576 letters A. Accept, payload 1048576.
+  2  2097156 bytes, one extra letter. Reject with code 65.
+  3  699054 bytes, 349525 U+0800 then A. Accept, payload 1048576.
+  4  699056 bytes, 349525 U+0800 then AA. Reject with code 65.
+The expected payload FNV-1a32 for cases 1 and 3 is 5d6c9dc5 and
+91307b72, respectively. A success produces the normal 32-byte ZTEXT001
+header in addition to the payload.
+
+The private candidate built for each host passed the 152-case matrix
+on compiled x86-64 instructions using modeled Linux/Win32 file calls.
+Each ABI covered 106 successes and 46 rejections, including a permutation
+of all 1024 high and 1024 low surrogate values. A second independent
+matrix checked complete files against the expected headers and bytes.
+This record distinguishes those instruction-level checks from direct
+execution in Linux or Wine, a clean release build, and ISO boot testing.

@@ -1,0 +1,35 @@
+# Emit the boundary WAV files for the shared recording reader on binary stdout.
+# Modes: full (30 seconds and exactly 2883136 bytes), file-plus-one, frame-plus-one.
+0 => @mode. 0 => @arg. 0 => @word. 0 => @kind. 0 => @i.
+0 => @pcmBytes. 0 => @fileBytes. 0 => @p. 0 => @block. 0 => @done. 0 => @n.
+? :argcount[] != 1 [ !exit[64]. ] :argument[1] -> @arg.
+1 -> @kind. ?? @kind <= 3 [
+ "full" -> @word. ? @kind == 2 [ "file-plus-one" -> @word. ]
+ ? @kind == 3 [ "frame-plus-one" -> @word. ]
+ 0 -> @i. ?? (:load8[@word+@i] != 0)*(:load8[@word+@i] == :load8[@arg+@i]) [ @i+1 -> @i. ]
+ ? (:load8[@word+@i] == 0)*(:load8[@arg+@i] == 0) [ @kind -> @mode. ]
+ @kind+1 -> @kind.
+]
+? @mode == 0 [ !exit[64]. ]
+2880000 -> @pcmBytes. 2883136 -> @fileBytes.
+? @mode == 2 [ @fileBytes+1 -> @fileBytes. ]
+? @mode == 3 [ @pcmBytes+2 -> @pcmBytes. 44+@pcmBytes -> @fileBytes. ]
+:hostalloc[@fileBytes] -> @p. ? @p == 0 [ !exit[71]. ]
+!store32[@p|:load32["RIFF"]]. !store32[@p+4|@fileBytes-8]. !store32[@p+8|:load32["WAVE"]].
+!store32[@p+12|:load32["fmt "]]. !store32[@p+16|16]. !store16[@p+20|1]. !store16[@p+22|1].
+!store32[@p+24|48000]. !store32[@p+28|96000]. !store16[@p+32|2]. !store16[@p+34|16].
+!store32[@p+36|:load32["data"]]. !store32[@p+40|@pcmBytes].
+@p+44 -> @block. 0 -> @i.
+?? @i < 256 [ !store8[@block+@i|:bitand[@i*31+7|255]]. @i+1 -> @i. ]
+?? @i+8 <= @pcmBytes [ !store64[@block+@i|:load64[@block+:bitand[@i|255]]]. @i+8 -> @i. ]
+?? @i < @pcmBytes [ !store8[@block+@i|:bitand[@i*31+7|255]]. @i+1 -> @i. ]
+? @mode != 3 [
+ @block+@pcmBytes -> @block. !store32[@block|:load32["META"]]. !store32[@block+4|3084].
+ 8 -> @i. ?? @i < @fileBytes-44-@pcmBytes [ !store8[@block+@i|0]. @i+1 -> @i. ]
+]
+0 -> @done. ?? @done < @fileBytes [
+ :write[@p+@done|@fileBytes-@done] -> @n.
+ ? (@n == 0)+(@n > @fileBytes-@done) [ !exit[74]. ]
+ @done+@n -> @done.
+]
+:hostfree[@p|@fileBytes] -> @n. !exit[0].
