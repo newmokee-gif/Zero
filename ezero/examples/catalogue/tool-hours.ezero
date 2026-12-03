@@ -1,0 +1,195 @@
+hex8 :: number [
+    ["0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "a" | "b" | "c" | "d" | "e" | "f"] => alphabet
+    empty => result
+    [268435456 | 16777216 | 1048576 | 65536 | 4096 | 256 | 16 | 1] => each place [
+        0 => digit
+        15 => repeat [
+            number >= place => when [ number - place => number
+                digit + 1 => digit ]
+        ]
+        result + alphabet[digit + 1] => result
+    ]
+    result => return
+]
+
+# Return whole minutes, or 600000000 for an invalid hour:minute string.
+duration :: value | maxDigits [
+    size(value) < 4 => when [ 600000000 => return ]
+    size(value) > maxDigits + 3 => when [ 600000000 => return ]
+    0 => split
+    0 => hd
+    0 => md
+    0 => hours
+    0 => minutes
+    scalars(value) => each c [
+        c == 58 => when [
+            split + (hd == 0) => when [ 600000000 => return ]
+            1 => split
+        ] ~ [
+            (c < 48) + (c > 57) => when [ 600000000 => return ]
+            split => when [ md + 1 => md
+                md > 2 => when [ 600000000 => return ]
+                minutes * 10 + c - 48 => minutes ] ~ [
+                hd + 1 => hd
+                hd > maxDigits => when [ 600000000 => return ]
+                hours * 10 + c - 48 => hours ]
+        ]
+    ]
+    (md != 2) + (minutes > 59) => when [ 600000000 => return ]
+    hours * 60 + minutes => return
+]
+
+stamp :: total [
+    0 => hours
+    [8388608 | 4194304 | 2097152 | 1048576 | 524288 | 262144 | 131072 | 65536 | 32768 | 16384 | 8192 | 4096 | 2048 | 1024 | 512 | 256 | 128 | 64 | 32 | 16 | 8 | 4 | 2 | 1] => each unit [
+        total >= unit * 60 => when [ total - unit * 60 => total
+            hours + unit => hours ]
+    ]
+    total < 10 => when [ empty + hours + ":0" + total => return ]
+    empty + hours + ":" + total => return
+]
+
+label :: value [
+    size(value) => n
+    (n == 0) + (n > 20) => when [ 0 => return ]
+    scalars(value) => points
+    (points[1] == 32) + (points[n] == 32) => when [ 0 => return ]
+    points => each c [ (c < 32) + (c > 126) => when [ 0 => return ] ]
+    1 => return
+]
+
+encode :: fields [
+    join(fields | "\n") + "\n" => body
+    "ZTEXT001" + hex8(size(body)) + hex8(checksum(body)) + "0000000\n" + body => return
+]
+
+loadLog :: path [
+    path == empty => when [ [] => return ]
+    fileexists(path) == 0 => when [ [] => return ]
+    read(path) => raw
+    (size(raw) < 32) + (size(raw) > 400) => when [ [] => return ]
+    lines(raw) => all
+    size(all) => n
+    (n < 7) + (n > 31) => when [ [] => return ]
+    [] => fields
+    2 => i
+    n - 2 => repeat [ fields + [all[i]] => fields
+        i + 1 => i ]
+    encode(fields) != raw => when [ [] => return ]
+    fields => return
+]
+
+tally :: fields | display [
+    size(fields) => n
+    n < 5 => when [ [] => return ]
+    fields[1] != "Tool hours 1" => when [ [] => return ]
+    label(fields[2]) == 0 => when [ [] => return ]
+    duration(fields[3] | 4) => interval
+    duration(fields[4] | 7) => meter
+    duration(fields[5] | 7) => since
+    (interval == 0) + (interval == 600000000) + (meter == 600000000) + (since == 600000000) + (since > meter) => when [ [] => return ]
+    display => when [ ("Tool: " + fields[2] + " | service interval " + stamp(interval)) => show
+        ("Opening meter " + stamp(meter) + " | since service " + stamp(since)) => show ]
+    6 => i
+    0 => count
+    12 => repeat [
+        i <= n => when [
+            i == n => when [ [] => return ]
+            fields[i] => event
+            fields[i + 1] => detail
+            event == "use" => when [
+                duration(detail | 4) => elapsed
+                (elapsed == 0) + (elapsed == 600000000) => when [ [] => return ]
+                meter + elapsed => meter
+                meter > 599999999 => when [ [] => return ]
+                since + elapsed => since
+                display => when [ (stamp(meter) + " | use " + stamp(elapsed)) => show ]
+            ] ~ [
+                (event != "service") + (label(detail) == 0) => when [ [] => return ]
+                0 => since
+                display => when [ (stamp(meter) + " | service " + detail) => show ]
+            ]
+            count + 1 => count
+            i + 2 => i
+        ]
+    ]
+    i <= n => when [ [] => return ]
+    display => when [
+        ("Total use " + stamp(meter) + " | since service " + stamp(since)) => show
+        since < interval => when [ ("Service in " + stamp(interval - since)) => show ] ~ [
+            since == interval => when [ "Service due now." => show ] ~ [
+                ("Service overdue by " + stamp(since - interval)) => show ]
+        ]
+    ]
+    [meter | since | count] => return
+]
+
+storeLog :: path | fields [
+    path == empty => when [ "Choose a new log filename." => show
+        0 => return ]
+    fileexists(path) => when [ "Log filename already exists." => show
+        0 => return ]
+    encode(fields) => raw
+    size(raw) > 400 => when [ "Log exceeds 400 bytes. Carry the meter to a new log." => show
+        0 => return ]
+    writefile(path | raw) != size(raw) => when [ "Could not create the log." => show
+        0 => return ]
+    ("Saved " + path + ".") => show
+]
+
+usage :: [
+    "Usage: tool-hours new OUT TOOL INTERVAL | use LOG OUT H:MM | service LOG OUT NOTE | carry LOG OUT | show LOG" => show
+]
+
+action :: args | n [
+    n < 2 => when [ usage() => return ]
+    args[1] => cmd
+    cmd == "new" => when [
+        n != 4 => when [ usage() => return ]
+        label(args[3]) == 0 => when [ "Use a 1 to 20 character printable ASCII tool name." => show
+            0 => return ]
+        duration(args[4] | 4) => interval
+        (interval == 0) + (interval == 600000000) => when [ "Enter an interval from 0:01 to 9999:59." => show
+            0 => return ]
+        storeLog(args[2] | ["Tool hours 1" | args[3] | stamp(interval) | "0:00" | "0:00"]) => return
+    ]
+    ((cmd == "show") * (n == 2) + (cmd == "carry") * (n == 3) + (cmd == "use") * (n == 4) + (cmd == "service") * (n == 4)) == 0 => when [ usage() => return ]
+    loadLog(args[2]) => fields
+    tally(fields | 0) => state
+    size(state) == 0 => when [ "Cannot read a valid tool log." => show
+        0 => return ]
+    cmd == "show" => when [ tally(fields | 1) => done
+        0 => return ]
+    cmd == "carry" => when [
+        storeLog(args[3] | [fields[1] | fields[2] | fields[3] | stamp(state[1]) | stamp(state[2])]) => return
+    ]
+    state[3] == 12 => when [ "Log has 12 events. Carry the meter to a new log first." => show
+        0 => return ]
+    args[4] => detail
+    cmd == "use" => when [
+        duration(detail | 4) => elapsed
+        (elapsed == 0) + (elapsed == 600000000) => when [ "Enter actual use from 0:01 to 9999:59." => show
+            0 => return ]
+        state[1] + elapsed > 599999999 => when [ "Tool meter limit is 9999999:59." => show
+            0 => return ]
+        stamp(elapsed) => detail
+    ] ~ [
+        label(detail) == 0 => when [ "Use a 1 to 20 character printable ASCII service note." => show
+            0 => return ]
+    ]
+    storeLog(args[3] | fields + [cmd | detail]) => return
+]
+
+host() => when [
+    arguments() => args
+    action(args | size(args)) => done
+] ~ [
+    fileexists(hours.in) => when [
+        read(hours.in) => req
+        size(req) > 400 => when [ usage() => done ] ~ [
+            lines(req) => args
+            size(args) => n
+            n => when [ args[n] == empty => when [ n - 1 => n ] ]
+            action(args | n) => done ]
+    ] ~ [ "Place one command field per line in hours.in." => show ]
+]
