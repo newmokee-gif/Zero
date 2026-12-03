@@ -1,0 +1,96 @@
+# One source list describes the components consumed by one copy of a device.
+quantity :: token [
+    (size(token) == 0) + (size(token) > 4) => when [ 0 => return ]
+    0 => value
+    scalars(token) => each digit [
+        (digit < 48) + (digit > 57) => when [ 0 => return ]
+        value * 10 + digit - 48 => value
+    ]
+    value => return
+]
+
+validName :: token [
+    size(token) => length
+    (length == 0) + (length > 32) => when [ 0 => return ]
+    scalars(token) => points
+    (points[1] == 32) + (points[length] == 32) => when [ 0 => return ]
+    points => each c [
+        (c < 32) + (c > 126) => when [ 0 => return ]
+    ]
+    1 => return
+]
+
+usage :: [
+    "Usage: parts COPIES PART PER-COPY [PART PER-COPY ...] | parts --file INPUT" => show
+]
+
+collect :: fields | count [
+    count < 3 => when [ usage() => return ]
+    count > 33 => when [ "Enter at most 16 component rows." => show
+        0 => return ]
+    quantity(fields[1]) => copies
+    copies == 0 => when [ "Enter 1 to 9999 device copies." => show
+        0 => return ]
+    [] => unique
+    [] => rows
+    2 => pos
+    # Each row stores the component identifier and its per-device count.
+    16 => repeat [
+        pos <= count => when [
+            pos == count => when [ usage() => return ]
+            fields[pos] => part
+            validName(part) == 0 => when [
+                "Use a 1 to 32 character printable ASCII part name without outer spaces." => show
+                0 => return
+            ]
+            quantity(fields[pos + 1]) => amount
+            amount == 0 => when [ ("Enter 1 to 9999 pieces per copy for " + part + ".") => show
+                0 => return ]
+            0 => known
+            unique => each name [ name == part => when [ 1 => known ] ]
+            known == 0 => when [ unique + [part] => unique ]
+            rows + [[part | amount]] => rows
+            pos + 2 => pos
+        ]
+    ]
+    " copies" => suffix
+    copies == 1 => when [ " copy" => suffix ]
+    ("Components for " + copies + suffix) => show
+    0 => total
+    unique => each name [
+        0 => perCopy
+        rows => each row [ row[1] == name => when [ perCopy + row[2] => perCopy ] ]
+        perCopy * copies => needed
+        (name + ": " + needed + " (" + perCopy + " per copy)") => show
+        total + needed => total
+    ]
+    ("Total pieces: " + total) => show
+]
+
+fromFile :: path [
+    0 => available
+    path != empty => when [ fileexists(path) => available ]
+    available == 0 => when [ "Cannot read parts input." => show
+        0 => return ]
+    read(path) => data
+    # 4 count digits and CRLF, followed by 16 (32 + 2 + 4 + 2) byte rows.
+    size(data) => bytes
+    bytes <= 646 => when [
+        scalars(data) => each c [ bytes + (c > 127) + (c > 2047) + (c > 65535) => bytes ]
+    ]
+    bytes > 646 => when [ "Parts input exceeds 646 bytes." => show
+        0 => return ]
+    lines(data) => fields
+    size(fields) => count
+    count > 0 => when [ fields[count] == empty => when [ count - 1 => count ] ]
+    collect(fields | count) => return
+]
+
+host() => when [
+    arguments() => args
+    size(args) == 0 => when [ usage() => done ] ~ [
+        args[1] == "--file" => when [
+            size(args) == 2 => when [ fromFile(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ collect(args | size(args)) => done ]
+    ]
+] ~ [ fromFile(parts.in) => done ]

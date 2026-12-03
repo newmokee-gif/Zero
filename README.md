@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.45
+
+Count components for three copies with `apps/parts 3 M3-8 4 "Socket 2x3" 1 M3-8 2`. The two rows for M3-8 combine to 18 pieces. The three sockets bring the total to 21.
+
+Compare two cutting plans for the same sheet with `apps/cut-plan 100 80 2 V1:30 H1:20 P1 vs H1:20 V1:30 P1`. Both yield a 30 × 20 mm part. The first plan leaves 20 mm² more material, while the second leaves the largest single offcut.
+
+[Run both examples](verification/zero-0.44.45.ztext) · [Download 0.44.45](distributions/0.44.45/)
+
 ## Zero OS 0.44.44
 
 Run `apps/assembly top:base,rail rail:base base feet` to list the parts in assembly order. Each prerequisite comes before the part that uses it. When several parts are ready, the program chooses the earliest one in the input. A cycle or missing part produces a diagnostic before the list is printed.

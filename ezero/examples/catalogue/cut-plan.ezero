@@ -1,0 +1,198 @@
+# Sheet dimensions are whole millimetres. 10001 marks an invalid number.
+number :: token [
+    (size(token) == 0) + (size(token) > 5) => when [ 10001 => return ]
+    0 => n
+    scalars(token) => each c [
+        (c < 48) + (c > 57) => when [ 10001 => return ]
+        n * 10 + c - 48 => n
+    ]
+    n => return
+]
+
+# Pn consumes rectangle n. Vn:k and Hn:k split it after k millimetres.
+operation :: token [
+    (size(token) < 2) + (size(token) > 9) => when [ [] => return ]
+    scalars(token) => chars
+    chars[1] => op
+    (op != 86) * (op != 72) * (op != 80) => when [ [] => return ]
+    0 => panel
+    0 => offset
+    0 => colon
+    0 => nd
+    0 => od
+    2 => i
+    size(chars) - 1 => repeat [
+        chars[i] => c
+        c == 58 => when [
+            (op == 80) + colon + (nd == 0) => when [ [] => return ]
+            1 => colon
+        ] ~ [
+            (c < 48) + (c > 57) => when [ [] => return ]
+            colon => when [ offset * 10 + c - 48 => offset
+                od + 1 => od ] ~ [ panel * 10 + c - 48 => panel
+                nd + 1 => nd ]
+        ]
+        i + 1 => i
+    ]
+    (panel == 0) + (nd > 2) + (od > 5) => when [ [] => return ]
+    (op != 80) * ((offset == 0) + (od == 0)) => when [ [] => return ]
+    [op | panel | offset] => return
+]
+
+replacePanel :: panels | id | newPanel [
+    [] => changed
+    1 => i
+    panels => each panel [
+        i == id => when [ changed + [newPanel] => changed ] ~ [ changed + [panel] => changed ]
+        i + 1 => i
+    ]
+    changed => return
+]
+
+evaluate :: w | h | kerf | args | first | endPos | side [
+    (endPos < first) + (endPos >= first + 12) => when [
+        ("Plan " + side + " needs 1 to 12 operations.") => show
+        [] => return
+    ]
+    [[w | h]] => panels
+    [] => parts
+    0 => loss
+    first => i
+    endPos - first + 1 => repeat [
+        operation(args[i]) => spec
+        size(spec) == 0 => when [
+            ("Invalid operation in plan " + side + " at step " + (i - first + 1) + ".") => show
+            [] => return
+        ]
+        spec[1] => op
+        spec[2] => id
+        id > size(panels) => when [ ("Unknown rectangle in plan " + side + ": " + id + ".") => show
+            [] => return ]
+        panels[id] => panel
+        panel[1] == 0 => when [ ("Rectangle already used in plan " + side + ": " + id + ".") => show
+            [] => return ]
+        panel[1] => width
+        panel[2] => height
+        op == 80 => when [
+            width <= height => when [ width * 10001 + height => key ] ~ [ height * 10001 + width => key ]
+            parts + [key] => parts
+            replacePanel(panels | id | [0 | 0]) => panels
+        ] ~ [
+            spec[3] => offset
+            op == 86 => when [ width => span
+                height => across ] ~ [ height => span
+                width => across ]
+            offset + kerf >= span => when [
+                ("Cut leaves no second rectangle in plan " + side + " at step " + (i - first + 1) + ".") => show
+                [] => return
+            ]
+            span - offset - kerf => rest
+            op == 86 => when [ [offset | height] => near
+                [rest | height] => far ] ~ [ [width | offset] => near
+                [width | rest] => far ]
+            replacePanel(panels | id | near) + [far] => panels
+            loss + across * kerf => loss
+        ]
+        i + 1 => i
+    ]
+    size(parts) == 0 => when [ ("Select a finished part in plan " + side + ".") => show
+        [] => return ]
+    0 => total
+    0 => largest
+    panels => each panel [
+        panel[1] * panel[2] => area
+        total + area => total
+        area > largest => when [ area => largest ]
+    ]
+    [total | largest | loss | parts] => return
+]
+
+countKey :: parts | key [
+    0 => count
+    parts => each part [ part == key => when [ count + 1 => count ] ]
+    count => return
+]
+
+sameParts :: a | b [
+    size(a) != size(b) => when [ 0 => return ]
+    a => each key [
+        countKey(a | key) != countKey(b | key) => when [ 0 => return ]
+    ]
+    1 => return
+]
+
+report :: side | plan [
+    ("Plan " + side + ": offcuts " + plan[1] + " mm2, largest " + plan[2] + " mm2, kerf " + plan[3] + " mm2.") => show
+]
+
+usage :: [
+    "Usage: cut-plan WIDTH HEIGHT KERF PLAN-A vs PLAN-B | cut-plan --file INPUT" => show
+]
+
+compare :: args | n [
+    n < 5 => when [ usage() => return ]
+    number(args[1]) => width
+    number(args[2]) => height
+    number(args[3]) => kerf
+    (width == 0) + (height == 0) + (width > 10000) + (height > 10000) + (kerf > 20) => when [
+        "Use sheet dimensions 1 to 10000 mm and kerf 0 to 20 mm." => show
+        0 => return
+    ]
+    0 => divider
+    4 => i
+    n - 3 => repeat [
+        args[i] == "vs" => when [
+            divider => when [ usage() => return ]
+            i => divider
+        ]
+        i + 1 => i
+    ]
+    divider == 0 => when [ usage() => return ]
+    evaluate(width | height | kerf | args | 4 | divider - 1 | "A") => a
+    size(a) == 0 => when [ 0 => return ]
+    evaluate(width | height | kerf | args | divider + 1 | n | "B") => b
+    size(b) == 0 => when [ 0 => return ]
+    report("A" | a) => done
+    report("B" | b) => done
+    a[1] == b[1] => when [ "Equal offcut area." => show ] ~ [
+        a[1] > b[1] => when [ ("A has " + (a[1] - b[1]) + " mm2 more offcut area.") => show ] ~ [
+            ("B has " + (b[1] - a[1]) + " mm2 more offcut area.") => show
+        ]
+    ]
+    sameParts(a[4] | b[4]) => when [ "Finished part sizes match." => show ] ~ [ "Finished part sizes differ." => show ]
+]
+
+# The ASCII grammar fits 300 bytes even with CRLF. For other input the
+# host reader validates UTF-8 first. Bound the scan before materializing scalars.
+oversized :: text [
+    size(text) => bytesUsed
+    bytesUsed > 300 => when [ 1 => return ]
+    scalars(text) => each c [
+        bytesUsed + (c >= 128) + (c >= 2048) + (c >= 65536) => bytesUsed
+    ]
+    bytesUsed > 300 => return
+]
+
+fromFile :: path [
+    path == empty => when [ "Cannot read cut plan." => show
+        0 => return ]
+    fileexists(path) == 0 => when [ "Cannot read cut plan." => show
+        0 => return ]
+    read(path) => text
+    # Valid tokens are ASCII. At most 28 lines of at most nine characters.
+    oversized(text) => when [ "Cut plan input is too long." => show
+        0 => return ]
+    lines(text) => rows
+    size(rows) => n
+    n => when [ rows[n] == empty => when [ n - 1 => n ] ]
+    compare(rows | n) => return
+]
+
+host() => when [
+    arguments() => args
+    size(args) == 0 => when [ usage() => done ] ~ [
+        args[1] == "--file" => when [
+            size(args) == 2 => when [ fromFile(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ compare(args | size(args)) => done ]
+    ]
+] ~ [ fromFile(cut.in) => done ]
