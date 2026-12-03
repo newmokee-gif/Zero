@@ -1,0 +1,91 @@
+# Print one identifier on two separate strips, one for each cable end.
+# Terminal print decodes recognized Ztext files. Wrap their two text rows
+# in the native V1 envelope so even a label beginning with its magic prints.
+hex8 :: number [
+    ["0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "a" | "b" | "c" | "d" | "e" | "f"] => alphabet
+    empty => result
+    [268435456 | 16777216 | 1048576 | 65536 | 4096 | 256 | 16 | 1] => each place [
+        0 => digit
+        15 => repeat [
+            number >= place => when [ number - place => number
+                digit + 1 => digit ]
+        ]
+        result + alphabet[digit + 1] => result
+    ]
+    result => return
+]
+
+checkedPage :: name | page [
+    size(name) >= 8 => when [
+        scalars(name | 1 | 8) => head
+        1 => i
+        1 => same
+        scalars("ZTEXT00") => each point [
+            head[i] != point => when [ 0 => same ]
+            i + 1 => i
+        ]
+        same * ((head[8] == 49) + (head[8] == 50)) => when [ 1 => return ]
+    ]
+    size(page) < 6 => when [ 0 => return ]
+    scalars(page | size(page) - 5 | 6) => tail
+    1 => i
+    scalars(".ztext") => each point [
+        tail[i] => c
+        (c >= 65) * (c <= 90) => when [ c + 32 => c ]
+        c != point => when [ 0 => return ]
+        i + 1 => i
+    ]
+    1 => return
+]
+
+labels :: args [
+    size(args) != 2 => when [
+        "Usage: cable-label IDENTIFIER NEW-PAGE" => show
+        0 => return
+    ]
+    args[1] => name
+    size(name) => width
+    (width == 0) + (width > 80) => when [
+        "Use 1 to 80 printable ASCII characters for the cable identifier." => show
+        0 => return
+    ]
+    scalars(name) => characters
+    characters => each value [
+        (value < 32) + (value > 126) => when [
+            "Use 1 to 80 printable ASCII characters for the cable identifier." => show
+            0 => return
+        ]
+    ]
+    (characters[1] == 32) + (characters[width] == 32) => when [
+        "Remove leading and trailing spaces from the cable identifier." => show
+        0 => return
+    ]
+    args[2] => page
+    page == empty => when [ "Choose a fresh page filename." => show
+        0 => return ]
+    fileexists(page) => when [ "Choose a fresh page filename." => show
+        0 => return ]
+    name + "\r\n" + name + "\r\n" => body
+    checkedPage(name | page) => when [
+        "ZTEXT001" + hex8(size(body)) + hex8(checksum(body)) + "0000000\n" + body => body
+    ]
+    writefile(page | body) != size(body) => when [ "Could not write the label page." => show
+        0 => return ]
+    ("Saved two identical cable labels to " + page + ".") => show
+]
+
+fromFile :: [
+    fileexists(cable.in) == 0 => when [ "Place the identifier and a new page filename in cable.in." => show
+        0 => return ]
+    read(cable.in) => data
+    # The guest's terminal print command accepts flat page names.
+    size(data) > 400 => when [ "Cable request exceeds 400 bytes." => show
+        0 => return ]
+    lines(data) => rows
+    size(rows) => n
+    n => when [ rows[n] == empty => when [ n - 1 => n ] ]
+    n != 2 => when [ labels([]) => return ]
+    labels([rows[1] | rows[2]]) => return
+]
+
+host() => when [ labels(arguments()) => done ] ~ [ fromFile() => done ]

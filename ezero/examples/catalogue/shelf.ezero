@@ -1,0 +1,153 @@
+# Store all lengths as whole tenths of a millimetre. 1000001 is out of range.
+millimetres :: token [
+    (size(token) == 0) + (size(token) > 8) => when [ 1000001 => return ]
+    0 => whole
+    0 => digits
+    0 => dotted
+    0 => fractionDigits
+    0 => fraction
+    scalars(token) => each c [
+        c == 46 => when [
+            dotted + (digits == 0) => when [ 1000001 => return ]
+            1 => dotted
+        ] ~ [
+            (c < 48) + (c > 57) => when [ 1000001 => return ]
+            dotted => when [
+                fractionDigits => when [ 1000001 => return ]
+                c - 48 => fraction
+                1 => fractionDigits
+            ] ~ [
+                whole * 10 + c - 48 => whole
+                digits + 1 => digits
+            ]
+        ]
+    ]
+    dotted * (fractionDigits == 0) => when [ 1000001 => return ]
+    whole * 10 + fraction => value
+    value > 1000000 => when [ 1000001 => return ]
+    value => return
+]
+
+divide :: amount | divisor [
+    amount < divisor => when [ [0 | amount] => return ]
+    divide(amount | divisor + divisor) => upper
+    upper[1] + upper[1] => whole
+    upper[2] => remainder
+    remainder >= divisor => when [ [whole + 1 | remainder - divisor] => return ]
+    [whole | remainder] => return
+]
+
+lengthText :: ticks [
+    divide(ticks | 10) => pair
+    empty + pair[1] + "." + pair[2] + " mm" => return
+]
+
+usage :: [
+    "Usage: shelf split BOARD KERF COUNT | shelf stock KERF LENGTH ... | shelf --file INPUT" => show
+]
+
+pieceCount :: token [
+    1 => n
+    16 => repeat [
+        token == (empty + n) => when [ n => return ]
+        n + 1 => n
+    ]
+    0 => return
+]
+
+plan :: args | count [
+    count < 3 => when [ usage() => done
+        0 => return ]
+    args[1] => mode
+    mode == "split" => when [
+        count != 4 => when [ usage() => done
+            0 => return ]
+        millimetres(args[2]) => board
+        (board == 0) + (board > 1000000) => when [
+            "Enter a board length from 0.1 to 100000.0 mm." => show
+            0 => return
+        ]
+        args[3] => blade
+    ] ~ [
+        mode != "stock" => when [ usage() => done
+            0 => return ]
+        args[2] => blade
+    ]
+    millimetres(blade) => kerf
+    kerf > 200 => when [ "Enter a kerf from 0.0 to 20.0 mm." => show
+        0 => return ]
+    mode == "split" => when [
+        pieceCount(args[4]) => pieces
+        pieces == 0 => when [ "Enter a whole piece count from 1 to 16." => show
+            0 => return ]
+        pieces - 1 => cuts
+        cuts * kerf => lost
+        board < (lost + pieces) => when [
+            "The board is too short for the kerfs and requested pieces." => show
+            0 => return
+        ]
+        divide(board - lost | pieces) => piece
+        1 => i
+        pieces => repeat [
+            piece[1] => ticks
+            i <= piece[2] => when [ ticks + 1 => ticks ]
+            ("Piece " + i + ": " + lengthText(ticks)) => show
+            i + 1 => i
+        ]
+        ("Cuts: " + cuts + "  |  kerf loss: " + lengthText(lost)) => show
+    ] ~ [
+        count > 18 => when [ "Enter up to 16 finished piece lengths." => show
+            0 => return ]
+        count - 3 => cuts
+        cuts * kerf => lost
+        lost => board
+        3 => i
+        count - 2 => repeat [
+            millimetres(args[i]) => ticks
+            (ticks == 0) + (ticks > 1000000) => when [
+                "Enter positive piece lengths up to 100000.0 mm." => show
+                0 => return
+            ]
+            board + ticks => board
+            i + 1 => i
+        ]
+        board > 1000000 => when [ "Required board length exceeds 100000.0 mm." => show
+            0 => return ]
+        ("Required board: " + lengthText(board)) => show
+        ("Cuts: " + cuts + "  |  kerf loss: " + lengthText(lost)) => show
+    ]
+]
+
+# The text reader validates UTF-8. Size counts scalars, so count the
+# extra UTF-8 bytes only when the scalar count alone fits the input limit.
+oversized :: text [
+    size(text) => bytesUsed
+    bytesUsed > 180 => when [ 1 => return ]
+    scalars(text) => each c [
+        bytesUsed + (c >= 128) + (c >= 2048) + (c >= 65536) => bytesUsed
+    ]
+    bytesUsed > 180 => return
+]
+
+fromFile :: path [
+    size(path) == 0 => when [ "Cannot read shelf input." => show
+        0 => return ]
+    fileexists(path) == 0 => when [ "Cannot read shelf input." => show
+        0 => return ]
+    read(path) => text
+    oversized(text) => when [ "Shelf input exceeds 180 bytes." => show
+        0 => return ]
+    lines(text) => records
+    size(records) => count
+    count > 0 => when [ records[count] == empty => when [ count - 1 => count ] ]
+    plan(records | count) => return
+]
+
+host() => when [
+    arguments() => args
+    size(args) == 0 => when [ usage() => done ] ~ [
+        args[1] == "--file" => when [
+            size(args) == 2 => when [ fromFile(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ plan(args | size(args)) => done ]
+    ]
+] ~ [ fromFile(shelf.in) => done ]

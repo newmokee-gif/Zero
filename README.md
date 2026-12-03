@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.43
+
+Make matching labels for both ends of a cable with `apps/cable-label "J12 to P4" rig.page`. In Zero OS, `print rig.page` sends both rows to the parallel printer. For a 1200 mm shelf board, `apps/shelf split 1200 3.2 3` allows for two 3.2 mm cuts and gives piece lengths of 397.9, 397.9 and 397.8 mm.
+
+[Try both commands](verification/zero-0.44.43.ztext) · [Download 0.44.43](distributions/0.44.43/)
+
 ## Zero OS 0.44.42
 
 Compare an oscillator's measured period with its nominal period. Run `apps/period 19.998 us 1 us 20` from the Linux SDK. Over 20 complete cycles the average is 999,900 ps, which is 100 ps shorter than the nominal period of 1 µs. Zero OS runs the same source using the measurements in `period.in`.
