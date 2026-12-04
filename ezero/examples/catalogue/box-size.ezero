@@ -1,0 +1,221 @@
+# Offsetting signed coordinates by 1000 keeps all geometry nonnegative.
+objValue :: digits [
+    size(digits) => n
+    n == 0 => when [ 2001 => return ]
+    (digits[1] == 45) + (digits[1] == 43) => sign
+    (n <= sign) + (n > 4 + sign) => when [ 2001 => return ]
+    sign + 1 => i
+    0 => total
+    n - sign => repeat [
+        digits[i] => c
+        (c < 48) + (c > 57) => when [ 2001 => return ]
+        total * 10 + c - 48 => total
+        i + 1 => i
+    ]
+    total > 1000 => when [ 2001 => return ]
+    digits[1] == 45 => when [ 1000 - total => return ]
+    1000 + total => return
+]
+
+objTokens :: line [
+    [] => out
+    [] => token
+    0 => comment
+    scalars(line) => each c [
+        c == 35 => when [ 1 => comment ]
+        comment == 0 => when [
+            (c == 32) + (c == 9) => when [
+                size(token) => when [ out + [token] => out
+                    [] => token ]
+            ] ~ [ token + [c] => token ]
+        ]
+    ]
+    size(token) => when [ out + [token] => out ]
+    out => return
+]
+
+# Resolve an OBJ corner against the vertices declared before this face.
+objIndex :: token | count [
+    objValue(token) => offset
+    (offset == 1000) + (offset > 2000) => when [ 0 => return ]
+    offset < 1000 => when [
+        1000 - offset > count => when [ 0 => return ]
+        count + 1 - (1000 - offset) => return
+    ]
+    offset - 1000 => id
+    id > count => when [ 0 => return ]
+    id => return
+]
+
+objDiff :: a | b [
+    (a[1] != b[1]) + (a[2] != b[2]) + (a[3] != b[3]) => return
+]
+
+# One rectangular side is a perimeter quad or two triangles sharing a diagonal.
+objSide :: vertices | faces | axis | bound [
+    [] => group
+    faces => each face [
+        1 => within
+        face => each id [
+            vertices[id] => point
+            point[axis] != bound => when [ 0 => within ]
+        ]
+        within => when [ group + [face] => group ]
+    ]
+    size(group) == 1 => when [
+        group[1] => face
+        size(face) != 4 => when [ 0 => return ]
+        face[4] => prior
+        face => each id [
+            objDiff(vertices[prior] | vertices[id]) != 1 => when [ 0 => return ]
+            id => prior
+        ]
+        1 => return
+    ]
+    size(group) != 2 => when [ 0 => return ]
+    group[1] => first
+    group[2] => second
+    (size(first) != 3) + (size(second) != 3) => when [ 0 => return ]
+    [] => shared
+    first => each a [ second => each b [
+        a == b => when [ shared + [a] => shared ]
+    ] ]
+    size(shared) != 2 => when [ 0 => return ]
+    objDiff(vertices[shared[1]] | vertices[shared[2]]) != 2 => when [ 0 => return ]
+    2 => return
+]
+
+objBox :: vertices | faces [
+    size(vertices) != 8 => when [ [] => return ]
+    [] => spans
+    0 => covered
+    [1 | 2 | 3] => each axis [
+        2000 => low
+        0 => high
+        vertices => each point [
+            point[axis] < low => when [ point[axis] => low ]
+            point[axis] > high => when [ point[axis] => high ]
+        ]
+        high == low => when [ [] => return ]
+        vertices => each point [
+            (point[axis] != low) * (point[axis] != high) => when [ [] => return ]
+        ]
+        [low | high] => each boundary [
+            objSide(vertices | faces | axis | boundary) => matched
+            matched == 0 => when [ [] => return ]
+            covered + matched => covered
+        ]
+        spans + [high - low] => spans
+    ]
+    covered != size(faces) => when [ [] => return ]
+    spans => return
+]
+
+boxModel :: path [
+    path == empty => when [ [] => return ]
+    fileexists(path) == 0 => when [ [] => return ]
+    read(path) => data
+    size(data) => bytes
+    bytes > 2048 => when [ [] => return ]
+    0 => newlines
+    scalars(data) => each c [
+        bytes + (c > 127) + (c > 2047) + (c > 65535) => bytes
+        newlines + (c == 10) => newlines
+        newlines > 120 => when [ [] => return ]
+    ]
+    bytes > 2048 => when [ [] => return ]
+    lines(data) => rows
+    size(rows) => n
+    n => when [ rows[n] == empty => when [ n - 1 => n ] ]
+    n > 120 => when [ [] => return ]
+    [] => vertices
+    [] => faces
+    rows => each line [
+        size(line) > 160 => when [ [] => return ]
+        objTokens(line) => fields
+        size(fields) => count
+        count => when [
+            fields[1] => kind
+            size(kind) != 1 => when [ [] => return ]
+            kind[1] == 118 => when [
+                (count != 4) + (size(vertices) == 8) => when [ [] => return ]
+                [] => point
+                [2 | 3 | 4] => each i [
+                    objValue(fields[i]) => coordinate
+                    coordinate > 2000 => when [ [] => return ]
+                    point + [coordinate] => point
+                ]
+                vertices => each prior [
+                    objDiff(prior | point) == 0 => when [ [] => return ]
+                ]
+                vertices + [point] => vertices
+            ]
+            # Object and group names label geometry without changing OBJ indices.
+            kind[1] == 102 => when [
+                (count < 4) + (count > 5) + (size(faces) == 12) => when [ [] => return ]
+                [] => face
+                2 => i
+                count - 1 => repeat [
+                    objIndex(fields[i] | size(vertices)) => id
+                    id == 0 => when [ [] => return ]
+                    face => each prior [ prior == id => when [ [] => return ] ]
+                    face + [id] => face
+                    i + 1 => i
+                ]
+                faces + [face] => faces
+            ]
+            (kind[1] != 118) * (kind[1] != 102) * (kind[1] != 111) * (kind[1] != 103) => when [ [] => return ]
+        ]
+    ]
+    objBox(vertices | faces) => return
+]
+
+usage :: [ "Usage: box-size [save DIMS] MODEL.obj | box-size --file REQUEST" => show ]
+
+measure :: args | n [
+    n == 3 => saving
+    saving => when [
+        (args[1] != "save") + (args[2] == empty) => when [ usage() => return ]
+    ] ~ [ n != 1 => when [ usage() => return ] ]
+    boxModel(args[n]) => dims
+    size(dims) == 0 => when [ "Cannot read a closed axis-aligned OBJ box." => show
+        0 => return ]
+    empty + dims[1] + "\n" + dims[2] + "\n" + dims[3] => result
+    saving => when [
+        args[2] => path
+        fileexists(path) => when [ "Output already exists." => show
+            0 => return ]
+        result + "\n" => data
+        writefile(path | data) != size(data) => when [ "Cannot create dimensions file." => show
+            0 => return ]
+        ("Saved " + path + ".") => show
+    ] ~ [ result => show ]
+]
+
+measureRequest :: path [
+    path == empty => when [ "Cannot read measurement request." => show
+        0 => return ]
+    fileexists(path) == 0 => when [ "Cannot read measurement request." => show
+        0 => return ]
+    read(path) => data
+    size(data) => bytes
+    bytes <= 400 => when [
+        scalars(data) => each c [ bytes + (c > 127) + (c > 2047) + (c > 65535) => bytes ]
+    ]
+    bytes > 400 => when [ "Measurement request exceeds 400 bytes." => show
+        0 => return ]
+    lines(data) => args
+    size(args) => n
+    n => when [ args[n] == empty => when [ n - 1 => n ] ]
+    measure(args | n) => done
+]
+
+host() => when [
+    arguments() => args
+    size(args) => n
+    n => when [
+        args[1] == "--file" => when [
+            n == 2 => when [ measureRequest(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ measure(args | n) => done ]
+    ] ~ [ usage() => done ]
+] ~ [ measureRequest(boxmodel.in) => done ]

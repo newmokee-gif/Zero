@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.54
+
+Make a full-size paper pattern from a rectangular box. Run `apps/box-size save measured.dims verification/net1064/box.obj`, then `apps/box-net save cut.svg --dims measured.dims a4` from a writable SDK root. Print the SVG at 100%, cut the solid outline and fold the five dashed lines.
+
+[Sample pattern](verification/net1064/sample.svg) · [Reproduce the example](verification/zero-0.44.54.ztext) · [Download 0.44.54](distributions/0.44.54/)
+
 ## Zero OS 0.44.53
 
 Remove zero-area triangles from an OBJ mesh. From the SDK root, run `apps/mesh-clean verification/clean1063/mixed.obj` to see the original face number of each removed triangle and preview the cleaned geometry. Use `save` to write the result to a fresh file.

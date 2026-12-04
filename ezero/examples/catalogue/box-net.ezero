@@ -1,0 +1,154 @@
+# Lay out the six rectangular faces of a cuboid on a metric paper sheet.
+usage :: [
+    "Usage: box-net [save OUT.svg] WIDTH DEPTH HEIGHT [a4|a3|a5] | box-net [save OUT.svg] --dims DIMS [a4|a3|a5] | box-net --file REQUEST" => show
+]
+
+lengthMM :: text [
+    size(text) => n
+    (n == 0) + (n > 4) => when [ 0 => return ]
+    0 => mm
+    scalars(text) => each c [
+        (c < 48) + (c > 57) => when [ 0 => return ]
+        mm * 10 + c - 48 => mm
+    ]
+    mm > 2000 => when [ 0 => return ]
+    mm => return
+]
+
+readDims :: path [
+    path == empty => when [ [] => return ]
+    fileexists(path) == 0 => when [ [] => return ]
+    read(path) => data
+    size(data) > 32 => when [ [] => return ]
+    lines(data) => rows
+    size(rows) => n
+    n => when [ rows[n] == empty => when [ n - 1 => n ] ]
+    n != 3 => when [ [] => return ]
+    [] => dims
+    [1 | 2 | 3] => each i [
+        lengthMM(rows[i]) => side
+        side == 0 => when [ [] => return ]
+        dims + [side] => dims
+    ]
+    dims => return
+]
+
+paper :: name [
+    name == "a4" => when [ [210 | 297] => return ]
+    name == "a3" => when [ [297 | 420] => return ]
+    name == "a5" => when [ [148 | 210] => return ]
+    [] => return
+]
+
+center :: extra [
+    0 => n
+    [128 | 64 | 32 | 16 | 8 | 4 | 2 | 1] => each bit [
+        extra >= 2 * bit => when [ extra - 2 * bit => extra
+            n + bit => n ]
+    ]
+    n => return
+]
+
+layout :: dims | sheet [
+    dims[1] => w
+    dims[2] => d
+    dims[3] => h
+    [[w | d | h] | [d | w | h] | [w | h | d] | [h | w | d] | [d | h | w] | [h | d | w]] => each shape [
+        2 * (shape[1] + shape[2]) => across
+        shape[3] + 2 * shape[2] => down
+        [sheet | [sheet[2] | sheet[1]]] => each page [
+            (across + 12 <= page[1]) * (down + 12 <= page[2]) => when [
+                [shape | page | center(page[1] - across) | center(page[2] - down)] => return
+            ]
+        ]
+    ]
+    [] => return
+]
+
+draw :: fit [
+    fit[1] => shape
+    fit[2] => page
+    shape[1] => w
+    shape[2] => d
+    shape[3] => h
+    fit[3] => x
+    fit[4] => y
+    x + d => a
+    a + w => b
+    b + d => c
+    c + w => right
+    y + d => top
+    top + h => bottom
+    "M" + x + " " + top + "H" + a + "V" + y + "H" + b + "V" + top + "H" + right + "V" + bottom + "H" + b + "v" + d + "H" + a + "V" + bottom + "H" + x + "Z" => outline
+    "M" + a + " " + top + "v" + h + "M" + b + " " + top + "v" + h + "M" + c + " " + top + "v" + h + "M" + a + " " + top + "h" + w + "M" + a + " " + bottom + "h" + w => folds
+    "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" + page[1] + "mm\" height=\"" + page[2] + "mm\" viewBox=\"0 0 " + page[1] + " " + page[2] + "\"><g fill=\"none\" stroke=\"black\" stroke-width=\".25\"><path d=\"" + outline + "\"/><path stroke-dasharray=\"2 1\" d=\"" + folds + "\"/></g></svg>" => return
+]
+
+makeNet :: args | n [
+    n == 0 => when [ usage() => return ]
+    1 => start
+    args[1] == "save" => saving
+    saving => when [
+        n < 4 => when [ usage() => return ]
+        args[2] == empty => when [ usage() => return ]
+        3 => start
+    ]
+    args[start] == "--dims" => model
+    start + 2 - model => last
+    (n < last) + (n > last + 1) => when [ usage() => return ]
+    "a4" => name
+    n > last => when [ args[n] => name ]
+    paper(name) => sheet
+    size(sheet) == 0 => when [ "Choose a4, a3 or a5 paper." => show
+        0 => return ]
+    model => when [
+        readDims(args[start + 1]) => dims
+        size(dims) == 0 => when [ "Cannot read three whole dimensions." => show
+            0 => return ]
+    ] ~ [
+        [lengthMM(args[start]) | lengthMM(args[start + 1]) | lengthMM(args[start + 2])] => dims
+        dims => each side [ side == 0 => when [ "Use positive whole millimetres from 1 to 2000." => show
+            0 => return ] ]
+    ]
+    layout(dims | sheet) => fit
+    size(fit) == 0 => when [ "No supported net fits this sheet at full size." => show
+        0 => return ]
+    draw(fit) => svg
+    saving => when [
+        args[2] => dest
+        fileexists(dest) => when [ "Output already exists." => show
+            0 => return ]
+        svg + "\n" => data
+        writefile(dest | data) != size(data) => when [ "Cannot create SVG." => show
+            0 => return ]
+        ("Saved " + dest + ".") => show
+    ] ~ [ svg => show ]
+]
+
+netRequest :: path [
+    path == empty => when [ "Cannot read box request." => show
+        0 => return ]
+    fileexists(path) == 0 => when [ "Cannot read box request." => show
+        0 => return ]
+    read(path) => data
+    size(data) => bytes
+    bytes <= 400 => when [
+        scalars(data) => each c [ bytes + (c > 127) + (c > 2047) + (c > 65535) => bytes ]
+    ]
+    bytes > 400 => when [ "Box request exceeds 400 bytes." => show
+        0 => return ]
+    lines(data) => args
+    size(args) => n
+    n => when [ args[n] == empty => when [ n - 1 => n ] ]
+    makeNet(args | n) => done
+]
+
+host() => when [
+    arguments() => args
+    size(args) => n
+    n => when [
+        args[1] == "--file" => when [
+            n == 2 => when [ netRequest(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ makeNet(args | n) => done ]
+    ] ~ [ usage() => done ]
+] ~ [ netRequest(box.in) => done ]
