@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.53
+
+Remove zero-area triangles from an OBJ mesh. From the SDK root, run `apps/mesh-clean verification/clean1063/mixed.obj` to see the original face number of each removed triangle and preview the cleaned geometry. Use `save` to write the result to a fresh file.
+
+[Try the mixed mesh](verification/zero-0.44.53.ztext) · [Download 0.44.53](distributions/0.44.53/)
+
 ## Zero OS 0.44.52
 
 Find the open edges of an OBJ mesh. From the SDK root, run `apps/mesh-edges xy verification/edges1061/opened.obj`. The `#` marks trace the boundary left by a missing triangle. Under the view, the program lists the three edges by vertex number.

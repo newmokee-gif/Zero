@@ -1,0 +1,207 @@
+# Remove zero-area triangles from an indexed, integer OBJ mesh.
+usage :: [
+    "Usage: mesh-clean MODEL.obj | mesh-clean save OUTPUT.obj MODEL.obj | mesh-clean --file REQUEST" => show
+]
+# Offsetting signed coordinates by 1000 keeps all geometry nonnegative.
+value :: digits [
+    size(digits) => n
+    n == 0 => when [ 2001 => return ]
+    (digits[1] == 45) + (digits[1] == 43) => sign
+    (n <= sign) + (n > 4 + sign) => when [ 2001 => return ]
+    sign + 1 => i
+    0 => total
+    n - sign => repeat [
+        digits[i] => c
+        (c < 48) + (c > 57) => when [ 2001 => return ]
+        total * 10 + c - 48 => total
+        i + 1 => i
+    ]
+    total > 1000 => when [ 2001 => return ]
+    digits[1] == 45 => when [ 1000 - total => return ]
+    1000 + total => return
+]
+
+tokens :: line [
+    [] => out
+    [] => token
+    0 => comment
+    scalars(line) => each c [
+        c == 35 => when [ 1 => comment ]
+        comment == 0 => when [
+            (c == 32) + (c == 9) => when [
+                size(token) => when [ out + [token] => out
+                    [] => token ]
+            ] ~ [ token + [c] => token ]
+        ]
+    ]
+    size(token) => when [ out + [token] => out ]
+    out => return
+]
+
+# Equality of the two sums tests the signed double area without signed arithmetic.
+flat :: a | b | c | x | y [
+    a[x] * b[y] + b[x] * c[y] + c[x] * a[y] => left
+    a[y] * b[x] + b[y] * c[x] + c[y] * a[x] => right
+    left == right => return
+]
+
+# Resolve an OBJ corner against the vertices declared before this face.
+index :: token | count [
+    value(token) => offset
+    (offset == 1000) + (offset > 2000) => when [ 0 => return ]
+    offset < 1000 => when [
+        1000 - offset > count => when [ 0 => return ]
+        count + 1 - (1000 - offset) => return
+    ]
+    offset - 1000 => id
+    id > count => when [ 0 => return ]
+    id => return
+]
+
+clean :: rows | count [
+    [] => vertices
+    [] => output
+    [] => removed
+    0 => faces
+    0 => triangles
+    0 => corners
+    0 => ends
+    1 => i
+    count => repeat [
+        rows[i] => line
+        size(line) > 160 => when [ [] => return ]
+        tokens(line) => fields
+        size(fields) => n
+        1 => keep
+        n => when [
+            fields[1] => kind
+            size(kind) != 1 => when [ [] => return ]
+            kind[1] == 118 => when [
+                (n != 4) + (size(vertices) == 32) => when [ [] => return ]
+                [] => point
+                [2 | 3 | 4] => each k [
+                    value(fields[k]) => coord
+                    coord > 2000 => when [ [] => return ]
+                    point + [coord] => point
+                ]
+                vertices + [point] => vertices
+            ] ~ [
+                (kind[1] != 102) + (n < 4) + (n > 17) + (faces == 60) => when [ [] => return ]
+                corners + n - 1 => corners
+                corners > 192 => when [ [] => return ]
+                [] => ids
+                2 => k
+                n - 1 => repeat [
+                    index(fields[k] | size(vertices)) => id
+                    id == 0 => when [ [] => return ]
+                    n > 4 => when [
+                        ids => each prior [ prior == id => when [ [] => return ] ]
+                    ]
+                    ids + [id] => ids
+                    k + 1 => k
+                ]
+                faces + 1 => faces
+                n == 4 => when [
+                    triangles + 1 => triangles
+                    vertices[ids[1]] => a
+                    vertices[ids[2]] => b
+                    vertices[ids[3]] => c
+                    flat(a | b | c | 1 | 2) * flat(a | b | c | 2 | 3) * flat(a | b | c | 1 | 3) => when [
+                        0 => keep
+                        removed + [faces] => removed
+                    ]
+                ]
+            ]
+        ]
+        keep => when [
+            output + [line] => output
+            i < size(rows) => ends
+        ]
+        i + 1 => i
+    ]
+    size(vertices) == 0 => when [ [] => return ]
+    ends => when [ output + [empty] => output ]
+    [output | triangles | removed | size(vertices) | faces - triangles] => return
+]
+
+bytes :: text [
+    size(text) => n
+    scalars(text) => each c [ n + (c > 127) + (c > 2047) + (c > 65535) => n ]
+    n => return
+]
+
+process :: args | n [
+    n == 3 => saving
+    saving => when [
+        (args[1] != "save") + (args[2] == empty) => when [ usage() => return ]
+    ] ~ [ n != 1 => when [ usage() => return ] ]
+    args[n] => path
+    path == empty => when [ "Cannot read mesh." => show
+        0 => return ]
+    fileexists(path) == 0 => when [ "Cannot read mesh." => show
+        0 => return ]
+    read(path) => data
+    size(data) > 2048 => when [ "Mesh exceeds 2048 bytes." => show
+        0 => return ]
+    bytes(data) > 2048 => when [ "Mesh exceeds 2048 bytes." => show
+        0 => return ]
+    lines(data) => rows
+    size(rows) => count
+    count => when [ rows[count] == empty => when [ count - 1 => count ] ]
+    count > 120 => when [ "Too many OBJ lines." => show
+        0 => return ]
+    clean(rows | count) => model
+    size(model) == 0 => when [ "Invalid or unsupported triangle mesh." => show
+        0 => return ]
+    model[1] => result
+    model[2] => triangles
+    model[3] => removed
+    saving => when [
+        args[2] => dest
+        fileexists(dest) => when [ "Output already exists." => show
+            0 => return ]
+        join(result | "\n") => data
+        host() == 0 => when [ bytes(data) > 400 => when [ "Guest OBJ output exceeds 400 bytes." => show
+            0 => return ] ]
+        writefile(dest | data) != bytes(data) => when [ "Could not create OBJ file." => show
+            0 => return ]
+    ]
+    ("Vertices kept: " + model[4]) => show
+    ("Triangles before: " + triangles) => show
+    ("Removed: " + size(removed)) => show
+    removed => each i [ ("removed face " + i) => show ]
+    ("Triangles after: " + (triangles - size(removed))) => show
+    model[5] => when [ ("Polygons kept: " + model[5]) => show ]
+    saving => when [ ("Saved " + dest + ".") => show ] ~ [ "OBJ:" => show
+        size(result) => displayed
+        displayed => when [ result[displayed] == empty => when [ displayed - 1 => displayed ] ]
+        1 => i
+        displayed => repeat [ result[i] => show
+            i + 1 => i ] ]
+]
+
+request :: path [
+    path == empty => when [ "Cannot read cleanup request." => show
+        0 => return ]
+    fileexists(path) == 0 => when [ "Cannot read cleanup request." => show
+        0 => return ]
+    read(path) => data
+    size(data) > 400 => when [ "Cleanup request exceeds 400 bytes." => show
+        0 => return ]
+    bytes(data) > 400 => when [ "Cleanup request exceeds 400 bytes." => show
+        0 => return ]
+    lines(data) => args
+    size(args) => n
+    n => when [ args[n] == empty => when [ n - 1 => n ] ]
+    process(args | n) => done
+]
+
+host() => when [
+    arguments() => args
+    size(args) => n
+    n => when [
+        args[1] == "--file" => when [
+            n == 2 => when [ request(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ process(args | n) => done ]
+    ] ~ [ usage() => done ]
+] ~ [ request(clean.in) => done ]
