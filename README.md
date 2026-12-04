@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.55
+
+Compare how much of a voxel part touches a flat table in six placements. From the SDK root, run `apps/seat-area 10 --model verification/seat1068/part.vox`. The sample rests on four 10 mm square faces with its low Y side down, giving 400 mm² of contact. Turn it over and only one face touches, giving 100 mm².
+
+[Sample report](verification/seat1068/sample.out) · [Reproduce the measurement](verification/zero-0.44.55.ztext) · [Download 0.44.55](distributions/0.44.55/)
+
 ## Zero OS 0.44.54
 
 Make a full-size paper pattern from a rectangular box. Run `apps/box-size save measured.dims verification/net1064/box.obj`, then `apps/box-net save cut.svg --dims measured.dims a4` from a writable SDK root. Print the SVG at 100%, cut the solid outline and fold the five dashed lines.
