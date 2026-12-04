@@ -4200,7 +4200,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.44.55 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.44.56 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -11514,6 +11514,7 @@
 # One foreground game uses the last stopped microphone recording. Commands are complete words.
 ? (:load32[@command]==:load32["rhyt"])*(:load16[@command+4]==:load16["hm"])*(:load8[@command+6]==0) [
  0 -> @operation. 9868 -> @state. 0 -> @message.
+ ? (:load32[@arguments]==:load32["poly"])*((:load8[@arguments+4]==0)+(:load8[@arguments+4]==32)) [ 9940 -> @state. ]
 ]
 # Terminal controls for an independent melody player and a playable pitch game.
 0 -> @ready.
@@ -11758,7 +11759,7 @@
  0 -> @operation. 9 -> @state. "timers start NAME SECONDS | timers pause NAME | timers resume NAME | timers status\r\nThree labels; 1..86400 seconds. timers clock shows the source.\r\n" -> @message.
 ]
 # A successfully opened storyboard reaches its Brush panel through either shell spelling.
-? ((:load32[@command]==0x656d6974)*(:load16[@command+4]==0x7372)*(:load8[@command+6]==0))+((:load32[@command]==0x73757262)*(:load16[@command+4]==104)*(:load64[@arguments]==:load64["animatio"])*(:load8[@arguments+8]==110)*(:load8[@arguments+9]==0))+((@state==10)*(:load64[@console+2416]==1)*(:load64[@console+2472]==11))+((@state==200)*(:load64[@console+3056]==8312)) [
+? ((:load32[@command]==0x656d6974)*(:load16[@command+4]==0x7372)*(:load8[@command+6]==0))+((:load32[@command]==0x73757262)*(:load16[@command+4]==104)*(:load64[@arguments]==:load64["animatio"])*(:load8[@arguments+8]==110)*(:load8[@arguments+9]==0))+((@state==10)*(:load64[@console+2416]==1)*(:load64[@console+2472]==11))+((@state==200)*(:load64[@console+3056]==8312))+(@state==9940) [
  @console+8032 -> @c5.
  ? :load64[@c5]==0 [
   # Standard PC HPET block on i440FX/Q35. Verify bridge, device ID,
@@ -16601,7 +16602,7 @@
 ]
 # Guest rhythm game. Marks, saved presses and incoming events stay in separate arrays.
 ? @boot_information*(@state==9868) [
- 9 -> @state. "rhythm mark | play | replay | chart SAMPLE... | taps [SAMPLE...] | track V:|FILE | save/open V:|FILE.zbeat/.ztake | clear\r\n" -> @message.
+ 9 -> @state. "rhythm poly LEFT RIGHT BPM [CYCLES] | mark | play | replay | chart SAMPLE... | taps [SAMPLE...] | track V:|FILE | save/open V:|FILE.zbeat/.ztake | clear\r\n" -> @message.
  0 -> @c5. 0 -> @file. ? :load64[@console+2400] [
   :load64[:load64[@console+2400]+872] -> @c5. :load64[:load64[@console+2400]+848] -> @file.
  ]
@@ -16722,6 +16723,159 @@
   @i+1 -> @i.
  ]
  !store8[@listing+@ready|0]. @listing -> @message. 9 -> @state.
+]
+# Two hands share a common cycle. Its left-hand beats set the requested BPM.
+? @boot_information*(@current==9940) [
+ # Private working space for this foreground command in the unused end of the shell's listing buffer.
+ # 0/8 left/right, 16/24 BPM/cycles, 32/40 next hand slots, 48/56 end/scale,
+ # 64/72 previous clock/scaled elapsed, 80 clock ticks per minute, 88 ACPI PM timer port, 96/104 requested/painted lights, 112 light deadline.
+ # During a framebuffer exercise +128..1471 of listing saves the 336 covered pixels.
+ @listing+1792 -> @c5. 9 -> @state. "rhythm poly LEFT RIGHT BPM [CYCLES]. Hands 1..9, BPM 40..240, cycles 1..8.\r\n" -> @message.
+ 4 -> @i. 0 -> @j. 1 -> @valid. !store64[@c5+24|4].
+ ?? (:load8[@arguments+@i]==32)*@valid [
+  ?? :load8[@arguments+@i]==32 [ @i+1 -> @i. ]
+  :load8[@arguments+@i] -> @c0.
+  ? @c0 [
+   0 -> @k. 0 -> @c1.
+   ?? (@c1<3)*(@c0>=48)*(@c0<=57) [
+    @k*10+@c0-48 -> @k. @i+1 -> @i. @c1+1 -> @c1. :load8[@arguments+@i] -> @c0.
+   ]
+   ? (@c1==0)+((@c0!=0)*(@c0!=32))+(@j>=4) [ 0 -> @valid. ]
+   ? @j<2 [
+    ? (@k<1)+(@k>9) [ 0 -> @valid. ]
+    ? @j==0 [ !store64[@c5+0|@k]. ] ~ [ !store64[@c5+8|@k]. ]
+   ]
+   ? @j==2 [ !store64[@c5+16|@k]. ? (@k<40)+(@k>240) [ 0 -> @valid. ] ]
+   ? @j==3 [ !store64[@c5+24|@k]. ? (@k<1)+(@k>8) [ 0 -> @valid. ] ]
+   @j+1 -> @j.
+  ]
+ ]
+ ? @valid*(@j>=3)*(:load8[@arguments+@i]==0) [
+  !store64[@c5+32|0]. !store64[@c5+40|0]. !store64[@c5+72|0]. !store64[@c5+80|0]. !store64[@c5+88|0]. !store64[@c5+96|0]. !store64[@c5+104|8]. !store64[@c5+112|0].
+  !store64[@c5+48|:load64[@c5+0]*:load64[@c5+8]*:load64[@c5+24]]. !store64[@c5+56|:load64[@c5+16]*:load64[@c5+8]].
+  # Reuse the system HPET first. On a PIIX4, consult the configured ACPI
+  # PMBASE only when the firmware has enabled its I/O decoder.
+  ? :load64[@console+8032]<=1 [
+   :in32[0xcf8] -> @c4. 0 -> @i.
+   ?? (@i<256)*(:load64[@c5+88]==0) [
+    # PCI segment 0, bus 0, all 32 devices and eight functions per device.
+    0x80000000+@i*256 -> @c3.
+    !out32[0xcf8|@c3]. ? :in32[0xcfc]==0x71138086 [
+     !out32[0xcf8|@c3+4]. :bitand[:in32[0xcfc]|1] -> @valid.
+     !out32[0xcf8|@c3+128]. ? @valid*:bitand[:in32[0xcfc]|1] [
+      !out32[0xcf8|@c3+64]. :in32[0xcfc] -> @c1.
+      :bitand[@c1|0xffc0] -> @c2.
+      ? (:bitand[@c1|0xffff0001]==1)*(@c2>=256)*(@c2<0xffc0) [
+       @c2+8 -> @c2. :bitand[:in32[@c2]|0xffffff] -> @c0. @c0 -> @c1. 0 -> @j.
+       ?? (@j<1024)*(@c0==@c1) [ :bitand[:in32[@c2]|0xffffff] -> @c1. @j+1 -> @j. ]
+       ? @c1!=@c0 [ !store64[@c5+88|@c2]. ]
+      ]
+     ]
+    ] @i+1 -> @i.
+   ] !out32[0xcf8|@c4].
+  ]
+  ? (:load64[@console+8032]>1)+(:load64[@c5+88]!=0) [
+   "Follow each X with that hand. Esc to stop.\r\nLeft hand | Right hand\r\n" -> @message. 9941 -> @state.
+  ] ~ [
+   "Polyrhythm clock unavailable. A running HPET or PIIX4 ACPI PM timer is required.\r\n" -> @message.
+  ]
+ ]
+]
+? @boot_information*(@current==9941) [
+ @listing+1792 -> @c5.
+ # Use a free-running clock. The 24-bit ACPI PM timer wraps in about 4.69 s.
+ # Fix the clock source on the first tick; terminal output does not restart a beat.
+ ? :load64[@c5+80]==0 [
+  !store64[@c5+80|214772700]. ? :load64[@console+8032]>1 [ !store64[@c5+80|1831054687500]. ]
+  1 -> @ready.
+ ] ~ [ 0 -> @ready. ]
+ ? :load64[@c5+80]==214772700 [
+  :bitand[:in32[:load64[@c5+88]]|0xffffff] -> @c0.
+  :bitand[@c0+0x1000000-:load64[@c5+64]|0xffffff] -> @c1.
+ ] ~ [
+  :load64[@console+8032]+240 -> @c4. :load32[@c4+4] -> @c1. @c1+1 -> @c2.
+  ?? @c1!=@c2 [ @c1 -> @c2. :load32[@c4] -> @c0. :load32[@c4+4] -> @c1. ]
+  @c1*4294967296+@c0 -> @c0. :load64[@console+8040] -> @c1.
+  :shr[@c0|15]*@c1+:shr[:bitand[@c0|32767]*@c1|15] -> @c0. @c0-:load64[@c5+64] -> @c1.
+ ]
+ !store64[@c5+64|@c0]. ? @ready==0 [ !store64[@c5+72|:load64[@c5+72]+@c1*:load64[@c5+56]]. ]
+ ? :load64[@c5+72]>=:load64[@c5+112] [ !store64[@c5+96|0]. ]
+ # Preserve keyboard release/modifier state when leaving the foreground round.
+ 0 -> @valid.
+ ? :load64[@console+80] [
+  :in8[0x3fd] -> @c0. ? (@c0!=255)*:bitand[@c0|1] [
+   :in8[0x3f8] -> @c1. ? (@c1==27)+(@c1==3) [ 1 -> @valid. ]
+  ]
+ ]
+ ? :load64[@console+160] [
+  :in8[0x64] -> @c0. ? (@c0!=255)*:bitand[@c0|1] [
+   :in8[0x60] -> @c1.
+   ? @c0<32 [
+    ? @c1==224 [ !store64[@console+112|1]. ] ~ [
+     ? (@c1==225)*(:load64[@console+168]==0) [ !store64[@console+168|5]. ] ~ [
+      ? :load64[@console+168] [ !store64[@console+168|:load64[@console+168]-1]. ] ~ [
+       ? :load64[@console+112]==0 [
+        ? @c1==1 [ 1 -> @valid. ]
+        ? (@c1==42)+(@c1==170) [ !store64[@console+88|@c1==42]. ]
+        ? (@c1==54)+(@c1==182) [ !store64[@console+96|@c1==54]. ]
+        ? @c1==58 [ ? :load64[@console+176]==0 [ !store64[@console+104|1-:load64[@console+104]]. ] !store64[@console+176|1]. ]
+        ? @c1==186 [ !store64[@console+176|0]. ]
+       ]
+       ? (@c1==29)+(@c1==157) [ !store64[@console+2208+(:load64[@console+112]!=0)*8|@c1==29]. ]
+       !store64[@console+112|0].
+      ]
+     ]
+    ]
+   ] ~ [ ? :bitand[@c0|32] [ !store64[@console+2528|0]. ] ]
+  ]
+ ]
+ ? @valid [ "Polyrhythm stopped.\r\n" -> @message. 9 -> @state. ] ~ [
+  :load64[@c5+32] -> @k. ? :load64[@c5+40]<@k [ :load64[@c5+40] -> @k. ]
+  ? :load64[@c5+72]>=@k*:load64[@c5+80] [
+   ? @k==:load64[@c5+48] [ "Polyrhythm complete.\r\n" -> @message. 9 -> @state. ] ~ [
+    # Once another distinct cue is due, replaying a backlog would train the wrong tempo.
+    :load64[@c5+32] -> @i. :load64[@c5+40] -> @j.
+    ? @i==@k [ @i+:load64[@c5+8] -> @i. ] ? @j==@k [ @j+:load64[@c5+0] -> @j. ]
+    ? @j<@i [ @j -> @i. ]
+    ? :load64[@c5+72]>=@i*:load64[@c5+80] [
+     "Terminal too slow for this tempo. Try a lower BPM.\r\n" -> @message. 9 -> @state.
+    ] ~ [
+     !store64[@c5+112|@k*:load64[@c5+80]+:shr[(@i-@k)*:load64[@c5+80]|1]].
+     !store64[@c5+96|(:load64[@c5+32]==@k)+2*(:load64[@c5+40]==@k)].
+    ? :load64[@c5+32]==@k [
+     !store64[@c5+32|:load64[@c5+32]+:load64[@c5+8]]. "    X     |     .\r\n" -> @message.
+     ? :load64[@c5+40]==@k [ !store64[@c5+40|:load64[@c5+40]+:load64[@c5+0]]. "    X     |     X\r\n" -> @message. ]
+    ] ~ [ !store64[@c5+40|:load64[@c5+40]+:load64[@c5+0]]. "    .     |     X\r\n" -> @message. ]
+    ]
+   ]
+  ]
+ ]
+ # While the compositor is paused by the scheduler, flash a readable L and R.
+ # Store and restore only these pixels; this also works on a direct framebuffer.
+ ? :load64[@console]==2 [
+  :load64[@c5+96] -> @done. ? @state!=9941 [ 16 -> @done. ]
+  :load64[@c5+104] -> @valid.
+  ? (@done!=@valid)*(1-((@done==16)*(@valid==8))) [
+   0 -> @i. ?? @i<2 [
+    "LR" -> @text. :load8[@text+@i] -> @k.
+    0 -> @j. ?? @j<14 [
+     :load8[@font+(@k-32)*7+:shr[@j|1]]-48 -> @c2.
+     :load64[@console+8]+((14+@j)*:load64[@console+32]+:shr[:load64[@console+16]|1]-19+@i*25)*4 -> @c0.
+     @listing+128+(@i*168+@j*12)*4 -> @c1.
+     0 -> @c3. ?? @c3<12 [
+      ? @valid==8 [ !store32[@c1|:load32[@c0]]. ]
+      ? @done==16 [ !store32[@c0|:load32[@c1]]. ] ~ [
+       0 -> @c4. ? (@c3>0)*(@c3<=10) [ ? :bitand[@c2|:shr[16|:shr[@c3-1|1]]] [ 1 -> @c4. ] ]
+       ? :bitand[@done|@i+1] [ 1-@c4 -> @c4. ]
+       0x00101010 -> @temporary. ? @c4 [ 0x00f0f0f0 -> @temporary. ]
+       !store32[@c0|@temporary].
+      ]
+      @c0+4 -> @c0. @c1+4 -> @c1. @c3+1 -> @c3.
+     ] @j+1 -> @j.
+    ] @i+1 -> @i.
+   ] !store64[@c5+104|@done].
+  ]
+ ]
 ]
 # A chart or take uses the identical 64-byte header and ordered payload as native Zero Rhythm.
 # Run this block only with a stopped recording and its freshly computed mono identity.
@@ -25786,7 +25940,8 @@
    !store64[@console + 440| :load64[@console + 440] + 1].
   ]
   !store64[@console + 296| :load64[@console + 296] + 1].
-  ? :load64[@console + 264] == 1 [ !switch[@console + 512| @console + 608]. ]
+  # The two-hand exercise owns two backed-up framebuffer cells until the round ends.
+  ? (:load64[@console + 264] == 1)*(1-((@state==9941)*(:load64[@console]==2))) [ !switch[@console + 512| @console + 608]. ]
   !switch[@console + 512| @console + 704].
  ]
 ]

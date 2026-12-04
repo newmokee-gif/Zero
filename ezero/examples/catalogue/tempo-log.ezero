@@ -1,0 +1,245 @@
+# Keep one checksummed piece header and one exclusively created file per take.
+usage :: [
+    "Usage: tempo-log new ID TITLE | record ID TAKE DATE clean|miss BPM | show ID [FIRST] | --file REQUEST" => show
+]
+
+byteCount :: word [
+    0 => n
+    scalars(word) => each c [ n + 1 + (c > 127) + (c > 2047) + (c > 65535) => n ]
+    n => return
+]
+
+idOK :: word [
+    (size(word) < 1) + (size(word) > 12) => when [ 0 => return ]
+    scalars(word) => cs
+    (cs[1] < 97) + (cs[1] > 122) => when [ 0 => return ]
+    cs => each c [
+        ((c >= 97) * (c <= 122) + (c >= 48) * (c <= 57) + (c == 45)) == 0 => when [ 0 => return ]
+    ]
+    1 => return
+]
+
+titleOK :: word [
+    (size(word) < 1) + (size(word) > 96) => when [ 0 => return ]
+    byteCount(word) > 96 => when [ 0 => return ]
+    scalars(word) => cs
+    (cs[1] == 32) + (cs[size(cs)] == 32) => when [ 0 => return ]
+    cs => each c [ (c < 32) + ((c >= 127) * (c <= 159)) + (c == 8232) + (c == 8233) => when [ 0 => return ] ]
+    1 => return
+]
+
+guestTitleOK :: word [
+    host() => when [ 1 => return ]
+    scalars(word) => each c [ c > 126 => when [ 0 => return ] ]
+    1 => return
+]
+
+positive :: word | limit [
+    (size(word) < 1) + (size(word) > 4) => when [ 0 => return ]
+    scalars(word) => cs
+    cs[1] == 48 => when [ 0 => return ]
+    0 => n
+    cs => each c [
+        (c < 48) + (c > 57) => when [ 0 => return ]
+        n * 10 + c - 48 => n
+    ]
+    n > limit => when [ 0 => return ]
+    n => return
+]
+
+multipleFour :: n [
+    [64 | 32 | 16 | 8 | 4] => each p [ n >= p => when [ n - p => n ] ]
+    n == 0 => return
+]
+
+dateKey :: word [
+    size(word) != 10 => when [ 0 => return ]
+    scalars(word) => cs
+    (cs[5] != 45) + (cs[8] != 45) => when [ 0 => return ]
+    [1 | 2 | 3 | 4 | 6 | 7 | 9 | 10] => each j [
+        (cs[j] < 48) + (cs[j] > 57) => when [ 0 => return ]
+    ]
+    (cs[1] - 48) * 10 + cs[2] - 48 => century
+    (cs[3] - 48) * 10 + cs[4] - 48 => yy
+    century * 100 + yy => year
+    (cs[6] - 48) * 10 + cs[7] - 48 => month
+    (cs[9] - 48) * 10 + cs[10] - 48 => day
+    (year == 0) + (month < 1) + (month > 12) + (day < 1) => when [ 0 => return ]
+    [31 | 28 | 31 | 30 | 31 | 30 | 31 | 31 | 30 | 31 | 30 | 31] => days
+    days[month] => cap
+    month == 2 => when [
+        yy == 0 => when [ multipleFour(century) => leap ] ~ [ multipleFour(yy) => leap ]
+        cap + leap => cap
+    ]
+    day > cap => when [ 0 => return ]
+    year * 10000 + month * 100 + day => return
+]
+
+hex8 :: n [
+    ["0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "a" | "b" | "c" | "d" | "e" | "f"] => alphabet
+    empty => result
+    [268435456 | 16777216 | 1048576 | 65536 | 4096 | 256 | 16 | 1] => each place [
+        0 => digit
+        [8 | 4 | 2 | 1] => each weight [
+            place * weight => part
+            n >= part => when [ n - part => n
+                digit + weight => digit ]
+        ]
+        result + alphabet[digit + 1] => result
+    ]
+    result => return
+]
+
+envelope :: body [
+    "ZTEXT001" + hex8(byteCount(body)) + hex8(checksum(body)) + "0000000\n" + body => return
+]
+
+header :: id | title [
+    envelope("ZWORK001\n" + id + "\n" + title + "\n") => return
+]
+
+event :: id | title | seq | date | mark | bpm [
+    envelope("ZTAKE001\n" + id + "\n" + title + "\n" + seq + "\n" + date + "\n" + mark + "\n" + bpm + "\n") => return
+]
+
+run :: args | n [
+    (n < 2) + (n > 6) => when [ usage() => return ]
+    args[1] => action
+    args[2] => id
+    (action == "new") * (n == 3) + (action == "record") * (n == 6) + (action == "show") * ((n == 2) + (n == 3)) => ok
+    ok == 0 => when [ usage() => return ]
+    idOK(id) == 0 => when [ "Use a lowercase work ID of 1 to 12 letters, digits or hyphens, starting with a letter." => show
+        0 => return ]
+    id + ".work" => work
+    id + ".t" => prefix
+    size(search(prefix + "*")) => count
+    action == "new" => when [
+        args[3] => title
+        titleOK(title) == 0 => when [ "Use a nonempty single-line title of up to 96 UTF-8 bytes." => show
+            0 => return ]
+        fileexists(work) + count => when [ "Choose a fresh work ID." => show
+            0 => return ]
+        guestTitleOK(title) == 0 => when [ "Zero OS can write ASCII work titles only. Use the native SDK for this title." => show
+            0 => return ]
+        header(id | title) => raw
+        writefile(work | raw) != byteCount(raw) => when [ "Could not create the work." => show
+            0 => return ]
+        ("Created " + work + ".") => show
+        0 => return
+    ]
+    fileexists(work) == 0 => when [ "Cannot read the work header." => show
+        0 => return ]
+    read(work) => raw
+    lines(raw) => lineset
+    size(lineset) != 5 => when [ "Invalid work header." => show
+        0 => return ]
+    lineset[4] => title
+    titleOK(title) == 0 => when [ "Invalid work header." => show
+        0 => return ]
+    raw != header(id | title) => when [ "Invalid work header." => show
+        0 => return ]
+    1 => first
+    count > 10 => when [ count - 9 => first ]
+    action == "show" => when [ n == 3 => when [
+        positive(args[3] | 2048) => first
+        (first == 0) + ((first > count) * (first != 1)) => when [ "Choose a starting take in this history." => show
+            0 => return ]
+    ] ]
+    0 => requested
+    action == "record" => when [
+        positive(args[3] | 2048) => requested
+        dateKey(args[4]) => date
+        args[5] => mark
+        positive(args[6] | 999) => bpm
+        (requested == 0) + (date == 0) + ((mark != "clean") * (mark != "miss")) + (bpm == 0) => when [
+            "Use take 1-2048, YYYY-MM-DD, clean or miss, and 1-999 BPM." => show
+            0 => return
+        ]
+        event(id | title | requested | args[4] | mark | bpm) => incoming
+    ]
+    [] => page
+    0 => clean
+    0 => latestKey
+    0 => best
+    0 => repeats
+    1 => i
+    count => repeat [
+        prefix + i => path
+        fileexists(path) == 0 => when [ "History is incomplete or damaged." => show
+            0 => return ]
+        read(path) => item
+        lines(item) => rows
+        size(rows) != 9 => when [ "History is incomplete or damaged." => show
+            0 => return ]
+        dateKey(rows[6]) => key
+        rows[7] => status
+        positive(rows[8] | 999) => speed
+        (key == 0) + ((status != "clean") * (status != "miss")) + (speed == 0) => when [ "History is incomplete or damaged." => show
+            0 => return ]
+        item != event(id | title | i | rows[6] | status | speed) => when [ "History is incomplete or damaged." => show
+            0 => return ]
+        requested == i => when [ item == incoming => when [ 1 => repeats ] ]
+        status == "clean" => when [
+            clean + 1 => clean
+            speed > best => when [ speed => best ]
+            key >= latestKey => when [ key => latestKey
+                speed => lastSpeed
+                rows[6] => lastDate
+                i => lastTake ]
+        ]
+        (i >= first) * (i < first + 10) => when [
+            page + [empty + i + " | " + rows[6] + " | " + status + " | " + speed + " BPM"] => page
+        ]
+        i + 1 => i
+    ]
+    action == "record" => when [
+        requested <= count => when [
+            repeats => when [ ("Take " + requested + " already recorded.") => show ] ~ [ "That take number already has different data." => show ]
+            0 => return
+        ]
+        requested != count + 1 => when [ ("Next take: " + (count + 1) + ".") => show
+            0 => return ]
+        guestTitleOK(title) == 0 => when [ "Zero OS can write ASCII work titles only. Use the native SDK for this title." => show
+            0 => return ]
+        writefile(prefix + requested | incoming) != byteCount(incoming) => when [ "Could not record the take." => show
+            0 => return ]
+        ("Recorded take " + requested + ".") => show
+        0 => return
+    ]
+    ("Piece: " + title) => show
+    count == 0 => when [ "No takes recorded." => show ]
+    page => each entry [ entry => show ]
+    ("Clean takes: " + clean + "/" + count) => show
+    clean => when [
+        ("Latest clean: " + lastSpeed + " BPM on " + lastDate + " (take " + lastTake + ")") => show
+        ("Best clean: " + best + " BPM") => show
+    ] ~ [ "Latest clean: none" => show
+        "Best clean: none" => show ]
+    count < 2048 => when [ ("Next take: " + (count + 1)) => show ] ~ [ "History is full." => show ]
+]
+
+request :: path [
+    path == empty => when [ "Cannot read the tempo request." => show
+        0 => return ]
+    fileexists(path) == 0 => when [ "Cannot read the tempo request." => show
+        0 => return ]
+    read(path) => raw
+    size(raw) > 400 => when [ "Tempo request exceeds 400 bytes." => show
+        0 => return ]
+    byteCount(raw) > 400 => when [ "Tempo request exceeds 400 bytes." => show
+        0 => return ]
+    lines(raw) => args
+    size(args) => n
+    n => when [ args[n] == empty => when [ n - 1 => n ] ]
+    run(args | n) => done
+]
+
+host() => when [
+    arguments() => args
+    size(args) => n
+    n => when [
+        args[1] == "--file" => when [
+            n == 2 => when [ request(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ run(args | n) => done ]
+    ] ~ [ usage() => done ]
+] ~ [ request(tempo.in) => done ]

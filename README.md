@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.56
+
+Practice a polyrhythm with separate cues for each hand. Run `zero-rhythm poly 3 2 120 2` in a native SDK, or `rhythm poly 3 2 120 2` at the guest terminal. Each 1.5-second cycle contains three left-hand beats and two right-hand beats. Both hands start together.
+
+Use `apps/rehearsal-sheet` to print a running order with timed handoffs and pauses. Use `apps/tempo-log` to record takes and see the latest tempo and the best clean tempo for a piece.
+
+[Examples and checks](verification/zero-0.44.56.ztext) · [Download 0.44.56](distributions/0.44.56/)
+
 ## Zero OS 0.44.55
 
 Compare how much of a voxel part touches a flat table in six placements. From the SDK root, run `apps/seat-area 10 --model verification/seat1068/part.vox`. The sample rests on four 10 mm square faces with its low Y side down, giving 400 mm² of contact. Turn it over and only one face touches, giving 100 mm².

@@ -10,16 +10,73 @@
 0 => @events. 0 => @eventsCount. 0 => @songId. 0 => @chartId. 0 => @destination.
 0 => @points. 0 => @hits. 0 => @extra. 0 => @used. 0 => @length.
 0 => @message. 0 => @rate.
+0 => @polyLeft. 0 => @polyRight. 0 => @polyBpm. 0 => @polyCycles.
+0 => @polyL. 0 => @polyR. 0 => @polyStart. 0 => @polyNow.
 48000 -> @rate. :hostalloc[32768] -> @work. ? @work==0 [ !exit[71]. ]
 @work+64 -> @notes. @work+8448 -> @events.
 # Layout: chart at 0, take at 8384, input block at 16800, stage name at 20000.
 :argcount[] -> @size.
 ? @size [
- :argument[1] -> @zp. 1 -> @j. ?? @j<=3 [
-  "mark" -> @zv. ? @j==2 [ "play" -> @zv. ] ? @j==3 [ "replay" -> @zv. ]
+ :argument[1] -> @zp. 1 -> @j. ?? @j<=4 [
+  "mark" -> @zv. ? @j==2 [ "play" -> @zv. ] ? @j==3 [ "replay" -> @zv. ] ? @j==4 [ "poly" -> @zv. ]
   0 -> @i. ?? (:load8[@zv+@i]!=0)*(:load8[@zp+@i]==:load8[@zv+@i]) [ @i+1 -> @i. ]
   ? :load8[@zp+@i]==:load8[@zv+@i] [ @j -> @mode. ] @j+1 -> @j.
  ]
+]
+? @mode==4 [
+ # The same cycle has LEFT evenly spaced left-hand hits and RIGHT right-hand hits.
+ 4 -> @polyCycles. 60000 -> @rate. 0 -> @lvEnd.
+ 1 -> @zk. ? (@size<4)+(@size>5) [ 0 -> @zk. ]
+ 2 -> @j. ?? (@j<=@size)*@zk [
+  :argument[@j] -> @zp. 0 -> @i. 0 -> @zv. :load8[@zp] -> @zt.
+  ?? (@i<3)*(@zt>=48)*(@zt<=57) [
+   @zv*10+@zt-48 -> @zv. @i+1 -> @i. :load8[@zp+@i] -> @zt.
+  ]
+  ? (@i==0)+(@zt!=0) [ 0 -> @zk. ]
+  ? @j<4 [
+   ? (@zv<1)+(@zv>9) [ 0 -> @zk. ]
+   ? @j==2 [ @zv -> @polyLeft. ] ~ [ @zv -> @polyRight. ]
+  ]
+  ? @j==4 [ @zv -> @polyBpm. ? (@zv<40)+(@zv>240) [ 0 -> @zk. ] ]
+  ? @j==5 [ @zv -> @polyCycles. ? (@zv<1)+(@zv>8) [ 0 -> @zk. ] ]
+  @j+1 -> @j.
+ ]
+ ? @zk==0 [
+  "zero-rhythm poly LEFT RIGHT BPM [CYCLES]. Hands 1..9, BPM 40..240, cycles 1..8.\n" -> @message.
+  0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ] !exit[64].
+ ]
+ :host[] -> @lvHost. ? @lvHost==1 [ 60000000000 -> @rate. ] ~ [
+  ? @lvHost!=2 [ !exit[69]. ]
+  :hostlibrary["kernel32.dll"] -> @zv. ? @zv==0 [ !exit[69]. ]
+  :hostsymbol[@zv|"GetTickCount64"] -> @handle. ? @handle==0 [ !exit[69]. ]
+ ]
+ @polyLeft*@polyRight*@polyCycles -> @length.
+ "Follow each X with that hand. Ctrl+C to stop.\nLeft hand | Right hand\n" -> @message.
+ 0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+ 1 -> @lvReady. ?? @lvEnd==0 [
+  ? @lvHost==1 [
+   :hostsyscall[228|1|@work|0|0|0|0] -> @zt. ? @zt!=0 [ !exit[74]. ]
+   :load64[@work]*1000000000+:load64[@work+8] -> @polyNow.
+  ] ~ [ :hostcall12[@handle|0|0|0|0|0|0|0|0|0|0|0|0] -> @polyNow. ]
+  ? @lvReady [ @polyNow -> @polyStart. 0 -> @lvReady. ]
+  @polyL -> @zk. ? @polyR<@zk [ @polyR -> @zk. ]
+  ? (@polyNow-@polyStart)*@polyBpm*@polyRight>=@zk*@rate [
+   ? @zk==@length [ "Polyrhythm complete.\n" -> @message. 1 -> @lvEnd. ] ~ [
+    @polyL -> @zi. @polyR -> @j.
+    ? @zi==@zk [ @zi+@polyRight -> @zi. ] ? @j==@zk [ @j+@polyLeft -> @j. ]
+    ? @j<@zi [ @j -> @zi. ]
+    ? (@polyNow-@polyStart)*@polyBpm*@polyRight>=@zi*@rate [
+     "Terminal too slow for this tempo. Try a lower BPM.\n" -> @message. 2 -> @lvEnd.
+    ] ~ [
+     ? @polyL==@zk [
+      @polyL+@polyRight -> @polyL. "    X     |     .\n" -> @message.
+      ? @polyR==@zk [ @polyR+@polyLeft -> @polyR. "    X     |     X\n" -> @message. ]
+     ] ~ [ @polyR+@polyLeft -> @polyR. "    .     |     X\n" -> @message. ]
+    ]
+   ]
+   0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
+  ] ~ [ :hostwait[2] -> @zt. ]
+ ] ? @lvEnd==2 [ !exit[75]. ] !exit[0].
 ]
 3 -> @wanted. ? @mode!=1 [ 4 -> @wanted. ]
 ? (@mode!=3)*(@size==@wanted+1) [
@@ -28,7 +85,7 @@
  ? :load8[@zp+@i]==:load8[@zv+@i] [ 1 -> @typed. ]
 ]
 ? (@mode==0)+(@size!=@wanted+@typed) [
- "Zero Rhythm\n  mark TRACK NEW.zbeat [--samples]\n  play TRACK CHART NEW.ztake [--samples]\n  replay TRACK CHART TAKE\nTRACK accepts Zero Media audio, Zero Voice, and mono 48 kHz 16-bit PCM in RIFF/WAVE or FORM/AIFF. With --samples, enter one sample number per line, starting at 1.\n" -> @message.
+ "Zero Rhythm\n  poly LEFT RIGHT BPM [CYCLES]\n  mark TRACK NEW.zbeat [--samples]\n  play TRACK CHART NEW.ztake [--samples]\n  replay TRACK CHART TAKE\nTRACK accepts Zero Media audio, Zero Voice, and mono 48 kHz 16-bit PCM in RIFF/WAVE or FORM/AIFF. With --samples, enter one sample number per line, starting at 1.\n" -> @message.
  0 -> @i. ?? :load8[@message+@i] [ !put[:load8[@message+@i]]. @i+1 -> @i. ]
  ? @size==0 [ !exit[0]. ] ? @size==1 [
   :argument[1] -> @zp. "--help" -> @zv. 0 -> @i.

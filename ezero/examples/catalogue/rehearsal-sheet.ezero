@@ -1,0 +1,172 @@
+# Build a timed, printable rehearsal running order from a plain-text plan.
+usage :: [ "Usage: rehearsal-sheet PLAN NEW-PAGE | rehearsal-sheet --file REQUEST" => show ]
+
+quot :: n | d [
+    n < d => when [ 0 => return ]
+    quot(n | d + d) * 2 => q
+    n - q * d >= d => when [ q + 1 => return ]
+    q => return
+]
+two :: n [
+    n < 10 => when [ "0" + n => return ]
+    empty + n => return
+]
+clockText :: seconds [
+    empty => day
+    seconds >= 86400 => when [ "+1d " => day
+        seconds - 86400 => seconds ]
+    quot(seconds | 60) => minutes
+    quot(minutes | 60) => hours
+    day + two(hours) + ":" + two(minutes - hours * 60) + ":" + two(seconds - minutes * 60) => return
+]
+# Invalid times return 100000. Durations use MM:SS, clocks use HH:MM:SS.
+timeValue :: field | clock [
+    size(field) != 5 + 3 * clock => when [ 100000 => return ]
+    scalars(field) => points
+    [] => numbers
+    0 => value
+    1 => i
+    points => each c [
+        (i == 3) + (i == 6) => when [
+            c != 58 => when [ 100000 => return ]
+            numbers + [value] => numbers
+            0 => value
+        ] ~ [
+            (c < 48) + (c > 57) => when [ 100000 => return ]
+            value * 10 + c - 48 => value
+        ]
+        i + 1 => i
+    ]
+    value >= 60 => when [ 100000 => return ]
+    clock => when [
+        (numbers[1] >= 24) + (numbers[2] >= 60) => when [ 100000 => return ]
+        numbers[1] * 3600 + numbers[2] * 60 + value => return
+    ]
+    numbers[1] * 60 + value => return
+]
+# All displayed titles and cues are printable on the stock fixed-width page.
+label :: value | limit [
+    size(value) => n
+    (n == 0) + (n > limit) => when [ 0 => return ]
+    scalars(value) => chars
+    (chars[1] == 32) + (chars[n] == 32) => when [ 0 => return ]
+    chars => each c [ (c < 32) + (c > 126) => when [ 0 => return ] ]
+    1 => return
+]
+# Reject lone CR before lines() can normalize it. Request paths may use UTF-8.
+lineData :: raw | limit [
+    size(raw) > limit => when [ [] => return ]
+    0 => bytes
+    0 => previous
+    scalars(raw) => each c [
+        (previous == 13) * (c != 10) => when [ [] => return ]
+        bytes + 1 + (c > 127) + (c > 2047) + (c > 65535) => bytes
+        c => previous
+    ]
+    (previous == 13) + (bytes > limit) => when [ [] => return ]
+    lines(raw) => return
+]
+hex8 :: number [
+    ["0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "a" | "b" | "c" | "d" | "e" | "f"] => digits
+    empty => result
+    [268435456 | 16777216 | 1048576 | 65536 | 4096 | 256 | 16 | 1] => each place [
+        0 => digit
+        15 => repeat [
+            number >= place => when [ number - place => number
+                digit + 1 => digit ]
+        ]
+        result + digits[digit + 1] => result
+    ]
+    result => return
+]
+fail :: message [ message => show
+    empty => return ]
+sheet :: raw [
+    lineData(raw | 2000) => rows
+    size(rows) => n
+    n => when [ rows[n] == empty => when [ n - 1 => n ] ]
+    (n < 6) + (n > 99) => when [ fail("A plan needs 1 to 32 complete records.") => return ]
+    (rows[1] != "ZREHEARSAL1") + (label(rows[2] | 48) == 0) => when [
+        fail("Invalid rehearsal plan header or title.") => return ]
+    timeValue(rows[3] | 1) => start
+    start == 100000 => when [ fail("Use a 24-hour start time HH:MM:SS.") => return ]
+    quot(n - 3 | 3) => records
+    3 + 3 * records != n => when [ fail("A plan needs 1 to 32 complete records.") => return ]
+    ["Rehearsal: " + rows[2] | empty] => page
+    start => now
+    0 => number
+    0 => change
+    4 => i
+    records => repeat [
+        rows[i] => kind
+        rows[i + 1] => duration
+        rows[i + 2] => cue
+        (kind != "N") * (kind != "T") * (kind != "P") => when [
+            fail("Use N for a number, T for a change or P for a pause.") => return ]
+        timeValue(duration | 0) => span
+        (span == 100000) + ((span == 0) * (kind != "T")) => when [
+            fail("Use MM:SS durations. Only a change may take 00:00.") => return ]
+        label(cue | 40) == 0 => when [ fail("Use a printable cue of 1 to 40 characters.") => return ]
+        clockText(now) + "  " => stamp
+        kind == "N" => when [
+            number * (change == 0) => when [
+                page + [stamp + "Segue " + number + ">" + (number + 1) + " [00:00]"] => page ]
+            number + 1 => number
+            0 => change
+            "#" + number + " " + cue => description
+        ] ~ [
+            (number == 0) + (i + 2 == n) => when [
+                fail("Place changes and pauses between two numbers.") => return ]
+            "Pause: " + cue => description
+            kind == "T" => when [
+                change => when [ fail("Only one change is allowed between two numbers.") => return ]
+                1 => change
+                "Change " + number + ">" + (number + 1) + ": " + cue => description ]
+        ]
+        page + [stamp + description + " [" + duration + "]"] => page
+        now + span => now
+        now - start > 86400 => when [ fail("A rehearsal may last at most 24 hours.") => return ]
+        i + 3 => i
+    ]
+    page + [clockText(now) + "  End"] => page
+    join(page | "\r\n") + "\r\n" => body
+    "ZTEXT001" + hex8(size(body)) + hex8(checksum(body)) + "0000000\n" + body => return
+]
+makeSheet :: args | n [
+    n != 2 => when [ usage() => return ]
+    args[1] => input
+    args[2] => output
+    (input == empty) + (output == empty) => when [ usage() => return ]
+    fileexists(output) => when [ "Choose a fresh output filename." => show
+        0 => return ]
+    fileexists(input) == 0 => when [ "Cannot read the rehearsal plan." => show
+        0 => return ]
+    sheet(read(input)) => page
+    page == empty => when [ 0 => return ]
+    (host() == 0) * (size(page) > 400) => when [ "Guest pages are limited to 400 bytes." => show
+        0 => return ]
+    writefile(output | page) != size(page) => when [ "Could not write the rehearsal sheet." => show
+        0 => return ]
+    ("Saved " + output + ".") => show
+]
+request :: path [
+    path == empty => when [ "Cannot read the rehearsal request." => show
+        0 => return ]
+    fileexists(path) == 0 => when [ "Cannot read the rehearsal request." => show
+        0 => return ]
+    lineData(read(path) | 400) => args
+    size(args) => n
+    n == 0 => when [ "Use two request lines within 400 UTF-8 bytes." => show
+        0 => return ]
+    args[n] == empty => when [ n - 1 => n ]
+    makeSheet(args | n) => done
+]
+host() => when [
+    arguments() => args
+    size(args) => n
+    n => when [
+        args[1] == "--file" => when [
+            n == 2 => when [ request(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ makeSheet(args | n) => done ]
+    ] ~ [ usage() => done ]
+] ~ [ request(sheet.in) => done ]
