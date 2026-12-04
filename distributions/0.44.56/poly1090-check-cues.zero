@@ -1,0 +1,53 @@
+# Validate the first complete two-hand exercise in a native or guest terminal capture.
+# zero-poly-check LEFT RIGHT CYCLES CAPTURE
+0 => @left. 0 => @right. 0 => @cycles. 0 => @a. 0 => @b.
+0 => @i. 0 => @j. 0 => @n. 0 => @digit. 0 => @s. 0 => @fd.
+0 => @buf. 0 => @bytes. 0 => @pos. 0 => @start. 0 => @len. 0 => @received.
+0 => @phase. 0 => @expected. 0 => @which. 0 => @same. 0 => @cmp.
+? :argcount[]!=4 [ !exit[64]. ]
+1 -> @i. ?? @i<=3 [
+ :argument[@i] -> @s. 0 -> @j. 0 -> @n.
+ ?? :load8[@s+@j] [ :load8[@s+@j] -> @digit.
+  ? (@j>=3)+(@digit<48)+(@digit>57) [ !exit[64]. ]
+  @n*10+@digit-48 -> @n. @j+1 -> @j.
+ ]
+ ? (@n<1)+(@n>9)+((@i==3)*(@n>8)) [ !exit[64]. ]
+ ? @i==1 [ @n -> @left. ] ? @i==2 [ @n -> @right. ] ? @i==3 [ @n -> @cycles. ] @i+1 -> @i.
+]
+:fileopen[:argument[4]|0] -> @fd. ? @fd==-1 [ !exit[66]. ]
+:filesize[@fd] -> @bytes. ? (@bytes==0)+(@bytes>65536) [ :fileclose[@fd] -> @received. !exit[65]. ]
+:hostalloc[@bytes+1] -> @buf. ? @buf==0 [ :fileclose[@fd] -> @received. !exit[71]. ]
+0 -> @pos. ?? @pos<@bytes [ :fileread[@fd|@buf+@pos|@bytes-@pos] -> @received.
+ ? (@received==0)+(@received>@bytes-@pos) [ :fileclose[@fd] -> @received. !exit[74]. ] @pos+@received -> @pos.
+]
+:fileread[@fd|@buf+@bytes|1] -> @received. :fileclose[@fd] -> @i. ? (@i!=0)+(@received!=0) [ !exit[74]. ]
+0 -> @pos. ?? @pos<@bytes [
+ @pos -> @start. ?? (@pos<@bytes)*(:load8[@buf+@pos]!=10) [ @pos+1 -> @pos. ]
+ @pos-@start -> @len. ? @len [ ? :load8[@buf+@start+@len-1]==13 [ @len-1 -> @len. ] ]
+ ? @pos<@bytes [ @pos+1 -> @pos. ]
+ 0 -> @which. 0 -> @cmp.
+ ?? @which<5 [
+  "Left hand | Right hand" -> @s. ? @which==1 [ "    X     |     ." -> @s. ]
+  ? @which==2 [ "    .     |     X" -> @s. ] ? @which==3 [ "    X     |     X" -> @s. ]
+  ? @which==4 [ "Polyrhythm complete." -> @s. ]
+  0 -> @j. 1 -> @same. ?? (@j<@len)*@same*(:load8[@s+@j]!=0) [ ? :load8[@s+@j]!=:load8[@buf+@start+@j] [ 0 -> @same. ] @j+1 -> @j. ]
+  ? @same*(@j==@len) [ ? :load8[@s+@j]==0 [ @which+1 -> @cmp. ] ] @which+1 -> @which.
+ ]
+ ? @phase==0 [ ? @cmp==1 [ 1 -> @phase. ] ] ~ [
+  ? @phase==1 [
+   ? (@a==@left*@cycles)*(@b==@right*@cycles) [
+    ? @cmp!=5 [ !exit[65]. ] 2 -> @phase.
+   ] ~ [
+    # Compare fractions a/LEFT and b/RIGHT without division or rounding.
+    0 -> @expected.
+    ? @a*@right<=@b*@left [ @expected+1 -> @expected. ]
+    ? @b*@left<=@a*@right [ @expected+2 -> @expected. ]
+    ? @cmp!=@expected+1 [ !exit[65]. ]
+    ? :bitand[@expected|1] [ @a+1 -> @a. ] ? :bitand[@expected|2] [ @b+1 -> @b. ]
+   ]
+  ] ~ [ ? @cmp [ !exit[65]. ] ]
+ ]
+]
+? @phase!=2 [ !exit[65]. ]
+"PASS both hand lanes and the complete cycle count.\n" -> @s.
+0 -> @i. ?? :load8[@s+@i] [ !put[:load8[@s+@i]]. @i+1 -> @i. ]
