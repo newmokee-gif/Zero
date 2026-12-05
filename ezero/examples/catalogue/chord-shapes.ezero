@@ -1,0 +1,216 @@
+# Find compact chord voicings for several six-string tunings.
+usage :: [
+    "Usage: chord-shapes ROOT QUALITY LAST TUNING... | --file REQUEST" => show
+]
+
+wrap :: value [
+    value >= 24 => when [ value - 24 => value ]
+    value >= 12 => when [ value - 12 => value ]
+    value => return
+]
+
+pitch :: points [
+    size(points) => n
+    (n == 0) + (n > 2) => when [ 12 => return ]
+    points[1] => letter
+    (letter < 65) + (letter > 71) => when [ 12 => return ]
+    [9 | 11 | 0 | 2 | 4 | 5 | 7] => natural
+    natural[letter - 64] => value
+    n == 2 => when [
+        points[2] == 35 => when [ value + 1 => value ] ~ [
+            points[2] != 98 => when [ 12 => return ]
+            value + 11 => value
+        ]
+    ]
+    wrap(value) => return
+]
+
+tuning :: name [
+    name == "standard" => when [ [4 | 11 | 7 | 2 | 9 | 4] => return ]
+    name == "drop-d" => when [ [4 | 11 | 7 | 2 | 9 | 2] => return ]
+    name == "dadgad" => when [ [2 | 9 | 7 | 2 | 9 | 2] => return ]
+    name == "open-g" => when [ [2 | 11 | 7 | 2 | 7 | 2] => return ]
+    name == "open-d" => when [ [2 | 9 | 6 | 2 | 9 | 2] => return ]
+    (size(name) < 11) + (size(name) > 17) => when [ [] => return ]
+    [] => strings
+    [] => part
+    scalars(name + ",") => each c [
+        c == 44 => when [
+            pitch(part) => value
+            (value > 11) + (size(strings) == 6) => when [ [] => return ]
+            strings + [value] => strings
+            [] => part
+        ] ~ [
+            size(part) == 2 => when [ [] => return ]
+            part + [c] => part
+        ]
+    ]
+    size(strings) != 6 => when [ [] => return ]
+    strings => return
+]
+
+intervals :: quality [
+    quality == "major" => when [ [0 | 4 | 7] => return ]
+    quality == "minor" => when [ [0 | 3 | 7] => return ]
+    quality == "dim" => when [ [0 | 3 | 6] => return ]
+    quality == "aug" => when [ [0 | 4 | 8] => return ]
+    quality == "sus2" => when [ [0 | 2 | 7] => return ]
+    quality == "sus4" => when [ [0 | 5 | 7] => return ]
+    quality == "7" => when [ [0 | 4 | 7 | 10] => return ]
+    quality == "maj7" => when [ [0 | 4 | 7 | 11] => return ]
+    quality == "min7" => when [ [0 | 3 | 7 | 10] => return ]
+    [] => return
+]
+
+contains :: values | elem [
+    values => each v [ v == elem => when [ 1 => return ] ]
+    0 => return
+]
+
+# Choose one unused chord tone on each successive string.
+choose :: choices | stringNo | count | used | frets | anchored | low [
+    count == 0 => when [
+        anchored => when [ frets => return ]
+        [] => return
+    ]
+    choices[stringNo] => each pair [
+        contains(used | pair[1]) == 0 => when [
+            choose(choices | stringNo + 1 | count - 1 | used + [pair[1]] | frets + [pair[2]] | anchored + (pair[2] == low) | low) => shape
+            size(shape) => when [ shape => return ]
+        ]
+    ]
+    [] => return
+]
+
+# Search bass-side groups first. At least one note must lie on LOW.
+position :: opens | tones | count | low | last [
+    [] => choices
+    opens => each stringPitch [
+        [] => options
+        low => fret
+        4 => repeat [
+            fret <= last => when [
+                tones[1 + wrap(stringPitch + fret)] => which
+                which => when [ options + [[which | fret]] => options ]
+            ]
+            fret + 1 => fret
+        ]
+        choices + [options] => choices
+    ]
+    7 - count => first
+    7 - count => repeat [
+        choose(choices | first | count | [] | [] | 0 | low) => frets
+        size(frets) => when [
+            [] => tokens
+            1 => i
+            6 => repeat [
+                (i >= first) * (i < first + count) => when [
+                    tokens + [empty + frets[i + 1 - first]] => tokens
+                ] ~ [ tokens + ["x"] => tokens ]
+                i + 1 => i
+            ]
+            join(tokens | ",") => return
+        ]
+        first - 1 => first
+    ]
+    empty => return
+]
+
+execute :: args [
+    size(args) => n
+    (n < 4) + (n > 9) => when [ usage() => return ]
+    12 => root
+    size(args[1]) <= 2 => when [ pitch(scalars(args[1])) => root ]
+    root > 11 => when [ "Use a note A to G with an optional # or b." => show
+        0 => return ]
+    intervals(args[2]) => steps
+    size(steps) == 0 => when [ "Use major, minor, dim, aug, sus2, sus4, 7, maj7 or min7." => show
+        0 => return ]
+    decimal32(args[3] | 25) => last
+    (last > 24) + (args[3] != empty + last) => when [ "Use a last fret from 0 to 24." => show
+        0 => return ]
+    [] => tunings
+    4 => i
+    n - 3 => repeat [
+        tuning(args[i]) => strings
+        size(strings) == 0 => when [
+            ("Invalid tuning " + (i - 3) + ". Use a preset or six comma-separated notes, string 1 first.") => show
+            0 => return
+        ]
+        tunings + [strings] => tunings
+        i + 1 => i
+    ]
+    [] => pcs
+    steps => each step [ pcs + [wrap(root + step)] => pcs ]
+    [] => tones
+    0 => pc
+    12 => repeat [
+        0 => member
+        1 => j
+        pcs => each note [ note == pc => when [ j => member ]
+            j + 1 => j ]
+        tones + [member] => tones
+        pc + 1 => pc
+    ]
+    (args[1] + " " + args[2] + " | last fret " + last) => show
+    4 => i
+    tunings => each strings [
+        ("Tuning " + args[i]) => show
+        0 => found
+        0 => low
+        last + 1 => repeat [
+            found < 3 => when [
+                position(strings | tones | size(steps) | low | last) => stroke
+                stroke != empty => when [
+                    ("  Fret " + low + ": " + stroke) => show
+                    found + 1 => found
+                ]
+            ]
+            low + 1 => low
+        ]
+        found == 0 => when [ "  No matching position." => show ]
+        i + 1 => i
+    ]
+]
+
+request :: path [
+    path == empty => when [ "Cannot read chord request." => show
+        0 => return ]
+    scalars(path) => each c [
+        (c == 10) + (c == 13) => when [ "Cannot read chord request." => show
+            0 => return ]
+    ]
+    fileexists(path) == 0 => when [
+        host() == 0 => when [ size(search(chord.in)) => when [
+            "Cannot read chord.in. Use up to 400 bytes of ASCII text." => show
+            0 => return
+        ] ]
+        "Cannot read chord request." => show
+        0 => return
+    ]
+    read(path) => raw
+    size(raw) => bytes
+    bytes <= 400 => when [
+        scalars(raw) => each c [ bytes + (c > 127) + (c > 2047) + (c > 65535) => bytes ]
+    ]
+    bytes > 400 => when [ "Chord request exceeds 400 bytes." => show
+        0 => return ]
+    lines(raw) => rows
+    size(rows) => n
+    n => when [ rows[n] == empty => when [ n - 1 => n ] ]
+    (n < 4) + (n > 9) => when [ usage() => return ]
+    [] => args
+    1 => i
+    n => repeat [ args + [rows[i]] => args
+        i + 1 => i ]
+    execute(args) => done
+]
+
+host() => when [
+    arguments() => args
+    size(args) => when [
+        args[1] == "--file" => when [
+            size(args) == 2 => when [ request(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ execute(args) => done ]
+    ] ~ [ usage() => done ]
+] ~ [ request(chord.in) => done ]

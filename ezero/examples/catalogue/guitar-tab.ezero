@@ -1,0 +1,195 @@
+# Enter six-string tablature in treble-to-bass order (e, B, G, D, A, E).
+usage :: [ "guitar-tab LAST CAPO STROKE... | save NEW LAST CAPO STROKE... | open TAB | append TAB NEW STROKE... | --file REQUEST" => show ]
+
+# Each comma-delimited field is a canonical decimal fret or, in a stroke, x.
+fields :: token | allowMute [
+    (size(token) == 0) + (size(token) > 17) => when [ [] => return ]
+    [] => result
+    0 => digits
+    0 => value
+    0 => muted
+    scalars(token + ",") => each c [
+        c == 44 => when [
+            (digits + muted == 0) + (size(result) >= 6) => when [ [] => return ]
+            muted => when [ 25 => value ]
+            result + [value] => result
+            0 => digits
+            0 => value
+            0 => muted
+        ] ~ [
+            (c == 120) * allowMute => when [
+                digits + muted => when [ [] => return ]
+                1 => muted
+            ] ~ [
+                (c < 48) + (c > 57) + muted + (digits >= 2) + ((digits == 1) * (value == 0)) => when [ [] => return ]
+                value * 10 + c - 48 => value
+                value > 24 => when [ [] => return ]
+                digits + 1 => digits
+            ]
+        ]
+    ]
+    result => return
+]
+
+tail :: data | first [
+    [] => result
+    first => i
+    size(data) => repeat [ i <= size(data) => when [
+        result + [data[i]] => result
+        i + 1 => i
+    ] ]
+    result => return
+]
+
+# The score is LAST, CAPO and one stroke per column.
+check :: score [
+    size(score) => n
+    (n < 3) + (n > 18) => when [ ["Enter 1 to 16 strokes."] => return ]
+    fields(score[1] | 0) => bounds
+    size(bounds) == 1 => when [ bounds[1] => last
+        [last | last | last | last | last | last] => bounds ]
+    size(bounds) != 6 => when [ ["Use one last fret or six last frets, each 0 to 24."] => return ]
+    fields(score[2] | 0) => cp
+    size(cp) != 1 => when [ ["Use one capo position from 0 to 24."] => return ]
+    cp[1] => capo
+    1 => stringNo
+    bounds => each last [
+        capo > last => when [ ["Capo is past the last fret on string " + stringNo + "."] => return ]
+        stringNo + 1 => stringNo
+    ]
+    [] => columns
+    3 => i
+    n - 2 => repeat [
+        fields(score[i] | 1) => chord
+        size(chord) != 6 => when [ ["Stroke " + (i - 2) + " needs six fields, each 0 to 24 or x."] => return ]
+        1 => stringNo
+        chord => each fret [
+            (fret < 25) * (fret + capo > bounds[stringNo]) => when [
+                ["Stroke " + (i - 2) + ", string " + stringNo + ": fret " + fret + " exceeds " + (bounds[stringNo] - capo) + " above the capo."] => return
+            ]
+            stringNo + 1 => stringNo
+        ]
+        columns + [chord] => columns
+        i + 1 => i
+    ]
+    [empty | capo | bounds | columns] => return
+]
+
+display :: tab [
+    ["e" | "B" | "G" | "D" | "A" | "E"] => names
+    tab[4] => columns
+    ("Capo: " + tab[2] + " | Strokes: " + size(columns)) => show
+    1 => s
+    6 => repeat [
+        names[s] + "|" => row
+        columns => each chord [
+            chord[s] => f
+            f == 25 => when [ row + "---" => row ] ~ [
+                row + "-" + f => row
+                f < 10 => when [ row + "-" => row ]
+            ]
+        ]
+        (row + "|") => show
+        s + 1 => s
+    ]
+]
+
+# A path is one OS filename, including when it came from a line of tab.in.
+validName :: name [
+    size(name) => bytes
+    (bytes == 0) + (bytes > 4095) => when [ 0 => return ]
+    scalars(name) => each c [
+        (c == 0) + (c == 10) + (c == 13) => when [ 0 => return ]
+        bytes + (c > 127) + (c > 2047) + (c > 65535) => bytes
+    ]
+    bytes <= 4095 => return
+]
+
+occupied :: name [
+    fileexists(name) => when [ 1 => return ]
+    host() => when [ 0 => return ]
+    scalars(name) => each c [ (c == 42) + (c == 63) => when [ 0 => return ] ]
+    size(search(name)) => return
+]
+
+linesFrom :: name [
+    validName(name) == 0 => when [ [] => return ]
+    fileexists(name) == 0 => when [ [] => return ]
+    read(name) => raw
+    size(raw) => bytes
+    bytes <= 400 => when [
+        scalars(raw) => each c [ bytes + (c > 127) + (c > 2047) + (c > 65535) => bytes ]
+    ]
+    bytes > 400 => when [ [] => return ]
+    lines(raw) => data
+    size(data) => n
+    n => when [ data[n] == empty => when [ n - 1 => n ] ]
+    n > 24 => when [ [] => return ]
+    [] => result
+    1 => i
+    n => repeat [ result + [data[i]] => result
+        i + 1 => i ]
+    result => return
+]
+
+execute :: args [
+    size(args) => n
+    n == 0 => when [ usage() => return ]
+    args[1] => cmd
+    empty => newname
+    0 => writing
+    [] => score
+    (cmd == "open") + (cmd == "append") => when [
+        ((cmd == "open") * (n != 2)) + ((cmd == "append") * (n < 4)) => when [ usage() => return ]
+        linesFrom(args[2]) => rows
+        size(rows) < 4 => when [ "Invalid or unreadable ZGUITAR1 file." => show
+            0 => return ]
+        rows[1] != "ZGUITAR1" => when [ "Invalid or unreadable ZGUITAR1 file." => show
+            0 => return ]
+        tail(rows | 2) => score
+        cmd == "append" => when [
+            check(score) => prior
+            prior[1] != empty => when [ prior[1] => show
+                0 => return ]
+            args[3] => newname
+            1 => writing
+            score + tail(args | 4) => score
+        ]
+    ] ~ [
+        cmd == "save" => when [
+            n < 5 => when [ usage() => return ]
+            args[2] => newname
+            1 => writing
+            tail(args | 3) => score
+        ] ~ [ args => score ]
+    ]
+    check(score) => tab
+    tab[1] != empty => when [ tab[1] => show
+        0 => return ]
+    writing => when [
+        validName(newname) == 0 => when [ "Choose a new tab filename." => show
+            0 => return ]
+        occupied(newname) => when [ "Tab destination already exists." => show
+            0 => return ]
+        join(["ZGUITAR1"] + score | "\n") + "\n" => serialized
+        writefile(newname | serialized) != size(serialized) => when [ "Could not save the tab." => show
+            0 => return ]
+        ("Saved tab: " + newname) => show
+    ]
+    display(tab) => done
+]
+
+host() => when [
+    arguments() => args
+    size(args) => when [
+        args[1] == "--file" => when [
+            size(args) != 2 => when [ usage() => done ] ~ [
+                linesFrom(args[2]) => req
+                size(req) => when [ execute(req) => done ] ~ [ "Invalid or unreadable tab request." => show ]
+            ]
+        ] ~ [ execute(args) => done ]
+    ] ~ [ usage() => done ]
+] ~ [
+    linesFrom(tab.in) => req
+    size(req) => when [ execute(req) => done ] ~ [ "Invalid or unreadable tab request." => show ]
+]

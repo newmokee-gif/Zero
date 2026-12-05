@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.65
+
+Find a G-major chord in standard tuning and open G with `chord-shapes G major 3 standard open-g`. To see the open-G result as tablature, run `guitar-tab 3 0 x,0,0,0,x,x`. The tab editor can save a piece and checks each string against the capo and its physical fret limit.
+
+[Worked example](verification/zero-0.44.65.ztext) · [Download 0.44.65](distributions/0.44.65/)
+
 ## Zero OS 0.44.64
 
 Extract one instrument from a score with `score-part`, then use `concert-part Bb-clarinet written.page concert.page` to read it at sounding pitch. In the example, a written D5 pickup becomes C5. Zero OS can send either part to LPT1 with `print FILE` or `read FILE print`.
