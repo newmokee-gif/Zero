@@ -1,0 +1,276 @@
+# Redraw a written score-part page at the instrument's sounding pitch.
+error :: message [ message => show
+    0 => return ]
+usage :: [ "Usage: concert-part PROFILE WRITTEN-PAGE NEW-PAGE | concert-part --file REQUEST" => show ]
+indexOf :: values | item [
+    1 => i
+    values => each value [
+        value == item => when [ i => return ]
+        i + 1 => i
+    ]
+    0 => return
+]
+# Resolve an instrument profile to the sounding pitch of written middle C.
+referenceName :: value [
+    lines("Bb-clarinet\nBb-trumpet\nA-clarinet\nEb-clarinet\nF-horn\nEnglish-horn\nEb-alto-sax\nBb-tenor-sax\nEb-baritone-sax\nBb-bass-clarinet\npiccolo\ndouble-bass\nconcert") => profiles
+    lines("Bb3\nBb3\nA3\nEb4\nF3\nF3\nEb3\nBb2\nEb2\nBb2\nC5\nC3\nC4") => pitches
+    indexOf(profiles | value) => i
+    i => when [ pitches[i] => return ]
+    value => return
+]
+# Sounding index has a 24-semitone bias so flats below C can be checked.
+natural :: letter [
+    [0 | 2 | 4 | 5 | 7 | 9 | 11] => tones
+    tones[letter] => return
+]
+pitchInfo :: chars | n [
+    (n < 2) + (n > 4) => when [ [] => return ]
+    indexOf([67 | 68 | 69 | 70 | 71 | 65 | 66] | chars[1]) => letter
+    (letter == 0) + (chars[n] < 48) + (chars[n] > 56) => when [ [] => return ]
+    2 => alteration
+    n > 2 => when [
+        chars[2] == 35 => when [ n => alteration ] ~ [
+            chars[2] != 98 => when [ [] => return ]
+            4 - n => alteration
+        ]
+        n == 4 => when [ chars[3] != chars[2] => when [ [] => return ] ]
+    ]
+    24 + (chars[n] - 48) * 12 + natural(letter) + alteration - 2 => sound
+    (sound < 24) + (sound > 131) => when [ [] => return ]
+    [letter | sound] => return
+]
+# The letter interval and sounding interval are independent, including octave
+# transpositions. Preserve enharmonic spelling wherever two accidentals suffice.
+concertPitch :: chars | n | reference [
+    pitchInfo(chars | n) => pitch
+    size(pitch) == 0 => when [ empty => return ]
+    pitch[2] + reference[2] => pair
+    (pair < 96) + (pair > 203) => when [ empty => return ]
+    pair - 72 => sound
+    pitch[1] + reference[1] - 1 => target
+    target > 7 => when [ target - 7 => target ]
+    lines("C\nD\nE\nF\nG\nA\nB") => names
+    natural(target) => semitone
+    ["bb" | "b" | empty | "#" | "##"] => signs
+    0 => oct
+    256 => nearest
+    0 => sharp
+    9 => repeat [
+        24 + oct * 12 + semitone => center
+        sound >= center => when [ sound - center => difference ] ~ [ center - sound => difference ]
+        difference <= 2 => when [ names[target] + signs[sound + 3 - center] + oct => return ]
+        difference < nearest => when [ difference => nearest
+            sound > center => sharp ]
+        oct + 1 => oct
+    ]
+    sound - 24 => pc
+    0 => oct
+    8 => repeat [ pc >= 12 => when [ pc - 12 => pc
+        oct + 1 => oct ] ]
+    sharp => when [
+        lines("C\nC#\nD\nD#\nE\nF\nF#\nG\nG#\nA\nA#\nB") => chromatic
+    ] ~ [
+        lines("C\nDb\nD\nEb\nE\nF\nGb\nG\nAb\nA\nBb\nB") => chromatic
+    ]
+    chromatic[pc + 1] + oct => return
+]
+hex8 :: number [
+    lines("0\n1\n2\n3\n4\n5\n6\n7\n8\n9\na\nb\nc\nd\ne\nf") => alphabet
+    empty => result
+    [268435456 | 16777216 | 1048576 | 65536 | 4096 | 256 | 16 | 1] => each place [
+        0 => digit
+        15 => repeat [
+            number >= place => when [ number - place => number
+                digit + 1 => digit ]
+        ]
+        result + alphabet[digit + 1] => result
+    ]
+    result => return
+]
+
+envelope :: body [
+    "ZTEXT001" + hex8(size(body)) + hex8(checksum(body)) + "0000000\n" + body => return
+]
+starts :: line | prefix [
+    size(line) < size(prefix) => when [ 0 => return ]
+    scalars(line | 1 | size(prefix)) => chars
+    1 => i
+    scalars(prefix) => each c [
+        chars[i] != c => when [ 0 => return ]
+        i + 1 => i
+    ]
+    1 => return
+]
+label :: row | prefix | limit [
+    size(prefix) => skip
+    starts(row | prefix) == 0 => when [ 0 => return ]
+    size(row) => n
+    (n <= skip) + (n > skip + limit) => when [ 0 => return ]
+    scalars(row) => chars
+    (chars[skip + 1] != 32) * (chars[n] != 32) => return
+]
+meter :: row [
+    indexOf(lines("Meter: 2/2\nMeter: 2/4\nMeter: 3/4\nMeter: 4/4\nMeter: 5/4\nMeter: 3/8\nMeter: 6/8\nMeter: 7/8\nMeter: 9/8\nMeter: 12/8") | row) => i
+    i == 0 => when [ 0 => return ]
+    [64 | 32 | 48 | 64 | 80 | 24 | 48 | 56 | 72 | 96] => ticks
+    ticks[i] => return
+]
+bar :: line | prefix | ticks | pickup | reference [
+    (starts(line | prefix) == 0) + (size(line) > size(prefix) + 70) => when [ empty => return ]
+    (pickup == 0) * (line == prefix + "whole-bar rest") => when [ line => return ]
+    lines("1\n2\n4\n8\n16\n32\n1.\n2.\n4.\n8.\n16.\n32.\n64") => values
+    [64 | 32 | 16 | 8 | 4 | 2 | 96 | 48 | 24 | 12 | 6 | 3 | 1] => lengths
+    [] => words
+    [] => token
+    0 => total
+    scalars(line + " ") => chars
+    size(prefix) + 1 => i
+    size(chars) - size(prefix) => repeat [
+        chars[i] => c
+        c == 32 => when [
+            indexOf(token | 47) => slash
+            (slash < 2) + (slash == size(token)) => when [ empty => return ]
+            (slash == 2) * (token[1] == 82) => when [ "R" => note ] ~ [
+                concertPitch(token | slash - 1 | reference) => note
+                note == empty => when [ empty => return ]
+            ]
+            empty => value
+            slash + 1 => j
+            size(token) - slash => repeat [
+                token[j] => digit
+                digit == 46 => when [ value + "." => value ] ~ [
+                    (digit < 48) + (digit > 57) => when [ empty => return ]
+                    value + (digit - 48) => value
+                ]
+                j + 1 => j
+            ]
+            indexOf(values | value) => k
+            (k == 0) + ((k == 13) * (pickup == 0)) => when [ empty => return ]
+            total + lengths[k] => total
+            words + [note + "/" + value] => words
+            [] => token
+        ] ~ [ size(token) == 8 => when [ empty => return ]
+            token + [c] => token ]
+        i + 1 => i
+    ]
+    pickup => when [
+        (total == 0) + (total >= ticks) => when [ empty => return ]
+    ] ~ [ total != ticks => when [ empty => return ] ]
+    prefix + join(words | " ") => return
+]
+# Guest search can also see occupied names above the text-reader limit.
+occupied :: name [
+    fileexists(name) => when [ 1 => return ]
+    host() => when [ 0 => return ]
+    scalars(name) => each c [ indexOf([42 | 63] | c) => when [ 0 => return ] ]
+    size(search(name)) => return
+]
+redraw :: args | count [
+    count != 3 => when [ usage() => return ]
+    referenceName(args[1]) => name
+    pitchInfo(scalars(name | 1 | 4) | size(name)) => reference
+    size(reference) == 0 => when [ error("Unknown profile or invalid sounding pitch for written C4.") => return ]
+    args[2] => source
+    args[3] => dest
+    (source == empty) + (dest == empty) => when [ usage() => return ]
+    occupied(dest) => when [ error("Choose a fresh output filename.") => return ]
+    fileexists(source) == 0 => when [ error("Cannot read the written page.") => return ]
+    read(source) => raw
+    size(raw) => length
+    length > 20480 => when [ error("Written page exceeds 20480 bytes.") => return ]
+    0 => breaks
+    0 => pendingCR
+    1 => first
+    20 => repeat [
+        first <= length => when [
+            scalars(raw | first | 1024) => each c [
+                ((c < 32) * (c != 13) * (c != 10)) + (c > 126) + (pendingCR * (c != 10)) => when [
+                    error("Written pages use printable ASCII and CRLF.") => return ]
+                c == 13 => pendingCR
+                breaks + (c == 10) => breaks
+            ]
+            first + 1024 => first
+        ]
+    ]
+    breaks >= 2048 => when [ error("Too many written page lines.") => return ]
+    lines(raw) => rows
+    size(rows) => n
+    n < 8 => when [ error("Incomplete written part.") => return ]
+    [] => bodyRows
+    2 => i
+    n - 2 => repeat [ bodyRows + [rows[i]] => bodyRows
+        i + 1 => i ]
+    join(bodyRows | "\r\n") + "\r\n" => body
+    envelope(body) != raw => when [ error("Invalid written page checksum or line endings.") => return ]
+    empty => raw
+    empty => body
+    [] => bodyRows
+    meter(rows[4]) => ticks
+    (label(rows[2] | empty | 48) == 0) + (label(rows[3] | "Part: " | 32) == 0) + (ticks == 0) + (label(rows[5] | "Marking: " | 48) == 0) + (rows[6] != empty) => when [
+        error("Expected a written score-part page.") => return
+    ]
+    [rows[2] | rows[3] | "Concert pitch: written C4 = " + name | rows[4] | rows[5] | empty] => page
+    1 => measure
+    0 => hadPickup
+    0 => changed
+    rows[4] => signature
+    7 => i
+    n - 7 => repeat [
+        rows[i] => line
+        starts(line | "Meter: ") => when [
+            meter(line) => ticks
+            (ticks == 0) + (measure == 1) + changed + (line == signature) => when [
+                error("Invalid meter change in written page.") => return ]
+            line => signature
+            1 => changed
+        ] ~ [
+            starts(line | "Pickup | ") => pickup
+            pickup => when [
+                (measure != 1) + hadPickup => when [ error("Invalid pickup in written page.") => return ]
+                1 => hadPickup
+                "Pickup | " => prefix
+            ] ~ [
+                empty + measure + " | " => prefix
+                measure + 1 => measure
+                0 => changed
+            ]
+            bar(line | prefix | ticks | pickup | reference) => line
+            line == empty => when [ error("Invalid written measure or concert pitch outside C0 to B8.") => return ]
+        ]
+        page + [line] => page
+        i + 1 => i
+    ]
+    (measure == 1) + changed => when [ error("A complete final measure is required.") => return ]
+    [] => rows
+    envelope(join(page | "\r\n") + "\r\n") => output
+    (host() == 0) * (size(output) > 400) => when [ error("Guest pages are limited to 400 bytes.") => return ]
+    writefile(dest | output) != size(output) => when [ error("Could not write the concert page.") => return ]
+    ("Saved " + dest + ".") => show
+]
+request :: path [
+    path == empty => when [ usage() => return ]
+    fileexists(path) == 0 => when [
+        host() == 0 => when [ size(search(concert.in)) => when [
+            error("Cannot read concert.in. Use up to 400 bytes of ASCII text.") => return ] ]
+        error("Cannot read the concert request.") => return
+    ]
+    read(path) => raw
+    size(raw) => bytes
+    bytes <= 400 => when [ scalars(raw) => each c [ bytes + (c > 127) + (c > 2047) + (c > 65535) => bytes ] ]
+    bytes > 400 => when [ error("Concert requests are limited to 400 bytes.") => return ]
+    lines(raw) => args
+    # A bare CR inside a field would otherwise become part of a filename.
+    indexOf(scalars(join(args | empty)) | 13) => when [ usage() => return ]
+    size(args) => n
+    n => when [ args[n] == empty => when [ n - 1 => n ] ]
+    redraw(args | n) => done
+]
+host() => when [
+    arguments() => args
+    size(args) => n
+    n => when [
+        args[1] == "--file" => when [
+            n == 2 => when [ request(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ redraw(args | n) => done ]
+    ] ~ [ usage() => done ]
+] ~ [ request(concert.in) => done ]

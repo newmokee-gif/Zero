@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.64
+
+Extract one instrument from a score with `score-part`, then use `concert-part Bb-clarinet written.page concert.page` to read it at sounding pitch. In the example, a written D5 pickup becomes C5. Zero OS can send either part to LPT1 with `print FILE` or `read FILE print`.
+
+[Worked examples](verification/zero-0.44.64.ztext) · [Download 0.44.64](distributions/0.44.64/)
+
 ## Zero OS 0.44.63
 
 Arrange a chord for four voices and print an individual part. From the Linux SDK root, `./apps/choir-split Eb G Bb Db seventh.score` assigns Bb4, Db4, G3 and Eb3 to soprano, alto, tenor and bass. Run `./apps/score-part seventh.score Alto alto.page` to extract the alto part. Scores can also begin with a written pickup while keeping bar one full.
