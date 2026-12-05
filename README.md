@@ -8,6 +8,14 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.57
+
+Run `apps/round-draw names Ada Bo Cy Dee Eve` to draw a tournament for five entrants. The last unpaired entrant advances each round. The same draw can be opened from a roster file in the native SDKs or on a Zero OS data volume.
+
+Use `zero-rhythm replay` to compare a saved take with its chart and see hits, misses and extra taps. The timing fixtures include the exact scoring boundaries for early and late taps.
+
+[Examples and checks](verification/zero-0.44.57.ztext) · [Download 0.44.57](distributions/0.44.57/)
+
 ## Zero OS 0.44.56
 
 Practice a polyrhythm with separate cues for each hand. Run `zero-rhythm poly 3 2 120 2` in a native SDK, or `rhythm poly 3 2 120 2` at the guest terminal. Each 1.5-second cycle contains three left-hand beats and two right-hand beats. Both hands start together.

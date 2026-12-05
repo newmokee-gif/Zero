@@ -1,0 +1,92 @@
+# Build a single-elimination draw from names in roster order.
+usage :: [ "Usage: round-draw names NAME NAME ... | round-draw file ROSTER" => show ]
+
+validName :: name [
+    size(name) => count
+    (count < 1) + (count > 48) => when [ 0 => return ]
+    0 => visible
+    scalars(name) => each c [
+        (c < 32) + ((c >= 127) * (c <= 159)) + (c == 8232) + (c == 8233) => when [ 0 => return ]
+        (c == 32) + (c == 160) + (c == 5760) + ((c >= 8192) * (c <= 8202)) + (c == 8239) + (c == 8287) + (c == 12288) => white
+        white == 0 => when [ 1 => visible ]
+    ]
+    visible => return
+]
+
+draw :: roster | first | count [
+    (count < 2) + (count > 16) => when [
+        "Use 2 to 16 participants." => show
+        0 => return
+    ]
+    [] => slots
+    1 => id
+    first => i
+    count => repeat [
+        roster[i] => name
+        validName(name) == 0 => when [
+            ("Invalid name at position " + id + ". Use 1 to 48 printable characters.") => show
+            0 => return
+        ]
+        slots + [("#" + id + " " + name)] => slots
+        i + 1 => i
+        id + 1 => id
+    ]
+    1 => matchId
+    1 => roundId
+    # Up to four rounds reduce sixteen participants to one champion.
+    4 => repeat [ size(slots) > 1 => when [
+        ("Round " + roundId) => show
+        [] => following
+        empty => pending
+        slots => each slot [
+            pending == empty => when [ slot => pending ] ~ [
+                ("M" + matchId + ": " + pending + " vs " + slot) => show
+                following + [("Winner M" + matchId)] => following
+                matchId + 1 => matchId
+                empty => pending
+            ]
+        ]
+        pending != empty => when [
+            ("Bye: " + pending + " advances to round " + (roundId + 1)) => show
+            # Put the bye first so it must play in the following round.
+            [pending] + following => following
+        ]
+        following => slots
+        roundId + 1 => roundId
+    ] ]
+    ("Champion: " + slots[1]) => show
+]
+
+unreadable :: filename [
+    "Cannot read roster file." => show
+    0 => exit()
+]
+
+smallRoster :: filename [
+    # NTFS and Btrfs expose small regular files through the guest read service.
+    host() + (fileexists(filename) == 0) => when [ unreadable(filename) => done ]
+    lines(read(filename)) => roster
+    size(roster) => count
+    count > 0 => when [ roster[count] == empty => when [ count - 1 => count ] ]
+    draw(roster | 1 | count) => done
+    0 => exit()
+]
+
+fromFile :: filename [
+    filename == empty => when [ unreadable(filename) => done ]
+    opensequence(filename | missing unreadable | denied unreadable | other smallRoster) => stream
+    take(stream | 17) => roster
+    close(stream) => released
+    draw(roster | 1 | size(roster)) => done
+]
+
+host() => when [
+    arguments() => args
+    size(args) == 0 => when [ usage() => done ] ~ [
+        args[1] == "names" => when [ draw(args | 2 | size(args) - 1) => done ] ~ [
+            (args[1] == "file") * (size(args) == 2) => when [
+                fromFile(args[2]) => done
+            ] ~ [ usage() => done ]
+        ]
+    ]
+] ~ [ fromFile(rounddraw.in) => done ]
