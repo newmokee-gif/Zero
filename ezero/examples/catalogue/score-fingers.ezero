@@ -1,0 +1,280 @@
+# Print exact finger positions over note events in a written or concert part.
+usage :: [ "Usage: score-fingers PAGE MARKS NEW-PAGE | score-fingers --file REQUEST" => show ]
+indexOf :: values | item [
+    1 => i
+    values => each value [
+        value == item => when [ i => return ]
+        i + 1 => i
+    ]
+    0 => return
+]
+hex8 :: number [
+    lines("0\n1\n2\n3\n4\n5\n6\n7\n8\n9\na\nb\nc\nd\ne\nf") => alphabet
+    empty => result
+    [268435456 | 16777216 | 1048576 | 65536 | 4096 | 256 | 16 | 1] => each place [
+        0 => digit
+        15 => repeat [
+            number >= place => when [ number - place => number
+                digit + 1 => digit ]
+        ]
+        result + alphabet[digit + 1] => result
+    ]
+    result => return
+]
+
+envelope :: body [
+    "ZTEXT001" + hex8(size(body)) + hex8(checksum(body)) + "0000000\n" + body => return
+]
+starts :: line | prefix [
+    size(line) < size(prefix) => when [ 0 => return ]
+    scalars(line | 1 | size(prefix)) => chars
+    1 => i
+    scalars(prefix) => each c [
+        chars[i] != c => when [ 0 => return ]
+        i + 1 => i
+    ]
+    1 => return
+]
+label :: row | skip | limit [
+    size(row) => n
+    (n <= skip) + (n > skip + limit) => when [ 0 => return ]
+    scalars(row) => chars
+    chars => each c [ (c < 32) + (c > 126) => when [ 0 => return ] ]
+    (chars[skip + 1] != 32) * (chars[n] != 32) => return
+]
+meter :: row [
+    indexOf(lines("Meter: 2/2\nMeter: 2/4\nMeter: 3/4\nMeter: 4/4\nMeter: 5/4\nMeter: 3/8\nMeter: 6/8\nMeter: 7/8\nMeter: 9/8\nMeter: 12/8") | row) => i
+    [0 | 64 | 32 | 48 | 64 | 80 | 24 | 48 | 56 | 72 | 96] => ticks
+    ticks[i + 1] => return
+]
+# Validate a spelled pitch in the first n scalar values.
+pitchOK :: token | n [
+    (n < 2) + (n > 4) => when [ 0 => return ]
+    (token[1] < 65) + (token[1] > 71) + (token[n] < 48) + (token[n] > 56) => when [ 0 => return ]
+    n > 2 => when [
+        indexOf([35 | 98] | token[2]) == 0 => when [ 0 => return ]
+        n == 4 => when [ token[3] != token[2] => when [ 0 => return ] ]
+    ]
+    1 => return
+]
+duration :: token | pickup [
+    indexOf(token | 47) => slash
+    slash < 2 => when [ 0 => return ]
+    (slash == 2) * (token[1] == 82) => when [ ] ~ [
+        pitchOK(token | slash - 1) == 0 => when [ 0 => return ]
+    ]
+    0 => suffix
+    slash + 1 => i
+    size(token) - slash => repeat [ suffix * 128 + token[i] => suffix
+        i + 1 => i ]
+    indexOf([49 | 50 | 52 | 56 | 6326 | 6578 | 6318 | 6446 | 6702 | 7214 | 809774 | 842030 | 6964] | suffix) => i
+    (i == 0) + ((i == 13) * (pickup == 0)) => when [ 0 => return ]
+    [64 | 32 | 16 | 8 | 4 | 2 | 96 | 48 | 24 | 12 | 6 | 3 | 1] => ticks
+    ticks[i] => return
+]
+# Parse a marker as a bar and one-based event slot; P denotes the pickup.
+parseMarks :: spec [
+    size(spec) > 255 => when [ [] => return ]
+    scalars(spec + ",") => chars
+    # Available symbols as text and as their corresponding scalar values.
+    lines("0\n1\n2\n3\n4\n5\n6\n7\n8\n9\nP\n:\np\ni\nm\na\nc\nT") => posText
+    scalars(join(posText | empty)) => codePoints
+    [] => keys
+    [] => marks
+    1 => start
+    1 => i
+    chars => each c [
+        c == 44 => when [
+            (i < start + 5) + (size(marks) == 24) => when [ [] => return ]
+            chars[i - 2] != 61 => when [ [] => return ]
+            indexOf(codePoints | chars[i - 1]) => finger
+            (finger == 0) + ((finger > 6) * (finger < 13)) => when [ [] => return ]
+            empty => key
+            start => j
+            i - start - 2 => repeat [
+                indexOf(codePoints | chars[j]) => digit
+                (digit == 0) + (digit > 12) => when [ [] => return ]
+                key + posText[digit] => key
+                j + 1 => j
+            ]
+            indexOf(keys | key) => when [ [] => return ]
+            keys + [key] => keys
+            marks + [posText[finger]] => marks
+            i + 1 => start
+        ]
+        i + 1 => i
+    ]
+    [keys | marks] => return
+]
+# Return the aligned annotation and number of marks resolved on this bar.
+markBar :: line | prefix | ticks | number | marks [
+    (starts(line | prefix) == 0) + (size(line) > size(prefix) + 70) => when [ [] => return ]
+    (number > 0) * (line == prefix + "whole-bar rest") => when [ [empty | 0] => return ]
+    number => when [ empty + number + ":" => coordinate ] ~ [ "P:" => coordinate ]
+    empty => annotation
+    [] => token
+    0 => applied
+    0 => sum
+    1 => event
+    scalars(line + " ") => chars
+    size(prefix) + 1 => first
+    first => i
+    size(chars) - size(prefix) => repeat [
+        chars[i] == 32 => when [
+            duration(token | number == 0) => ticksHere
+            ticksHere == 0 => when [ [] => return ]
+            sum + ticksHere => sum
+            coordinate + event => key
+            indexOf(marks[1] | key) => k
+            k => when [
+                    token[1] == 82 => when [ [] => return ]
+                    first - size(annotation) - 1 => repeat [ annotation + " " => annotation ]
+                    annotation + marks[2][k] => annotation
+                    applied + 1 => applied
+            ]
+            event + 1 => event
+            i + 1 => first
+            [] => token
+        ] ~ [
+            (size(token) == 8) + (chars[i] < 33) + (chars[i] > 126) => when [ [] => return ]
+            token + [chars[i]] => token
+        ]
+        i + 1 => i
+    ]
+    number => when [ sum != ticks => when [ [] => return ] ] ~ [
+        (sum == 0) + (sum >= ticks) => when [ [] => return ]
+    ]
+    [annotation | applied] => return
+]
+invalid :: [ "Invalid part page." => show
+    0 => return ]
+# A guest directory can name an existing file larger than the readable profile.
+# Search matches wildcard patterns, so use only literal names for this check.
+occupied :: name [
+    fileexists(name) => when [ 1 => return ]
+    host() => when [ 0 => return ]
+    scalars(name) => each c [ indexOf([42 | 63] | c) => when [ 0 => return ] ]
+    size(search(name)) => return
+]
+annotate :: args | n [
+    n != 3 => when [ usage() => return ]
+    args[1] => source
+    args[3] => dest
+    (source == empty) + (dest == empty) => when [ usage() => return ]
+    occupied(dest) => when [ "Choose a fresh output filename." => show
+        0 => return ]
+    parseMarks(args[2]) => marks
+    size(marks) == 0 => when [ "Invalid fingering list." => show
+        0 => return ]
+    fileexists(source) == 0 => when [ "Cannot read the part page." => show
+        0 => return ]
+    read(source) => raw
+    size(raw) => length
+    length > 24576 => when [ invalid() => return ]
+    0 => breaks
+    1 => first
+    24 => repeat [ first <= length => when [
+        scalars(raw | first | 1024) => each c [
+            breaks + (c == 10) => breaks
+        ]
+        first + 1024 => first
+    ] ]
+    breaks >= 2048 => when [ invalid() => return ]
+    lines(raw) => rows
+    size(rows) => n
+    n < 8 => when [ invalid() => return ]
+    [] => page
+    2 => i
+    n - 2 => repeat [ page + [rows[i]] => page
+        i + 1 => i ]
+    envelope(join(page | "\r\n") + "\r\n") != raw => when [ invalid() => return ]
+    empty => raw
+    [] => page
+    4 => at
+    "Concert pitch: written C4 = " => concert
+    starts(rows[4] | concert) => when [
+        size(rows[4]) - size(concert) => count
+        scalars(rows[4] | size(concert) + 1 | 4) => pitch
+        (pitchOK(pitch | count) == 0) + indexOf(lines("Concert pitch: written C4 = Cb0\nConcert pitch: written C4 = Cbb0\nConcert pitch: written C4 = B#8\nConcert pitch: written C4 = B##8") | rows[4]) => when [ invalid() => return ]
+        5 => at
+    ]
+    rows[at] => sig
+    meter(sig) => ticks
+    (label(rows[2] | 0 | 48) == 0) + (starts(rows[3] | "Part: ") == 0) + (label(rows[3] | 6 | 32) == 0) + (ticks == 0) + (starts(rows[at + 1] | "Marking: ") == 0) + (label(rows[at + 1] | 9 | 48) == 0) + (rows[at + 2] != empty) => when [
+        invalid() => return ]
+    2 => i
+    at + 1 => repeat [ page + [rows[i]] => page
+        i + 1 => i ]
+    1 => measure
+    0 => hadPickup
+    0 => changed
+    0 => applied
+    n - i => repeat [
+        rows[i] => line
+        meter(line) => nextTicks
+        nextTicks => when [
+            nextTicks => ticks
+            (measure == 1) + changed + (line == sig) => when [
+                invalid() => return ]
+            line => sig
+            1 => changed
+        ] ~ [
+            starts(line | "Pickup | ") => pickup
+            pickup => when [
+                (measure != 1) + hadPickup => when [ invalid() => return ]
+                1 => hadPickup
+                "Pickup | " => prefix
+                0 => number
+            ] ~ [
+                empty + measure + " | " => prefix
+                measure => number
+                measure + 1 => measure
+                0 => changed
+            ]
+            markBar(line | prefix | ticks | number | marks) => result
+            size(result) == 0 => when [ "Invalid measure or fingering on a rest." => show
+                0 => return ]
+            result[2] => when [ page + [result[1]] => page
+                applied + result[2] => applied ]
+        ]
+        page + [line] => page
+        i + 1 => i
+    ]
+    (measure == 1) + changed => when [ invalid() => return ]
+    applied != size(marks[1]) => when [ "A fingering refers to an absent note." => show
+        0 => return ]
+    [] => rows
+    envelope(join(page | "\r\n") + "\r\n") => output
+    (host() == 0) * (size(output) > 400) => when [ "Guest pages are limited to 400 bytes." => show
+        0 => return ]
+    writefile(dest | output) != size(output) => when [ "Could not write the fingering page." => show
+        0 => return ]
+    ("Saved " + dest + ".") => show
+]
+request :: path [
+    path != empty => when [
+        fileexists(path) => when [
+            read(path) => raw
+            size(raw) => bytes
+            bytes <= 400 => when [ scalars(raw) => each c [ bytes + (c > 127) + (c > 2047) + (c > 65535) => bytes ] ]
+            bytes > 400 => when [ "Fingering requests are limited to 400 bytes." => show
+                0 => return ]
+            lines(raw) => args
+            # Only CRLF and LF terminate fields in a request.
+            indexOf(scalars(join(args | empty)) | 13) => when [ usage() => return ]
+            size(args) => n
+            n => when [ args[n] == empty => when [ n - 1 => n ] ]
+            annotate(args | n) => return
+        ]
+    ]
+    "Cannot read the fingering request." => show
+]
+host() => when [
+    arguments() => args
+    size(args) => n
+    n => when [
+        args[1] == "--file" => when [
+            n == 2 => when [ request(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ annotate(args | n) => done ]
+    ] ~ [ usage() => done ]
+] ~ [ request(finger.in) => done ]

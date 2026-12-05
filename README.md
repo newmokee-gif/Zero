@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.59
+
+Add fingering above individual notes in a written or concert-pitch part. From a fresh Linux SDK directory, run `./apps/score-fingers verification/finger1088/written.ztext P:1=2,1:3=4,2:1=1 marked.page`. Open the resulting page with `./zero-text read marked.page`, or print the guest edition over LPT1.
+
+[Example and checks](verification/zero-0.44.59.ztext) · [Download 0.44.59](distributions/0.44.59/)
+
 ## Zero OS 0.44.58
 
 Print a museum label with the object's title, inventory number and year. In a fresh native SDK directory, run `apps/museum-label "Pocket sundial" "AC.1894/012" 1894 exhibit.page`. Preview the label with `zero-text read exhibit.page`. In Zero OS, `print exhibit.page` sends the page to LPT1.
