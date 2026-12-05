@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.61
+
+Move the lowest note of a chord above the others and see how its inversion changes. From the Linux SDK root try `./apps/chord-turn B3 D4 F4 G4`. The result is `D4 F4 G4 B4`, a G seventh chord in second inversion. The Windows SDK and the Zero OS terminal support the same exercise.
+
+[Example and checks](verification/zero-0.44.61.ztext) · [Download 0.44.61](distributions/0.44.61/)
+
 ## Zero OS 0.44.60
 
 Practise naming an interval by ear. Open the supplied two-tone exercise with `./apps/intervals hear verification/interval1086/pair.zrpt` from the Linux SDK, play the matching WAV, then enter a direction and interval with `intervals answer`. Zero OS can play the exercise through its audio device. Both native SDKs include the teacher's WAVE renderer.

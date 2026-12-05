@@ -1,0 +1,162 @@
+# Move the lowest written note above the others and name both inversions.
+usage :: [ "Usage: chord-turn NOTE NOTE NOTE [NOTE] | chord-turn --file REQUEST" => show ]
+
+indexOf :: values | item [
+    1 => i
+    values => each value [
+        value == item => when [ i => return ]
+        i + 1 => i
+    ]
+    0 => return
+]
+# Sounding index has a 24-semitone bias so flats below C can be checked.
+pitchInfo :: chars | n [
+    (n < 2) + (n > 4) => when [ [] => return ]
+    indexOf([67 | 68 | 69 | 70 | 71 | 65 | 66] | chars[1]) => letter
+    (letter == 0) + (chars[n] < 48) + (chars[n] > 56) => when [ [] => return ]
+    2 => alteration
+    n > 2 => when [
+        chars[2] == 35 => when [ n => alteration ] ~ [
+            chars[2] != 98 => when [ [] => return ]
+            4 - n => alteration
+        ]
+        n == 4 => when [ chars[3] != chars[2] => when [ [] => return ] ]
+    ]
+    [0 | 2 | 4 | 5 | 7 | 9 | 11] => tones
+    24 + (chars[n] - 48) * 12 + tones[letter] + alteration - 2 => sound
+    (sound < 24) + (sound > 131) => when [ [] => return ]
+    [letter | sound] => return
+]
+
+# Keep a note's letter and accidental when changing its written octave.
+spelling :: chars [
+    ["C" | "D" | "E" | "F" | "G" | "A" | "B"] => names
+    indexOf([67 | 68 | 69 | 70 | 71 | 65 | 66] | chars[1]) => i
+    names[i] => word
+    size(chars) > 2 => when [
+        chars[2] == 35 => when [ "#" => sign ] ~ [ "b" => sign ]
+        size(chars) - 2 => repeat [ word + sign => word ]
+    ]
+    word => return
+]
+
+# Consecutive thirds use alternate letter names. This resolves even a
+# symmetrical diminished seventh by its original spelling.
+thirdStack :: letters [
+    letters => each base [
+        [] => stack
+        base => next
+        size(letters) => repeat [
+            indexOf(letters | next) => found
+            found => when [ stack + [next] => stack ]
+            next + 2 => next
+            next > 7 => when [ next - 7 => next ]
+        ]
+        size(stack) == size(letters) => when [ stack => return ]
+    ]
+    [] => return
+]
+
+invert :: args | n [
+    (n < 3) + (n > 4) => when [ usage() => return ]
+    [] => letters
+    [] => sounds
+    [] => words
+    [] => names
+    0 => previous
+    1 => i
+    n => repeat [
+        args[i] => note
+        size(note) > 4 => when [ "Use written pitches C0 to B8 with up to two like accidentals." => show
+            0 => return ]
+        scalars(note) => chars
+        pitchInfo(chars | size(chars)) => info
+        size(info) == 0 => when [ "Use written pitches C0 to B8 with up to two like accidentals." => show
+            0 => return ]
+        info[2] <= previous => when [ "Enter notes in strictly ascending sounding order." => show
+            0 => return ]
+        info[2] => previous
+        info[2] - 24 => pc
+        8 => repeat [ pc >= 12 => when [ pc - 12 => pc ] ]
+        (indexOf(letters | info[1]) + indexOf(sounds | pc)) => when [
+            "Use distinct chord letters and sounding pitch classes." => show
+            0 => return ]
+        letters + [info[1]] => letters
+        sounds + [pc] => sounds
+        words + [note] => words
+        names + [spelling(chars)] => names
+        i == 1 => when [ info[2] => bottom
+            chars[size(chars)] - 48 => octave ]
+        i + 1 => i
+    ]
+    thirdStack(letters) => stack
+    size(stack) == 0 => when [ "Use a triad or seventh chord spelled in thirds." => show
+        0 => return ]
+    9 => repeat [
+        bottom <= previous => when [ bottom + 12 => bottom
+            octave + 1 => octave ]
+    ]
+    (bottom > 131) + (octave > 8) => when [ "Moving the bass above the top would exceed B8." => show
+        0 => return ]
+    [] => turned
+    2 => i
+    n - 1 => repeat [ turned + [words[i]] => turned
+        i + 1 => i ]
+    turned + [names[1] + octave] => turned
+    ["root position" | "first inversion" | "second inversion" | "third inversion"] => labels
+    ("Chord root: " + names[indexOf(letters | stack[1])]) => show
+    ("Before (" + labels[indexOf(stack | letters[1])] + "): " + join(words | " ")) => show
+    ("After (" + labels[indexOf(stack | letters[2])] + "): " + join(turned | " ")) => show
+]
+
+# Ezero text length counts scalars; file and request limits count UTF-8 bytes.
+withinBytes :: value | limit [
+    size(value) => total
+    total > limit => when [ 0 => return ]
+    1 => offset
+    total => remaining
+    remaining => repeat [
+        remaining == 0 => when [ 1 => return ]
+        remaining => count
+        count > 128 => when [ 128 => count ]
+        scalars(value | offset | count) => each c [
+            total + (c > 127) + (c > 2047) + (c > 65535) => total
+        ]
+        total > limit => when [ 0 => return ]
+        offset + count => offset
+        remaining - count => remaining
+    ]
+    1 => return
+]
+
+request :: path [
+    (path == empty) + (withinBytes(path | 4095) == 0) => when [
+        "Cannot read the chord request." => show
+        0 => return ]
+    fileexists(path) == 0 => when [
+        # The guest can list turn.in even when it cannot open its text.
+        host() == 0 => when [
+            size(search(turn.in)) => when [
+                "Cannot read turn.in. Use up to 400 bytes of ASCII chord notation." => show
+                0 => return ]
+        ]
+        "Cannot read the chord request." => show
+        0 => return ]
+    read(path) => raw
+    withinBytes(raw | 400) == 0 => when [ "Chord request exceeds 400 bytes." => show
+        0 => return ]
+    lines(raw) => args
+    size(args) => n
+    n => when [ args[n] == empty => when [ n - 1 => n ] ]
+    invert(args | n) => done
+]
+
+host() => when [
+    arguments() => args
+    size(args) => n
+    n => when [
+        args[1] == "--file" => when [
+            n == 2 => when [ request(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ invert(args | n) => done ]
+    ] ~ [ usage() => done ]
+] ~ [ request(turn.in) => done ]
