@@ -4200,7 +4200,7 @@
   !out8[0x43| 0x34]. !out8[0x40| 0]. !out8[0x40| 0].
   !out8[0x43| 0]. :in8[0x40] -> @c0. :in8[0x40] -> @c1.
   !store64[@console + 424| @c0 + @c1 * 256].
-  "\r\nZERO OS 0.44.65 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
+  "\r\nZERO OS 0.44.66 / OWN LANGUAGE\r\nNative threads. Pixel graphics. Independent volumes.\r\nF1 new, F2 close, F3/F4 focus, F5 layout. Type help.\r\n" -> @message.
   !out8[0x3f6| 2].
   !out8[0x376| 2].
   80 -> @state.
@@ -18286,7 +18286,7 @@
 # Select a Zero recording or mono PCM WAVE or AIFF in the root of a mounted ext4 volume. The public
 # microphone buffer is published only after all maps, checksums, samples and labels pass.
 ? @boot_information*(@state==9888) [
- 9 -> @state. "Use rhythm track V:|NAME.zvoice, .zmedia, .wav, .aif or .aiff on ext4.\r\n" -> @message.
+ 9 -> @state. "Use rhythm track V:|NAME.zrpt, .zvoice, .zmedia, .wav, .aif or .aiff on ext4.\r\n" -> @message.
  :load64[:load64[@console+2400]+872] -> @c5. :load64[:load64[@console+2400]+848] -> @file.
  :load8[@arguments+6] -> @slot. ? (@slot>=97)*(@slot<=122) [ @slot-32 -> @slot. ]
  ? (@slot>=65)*(@slot<=90)*(:load16[@arguments+7]==0x7c3a) [
@@ -18300,6 +18300,7 @@
     ? :load64[@name+@i-7]==:load64[".zvoice"] [ 2 -> @k. ]
     ? :load64[@name+@i-7]==:load64[".zmedia"] [ 1 -> @k. ]
    ]
+   ? @i>=6 [ ? (:load32[@name+@i-5]==:load32[".zrp"])*(:load8[@name+@i-1]==116) [ 5 -> @k. ] ]
    ? :load32[@name+@i-4]==:load32[".wav"] [ 3 -> @k. ]
    ? :load32[@name+@i-4]==:load32[".aif"] [ 4 -> @k. ]
    ? @i>=6 [ ? (:load32[@name+@i-5]==:load32[".aif"])*(:load8[@name+@i-1]==102) [ 4 -> @k. ] ]
@@ -18332,7 +18333,8 @@
   "Track size is outside the guest audio profile.\r\n" -> @message.
   :load64[:load64[@console+2400]+872] -> @c5.
   66 -> @k. ? :load64[@c5+368]==3 [ 46 -> @k. ] ? :load64[@c5+368]==4 [ 56 -> @k. ]
-  :load64[@memory+25712] -> @j. ? (@j>=@k)*(@j<=524736) [
+  524736 -> @i. ? :load64[@c5+368]==5 [ 1 -> @k. 400 -> @i. ]
+  :load64[@memory+25712] -> @j. ? (@j>=@k)*(@j<=@i) [
    !store64[@c5+448|@j].
    !store64[@c5+456|0]. 9889 -> @state. 0 -> @message.
   ]
@@ -18347,7 +18349,8 @@
   ] ]
  ? (@c0<2)+(@c0>=:load64[@memory+25600]) [ 9892 -> @state. ] ~ [
   :load64[@memory+24656]+@c0*8 -> @io_lba. 8 -> @io_count. 0 -> @io_write.
-  @memory+61440 -> @io_buffer. 9890 -> @io_return. 90 -> @state.
+  @memory+61440 -> @io_buffer. 9890 -> @io_return.
+  ? :load64[@c5+368]==5 [ 9893 -> @io_return. ] 90 -> @state.
  ]
 ]
 ? @boot_information*(@current==9890) [
@@ -18395,6 +18398,12 @@
  :load64[:load64[@console+2400]+872] -> @c5.
  :load64[@c5+424] -> @file. :load64[@c5+448] -> @text_length.
  0 -> @status. :load64[@c5+368] -> @c1. 0 -> @c3.
+ ? @c1==5 [
+  # The score renderer left mono S16LE at offset zero in the private pages.
+  :load64[@c5+440] -> @wanted. 0 -> @c2.
+  :load64[:load64[@console+2400]+848] -> @pointer.
+  ? (:load64[@pointer+768]!=0)+(:load64[@pointer+848]!=0)+(:load64[@pointer+952]!=0) [ 65 -> @status. ]
+ ]
 ? (@c1 == 1)+(@c1 == 2) [
  :load64[@file+24] -> @wanted.
  ? (:load32[@file+8] != 64)+(:load32[@file+12] != 48000)+(:load16[@file+16] != 1)+(:load16[@file+18] != 16)+(@wanted < 1)+(@wanted > 262144) [ 65 -> @status. ]
@@ -18519,12 +18528,13 @@
    @file+64+@i*48 -> @name. :load64[@name]-1 -> @k. !store64[@pointer+960+@i*8|@k]. !store64[@pointer+808|@k].
    0 -> @j. ?? @j<32 [ !store8[@pointer+2048+@i*32+@j|:load8[@name+8+@j]]. @j+1 -> @j. ] @i+1 -> @i.
   ]
-  0 -> @i. ?? @i<@wanted [ !store16[@file+@i*2|:load16[@file+@c2+@i*2]]. @i+1 -> @i. ]
+  ? @c1!=5 [ 0 -> @i. ?? @i<@wanted [ !store16[@file+@i*2|:load16[@file+@c2+@i*2]]. @i+1 -> @i. ] ]
   @wanted -> @i. ?? @i [ @i-1 -> @i. :load16[@file+@i*2] -> @k. !store16[@file+@i*4|@k]. !store16[@file+@i*4+2|@k]. ]
   !store64[@pointer+776|@file]. !store64[@pointer+784|:load64[@c5+432]]. !store64[@pointer+792|:load64[@c5+432]*64].
   !store64[@pointer+800|@wanted]. !store64[@pointer+848|0]. !store64[@pointer+944|0]. !store64[@pointer+952|0].
   !store64[@pointer+768|2]. !store64[@c5+424|0]. !store64[@c5+432|0].
   9 -> @state. "Recording loaded. Use rhythm mark, open or play.\r\n" -> @message.
+  ? @c1==5 [ "Repeat score loaded. Use mic play to hear it.\r\n" -> @message. ]
  ]
 ]
 ? @boot_information*(@state==9892) [
@@ -18534,6 +18544,240 @@
   !store64[@console+2056|:load64[@console+2056]+:load64[@c5+432]]. !store64[@c5+424|0]. !store64[@c5+432|0].
  ]
  9 -> @state. "Track failed validation or needs more capture memory. No recording loaded.\r\n" -> @message.
+]
+# A compact score occupies one ext4 block. Its first 400 bytes are input.
+# The upper half of the same private I/O block is scratch for the score parser.
+? @boot_information*(@current==9893) [
+ 9892 -> @state.
+ ? @io_ok [
+  :load64[:load64[@console+2400]+872] -> @c5.
+  :load64[:load64[@console+2400]+848] -> @pointer.
+  ? (:load64[@pointer+768]==0)*(:load64[@pointer+848]==0)*(:load64[@pointer+952]==0) [ 9893 -> @state. ]
+  ?? @state==9893 [
+   @memory+61440 -> @c0. :load64[@c5+448] -> @c1. @memory+63488 -> @c2.
+   262144 -> @c3. :load64[@c5+424] -> @c4.
+   ? @c4 [ :load64[@c5+432]*2048 -> @c3. ]
+# Compact repeat score. Input c0/c1 = exact file span, c2 = 2048-byte scratch,
+# c3 = capacity in frames, c4 = mono S16LE destination, or zero to inspect.
+# Parse and count all events before touching the destination. A render may
+# overwrite the original file once its notes and playback order are in scratch.
+# Offsets 0..255 hold 16 bar slots with 16 pitch IDs each; 256..319 hold the
+# played bar indices; 320..323 are the repeat stack. The octave table is at 384.
+# Work metadata at 336/340/344/348: BPM, written bars, steps/bar, played bars.
+0 -> @status. 0 -> @wanted.
+? (@c1==0)+(@c1>400) [ 65 -> @status. ]
+!store32[@c2+336|0]. !store32[@c2+340|0]. !store32[@c2+344|0]. !store32[@c2+348|0].
+0 -> @i. 0 -> @ready. 0 -> @done.
+# i = file cursor, ready = line number, done = open repeat depth. Each [j,k)
+# excludes its LF/CRLF. A CR is valid only as part of the CRLF pair.
+?? (@i<@c1)*(@status==0) [
+ @i -> @j. @ready+1 -> @ready.
+ 0 -> @equal. ?? (@i<@c1)*(@equal==0) [
+  ? :load8[@c0+@i]==10 [ 1 -> @equal. ] ~ [ @i+1 -> @i. ]
+ ]
+ @i -> @k.
+ ? @i<@c1 [
+  ? @k>@j [ ? :load8[@c0+@k-1]==13 [ @k-1 -> @k. ] ]
+  @i+1 -> @i.
+ ]
+ ? @j==@k [ 65 -> @status. ] ~ [
+  ? @ready==1 [
+   ? @k-@j!=5 [ 65 -> @status. ] ~ [
+    ? (:load32[@c0+@j]!=:load32["ZRPT"])+(:load8[@c0+@j+4]!=49) [ 65 -> @status. ]
+   ]
+  ] ~ [
+   ? @ready==2 [
+    0 -> @slot.
+    ? (@k-@j>3)+(:load8[@c0+@j]==48) [ 65 -> @status. ]
+    ?? (@j<@k)*(@status==0) [
+     :load8[@c0+@j] -> @character.
+     ? (@character<48)+(@character>57) [ 65 -> @status. ] ~ [ @slot*10+@character-48 -> @slot. ]
+     @j+1 -> @j.
+    ]
+    ? (@slot<40)+(@slot>240) [ 65 -> @status. ]
+    !store32[@c2+336|@slot].
+   ] ~ [
+    # Only a complete marker line opens or closes a repeat. A closing mark
+    # duplicates its already unfolded segment, so inner repeats play twice
+    # on each iteration of the enclosing section.
+    0 -> @equal.
+    ? @k-@j==2 [
+     ? :load16[@c0+@j]==:load16["|:"] [ 1 -> @equal. ]
+     ? :load16[@c0+@j]==:load16[":|"] [ 2 -> @equal. ]
+    ]
+    ? @equal==1 [
+     ? @done>=4 [ 65 -> @status. ] ~ [
+      !store8[@c2+320+@done|:load32[@c2+348]]. @done+1 -> @done.
+     ]
+    ] ~ [
+     ? @equal==2 [
+      ? @done==0 [ 65 -> @status. ] ~ [
+       @done-1 -> @done. :load8[@c2+320+@done] -> @slot. :load32[@c2+348] -> @valid.
+       ? (@slot>=@valid)+(@valid+@valid-@slot>64) [ 65 -> @status. ] ~ [
+        @valid -> @temporary.
+        ?? @slot<@valid [
+         !store8[@c2+256+@temporary|:load8[@c2+256+@slot]].
+         @slot+1 -> @slot. @temporary+1 -> @temporary.
+        ]
+        !store32[@c2+348|@temporary].
+       ]
+      ]
+     ] ~ [
+      :load32[@c2+340] -> @name_length. :load32[@c2+348] -> @valid.
+      ? (@name_length>=16)+(@valid>=64) [ 65 -> @status. ] ~ [
+       0 -> @slot.
+       ?? (@j<@k)*(@status==0) [
+        ? @slot>=16 [ 65 -> @status. ] ~ [
+         @j -> @pointer.
+         0 -> @equal. ?? (@j<@k)*(@equal==0) [
+          ? :load8[@c0+@j]==32 [ 1 -> @equal. ] ~ [ @j+1 -> @j. ]
+         ]
+         @j-@pointer -> @text_length. @c0+@pointer -> @pointer.
+         0 -> @temporary.
+         ? (@text_length==1)*(:load8[@pointer]==46) [ 0 -> @temporary. ] ~ [
+          ? (@text_length<2)+(@text_length>3) [ 65 -> @status. ] ~ [
+           :load8[@pointer] -> @character.
+           ? (@character<65)+(@character>71) [ 65 -> @status. ] ~ [
+            "9B02457" -> @temporary.
+            :load8[@temporary+@character-65] -> @temporary.
+            @temporary-48 -> @temporary. ? @temporary>9 [ @temporary-7 -> @temporary. ]
+            # Offset by one to keep a flat below C representable until checked.
+            @temporary+1 -> @temporary.
+            ? @text_length==3 [
+             :load8[@pointer+1] -> @character.
+             ? @character==35 [ @temporary+1 -> @temporary. ] ~ [
+              ? @character==98 [ @temporary-1 -> @temporary. ] ~ [ 65 -> @status. ]
+             ]
+            ]
+            :load8[@pointer+@text_length-1] -> @character.
+            ? (@character<51)+(@character>53) [ 65 -> @status. ] ~ [
+             @temporary+(@character-51)*12 -> @temporary.
+             ? (@temporary==0)+(@temporary>36) [ 65 -> @status. ]
+            ]
+           ]
+          ]
+         ]
+         ? @status==0 [ !store8[@c2+@name_length*16+@slot|@temporary]. @slot+1 -> @slot. ]
+         ? @j<@k [ @j+1 -> @j. ? @j==@k [ 65 -> @status. ] ]
+        ]
+       ]
+       ? @status==0 [
+        ? @name_length==0 [ !store32[@c2+344|@slot]. ]
+        ? @slot!=:load32[@c2+344] [ 65 -> @status. ] ~ [
+         !store8[@c2+256+@valid|@name_length].
+         !store32[@c2+348|@valid+1]. !store32[@c2+340|@name_length+1].
+        ]
+       ]
+      ]
+     ]
+    ]
+   ]
+  ]
+ ]
+]
+? @done+(:load32[@c2+348]==0) [ 65 -> @status. ]
+? @status==0 [
+ # Sixteenth-note clock: 720000/BPM frames, distribute the remainder across
+ # note boundaries rather than rounding each event separately.
+ :load32[@c2+336] -> @ready. 720000 -> @temporary. 0 -> @slot. 16384 -> @k.
+ ?? @k [
+  ? @temporary>=@ready*@k [ @temporary-@ready*@k -> @temporary. @slot+@k -> @slot. ]
+  :shr[@k|1] -> @k.
+ ]
+ !store32[@c2+352|@slot]. !store32[@c2+356|@temporary].
+ :load32[@c2+348]*:load32[@c2+344] -> @k. 0 -> @valid. 0 -> @i.
+ ?? @i<@k [
+  @wanted+@slot -> @wanted. @valid+@temporary -> @valid.
+  ? @valid>=@ready [ @valid-@ready -> @valid. @wanted+1 -> @wanted. ]
+  @i+1 -> @i.
+ ]
+ ? @wanted>@c3 [ 66 -> @status. ]
+]
+? (@status==0)*(@c4!=0) [
+ # Round-to-nearest 32-bit phase increments for MIDI 48..83 at 48 kHz,
+ # A4=440 Hz. Voices start at zero and taper for 32 samples at either edge.
+ !store32[@c2+384|11704930].
+ !store32[@c2+388|12400941].
+ !store32[@c2+392|13138339].
+ !store32[@c2+396|13919586].
+ !store32[@c2+400|14747287].
+ !store32[@c2+404|15624207].
+ !store32[@c2+408|16553270].
+ !store32[@c2+412|17537579].
+ !store32[@c2+416|18580418].
+ !store32[@c2+420|19685267].
+ !store32[@c2+424|20855814].
+ !store32[@c2+428|22095965].
+ !store32[@c2+432|23409859].
+ !store32[@c2+436|24801882].
+ !store32[@c2+440|26276679].
+ !store32[@c2+444|27839171].
+ !store32[@c2+448|29494575].
+ !store32[@c2+452|31248413].
+ !store32[@c2+456|33106541].
+ !store32[@c2+460|35075158].
+ !store32[@c2+464|37160835].
+ !store32[@c2+468|39370534].
+ !store32[@c2+472|41711627].
+ !store32[@c2+476|44191930].
+ !store32[@c2+480|46819719].
+ !store32[@c2+484|49603764].
+ !store32[@c2+488|52553357].
+ !store32[@c2+492|55678342].
+ !store32[@c2+496|58989149].
+ !store32[@c2+500|62496826].
+ !store32[@c2+504|66213081].
+ !store32[@c2+508|70150316].
+ !store32[@c2+512|74321671].
+ !store32[@c2+516|78741067].
+ !store32[@c2+520|83423255].
+ !store32[@c2+524|88383859].
+ 0 -> @i. 0 -> @valid. 0 -> @pointer.
+ ?? @i<:load32[@c2+348] [
+  :load8[@c2+256+@i] -> @slot. 0 -> @j.
+  ?? @j<:load32[@c2+344] [
+   :load8[@c2+@slot*16+@j] -> @character. 0 -> @checksum.
+   ? @character [ :load32[@c2+384+(@character-1)*4] -> @checksum. ]
+   :load32[@c2+352] -> @done. @valid+:load32[@c2+356] -> @valid.
+   ? @valid>=:load32[@c2+336] [ @valid-:load32[@c2+336] -> @valid. @done+1 -> @done. ]
+   1073741824 -> @equal. 0 -> @k.
+   ?? @k<@done [
+    0 -> @temporary.
+    ? @checksum [
+     :shr[@equal|16] -> @text_length. ? @text_length>=32768 [ 65535-@text_length -> @text_length. ]
+     32 -> @ready. ? @k<@ready [ @k -> @ready. ]
+     ? @done-1-@k<@ready [ @done-1-@k -> @ready. ]
+     :shr[@text_length*@ready|6]-256*@ready -> @temporary.
+     :bitand[@equal+@checksum|4294967295] -> @equal.
+    ]
+    !store16[@c4+@pointer*2|@temporary]. @pointer+1 -> @pointer. @k+1 -> @k.
+   ]
+   @j+1 -> @j.
+  ]
+  @i+1 -> @i.
+ ]
+]
+   9892 -> @state.
+   ? (@status==0)*(@wanted>0)*(@wanted<=@c3) [
+    ? @c4==0 [
+     # Reserve the smallest capture tier that can hold the final stereo frames.
+     32 -> @done. ? @wanted>65536 [ 64 -> @done. ] ? @wanted>131072 [ 128 -> @done. ]
+     :load64[@console+2056] -> @j. :load64[@console+2048] -> @pointer.
+     ? (@pointer!=0)*(@j>=@done+16) [
+      @pointer+(@j-@done)*8192 -> @c4.
+      (@c4!=0)*(:bitand[@c4|15]==0)*(@c4+@done*8192>@c4)*(@c4+@done*8192<=4294967296) -> @valid.
+      0 -> @i. ?? @valid*(@i<@done) [ ? :load64[@c4+@i*8192] [ 0 -> @valid. ] @i+1 -> @i. ]
+      ? @valid [
+       !store64[@c5+424|@c4]. !store64[@c5+432|@done]. !store64[@c5+440|@wanted].
+       !store64[@console+2056|@j-@done]. 9893 -> @state.
+      ]
+     ]
+    ] ~ [
+     ? @wanted==:load64[@c5+440] [ 9891 -> @state. ]
+    ]
+   ]
+  ]
+ ]
 ]
 # Bounded export of a stopped AC97 take as ZVOICE01 on a checked ext4 root.
 # Metadata and filename occupy private mixer bytes below the playback arena.
