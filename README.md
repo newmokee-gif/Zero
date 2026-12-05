@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.60
+
+Practise naming an interval by ear. Open the supplied two-tone exercise with `./apps/intervals hear verification/interval1086/pair.zrpt` from the Linux SDK, play the matching WAV, then enter a direction and interval with `intervals answer`. Zero OS can play the exercise through its audio device. Both native SDKs include the teacher's WAVE renderer.
+
+[Exercise and checks](verification/zero-0.44.60.ztext) · [Download 0.44.60](distributions/0.44.60/)
+
 ## Zero OS 0.44.59
 
 Add fingering above individual notes in a written or concert-pitch part. From a fresh Linux SDK directory, run `./apps/score-fingers verification/finger1088/written.ztext P:1=2,1:3=4,2:1=1 marked.page`. Open the resulting page with `./zero-text read marked.page`, or print the guest edition over LPT1.

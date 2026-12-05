@@ -1,0 +1,116 @@
+# Render a two-note ear exercise as mono 48000 Hz PCM16 RIFF/WAVE on stdout.
+# zero-interval-wave TEMPO MIDI1 MIDI2, tempo 40..240 and pitches 48..83.
+# Both notes are sixteenths. A4=440 Hz. Invalid arguments leave stdout empty.
+:reserve[144] => @steps.
+:reserve[12] => @params.
+0 => @arg. 0 => @text. 0 => @pos. 0 => @digit. 0 => @value.
+0 => @tempo. 0 => @length. 0 => @remainder. 0 => @bit. 0 => @carry.
+0 => @note. 0 => @frames. 0 => @phase. 0 => @step. 0 => @tick.
+0 => @wave. 0 => @pitch. 0 => @gain. 0 => @sample. 0 => @position.
+0 => @size. 0 => @written.
+
+? :argcount[]!=3 [ !exit[64]. ]
+1 -> @arg.
+?? @arg<=3 [
+ :argument[@arg] -> @text.
+ ? :load8[@text]==48 [ !exit[65]. ]
+ 0 -> @pos. 0 -> @value.
+ ?? :load8[@text+@pos] [
+  :load8[@text+@pos] -> @digit.
+  ? (@pos>=3)+(@digit<48)+(@digit>57) [ !exit[65]. ]
+  @value*10+@digit-48 -> @value. @pos+1 -> @pos.
+ ]
+ ? @arg==1 [
+  ? (@value<40)+(@value>240) [ !exit[65]. ]
+ ] ~ [
+  ? (@value<48)+(@value>83) [ !exit[65]. ]
+ ]
+ !store32[@params+(@arg-1)*4|@value]. @arg+1 -> @arg.
+]
+
+# Zero Repeat's rounded 32-bit phase increment table for MIDI 48 through 83.
+!store32[@steps+0|11704930].
+!store32[@steps+4|12400941].
+!store32[@steps+8|13138339].
+!store32[@steps+12|13919586].
+!store32[@steps+16|14747287].
+!store32[@steps+20|15624207].
+!store32[@steps+24|16553270].
+!store32[@steps+28|17537579].
+!store32[@steps+32|18580418].
+!store32[@steps+36|19685267].
+!store32[@steps+40|20855814].
+!store32[@steps+44|22095965].
+!store32[@steps+48|23409859].
+!store32[@steps+52|24801882].
+!store32[@steps+56|26276679].
+!store32[@steps+60|27839171].
+!store32[@steps+64|29494575].
+!store32[@steps+68|31248413].
+!store32[@steps+72|33106541].
+!store32[@steps+76|35075158].
+!store32[@steps+80|37160835].
+!store32[@steps+84|39370534].
+!store32[@steps+88|41711627].
+!store32[@steps+92|44191930].
+!store32[@steps+96|46819719].
+!store32[@steps+100|49603764].
+!store32[@steps+104|52553357].
+!store32[@steps+108|55678342].
+!store32[@steps+112|58989149].
+!store32[@steps+116|62496826].
+!store32[@steps+120|66213081].
+!store32[@steps+124|70150316].
+!store32[@steps+128|74321671].
+!store32[@steps+132|78741067].
+!store32[@steps+136|83423255].
+!store32[@steps+140|88383859].
+
+# Divide 720000 by the tempo, retaining the remainder at each note boundary.
+:load32[@params] -> @tempo.
+720000 -> @remainder. 16384 -> @bit.
+?? @bit [
+ ? @remainder>=@tempo*@bit [
+  @remainder-@tempo*@bit -> @remainder. @length+@bit -> @length.
+ ]
+ :shr[@bit|1] -> @bit.
+]
+
+# At the slowest tempo, two notes occupy 36000 mono frames.
+:hostalloc[72044] -> @wave. ? @wave==0 [ !exit[71]. ]
+?? @note<2 [
+ :load32[@params+4+@note*4] -> @pitch.
+ :load32[@steps+(@pitch-48)*4] -> @step.
+ @length -> @frames. @carry+@remainder -> @carry.
+ ? @carry>=@tempo [ @carry-@tempo -> @carry. @frames+1 -> @frames. ]
+ 1073741824 -> @phase. 0 -> @tick.
+ ?? @tick<@frames [
+  :shr[@phase|16] -> @sample.
+  ? @sample>=32768 [ 65535-@sample -> @sample. ]
+  32 -> @gain.
+  ? @tick<@gain [ @tick -> @gain. ]
+  ? @frames-1-@tick<@gain [ @frames-1-@tick -> @gain. ]
+  :shr[@sample*@gain|6]-256*@gain -> @sample.
+  !store16[@wave+44+@position*2|@sample].
+  :bitand[@phase+@step|4294967295] -> @phase.
+  @position+1 -> @position. @tick+1 -> @tick.
+ ]
+ @note+1 -> @note.
+]
+
+@position*2 -> @size.
+!store32[@wave|:load32["RIFF"]]. !store32[@wave+4|36+@size].
+!store32[@wave+8|:load32["WAVE"]]. !store32[@wave+12|:load32["fmt "]].
+!store32[@wave+16|16]. !store16[@wave+20|1]. !store16[@wave+22|1].
+!store32[@wave+24|48000]. !store32[@wave+28|96000].
+!store16[@wave+32|2]. !store16[@wave+34|16].
+!store32[@wave+36|:load32["data"]]. !store32[@wave+40|@size].
+@size+44 -> @size. 0 -> @position.
+?? @position<@size [
+ :write[@wave+@position|@size-@position] -> @written.
+ ? @written!=-4 [
+  ? (@written==0)+(@written>@size-@position) [ !exit[74]. ]
+  @position+@written -> @position.
+ ]
+]
+!exit[0].

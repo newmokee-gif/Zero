@@ -1,0 +1,278 @@
+# Compare the sounding distance between two successive notes from a ZRPT1 score.
+usage :: [
+    "Usage: intervals hear|prepare|reveal SCORE | answer SCORE DIRECTION INTERVAL | pick SCORE POSITION NEW-SCORE | --file REQUEST" => show
+]
+
+decimal :: word | largest [
+    size(word) => n
+    (n < 1) + (n > 3) => when [ largest + 1 => return ]
+    scalars(word) => digits
+    (n > 1) * (digits[1] == 48) => when [ largest + 1 => return ]
+    0 => value
+    digits => each c [
+        (c < 48) + (c > 57) => when [ largest + 1 => return ]
+        value * 10 + c - 48 => value
+    ]
+    value => return
+]
+
+pitch :: token [
+    size(token) => n
+    (n < 2) + (n > 3) => when [ [] => return ]
+    token[1] => letter
+    token[n] => octave
+    (letter < 65) + (letter > 71) + (octave < 51) + (octave > 53) => when [ [] => return ]
+    ["A" | "B" | "C" | "D" | "E" | "F" | "G"] => names
+    [9 | 11 | 0 | 2 | 4 | 5 | 7] => offsets
+    names[letter - 64] => spelling
+    (octave - 47) * 12 + offsets[letter - 64] => sound
+    n == 3 => when [
+        token[2] == 35 => when [ sound + 1 => sound
+            spelling + "#" => spelling ] ~ [
+            token[2] != 98 => when [ [] => return ]
+            sound - 1 => sound
+            spelling + "b" => spelling
+        ]
+    ]
+    (sound < 48) + (sound > 83) => when [ [] => return ]
+    [spelling + (octave - 48) | sound] => return
+]
+
+# Match the pitched, even-bar exercises used by the dictation program.
+parseScore :: raw [
+    (size(raw) == 0) + (size(raw) > 160) => when [ [] => return ]
+    lines(raw) => rows
+    size(rows) => count
+    count => when [ rows[count] == empty => when [ count - 1 => count ] ]
+    (count < 3) + (count > 10) => when [ [] => return ]
+    rows[1] != "ZRPT1" => when [ [] => return ]
+    decimal(rows[2] | 240) => tempo
+    (tempo < 40) + (tempo > 240) => when [ [] => return ]
+    [] => notes
+    0 => width
+    3 => i
+    count - 2 => repeat [
+        [] => token
+        0 => beats
+        scalars(rows[i] + " ") => each c [
+            c == 32 => when [
+                pitch(token) => item
+                (size(item) == 0) + (size(notes) >= 8) => when [ [] => return ]
+                notes + [item] => notes
+                beats + 1 => beats
+                [] => token
+            ] ~ [
+                size(token) >= 3 => when [ [] => return ]
+                token + [c] => token
+            ]
+        ]
+        i == 3 => when [ beats => width ]
+        beats != width => when [ [] => return ]
+        i + 1 => i
+    ]
+    [tempo | notes] => return
+]
+
+playablePath :: score [
+    scalars(score) => chars
+    size(chars) => n
+    (n < 9) + (n > 34) => when [ 0 => return ]
+    chars[1] => disk
+    ((disk < 65) + (disk > 90)) * ((disk < 97) + (disk > 122)) => when [ 0 => return ]
+    (chars[2] != 58) + (chars[3] != 124) => when [ 0 => return ]
+    4 => i
+    n - 3 => repeat [
+        chars[i] => c
+        (c < 33) + (c > 126) + (c == 47) + (c == 124) => when [ 0 => return ]
+        i + 1 => i
+    ]
+    n - 4 => i
+    scalars(".zrpt") => each expected [
+        chars[i] != expected => when [ 0 => return ]
+        i + 1 => i
+    ]
+    1 => return
+]
+
+# Look up a same-stem file with a literal suffix in the score's volume.
+# Guest fileexists cannot see large regular files; search lists their names.
+sibling :: score | suffix [
+    scalars(score) => chars
+    chars[1] => drive
+    drive >= 97 => when [ drive - 32 => drive ]
+    size(chars) - 8 => stem
+    disks() => each root [
+        scalars(root | 1 | 1) => letter
+        letter[1] == drive => when [
+            search(root + "*" + suffix) => each file [
+                size(file) == stem + size(suffix) => when [
+                    scalars(file) => wav
+                    1 => same
+                    1 => i
+                    stem => repeat [
+                        chars[i + 3] != wav[i] => when [ 0 => same ]
+                        i + 1 => i
+                    ]
+                    same => when [ root + file => return ]
+                ]
+            ]
+        ]
+    ]
+    empty => return
+]
+
+names :: [
+    ["unison" | "minor second" | "major second" | "minor third" | "major third" | "perfect fourth" | "tritone" | "perfect fifth" | "minor sixth" | "major sixth" | "minor seventh" | "major seventh" | "octave"] => return
+]
+
+# Widths above an octave retain both the octave count and the remaining sound.
+intervalName :: span [
+    names() => labels
+    span <= 12 => when [ labels[span + 1] => return ]
+    span == 24 => when [ "two octaves" => return ]
+    span < 24 => when [ "octave + " + labels[span - 11] => return ]
+    "two octaves + " + labels[span - 23] => return
+]
+
+answerWidth :: value [
+    decimal(value | 35) => width
+    width <= 35 => when [ width => return ]
+    ["P1" | "m2" | "M2" | "m3" | "M3" | "P4" | "TT" | "P5" | "m6" | "M6" | "m7" | "M7" | "P8" | "m9" | "M9" | "m10" | "M10" | "P11" | "A11" | "P12" | "m13" | "M13" | "m14" | "M14" | "P15" | "m16" | "M16" | "m17" | "M17" | "P18" | "A18" | "P19" | "m20" | "M20" | "m21" | "M21"] => keys
+    0 => i
+    keys => each key [ value == key => when [ i => return ]
+        i + 1 => i ]
+    (value == "A4") + (value == "d5") => when [ 6 => return ]
+    value == "d12" => when [ 18 => return ]
+    value == "d19" => when [ 30 => return ]
+    36 => return
+]
+
+pick :: args | data [
+    decimal(args[3] | 7) => position
+    data[2] => notes
+    (position == 0) + (position >= size(notes)) => when [ "Choose a position with a following note." => show
+        0 => return ]
+    args[4] => dest
+    dest == empty => when [ usage() => return ]
+    host() == 0 => when [
+        playablePath(dest) == 0 => when [ "Choose a fresh .zrpt path in the mounted ext4 root." => show
+            0 => return ]
+    ]
+    fileexists(dest) => occupied
+    (occupied == 0) * (host() == 0) => when [ sibling(dest | ".zrpt") != empty => occupied ]
+    occupied => when [ "Choose a fresh pair filename." => show
+        0 => return ]
+    notes[position] => a
+    notes[position + 1] => b
+    "ZRPT1\n" + data[1] + "\n" + a[1] + " " + b[1] + "\n" => pair
+    writefile(dest | pair) != size(pair) => when [ "Could not save the pair." => show
+        0 => return ]
+    ("Saved " + dest + ".") => show
+]
+
+train :: args | n [
+    (n < 2) + (n > 4) => when [ usage() => return ]
+    args[1] => action
+    ((action == "hear") + (action == "prepare") + (action == "reveal")) * (n == 2) + ((action == "answer") + (action == "pick")) * (n == 4) => ok
+    ok == 0 => when [ usage() => return ]
+    args[2] => score
+    score == empty => when [ usage() => return ]
+    host() == 0 => when [ playablePath(score) == 0 => when [ "Use a .zrpt score in the mounted ext4 root." => show
+        0 => return ] ]
+    fileexists(score) == 0 => when [ "Cannot read the listening score." => show
+        0 => return ]
+    parseScore(read(score)) => data
+    size(data) == 0 => when [ "Use 1 to 8 pitched notes in equal ZRPT1 bars, tempo 40 to 240." => show
+        0 => return ]
+    action == "pick" => when [ pick(args | data) => return ]
+    data[2] => notes
+    size(notes) != 2 => when [ "An interval needs two tones. Use pick to select a pair." => show
+        0 => return ]
+    notes[1] => a
+    notes[2] => b
+    action == "prepare" => when [
+        ("zero-interval-wave " + data[1] + " " + a[2] + " " + b[2]) => show
+        0 => return
+    ]
+    action == "hear" => when [
+        host() => when [
+            "Listen to the two tones in order." => show
+            "Play the matching WAV in your audio player." => show
+        ] ~ [
+            sibling(score | ".wav") => recording
+            recording == empty => when [
+                "Prepare the matching .wav alongside the score on its ext4 volume." => show
+                0 => return
+            ]
+            "Listen to the two tones in order." => show
+            ("rhythm track " + recording) => show
+            "When the recording loads, enter mic play." => show
+        ]
+        "Answer with the direction and interval." => show
+        0 => return
+    ]
+    "same" => direction
+    0 => span
+    a[2] < b[2] => when [ "up" => direction
+        b[2] - a[2] => span ]
+    a[2] > b[2] => when [ "down" => direction
+        a[2] - b[2] => span ]
+    action == "answer" => when [
+        args[3] => guess
+        (guess != "up") * (guess != "down") * (guess != "same") => when [ "Choose up, down or same." => show
+            0 => return ]
+        answerWidth(args[4]) => guessed
+        guessed > 35 => when [ "Use an interval symbol or 0 to 35 semitones." => show
+            0 => return ]
+        (guess == "same") != (guessed == 0) => when [ "Use same for unison; use up or down for a moving interval." => show
+            0 => return ]
+        (guess != direction) + (guessed != span) => when [
+            guess != direction => when [ "Direction: try again." => show ] ~ [ "Direction: correct." => show ]
+            guessed < span => when [ "Interval: too narrow." => show ]
+            guessed > span => when [ "Interval: too wide." => show ]
+            guessed == span => when [ "Interval: correct." => show ]
+            "Listen again and retry." => show
+            0 => return
+        ]
+        "Correct." => show
+    ]
+    "semitones" => unit
+    span == 1 => when [ "semitone" => unit ]
+    (a[1] + " -> " + b[1] + ": " + direction + ", " + intervalName(span) + " (" + span + " " + unit + ").") => show
+]
+
+request :: path [
+    path == empty => when [ "Cannot read the interval request." => show
+        0 => return ]
+    fileexists(path) == 0 => when [ "Cannot read the interval request." => show
+        0 => return ]
+    read(path) => raw
+    size(raw) => total
+    0 => previous
+    0 => strayCR
+    total <= 400 => when [
+        scalars(raw) => each c [
+            total + (c > 127) + (c > 2047) + (c > 65535) => total
+            (previous == 13) * (c != 10) => when [ 1 => strayCR ]
+            c => previous
+        ]
+    ]
+    total > 400 => when [ "Interval request exceeds 400 bytes." => show
+        0 => return ]
+    strayCR + (previous == 13) => when [ "Use LF or CRLF between interval request lines." => show
+        0 => return ]
+    lines(raw) => args
+    size(args) => n
+    n => when [ args[n] == empty => when [ n - 1 => n ] ]
+    train(args | n) => done
+]
+
+host() => when [
+    arguments() => args
+    size(args) => n
+    n => when [
+        args[1] == "--file" => when [
+            n == 2 => when [ request(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ train(args | n) => done ]
+    ] ~ [ usage() => done ]
+] ~ [ request(interval.in) => done ]
