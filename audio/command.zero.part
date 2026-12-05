@@ -59,10 +59,16 @@
     ]
    ]
   ]
-  # Change the sequencer only after the complete pattern has been validated.
+  # Validate the full pattern and optional final bar tempos before changing the mixer.
   ? @ready==4 [
-   "seq BPM PATTERN | seq stop. Use 16 x or . steps, 40..240 BPM.\r\n" -> @message.
-   ? (:load32[@arguments]==:load32["stop"])*(:load8[@arguments+4]==0) [
+   "seq BPM PATTERN [LAST-BPM ...] | seq stop. Use 16 x or . steps, 40..240 BPM. Append up to three decreasing final tempos.\r\n" -> @message.
+   # The score path accepts trailing separators. Stop uses the same rule.
+   0 -> @valid.
+   ? :load32[@arguments]==:load32["stop"] [
+    4 -> @i. ?? :load8[@arguments+@i]==32 [ @i+1 -> @i. ]
+    ? :load8[@arguments+@i]==0 [ 1 -> @valid. ]
+   ]
+   ? @valid [
     !store64[@c5+200|1]. !store64[@c5+144|0]. "Sequencer stopped.\r\n" -> @message.
    ] ~ [
     0 -> @i. 0 -> @c0. :load8[@arguments] -> @c1.
@@ -78,10 +84,27 @@
       @j+1 -> @j. @k*2 -> @k.
      ]
      ? @valid [
-      @i+@j -> @i. ?? :load8[@arguments+@i]==32 [ @i+1 -> @i. ]
-      ? :load8[@arguments+@i]==0 [
-       !store64[@c5+152|@c2]. !store64[@c5+160|0]. !store64[@c5+168|0]. !store64[@c5+176|0].
+      @i+@j -> @i. :load8[@arguments+@i] -> @c1.
+      ? (@c1!=0)*(@c1!=32) [ 0 -> @valid. ]
+      0 -> @j. 0 -> @c3. @c0 -> @c4.
+      ?? (@c1==32)*@valid [
+       ?? @c1==32 [ @i+1 -> @i. :load8[@arguments+@i] -> @c1. ]
+       ? @c1 [
+        0 -> @k. 0 -> @done.
+        ?? (@done<3)*(@c1>=48)*(@c1<=57) [
+         @k*10+@c1-48 -> @k. @i+1 -> @i. @done+1 -> @done. :load8[@arguments+@i] -> @c1.
+        ]
+        ? (@j<3)*(@k>=40)*(@k<@c4)*((@c1==0)+(@c1==32)) [
+         :shr[@c3|8]+@k*65536 -> @c3. @k -> @c4. @j+1 -> @j.
+        ] ~ [ 0 -> @valid. ]
+       ]
+      ]
+      ? @valid [
+       # The low two pattern bytes hold drum hits. The next three hold tempos for bars 2..4.
+       !store64[@c5+152|@c2]. !store8[@c5+154|@c3]. !store8[@c5+155|:shr[@c3|8]]. !store8[@c5+156|:shr[@c3|16]].
+       !store64[@c5+160|0]. !store64[@c5+168|0]. !store64[@c5+176|0].
        !store64[@c5+200|1]. !store64[@c5+144|@c0]. "Playing four bars with metronome.\r\n" -> @message.
+       ? @j [ "Playing four bars with a slowing metronome.\r\n" -> @message. ]
       ]
      ]
     ]

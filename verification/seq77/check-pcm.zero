@@ -1,6 +1,6 @@
 # Check one actual AC97 capture for a four-bar step sequencer.
-# zero-seq-check TEMPO PATTERN OUTPUT.wav
-# zero-seq-check --raw TEMPO PATTERN DMA.pcm
+# zero-seq-check TEMPO PATTERN OUTPUT.wav [LAST-BPM ...]
+# zero-seq-check --raw TEMPO PATTERN DMA.pcm [LAST-BPM ...]
 # Input is the QEMU PCM device capture at 48000 Hz, stereo, signed 16-bit.
 # Compare every stereo sample with a separate analytic waveform oracle.
 # Keep the recording isolated from the mixer player/game and use a new file.
@@ -10,17 +10,32 @@
 0 => @left. 0 => @right. 0 => @drum. 0 => @start. 0 => @seen.
 0 => @step. 0 => @click. 0 => @want. 0 => @finished.
 0 => @raw. 0 => @base. 0 => @offset. 0 => @hasData. 0 => @result.
-? :argcount[] == 4 [
- :argument[1] -> @s. "--raw" -> @p. 0 -> @i.
+0 => @tempos. 0 => @count. 0 => @bar. 0 => @next. 0 => @previous. 0 => @firstStep.
+? :argcount[]<3 [ !exit[64]. ]
+:argument[1] -> @s. ? :load8[@s]==45 [
+ "--raw" -> @p. 0 -> @i.
  ?? :load8[@p+@i] [ ? :load8[@s+@i]!=:load8[@p+@i] [ !exit[64]. ] @i+1 -> @i. ]
  ? :load8[@s+@i]!=0 [ !exit[64]. ] 1 -> @raw.
-] ~ [ ? :argcount[]!=3 [ !exit[64]. ] ]
+]
+? (:argcount[]<@raw+3)+(:argcount[]>@raw+6) [ !exit[64]. ]
+:argcount[]-@raw-3 -> @count.
 :argument[@raw+1] -> @s. 0 -> @i.
 ?? :load8[@s+@i] [
  :load8[@s+@i] -> @value. ? (@i>=3)+(@value<48)+(@value>57) [ !exit[64]. ]
  @bpm*10+@value-48 -> @bpm. @i+1 -> @i.
 ]
 ? (@bpm<40)+(@bpm>240) [ !exit[64]. ]
+:hostalloc[4] -> @tempos. ? @tempos==0 [ !exit[71]. ]
+!store32[@tempos|0]. @bpm -> @previous. 0 -> @bar.
+?? @bar<@count [
+ :argument[@raw+4+@bar] -> @s. 0 -> @i. 0 -> @next.
+ ?? :load8[@s+@i] [
+  :load8[@s+@i] -> @value. ? (@i>=3)+(@value<48)+(@value>57) [ !exit[64]. ]
+  @next*10+@value-48 -> @next. @i+1 -> @i.
+ ]
+ ? (@next<40)+(@next>=@previous) [ !exit[64]. ]
+ !store8[@tempos+4-@count+@bar|@next]. @next -> @previous. @bar+1 -> @bar.
+]
 :argument[@raw+2] -> @pattern. 0 -> @i.
 ?? @i<16 [ :load8[@pattern+@i] -> @value. ? (@value!=120)*(@value!=88)*(@value!=46) [ !exit[64]. ] @i+1 -> @i. ]
 ? :load8[@pattern+16]!=0 [ !exit[64]. ]
@@ -69,8 +84,13 @@
  ? @left!=@right [ !exit[65]. ]
  ? (@seen==0)*(@left!=0) [ 1 -> @seen. @frame -> @start. @frame -> @base. ]
  ? @seen [
-  ? (@step<64)*((@frame-@start)*@bpm>=(@step+1)*720000) [
-   @step+1 -> @step. @frame -> @base. ? @step==64 [ @frame -> @finished. ]
+  ? (@step<64)*((@frame-@start)*@bpm>=(@step+1-@firstStep)*720000) [
+   @step+1 -> @step. @frame -> @base. ? @step==64 [ @frame -> @finished. ] ~ [
+    ? :bitand[@step|15]==0 [
+     :load8[@tempos+:shr[@step|4]] -> @next.
+     ? @next [ @next -> @bpm. @step -> @firstStep. @frame -> @start. ]
+    ]
+   ]
   ]
   0 -> @drum. 0 -> @click.
   ? @step<64 [

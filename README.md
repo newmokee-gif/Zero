@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.62
+
+Set a slower tempo for the final repetitions of a four-bar exercise. At the Zero OS terminal, `seq 240 ................ 200 160` plays two bars at 240 BPM, then one at 200 and one at 160. The Linux and Windows SDKs can check a recording of the exercise sample by sample.
+
+[Run the exercise](verification/slow1089/reproduce.ztext) · [Download 0.44.62](distributions/0.44.62/)
+
 ## Zero OS 0.44.61
 
 Move the lowest note of a chord above the others and see how its inversion changes. From the Linux SDK root try `./apps/chord-turn B3 D4 F4 G4`. The result is `D4 F4 G4 B4`, a G seventh chord in second inversion. The Windows SDK and the Zero OS terminal support the same exercise.
