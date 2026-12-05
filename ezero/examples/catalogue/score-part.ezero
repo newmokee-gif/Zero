@@ -1,0 +1,298 @@
+# Print one instrument's measures from a rectangular, time-aligned score.
+usage :: [
+    "Usage: score-part SCORE INSTRUMENT NEW-PAGE | score-part --file REQUEST" => show
+]
+indexOf :: values | item [
+    1 => i
+    values => each value [
+        value == item => when [ i => return ]
+        i + 1 => i
+    ]
+    0 => return
+]
+label :: word | limit [
+    size(word) => n
+    (n == 0) + (n > limit) => when [ 0 => return ]
+    scalars(word) => points
+    (points[1] == 32) + (points[n] == 32) => when [ 0 => return ]
+    points => each c [ (c < 32) + (c > 126) => when [ 0 => return ] ]
+    1 => return
+]
+meters :: [
+    ["2/2" | "2/4" | "3/4" | "4/4" | "5/4" | "3/8" | "6/8" | "7/8" | "9/8" | "12/8"] => return
+]
+meterLength :: meter [
+    indexOf(meters() | meter) => i
+    i == 0 => when [ 0 => return ]
+    [64 | 32 | 48 | 64 | 80 | 24 | 48 | 56 | 72 | 96] => ticks
+    ticks[i] => return
+]
+# Return the duration in 64ths, or zero for a malformed pitch/duration.
+duration :: token | pickup [
+    size(token) => n
+    (n < 3) + (n > 8) => when [ 0 => return ]
+    1 => i
+    token[i] == 82 => when [ 2 => i ] ~ [
+        (token[i] < 65) + (token[i] > 71) => when [ 0 => return ]
+        2 => i
+        (token[i] == 35) + (token[i] == 98) => when [
+            token[i] => mark
+            i + 1 => i
+            token[i] == mark => when [ i + 1 => i ]
+        ]
+        i >= n => when [ 0 => return ]
+        (token[i] < 48) + (token[i] > 56) => when [ 0 => return ]
+        i + 1 => i
+    ]
+    i >= n => when [ 0 => return ]
+    token[i] != 47 => when [ 0 => return ]
+    i + 1 => i
+    token[n] == 46 => dotted
+    n - dotted => last
+    (i > last) + (last > i + 1) => when [ 0 => return ]
+    token[i] == 48 => when [ 0 => return ]
+    0 => divisor
+    last + 1 - i => repeat [
+        (token[i] < 48) + (token[i] > 57) => when [ 0 => return ]
+        divisor * 10 + token[i] - 48 => divisor
+        i + 1 => i
+    ]
+    (divisor == 64) * pickup * (dotted == 0) => when [ 1 => return ]
+    indexOf([1 | 2 | 4 | 8 | 16 | 32] | divisor) => index
+    index == 0 => when [ 0 => return ]
+    [64 | 32 | 16 | 8 | 4 | 2] => whole
+    [32 | 16 | 8 | 4 | 2 | 1] => half
+    whole[index] + half[index] * dotted => return
+]
+validBar :: line | ticks | pickup [
+    line == "-" => when [ pickup == 0 => return ]
+    (size(line) == 0) + (size(line) > 70) => when [ 0 => return ]
+    [] => token
+    0 => sum
+    scalars(line + " ") => each c [
+        c == 32 => when [
+            duration(token | pickup) => value
+            value == 0 => when [ 0 => return ]
+            sum + value => sum
+            [] => token
+        ] ~ [
+            size(token) == 8 => when [ 0 => return ]
+            token + [c] => token
+        ]
+    ]
+    sum == ticks => return
+]
+# Zero means an ordinary row; full marks an invalid pickup declaration.
+pickupLength :: line | full [
+    size(line) < 7 => when [ 0 => return ]
+    scalars(line | 1 | 7) => prefix
+    1 => i
+    scalars("@pickup") => each c [
+        prefix[i] != c => when [ 0 => return ]
+        i + 1 => i
+    ]
+    size(line) => n
+    (n < 9) + (n > 10) => when [ full => return ]
+    scalars(line) => chars
+    (chars[8] != 32) + (chars[9] == 48) => when [ full => return ]
+    0 => value
+    9 => i
+    n - 8 => repeat [
+        (chars[i] < 48) + (chars[i] > 57) => when [ full => return ]
+        value * 10 + chars[i] - 48 => value
+        i + 1 => i
+    ]
+    value >= full => when [ full => return ]
+    value => return
+]
+hex8 :: number [
+    ["0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "a" | "b" | "c" | "d" | "e" | "f"] => alphabet
+    empty => result
+    [268435456 | 16777216 | 1048576 | 65536 | 4096 | 256 | 16 | 1] => each place [
+        0 => digit
+        15 => repeat [
+            number >= place => when [ number - place => number
+                digit + 1 => digit ]
+        ]
+        result + alphabet[digit + 1] => result
+    ]
+    result => return
+]
+
+# Ezero text length counts scalars; file and request limits count UTF-8 bytes.
+withinBytes :: value | limit [
+    size(value) => total
+    total > limit => when [ 0 => return ]
+    1 => offset
+    total => remaining
+    remaining => repeat [
+        remaining == 0 => when [ 1 => return ]
+        remaining => count
+        count > 128 => when [ 128 => count ]
+        scalars(value | offset | count) => each c [
+            total + (c > 127) + (c > 2047) + (c > 65535) => total
+        ]
+        total > limit => when [ 0 => return ]
+        offset + count => offset
+        remaining - count => remaining
+    ]
+    1 => return
+]
+
+# File existence is limited by the guest text reader. The directory can
+# still list a larger or non-ASCII file; use literal searches for those.
+occupied :: name [
+    fileexists(name) => when [ 1 => return ]
+    host() => when [ 0 => return ]
+    scalars(name) => each c [ (c == 42) + (c == 63) => when [ 0 => return ] ]
+    size(search(name)) => return
+]
+
+
+extract :: args | n [
+    n != 3 => when [ usage() => return ]
+    args[1] => path
+    args[2] => chosen
+    args[3] => dest
+    (path == empty) + (dest == empty) => when [ usage() => return ]
+    withinBytes(dest | 4095) == 0 => when [ "Choose a shorter page filename." => show
+        0 => return ]
+    occupied(dest) => when [ "Choose a fresh output filename." => show
+        0 => return ]
+    withinBytes(path | 4095) == 0 => when [ "Cannot read the score." => show
+        0 => return ]
+    fileexists(path) == 0 => when [ "Cannot read the score." => show
+        0 => return ]
+    read(path) => raw
+    size(raw) > 1600 => when [ "Score exceeds 1600 characters." => show
+        0 => return ]
+    lines(raw) => rows
+    size(rows) => count
+    count => when [ rows[count] == empty => when [ count - 1 => count ] ]
+    count < 6 => when [ "The score is incomplete." => show
+        0 => return ]
+    (label(rows[1] | 48) == 0) + (label(rows[3] | 48) == 0) => when [ "Invalid score title or marking." => show
+        0 => return ]
+    meterLength(rows[2]) => ticks
+    ticks == 0 => when [ "Unsupported time signature." => show
+        0 => return ]
+    indexOf(["1" | "2" | "3" | "4" | "5" | "6" | "7" | "8"] | rows[4]) => parts
+    (parts == 0) + (count < 4 + parts + parts) => when [ "Incomplete instrument list or measure." => show
+        0 => return ]
+    [] => names
+    5 => pos
+    parts => repeat [
+        rows[pos] => name
+        (label(name | 32) == 0) + indexOf(names | name) => when [ "Invalid or repeated instrument name." => show
+            0 => return ]
+        names + [name] => names
+        pos + 1 => pos
+    ]
+    indexOf(names | chosen) => selected
+    selected == 0 => when [ "Instrument is absent from the score." => show
+        0 => return ]
+    [rows[1] | "Part: " + chosen | "Meter: " + rows[2] | "Marking: " + rows[3] | empty] => page
+    pickupLength(rows[pos] | ticks) => pickup
+    pickup == ticks => when [
+        "Invalid pickup length (use 64ths shorter than the first measure)." => show
+        0 => return
+    ]
+    pickup => when [
+        pos + 1 => pos
+        count + 1 - pos < parts + parts => when [
+            "A pickup must precede a complete first measure." => show
+            0 => return
+        ]
+        1 => player
+        parts => repeat [
+            rows[pos] => line
+            validBar(line | pickup | 1) == 0 => when [
+                ("Invalid pickup for " + names[player] + ".") => show
+                0 => return
+            ]
+            player == selected => when [ page + ["Pickup | " + line] => page ]
+            pos + 1 => pos
+            player + 1 => player
+        ]
+    ]
+    rows[2] => meter
+    0 => changedAt
+    1 => measure
+    1 => player
+    count + 1 - pos => repeat [
+        rows[pos] => line
+        scalars(line + " " | 1 | 1) => chars
+        chars[1] == 64 => when [
+            pickupLength(line | ticks) => when [
+                "Place one pickup directly after the instrument names." => show
+                0 => return
+            ]
+            (measure == 1) + (player != 1) + (measure == changedAt) => when [
+                "Place one meter change between complete measures." => show
+                0 => return
+            ]
+            empty => nextMeter
+            meters() => each sig [ line == ("@meter " + sig) => when [ sig => nextMeter ] ]
+            nextMeter == empty => when [ "Unsupported meter change." => show
+                0 => return ]
+            nextMeter == meter => when [ "Meter change repeats the current signature." => show
+                0 => return ]
+            nextMeter => meter
+            meterLength(meter) => ticks
+            measure => changedAt
+            page + ["Meter: " + meter] => page
+        ] ~ [
+            validBar(line | ticks | 0) == 0 => when [
+                ("Invalid measure " + measure + " for " + names[player] + ".") => show
+                0 => return
+            ]
+            player == selected => when [
+                line == "-" => when [ "whole-bar rest" => line ]
+                page + [empty + measure + " | " + line] => page
+            ]
+            player == parts => when [ 1 => player
+                measure + 1 => measure ] ~ [ player + 1 => player ]
+        ]
+        pos + 1 => pos
+    ]
+    player != 1 => when [ "The last measure is missing an instrument." => show
+        0 => return ]
+    measure == changedAt => when [ "A meter change must precede a complete measure." => show
+        0 => return ]
+    join(page | "\r\n") + "\r\n" => body
+    "ZTEXT001" + hex8(size(body)) + hex8(checksum(body)) + "0000000\n" + body => output
+    (host() == 0) * (size(output) > 400) => when [ "Guest pages are limited to 400 bytes." => show
+        0 => return ]
+    writefile(dest | output) != size(output) => when [ "Could not write the part." => show
+        0 => return ]
+    ("Saved " + dest + ".") => show
+]
+request :: path [
+    path == empty => when [ usage() => return ]
+    withinBytes(path | 4095) == 0 => when [ "Cannot read the part request." => show
+        0 => return ]
+    fileexists(path) == 0 => when [
+        host() == 0 => when [
+            size(search(part.in)) => when [
+                "Cannot read part.in. Use up to 400 bytes of ASCII text." => show
+                0 => return ]
+        ]
+        "Cannot read the part request." => show
+        0 => return ]
+    read(path) => raw
+    withinBytes(raw | 400) == 0 => when [ "Part request exceeds 400 bytes." => show
+        0 => return ]
+    lines(raw) => args
+    size(args) => n
+    n => when [ args[n] == empty => when [ n - 1 => n ] ]
+    extract(args | n) => done
+]
+host() => when [
+    arguments() => args
+    size(args) => n
+    n => when [
+        args[1] == "--file" => when [
+            n == 2 => when [ request(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ extract(args | n) => done ]
+    ] ~ [ usage() => done ]
+] ~ [ request(part.in) => done ]

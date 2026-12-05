@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.63
+
+Arrange a chord for four voices and print an individual part. From the Linux SDK root, `./apps/choir-split Eb G Bb Db seventh.score` assigns Bb4, Db4, G3 and Eb3 to soprano, alto, tenor and bass. Run `./apps/score-part seventh.score Alto alto.page` to extract the alto part. Scores can also begin with a written pickup while keeping bar one full.
+
+[Worked examples](verification/zero-0.44.63.ztext) · [Download 0.44.63](distributions/0.44.63/)
+
 ## Zero OS 0.44.62
 
 Set a slower tempo for the final repetitions of a four-bar exercise. At the Zero OS terminal, `seq 240 ................ 200 160` plays two bars at 240 BPM, then one at 200 and one at 160. The Linux and Windows SDKs can check a recording of the exercise sample by sample.

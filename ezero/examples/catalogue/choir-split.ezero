@@ -1,0 +1,185 @@
+# Split an explicitly spelled chord into four rehearsal voices.
+usage :: [
+    "Usage: choir-split BASS TONE TONE [TONE] NEW-SCORE | choir-split --file REQUEST" => show
+]
+
+# Return the sounding height of the written note in octave zero (C0 = 12).
+height :: word [
+    size(word) => n
+    (n < 1) + (n > 2) => when [ 0 => return ]
+    scalars(word) => chars
+    chars[1] => c
+    (c < 65) + (c > 71) => when [ 0 => return ]
+    [21 | 23 | 12 | 14 | 16 | 17 | 19] => natural
+    natural[c - 64] => pitch
+    n == 2 => when [
+        chars[2] == 35 => when [ pitch + 1 => return ]
+        chars[2] == 98 => when [ pitch - 1 => return ]
+        0 => return
+    ]
+    pitch => return
+]
+
+contains :: list | value [
+    list => each item [ item == value => when [ 1 => return ] ]
+    0 => return
+]
+
+# Sort by sounding pitch; preserve the spelling and written octave of each tone.
+options :: tones | voice [
+    [40 | 48 | 55 | 60] => low
+    [60 | 67 | 74 | 79] => high
+    low[voice] => pitch
+    [] => result
+    high[voice] - pitch + 1 => repeat [
+        1 => index
+        tones => each tone [
+            ((voice == 1) * (index == 1)) + ((voice > 1) * ((size(tones) == 3) + (index > 1))) => when [
+                pitch - tone[2] => steps
+                0 => octave
+                6 => repeat [ steps >= 12 => when [ steps - 12 => steps
+                    octave + 1 => octave ] ]
+                steps == 0 => when [
+                    result + [[index | pitch | tone[1] + octave]] => result
+                ]
+            ]
+            index + 1 => index
+        ]
+        pitch + 1 => pitch
+    ]
+    result => return
+]
+
+# Minimize the total semitone distance to four comfortable rehearsal pitches.
+# Ascending candidate order breaks equal-cost ties from the bass upwards.
+selectVoices :: choices | voice | used | picked | cost | best [
+    voice == 5 => when [ [cost | picked] => return ]
+    [48 | 55 | 62 | 69] => center
+    choices[voice] => each opt [
+        1 => available
+        voice > 1 => when [
+            picked[voice - 1] => previous
+            (opt[2] <= previous[2]) + contains(used | opt[1]) => when [ 0 => available ]
+            12 => gap
+            voice == 2 => when [ 19 => gap ]
+            opt[2] > previous[2] + gap => when [ 0 => available ]
+        ]
+        available => when [
+            opt[2] >= center[voice] => when [ opt[2] - center[voice] => delta ] ~ [
+                center[voice] - opt[2] => delta
+            ]
+            cost + delta => total
+            total < best[1] => when [
+                used => nextUsed
+                voice > 1 => when [ used + [opt[1]] => nextUsed ]
+                selectVoices(choices | voice + 1 | nextUsed | picked + [opt] | total | best) => best
+            ]
+        ]
+    ]
+    best => return
+]
+
+# Ezero text length counts scalars; file and request limits count UTF-8 bytes.
+withinBytes :: value | limit [
+    size(value) => total
+    total > limit => when [ 0 => return ]
+    1 => offset
+    total => remaining
+    remaining => repeat [
+        remaining == 0 => when [ 1 => return ]
+        remaining => count
+        count > 128 => when [ 128 => count ]
+        scalars(value | offset | count) => each c [
+            total + (c > 127) + (c > 2047) + (c > 65535) => total
+        ]
+        total > limit => when [ 0 => return ]
+        offset + count => offset
+        remaining - count => remaining
+    ]
+    1 => return
+]
+
+# File existence is limited by the guest text reader. The directory can
+# still list a larger or non-ASCII file; use literal searches for those.
+occupied :: name [
+    fileexists(name) => when [ 1 => return ]
+    host() => when [ 0 => return ]
+    scalars(name) => each c [ (c == 42) + (c == 63) => when [ 0 => return ] ]
+    size(search(name)) => return
+]
+
+arrange :: args | n [
+    (n < 4) + (n > 5) => when [ usage() => return ]
+    args[n] => dest
+    dest == empty => when [ usage() => return ]
+    withinBytes(dest | 4095) == 0 => when [ "Choose a shorter score filename." => show
+        0 => return ]
+    occupied(dest) => when [ "Choose a fresh score filename." => show
+        0 => return ]
+    [] => tones
+    [] => classes
+    1 => i
+    n - 1 => repeat [
+        args[i] => name
+        height(name) => pitch
+        pitch == 0 => when [ "Use A to G with one optional # or b." => show
+            0 => return ]
+        pitch => pc
+        2 => repeat [ pc >= 12 => when [ pc - 12 => pc ] ]
+        contains(classes | pc) => when [ "Use distinct sounding chord tones." => show
+            0 => return ]
+        classes + [pc] => classes
+        tones + [[name | pitch]] => tones
+        i + 1 => i
+    ]
+    [] => choices
+    [1 | 2 | 3 | 4] => each voice [ choices + [options(tones | voice)] => choices ]
+    selectVoices(choices | 1 | [] | [] | 0 | [1000 | []]) => answer
+    answer[1] == 1000 => when [ "No voicing fits the rehearsal ranges." => show
+        0 => return ]
+    answer[2] => picked
+    ["Soprano" | "Alto" | "Tenor" | "Bass"] => names
+    ["Choir rehearsal" | "4/4" | "Hold four beats" | "4"] + names => rows
+    [] => display
+    1 => i
+    names => each voice [
+        picked[5 - i] => opt
+        rows + [opt[3] + "/1"] => rows
+        display + [voice + ": " + opt[3]] => display
+        i + 1 => i
+    ]
+    join(rows | "\n") + "\n" => score
+    writefile(dest | score) != size(score) => when [ "Could not write the choir score." => show
+        0 => return ]
+    display => each line [ line => show ]
+    ("Saved " + dest + ".") => show
+]
+
+request :: path [
+    (path == empty) + (withinBytes(path | 4095) == 0) => when [ "Cannot read the choir request." => show
+        0 => return ]
+    fileexists(path) == 0 => when [
+        host() == 0 => when [
+            size(search(choir.in)) => when [ "Cannot read choir.in. Use up to 400 bytes of ASCII chord notation and filename." => show
+                0 => return ]
+        ]
+        "Cannot read the choir request." => show
+        0 => return ]
+    read(path) => raw
+    withinBytes(raw | 400) == 0 => when [ "Choir request exceeds 400 bytes." => show
+        0 => return ]
+    lines(raw) => args
+    size(args) => n
+    n => when [ args[n] == empty => when [ n - 1 => n ] ]
+    arrange(args | n) => done
+]
+
+host() => when [
+    arguments() => args
+    size(args) => n
+    n => when [
+        args[1] == "--file" => when [
+            n == 2 => when [ request(args[2]) => done ] ~ [ usage() => done ]
+        ] ~ [ arrange(args | n) => done ]
+    ] ~ [ usage() => done ]
+] ~ [ request(choir.in) => done ]
