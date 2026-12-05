@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.58
+
+Print a museum label with the object's title, inventory number and year. In a fresh native SDK directory, run `apps/museum-label "Pocket sundial" "AC.1894/012" 1894 exhibit.page`. Preview the label with `zero-text read exhibit.page`. In Zero OS, `print exhibit.page` sends the page to LPT1.
+
+[Example and checks](verification/zero-0.44.58.ztext) · [Download 0.44.58](distributions/0.44.58/)
+
 ## Zero OS 0.44.57
 
 Run `apps/round-draw names Ada Bo Cy Dee Eve` to draw a tournament for five entrants. The last unpaired entrant advances each round. The same draw can be opened from a roster file in the native SDKs or on a Zero OS data volume.

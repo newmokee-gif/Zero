@@ -1,0 +1,127 @@
+# Create a checked, single-page object label for the Zero OS text printer.
+usage :: [ "Usage: museum-label TITLE INVENTORY YEAR NEW-PAGE | museum-label --file REQUEST" => show ]
+
+printable :: text | limit [
+    size(text) => n
+    (n == 0) + (n > limit) => when [ 0 => return ]
+    scalars(text) => points
+    (points[1] == 32) + (points[n] == 32) => when [ 0 => return ]
+    points => each c [ (c < 32) + (c > 126) => when [ 0 => return ] ]
+    1 => return
+]
+
+yearOK :: text [
+    size(text) => n
+    (n == 0) + (n > 8) => when [ 0 => return ]
+    scalars(text) => points
+    n > 4 => when [
+        (points[n - 3] != 32) + (points[n - 2] != 66) + (points[n - 1] != 67) + (points[n] != 69) => when [ 0 => return ]
+        n - 4 => n
+    ]
+    0 => value
+    1 => i
+    n => repeat [
+        points[i] => c
+        (c < 48) + (c > 57) => when [ 0 => return ]
+        value * 10 + c - 48 => value
+        i + 1 => i
+    ]
+    value > 0 => return
+]
+
+hex8 :: number [
+    ["0" | "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "a" | "b" | "c" | "d" | "e" | "f"] => digits
+    empty => result
+    [268435456 | 16777216 | 1048576 | 65536 | 4096 | 256 | 16 | 1] => each place [
+        0 => digit
+        15 => repeat [
+            number >= place => when [ number - place => number
+                digit + 1 => digit ]
+        ]
+        result + digits[digit + 1] => result
+    ]
+    result => return
+]
+
+# A guest directory can list a regular file too large for fileexists/read.
+# Compare the actual filename because search accepts wildcard patterns.
+listedOnGuest :: path [
+    host() => when [ 0 => return ]
+    search(path) => matches
+    size(matches) == 0 => when [ 0 => return ]
+    scalars(path) => points
+    1 => first
+    1 => pos
+    points => each c [
+        c == 124 => when [ pos + 1 => first ]
+        pos + 1 => pos
+    ]
+    size(points) - first + 1 => width
+    matches => each name [ size(name) == width => when [
+        1 => same
+        first => pos
+        scalars(name) => each c [
+            c != points[pos] => when [ 0 => same ]
+            pos + 1 => pos
+        ]
+        same => when [ 1 => return ]
+    ] ]
+    0 => return
+]
+
+label :: args [
+    size(args) != 4 => when [ usage() => done
+        0 => return ]
+    args[1] => title
+    args[2] => inventory
+    args[3] => year
+    args[4] => page
+    printable(title | 80) == 0 => when [ "Use 1 to 80 printable ASCII characters for the title, with no outer spaces." => show
+        0 => return ]
+    printable(inventory | 48) == 0 => when [ "Use 1 to 48 printable ASCII characters for the inventory number, with no outer spaces." => show
+        0 => return ]
+    yearOK(year) == 0 => when [ "Use a year from 1 to 9999, optionally followed by BCE." => show
+        0 => return ]
+    page == empty => when [ "Choose a fresh output filename." => show
+        0 => return ]
+    fileexists(page) + listedOnGuest(page) => when [ "Choose a fresh output filename." => show
+        0 => return ]
+    title + "\r\nInventory: " + inventory + "\r\nYear: " + year + "\r\n" => body
+    "ZTEXT001" + hex8(size(body)) + hex8(checksum(body)) + "0000000\n" + body => out
+    writefile(page | out) != size(out) => when [ "Could not create the museum label." => show
+        0 => return ]
+    ("Saved museum label to " + page + ".") => show
+]
+
+fromFile :: path [
+    path == empty => when [ "Cannot read the museum label request." => show
+        0 => return ]
+    fileexists(path) == 0 => when [ "Cannot read the museum label request." => show
+        0 => return ]
+    read(path) => text
+    0 => bytes
+    0 => previous
+    scalars(text) => each c [
+        bytes + 1 + (c > 127) + (c > 2047) + (c > 65535) => bytes
+        bytes > 400 => when [ "Museum label request exceeds 400 bytes." => show
+            0 => return ]
+        (previous == 13) * (c != 10) => when [ "Use LF or CRLF between the four request lines." => show
+            0 => return ]
+        c => previous
+    ]
+    previous == 13 => when [ "Use LF or CRLF between the four request lines." => show
+        0 => return ]
+    lines(text) => rows
+    size(rows) => n
+    n > 0 => when [ rows[n] == empty => when [ n - 1 => n ] ]
+    n != 4 => when [ usage() => done
+        0 => return ]
+    label([rows[1] | rows[2] | rows[3] | rows[4]]) => done
+]
+
+host() => when [
+    arguments() => args
+    size(args) == 2 => when [
+        args[1] == "--file" => when [ fromFile(args[2]) => done ] ~ [ usage() => done ]
+    ] ~ [ label(args) => done ]
+] ~ [ fromFile(museum.in) => done ]
