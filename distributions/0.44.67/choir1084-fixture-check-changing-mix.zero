@@ -1,0 +1,40 @@
+# Validate both mixes of the #1079 changing-meter score at 137 BPM.
+# Supply the focused Reed and Bass mixes followed by their isolated voices.
+0 => @buf. 0 => @file. 0 => @path. 0 => @want. 0 => @got. 0 => @i.
+0 => @p. 0 => @part. 0 => @frame. 0 => @fullReed. 0 => @fullBass.
+0 => @soloReed. 0 => @soloBass. 0 => @heardReed. 0 => @heardBass. 0 => @msg.
+? :argcount[]!=4 [ !exit[64]. ]
+:hostalloc[2354624] -> @buf. ? @buf==0 [ !exit[71]. ]
+0 -> @part. ?? @part<4 [
+ :argument[@part+1] -> @path. :fileopen[@path|0] -> @file. ? @file==-1 [ !exit[66]. ]
+ :filesize[@file] -> @want. ? @want!=588656 [ :fileclose[@file] -> @i. !exit[65]. ]
+ @buf+@part*588656 -> @p. 0 -> @i. ?? @i<@want [
+  :fileread[@file|@p+@i|@want-@i] -> @got. ? @got!=-4 [
+   ? (@got==0)+(@got>@want-@i) [ :fileclose[@file] -> @i. !exit[74]. ] @i+@got -> @i.
+  ]
+ ]
+ :fileclose[@file] -> @i. ? @i [ !exit[74]. ]
+ ? (:load32[@p]!=:load32["RIFF"])+(:load32[@p+4]!=588648)+(:load32[@p+8]!=:load32["WAVE"])+(:load32[@p+12]!=:load32["fmt "]) [ !exit[65]. ]
+ ? (:load32[@p+16]!=16)+(:load16[@p+20]!=1)+(:load16[@p+22]!=1)+(:load32[@p+24]!=48000)+(:load32[@p+28]!=96000) [ !exit[65]. ]
+ ? (:load16[@p+32]!=2)+(:load16[@p+34]!=16)+(:load32[@p+36]!=:load32["data"])+(:load32[@p+40]!=588612) [ !exit[65]. ]
+ @part+1 -> @part.
+]
+
+# Tick count 224; floor(224 * 180000 / 137) = 294306 mono frames.
+0 -> @frame.
+?? @frame<294306 [
+ @buf+44+@frame*2 -> @p.
+ :load16[@p] -> @fullReed. :load16[@p+588656] -> @fullBass.
+ :load16[@p+1177312] -> @soloReed. :load16[@p+1765968] -> @soloBass.
+ ? @fullReed>=32768 [ @fullReed-65536 -> @fullReed. ]
+ ? @fullBass>=32768 [ @fullBass-65536 -> @fullBass. ]
+ ? @soloReed>=32768 [ @soloReed-65536 -> @soloReed. ]
+ ? @soloBass>=32768 [ @soloBass-65536 -> @soloBass. ]
+ ? (@fullReed*4!=@soloReed*4+@soloBass)+(@fullBass*4!=@soloReed+@soloBass*4) [ !exit[1]. ]
+ ? @soloReed [ 1 -> @heardReed. ] ? @soloBass [ 1 -> @heardBass. ]
+ @frame+1 -> @frame.
+]
+? (@heardReed==0)+(@heardBass==0) [ !exit[1]. ]
+"PASS: 294306 frames across four measures. Focused voice 4:1 in both mixes.\n" -> @msg.
+0 -> @i. ?? :load8[@msg+@i] [ !put[:load8[@msg+@i]]. @i+1 -> @i. ]
+!exit[0].
