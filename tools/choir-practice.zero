@@ -1,0 +1,231 @@
+# Render a named rehearsal part over all other voices of a score-part score.
+# CLI: zero-choir-practice VOICE BPM SCORE > fresh.wav
+# All output is private until the complete input and frame budget pass.
+0 => @arena. 0 => @choice. 0 => @choiceSize. 0 => @bpm. 0 => @arg.
+0 => @handle. 0 => @size. 0 => @readn. 0 => @cursor. 0 => @names.
+0 => @counts. 0 => @events. 0 => @frames. 0 => @tones. 0 => @wave. 0 => @pcm.
+0 => @i. 0 => @j. 0 => @k. 0 => @p. 0 => @q. 0 => @c. 0 => @d.
+0 => @start. 0 => @end. 0 => @length. 0 => @row. 0 => @kind. 0 => @voices.
+0 => @part. 0 => @focus. 0 => @meter. 0 => @newMeter. 0 => @ticks. 0 => @limit.
+0 => @pickup. 0 => @changed. 0 => @bars. 0 => @total. 0 => @tick. 0 => @clock.
+0 => @rem. 0 => @acc. 0 => @slot. 0 => @note. 0 => @duration. 0 => @value.
+0 => @dotted. 0 => @shortRest. 0 => @next. 0 => @equal. 0 => @gain.
+0 => @frame. 0 => @stop. 0 => @phase. 0 => @inc. 0 => @age. 0 => @sample. 0 => @env.
+
+? :argcount[]!=3 [ !exit[64]. ]
+:argument[1] -> @choice. :argument[2] -> @arg.
+?? (:load8[@choice+@choiceSize]!=0)*(@choiceSize<33) [ @choiceSize+1 -> @choiceSize. ]
+? (@choiceSize==0)+(@choiceSize>32) [ !exit[64]. ]
+? :load8[@arg]==48 [ !exit[64]. ]
+?? :load8[@arg+@i] [
+ :load8[@arg+@i] -> @c. ? (@i>=3)+(@c<48)+(@c>57) [ !exit[64]. ]
+ @bpm*10+@c-48 -> @bpm. @i+1 -> @i.
+]
+? (@bpm<40)+(@bpm>240) [ !exit[64]. ]
+:argument[3] -> @arg. :fileopen[@arg|0] -> @handle. ? @handle==-1 [ !exit[66]. ]
+:filesize[@handle] -> @size. ? @size==-1 [ :fileclose[@handle] -> @k. !exit[74]. ]
+? (@size==0)+(@size>1600) [ :fileclose[@handle] -> @i. !exit[65]. ]
+:hostalloc[2960048] -> @arena. ? @arena==0 [ :fileclose[@handle] -> @i. !exit[71]. ]
+@arena+2048 -> @names. @arena+2304 -> @counts. @arena+4096 -> @events.
+@arena+69632 -> @frames. @arena+78000 -> @tones. @arena+80000 -> @wave. @wave+44 -> @pcm.
+0 -> @i. ?? @i<@size [
+ :fileread[@handle|@arena+@i|@size-@i] -> @readn.
+ ? @readn!=-4 [
+  ? (@readn==0)+(@readn>@size-@i) [ :fileclose[@handle] -> @k. !exit[74]. ]
+  @i+@readn -> @i.
+ ]
+]
+-4 -> @readn. ?? @readn==-4 [ :fileread[@handle|@arena+1601|1] -> @readn. ]
+:fileclose[@handle] -> @k. ? (@readn!=0)+(@k!=0) [ !exit[74]. ]
+# A 64th note occupies 180000 / quarter-note BPM frames. Distribute the
+# remainder over the continuous score clock; meter changes never reset time.
+180000 -> @rem. ?? @rem>=@bpm [ @rem-@bpm -> @rem. @clock+1 -> @clock. ]
+!store32[@frames|0]. 0 -> @i. 0 -> @acc. 0 -> @frame.
+?? @i<1920 [
+ @frame+@clock -> @frame. @acc+@rem -> @acc.
+ ? @acc>=@bpm [ @acc-@bpm -> @acc. @frame+1 -> @frame. ]
+ @i+1 -> @i. !store32[@frames+@i*4|@frame].
+]
+0 -> @i. ?? @i<8 [ !store32[@counts+@i*4|0]. @i+1 -> @i. ]
+
+# A voice owns 1024 (end tick, pitch) entries. The 1600-byte format cannot
+# fill this table, even with a separate whole-bar rest on every input line.
+?? @cursor<@size [
+ @arena+@cursor -> @start. @row+1 -> @row.
+ ?? (@cursor<@size)*(:load8[@arena+@cursor]!=10) [ @cursor+1 -> @cursor. ]
+ @arena+@cursor -> @end.
+ ? @cursor<@size [
+  ? @end>@start [ ? :load8[@end-1]==13 [ @end-1 -> @end. ] ]
+  @cursor+1 -> @cursor.
+ ]
+ @end-@start -> @length. ? @length==0 [ !exit[65]. ]
+ 6 -> @kind.
+ ? (@row==1)+(@row==3) [ 1 -> @kind. ]
+ ? @row==2 [ 2 -> @kind. ] ? @row==4 [ 3 -> @kind. ]
+ ? (@row>=5)*(@row<=4+@voices) [ 4 -> @kind. ]
+ ? (@kind==6)*(:load8[@start]==64) [
+  ? (@length>=8)*(:load32[@start]==:load32["@pic"])*(:load32[@start+4]==:load32["kup "]) [
+   ? @row!=5+@voices [ !exit[65]. ]
+   5 -> @kind. @start+8 -> @start. @end-@start -> @length.
+  ] ~ [
+   ? (@length<8)+(:load32[@start]!=:load32["@met"])+(:load16[@start+4]!=:load16["er"])+(:load8[@start+6]!=32) [ !exit[65]. ]
+   ? (@bars==0)+(@part!=0)+@changed [ !exit[65]. ]
+   2 -> @kind. @start+7 -> @start. @end-@start -> @length. 1 -> @changed.
+  ]
+ ]
+ ? (@kind==1)+(@kind==4) [
+  ? (@length>48)+(:load8[@start]==32)+(:load8[@end-1]==32) [ !exit[65]. ]
+  @start -> @i. ?? @i<@end [
+   :load8[@i] -> @c. ? (@c<32)+(@c>126) [ !exit[65]. ] @i+1 -> @i.
+  ]
+ ]
+ ? @kind==2 [
+  0 -> @newMeter.
+  ? (@length==3)*(:load16[@start]==:load16["2/"])*(:load8[@start+2]==50) [ 1 -> @newMeter. 64 -> @ticks. ]
+  ? (@length==3)*(:load16[@start]==:load16["2/"])*(:load8[@start+2]==52) [ 2 -> @newMeter. 32 -> @ticks. ]
+  ? (@length==3)*(:load16[@start]==:load16["3/"])*(:load8[@start+2]==52) [ 3 -> @newMeter. 48 -> @ticks. ]
+  ? (@length==3)*(:load16[@start]==:load16["4/"])*(:load8[@start+2]==52) [ 4 -> @newMeter. 64 -> @ticks. ]
+  ? (@length==3)*(:load16[@start]==:load16["5/"])*(:load8[@start+2]==52) [ 5 -> @newMeter. 80 -> @ticks. ]
+  ? (@length==3)*(:load16[@start]==:load16["3/"])*(:load8[@start+2]==56) [ 6 -> @newMeter. 24 -> @ticks. ]
+  ? (@length==3)*(:load16[@start]==:load16["6/"])*(:load8[@start+2]==56) [ 7 -> @newMeter. 48 -> @ticks. ]
+  ? (@length==3)*(:load16[@start]==:load16["7/"])*(:load8[@start+2]==56) [ 8 -> @newMeter. 56 -> @ticks. ]
+  ? (@length==3)*(:load16[@start]==:load16["9/"])*(:load8[@start+2]==56) [ 9 -> @newMeter. 72 -> @ticks. ]
+  ? (@length==4)*(:load32[@start]==:load32["12/8"]) [ 10 -> @newMeter. 96 -> @ticks. ]
+  ? (@newMeter==0)+(@newMeter==@meter) [ !exit[65]. ]
+  @newMeter -> @meter. @ticks -> @limit.
+ ]
+ ? @kind==3 [
+  :load8[@start] -> @c. ? (@length!=1)+(@c<49)+(@c>56) [ !exit[65]. ]
+  @c-48 -> @voices.
+ ]
+ ? @kind==4 [
+  ? @length>32 [ !exit[65]. ]
+  @row-5 -> @slot. 0 -> @i.
+  ?? @i<@slot [
+   ? :load64[@names+@i*16+8]==@length [
+    :load64[@names+@i*16] -> @p. 0 -> @j. 1 -> @equal.
+    ?? (@j<@length)*@equal [ ? :load8[@p+@j]!=:load8[@start+@j] [ 0 -> @equal. ] @j+1 -> @j. ]
+    ? @equal [ !exit[65]. ]
+   ] @i+1 -> @i.
+  ]
+  !store64[@names+@slot*16|@start]. !store64[@names+@slot*16+8|@length].
+  ? @length==@choiceSize [
+   0 -> @j. 1 -> @equal.
+   ?? (@j<@length)*@equal [ ? :load8[@start+@j]!=:load8[@choice+@j] [ 0 -> @equal. ] @j+1 -> @j. ]
+   ? @equal [ @slot+1 -> @focus. ]
+  ]
+ ]
+ ? @kind==5 [
+  ? (@length==0)+(@length>2)+(:load8[@start]==48) [ !exit[65]. ]
+  0 -> @value. @start -> @j. ?? @j<@end [
+   :load8[@j] -> @c. ? (@c<48)+(@c>57) [ !exit[65]. ] @value*10+@c-48 -> @value. @j+1 -> @j.
+  ]
+  ? (@value==0)+(@value>=@ticks) [ !exit[65]. ] @value -> @limit. 1 -> @pickup.
+ ]
+ ? @kind==6 [
+  ? (@voices==0)+(@length>70) [ !exit[65]. ]
+  (@length==1)*(:load8[@start]==45) -> @shortRest. ? @shortRest*@pickup [ !exit[65]. ]
+  0 -> @tick. @start -> @j.
+  ?? @j<@end [
+   @j -> @p. ?? (@j<@end)*(:load8[@j]!=32) [ @j+1 -> @j. ] @j -> @q.
+   ? (@q==@p)+(@q-@p>8) [ !exit[65]. ]
+   0 -> @note.
+   ? @shortRest [ @limit -> @duration. ] ~ [
+    :load8[@p] -> @c. @p+1 -> @k.
+    ? @c!=82 [
+     ? (@c<65)+(@c>71) [ !exit[65]. ]
+     "9B02457" -> @arg. :load8[@arg+@c-65]-48 -> @value. ? @value>9 [ @value-7 -> @value. ]
+     @value+2 -> @value. :load8[@k] -> @d.
+     ? (@d==35)+(@d==98) [
+      ? @d==35 [ @value+1 -> @value. ] ~ [ @value-1 -> @value. ] @k+1 -> @k.
+      ? :load8[@k]==@d [ ? @d==35 [ @value+1 -> @value. ] ~ [ @value-1 -> @value. ] @k+1 -> @k. ]
+     ]
+     :load8[@k] -> @c. ? (@k>=@q)+(@c<48)+(@c>56) [ !exit[65]. ]
+     @value+(@c-48)*12+1 -> @note. @k+1 -> @k.
+    ]
+    ? (@k>=@q)+(:load8[@k]!=47) [ !exit[65]. ] @k+1 -> @k.
+    @q -> @next. 0 -> @dotted. ? :load8[@q-1]==46 [ @next-1 -> @next. 1 -> @dotted. ]
+    ? (@k>=@next)+(@next-@k>2)+(:load8[@k]==48) [ !exit[65]. ]
+    0 -> @value. ?? @k<@next [
+     :load8[@k] -> @c. ? (@c<48)+(@c>57) [ !exit[65]. ] @value*10+@c-48 -> @value. @k+1 -> @k.
+    ]
+    0 -> @duration.
+    ? @value==1 [ 64 -> @duration. ] ? @value==2 [ 32 -> @duration. ] ? @value==4 [ 16 -> @duration. ]
+    ? @value==8 [ 8 -> @duration. ] ? @value==16 [ 4 -> @duration. ] ? @value==32 [ 2 -> @duration. ]
+    ? (@value==64)*@pickup*(@dotted==0) [ 1 -> @duration. ]
+    ? @duration==0 [ !exit[65]. ] ? @dotted [ @duration+:shr[@duration|1] -> @duration. ]
+   ]
+   @tick+@duration -> @tick. ? (@tick>@limit)+(@total+@tick>1920) [ !exit[65]. ]
+   ? :load32[@frames+(@total+@tick)*4]>1440000 [ !exit[65]. ]
+   :load32[@counts+@part*4] -> @slot. ? @slot>=1024 [ !exit[65]. ]
+   @events+@part*8192+@slot*8 -> @arg.
+   !store32[@arg|@total+@tick]. !store32[@arg+4|@note]. !store32[@counts+@part*4|@slot+1].
+   ? @j<@end [ @j+1 -> @j. ? @j==@end [ !exit[65]. ] ]
+  ]
+  ? @tick!=@limit [ !exit[65]. ]
+  @part+1 -> @part. ? @part==@voices [
+   0 -> @part. @total+@limit -> @total. @ticks -> @limit.
+   ? @pickup [ 0 -> @pickup. ] ~ [ @bars+1 -> @bars. ] 0 -> @changed.
+  ]
+ ]
+]
+? (@bars==0)+@part+@changed+(@focus==0) [ !exit[65]. ]
+
+
+# Equal temperament A4 = 440 Hz. Each entry is the rounded 32-bit turn
+# increment per 48000-Hz sample.
+# Written Cbb0..B##8 span 112 sounding pitches, MIDI 10..121.
+!store32[@tones+0|1303488]. !store32[@tones+4|1380998]. !store32[@tones+8|1463116]. !store32[@tones+12|1550118]. !store32[@tones+16|1642292]. !store32[@tones+20|1739948]. !store32[@tones+24|1843411]. !store32[@tones+28|1953026]. !store32[@tones+32|2069159]. !store32[@tones+36|2192197]. !store32[@tones+40|2322552]. !store32[@tones+44|2460658].
+!store32[@tones+48|2606977]. !store32[@tones+52|2761996]. !store32[@tones+56|2926232]. !store32[@tones+60|3100235]. !store32[@tones+64|3284585]. !store32[@tones+68|3479896]. !store32[@tones+72|3686822]. !store32[@tones+76|3906052]. !store32[@tones+80|4138318]. !store32[@tones+84|4384395]. !store32[@tones+88|4645104]. !store32[@tones+92|4921317].
+!store32[@tones+96|5213953]. !store32[@tones+100|5523991]. !store32[@tones+104|5852465]. !store32[@tones+108|6200470]. !store32[@tones+112|6569170]. !store32[@tones+116|6959793]. !store32[@tones+120|7373644]. !store32[@tones+124|7812103]. !store32[@tones+128|8276635]. !store32[@tones+132|8768789]. !store32[@tones+136|9290209]. !store32[@tones+140|9842633].
+!store32[@tones+144|10427907]. !store32[@tones+148|11047982]. !store32[@tones+152|11704930]. !store32[@tones+156|12400941]. !store32[@tones+160|13138339]. !store32[@tones+164|13919586]. !store32[@tones+168|14747287]. !store32[@tones+172|15624207]. !store32[@tones+176|16553270]. !store32[@tones+180|17537579]. !store32[@tones+184|18580418]. !store32[@tones+188|19685267].
+!store32[@tones+192|20855814]. !store32[@tones+196|22095965]. !store32[@tones+200|23409859]. !store32[@tones+204|24801882]. !store32[@tones+208|26276679]. !store32[@tones+212|27839171]. !store32[@tones+216|29494575]. !store32[@tones+220|31248413]. !store32[@tones+224|33106541]. !store32[@tones+228|35075158]. !store32[@tones+232|37160835]. !store32[@tones+236|39370534].
+!store32[@tones+240|41711627]. !store32[@tones+244|44191930]. !store32[@tones+248|46819719]. !store32[@tones+252|49603764]. !store32[@tones+256|52553357]. !store32[@tones+260|55678342]. !store32[@tones+264|58989149]. !store32[@tones+268|62496826]. !store32[@tones+272|66213081]. !store32[@tones+276|70150316]. !store32[@tones+280|74321671]. !store32[@tones+284|78741067].
+!store32[@tones+288|83423255]. !store32[@tones+292|88383859]. !store32[@tones+296|93639437]. !store32[@tones+300|99207528]. !store32[@tones+304|105106715]. !store32[@tones+308|111356685]. !store32[@tones+312|117978298]. !store32[@tones+316|124993653]. !store32[@tones+320|132426162]. !store32[@tones+324|140300631]. !store32[@tones+328|148643341]. !store32[@tones+332|157482134].
+!store32[@tones+336|166846509]. !store32[@tones+340|176767719]. !store32[@tones+344|187278874]. !store32[@tones+348|198415056]. !store32[@tones+352|210213429]. !store32[@tones+356|222713370]. !store32[@tones+360|235956596]. !store32[@tones+364|249987305]. !store32[@tones+368|264852324]. !store32[@tones+372|280601263]. !store32[@tones+376|297286682]. !store32[@tones+380|314964268].
+!store32[@tones+384|333693018]. !store32[@tones+388|353535438]. !store32[@tones+392|374557749]. !store32[@tones+396|396830112]. !store32[@tones+400|420426858]. !store32[@tones+404|445426740]. !store32[@tones+408|471913192]. !store32[@tones+412|499974611]. !store32[@tones+416|529704648]. !store32[@tones+420|561202526]. !store32[@tones+424|594573365]. !store32[@tones+428|629928537].
+!store32[@tones+432|667386037]. !store32[@tones+436|707070876]. !store32[@tones+440|749115498]. !store32[@tones+444|793660223].
+
+# Render voices into one S16 buffer. The first voice initializes even silent
+# frames. Each later voice adds its contribution. Triangle peaks fit with
+# eight voices: 2048 * (4 + 7) = 22528, below S16 full scale.
+0 -> @part.
+?? @part<@voices [
+ 1 -> @gain. ? @part+1==@focus [ 4 -> @gain. ]
+ 0 -> @slot. 0 -> @frame.
+ ?? @slot<:load32[@counts+@part*4] [
+  @events+@part*8192+@slot*8 -> @arg.
+  :load32[@arg] -> @tick. :load32[@frames+@tick*4] -> @stop.
+  :load32[@arg+4] -> @note. 0 -> @inc.
+  ? @note [ :load32[@tones+(@note-1)*4] -> @inc. ]
+  1073741824 -> @phase. 0 -> @age.
+  ? @note+(@part==0) [
+   ?? @frame<@stop [
+    0 -> @sample.
+    ? @note [
+     :shr[@phase|16] -> @value. ? @value>=32768 [ 65535-@value -> @value. ]
+     32 -> @env. ? @age<@env [ @age -> @env. ]
+     ? @stop-@frame-1<@env [ @stop-@frame-1 -> @env. ]
+     (:shr[@value|8]-64)*@env*@gain -> @sample.
+     :bitand[@phase+@inc|4294967295] -> @phase.
+    ]
+    ? @part [ @sample+:load16[@pcm+@frame*2] -> @sample. ]
+    !store16[@pcm+@frame*2|@sample].
+    @frame+1 -> @frame. @age+1 -> @age.
+   ]
+  ] ~ [ @stop -> @frame. ]
+  @slot+1 -> @slot.
+ ]
+ @part+1 -> @part.
+]
+:load32[@frames+@total*4]*2 -> @size.
+!store32[@wave|:load32["RIFF"]]. !store32[@wave+4|36+@size]. !store32[@wave+8|:load32["WAVE"]].
+!store32[@wave+12|:load32["fmt "]]. !store32[@wave+16|16]. !store16[@wave+20|1].
+!store16[@wave+22|1]. !store32[@wave+24|48000]. !store32[@wave+28|96000].
+!store16[@wave+32|2]. !store16[@wave+34|16]. !store32[@wave+36|:load32["data"]].
+!store32[@wave+40|@size]. @size+44 -> @size. 0 -> @i.
+?? @i<@size [
+ :write[@wave+@i|@size-@i] -> @readn.
+ ? @readn!=-4 [ ? (@readn==0)+(@readn>@size-@i) [ !exit[74]. ] @i+@readn -> @i. ]
+]
+!exit[0].

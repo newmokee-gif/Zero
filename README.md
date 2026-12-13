@@ -8,6 +8,12 @@ and an easier language built on Zero. Project implementations are written in
 the original project source and distributed programs under GPLv3. See [LICENSE](LICENSE).
 The official license text is also available in our own [LICENSE.ztext](LICENSE.ztext).
 
+## Zero OS 0.44.67
+
+Rehearse a SATB score with any one part emphasized. The native SDK command zero-choir-practice renders the selected part at four times the backing amplitude. The guest kit includes four recordings of the same chord. Load alto.wav or bass.wav with rhythm track, then enter mic play.
+
+[Choir rehearsal example](verification/zero-0.44.67.ztext) · [Download 0.44.67](distributions/0.44.67/)
+
 ## Zero OS 0.44.66
 
 Write a time-signature change such as `@meter 3/4` between measures, then use `score-part` to read the change in each player's part. For repeat playback, run `zero-repeat order verification/repeat1080/sample.zrpt`. The sample plays bars 1, 2, 2, 3. Render it with `zero-repeat wav` or listen in Zero OS with `rhythm track` and `mic play`.
